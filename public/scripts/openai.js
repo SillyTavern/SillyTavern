@@ -2584,6 +2584,11 @@ function getReasoningEffort(settings = null, model = null) {
         }
 
         if (settings.chat_completion_source === chat_completion_sources.FIREWORKS) {
+            // Turning off the reasoning toggle explicitly disables thinking
+            if (!settings.show_thoughts) {
+                return 'none';
+            }
+
             switch (settings.reasoning_effort) {
                 case reasoning_effort_types.auto:
                     return undefined;
