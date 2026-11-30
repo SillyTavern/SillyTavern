@@ -8,6 +8,7 @@ import { CustomAuthError, redactCustomKey, resolveCustomAuth } from '../custom-a
 
 import { getConfigValue, mergeObjectWithYaml, excludeKeysByYaml, trimV1, delay } from '../util.js';
 import { setAdditionalHeaders } from '../additional-headers.js';
+import { getElectronHubErrorMessage } from './backends/chat-completions.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
 import { POLLINATIONS_ENDPOINT } from '../constants.js';
 import { AIMLAPI_HEADERS, ELECTRONHUB_HEADERS, OPENROUTER_HEADERS, SILICONFLOW_ENDPOINT, ZAI_ENDPOINT } from '../constants.js';
@@ -255,6 +256,9 @@ router.post('/caption-image', async (request, response) => {
         if (!result.ok) {
             const text = await result.text();
             console.warn('Multimodal captioning request failed', result.statusText, redactCustomKey(customAuth, text));
+            if (request.body.api === 'electronhub') {
+                return response.status(500).send(getElectronHubErrorMessage(result.status, text));
+            }
             return response.status(500).send(redactCustomKey(customAuth, text));
         }
 
@@ -356,7 +360,7 @@ router.post('/electronhub/generate-voice', async (request, response) => {
         if (!result.ok) {
             const text = await result.text();
             console.warn('ElectronHub TTS request failed', result.statusText, text);
-            return response.status(500).send(text);
+            return response.status(500).send(getElectronHubErrorMessage(result.status, text));
         }
 
         const contentType = result.headers.get('content-type') || 'audio/mpeg';
@@ -366,6 +370,41 @@ router.post('/electronhub/generate-voice', async (request, response) => {
     } catch (error) {
         console.error('ElectronHub TTS generation failed', error);
         response.status(500).send('Internal server error');
+    }
+});
+
+// Electron Hub balance for the connection panel. Only the balance and plan leave the server.
+router.post('/electronhub/account', async (request, response) => {
+    try {
+        const key = readSecret(request.user.directories, SECRET_KEYS.ELECTRONHUB);
+
+        if (!key) {
+            return response.sendStatus(400);
+        }
+
+        const result = await fetch('https://api.electronhub.ai/v1/user/me', {
+            method: 'GET',
+            headers: {
+                Authorization: `Bearer ${key}`,
+                ...ELECTRONHUB_HEADERS,
+            },
+        });
+
+        // Project and Coding Plan keys cannot read the account; the panel then shows no balance.
+        if (!result.ok) {
+            return response.sendStatus(404);
+        }
+
+        /** @type {any} */
+        const user = await result.json();
+        const permanent = user?.permanent_credits?.enabled ? Number(user.permanent_credits.balance) || 0 : 0;
+        const flex = user?.flex_credits?.enabled ? Number(user.flex_credits.balance) || 0 : 0;
+        const balance = (Number(user?.credits) || 0) + permanent + flex;
+
+        return response.json({ balance, plan: String(user?.subscription || '') });
+    } catch (error) {
+        console.error('Electron Hub account fetch failed', error);
+        return response.sendStatus(500);
     }
 });
 

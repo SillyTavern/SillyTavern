@@ -13,6 +13,7 @@ import { delay, getBasicAuthHeader, isValidUrl, tryParse } from '../util.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
 import { AIMLAPI_HEADERS, ELECTRONHUB_HEADERS } from '../constants.js';
+import { getElectronHubErrorMessage } from './backends/chat-completions.js';
 
 /**
  * Gets the comfy workflows.
@@ -1259,7 +1260,7 @@ electronhub.post('/generate', async (request, response) => {
         if (!result.ok) {
             const errorText = await result.text();
             console.warn('Electron Hub returned an error.', result.status, result.statusText, errorText);
-            return response.status(500).send(errorText);
+            return response.status(500).send(getElectronHubErrorMessage(result.status, errorText));
         }
 
         /** @type {any} */

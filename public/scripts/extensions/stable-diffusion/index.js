@@ -3688,6 +3688,36 @@ async function getClosestSize(width, height, sizes = []) {
 }
 
 /**
+ * Picks the Electron Hub size closest to the requested shape, then to the requested resolution,
+ * so a square request stays square even when the model only offers larger sizes.
+ * @param {number} width - The requested width
+ * @param {number} height - The requested height
+ * @param {string[]} sizes - Sizes the model accepts, such as "1024x1024"
+ * @returns {string|undefined} The closest size, or undefined to use the model's default
+ */
+function getClosestElectronHubSize(width, height, sizes) {
+    const targetWidth = Number(width);
+    const targetHeight = Number(height);
+
+    if (!Array.isArray(sizes) || !(targetWidth > 0) || !(targetHeight > 0)) {
+        return undefined;
+    }
+
+    const candidates = sizes
+        .map(size => String(size).split('x').map(Number))
+        .filter(([w, h]) => w > 0 && h > 0)
+        .map(([w, h]) => ({
+            size: `${w}x${h}`,
+            // Log ratios treat 2:1 and 1:2 as equally far from 1:1.
+            aspectDiff: Math.abs(Math.log((w / h) / (targetWidth / targetHeight))),
+            resolutionDiff: Math.abs(Math.log((w * h) / (targetWidth * targetHeight))),
+        }));
+
+    candidates.sort((a, b) => (a.aspectDiff - b.aspectDiff) || (a.resolutionDiff - b.resolutionDiff));
+    return candidates[0]?.size;
+}
+
+/**
  * Generates an image using Stability AI.
  * @param {string} prompt - The main instruction used to guide the image generation.
  * @param {string} negativePrompt - The instruction used to restrict the image generation.
@@ -4389,7 +4419,7 @@ async function generateElectronHubImage(prompt, signal) {
     const model = cachedModel?.id === extension_settings.sd.model
         ? cachedModel
         : (await loadElectronHubModels()).find(m => m.id === extension_settings.sd.model);
-    const size = await getClosestSize(extension_settings.sd.width, extension_settings.sd.height, model?.sizes);
+    const size = getClosestElectronHubSize(extension_settings.sd.width, extension_settings.sd.height, model?.sizes);
 
     const result = await fetch('/api/sd/electronhub/generate', {
         method: 'POST',
