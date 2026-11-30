@@ -3611,9 +3611,6 @@
                         </div>
                         <div id="electronhub_form" data-source="electronhub">
                             <h4 data-i18n="Electron Hub API Key">Electron Hub API Key</h4>
-                            <div>
-                                <a href="https://playground.electronhub.ai/console" target="_blank" data-i18n="View Remaining Credits">View Remaining Credits</a>
-                            </div>
                             <div class="flex-container">
                                 <input id="api_key_electronhub" name="api_key_electronhub" class="text_pole flex1" value="" type="text" autocomplete="off">
                                 <div title="Manage API keys" data-i18n="[title]Manage API keys" class="menu_button fa-solid fa-key fa-fw manage-api-keys" data-key="api_key_electronhub"></div>
@@ -3621,11 +3618,16 @@
                             <div data-for="api_key_electronhub" class="neutral_warning" data-i18n="For privacy reasons, your API key will be hidden after you click 'Connect'.">
                                 For privacy reasons, your API key will be hidden after you click 'Connect'.
                             </div>
+                            <div class="flex-container alignItemsBaseline justifySpaceBetween flexWrap marginTop5">
+                                <span id="electronhub_balance"></span>
+                                <a href="https://app.electronhub.ai/#console" target="_blank" rel="noopener noreferrer" data-i18n="Manage credits">Manage credits</a>
+                            </div>
                             <div>
                                 <h4 data-i18n="Electron Hub Model">Electron Hub Model</h4>
                                 <select id="model_electronhub_select">
                                     <option value="" data-i18n="-- Connect to the API --">-- Connect to the API --</option>
                                 </select>
+                                <dl id="electronhub_model_info" style="display: none;"></dl>
                             </div>
                         </div>
                         <div id="chutes_form" data-source="chutes">

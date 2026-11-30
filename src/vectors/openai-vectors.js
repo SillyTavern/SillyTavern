@@ -1,6 +1,6 @@
 import fetch from 'node-fetch';
 import { SECRET_KEYS, readSecret } from '../endpoints/secrets.js';
-import { OPENROUTER_HEADERS } from '../constants.js';
+import { ELECTRONHUB_HEADERS, OPENROUTER_HEADERS } from '../constants.js';
 
 const SOURCES = {
     'togetherai': {
@@ -28,7 +28,7 @@ const SOURCES = {
         secretKey: SECRET_KEYS.ELECTRONHUB,
         url: 'https://api.electronhub.ai/v1',
         model: 'text-embedding-3-small',
-        headers: {},
+        headers: { ...ELECTRONHUB_HEADERS },
         processBody: () => {},
     },
     'openrouter': {

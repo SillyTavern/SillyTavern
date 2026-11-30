@@ -106,7 +106,8 @@ import {
     oai_settings,
     openai_messages_count,
     chat_completion_sources,
-    getChatCompletionModel,
+    getElectronHubRoutedModel,
+    getRecordedChatCompletionModel,
     proxies,
     loadProxyPresets,
     selected_proxy,
@@ -3804,6 +3805,14 @@ class StreamingProcessor {
             message.swipe_info.push(...swipeInfoArray);
         }
 
+        // An Electron Hub router (such as "auto") reports which model answered only once the reply has streamed.
+        const routedModel = main_api === 'openai' && this.type !== 'impersonate' ? getElectronHubRoutedModel() : '';
+        if (routedModel && message?.extra && message.extra.model !== routedModel) {
+            message.extra.model = routedModel;
+            const modelTitle = `${message.extra.api ? message.extra.api + ' - ' : ''}${routedModel}`;
+            messageElement.find('.timestamp, .icon-svg').attr('title', modelTitle);
+        }
+
         syncMesToSwipe(messageId);
         saveLogprobsForActiveMessage(this.messageLogprobs.filter(Boolean), this.continueMessage);
 
@@ -7083,7 +7092,7 @@ export function getGeneratingModel(mes) {
             model = nai_settings.model_novel;
             break;
         case 'openai':
-            model = getChatCompletionModel();
+            model = getRecordedChatCompletionModel();
             break;
         case 'textgenerationwebui':
             model = online_status;

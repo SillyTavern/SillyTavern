@@ -6445,6 +6445,29 @@ body:not(.movingUI) .drawer-content.maximized {
     background-color: rgba(241, 163, 163, 0.2);
 }
 
+#electronhub_model_info {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 10px;
+    row-gap: 2px;
+    margin: 8px 0 12px;
+    font-size: calc(var(--mainFontSize) * 0.9);
+}
+
+#electronhub_model_info dt {
+    color: var(--SmartThemeEmColor);
+}
+
+#electronhub_model_info dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+#electronhub_model_info .electronhub_model_link {
+    grid-column: 1 / -1;
+    margin-top: 4px;
+}
+
 .nanogpt_info_btn {
     display: inline-flex;
     align-items: center;
