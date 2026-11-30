@@ -4043,16 +4043,31 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
 
         switch (api) {
             case 'kobold':
-            case 'koboldhorde':
+            case 'koboldhorde': {
+                const isHorde = api === 'koboldhorde';
+                let maxLength = Number(amount_gen);
+                let maxContext = max_context;
+
+                if (isHorde && (horde_settings.auto_adjust_context_length || horde_settings.auto_adjust_response_length)) {
+                    const adjustedParams = await adjustHordeGenerationParams(max_context, amount_gen);
+                    if (horde_settings.auto_adjust_response_length) {
+                        maxLength = Math.min(maxLength, adjustedParams.maxLength);
+                        maxLength = Math.max(maxLength, MIN_LENGTH); // prevent validation errors
+                    }
+                    if (horde_settings.auto_adjust_context_length) {
+                        maxContext = adjustedParams.maxContextLength;
+                    }
+                }
+
                 if (kai_settings.preset_settings === 'gui') {
-                    generateData = { prompt: prompt, gui_settings: true, max_length: amount_gen, max_context_length: max_context, api_server: kai_settings.api_server };
+                    generateData = { prompt: prompt, gui_settings: true, max_length: maxLength, max_context_length: maxContext, api_server: kai_settings.api_server };
                 } else {
-                    const isHorde = api === 'koboldhorde';
                     const koboldSettings = koboldai_settings[koboldai_setting_names[kai_settings.preset_settings]];
-                    generateData = getKoboldGenerationData(prompt.toString(), koboldSettings, amount_gen, max_context, isHorde, 'quiet');
+                    generateData = getKoboldGenerationData(prompt.toString(), koboldSettings, maxLength, maxContext, isHorde, 'quiet');
                 }
                 TempResponseLength.restore(api);
                 break;
+            }
             case 'novel': {
                 const novelSettings = novelai_settings[novelai_setting_names[nai_settings.preset_settings_novel]];
                 generateData = getNovelGenerationData(prompt, novelSettings, amount_gen, false, false, null, 'quiet');
