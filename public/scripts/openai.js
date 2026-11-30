@@ -1720,6 +1720,32 @@ function checkModerationError(data, { quiet = false } = {}) {
  * @param {ChatCompletionSettings} settings Chat completion settings
  * @returns {string} API model
  */
+/**
+ * Model that answered the last Electron Hub request sent to a router (such as "auto").
+ * @type {{ router: string, model: string }}
+ */
+let electronHubRoutedModel = { router: '', model: '' };
+
+/**
+ * Gets the model an Electron Hub router (such as "auto") picked for the last reply,
+ * while that router is still the selected model.
+ * @returns {string} Model name, or an empty string when no router answered
+ */
+export function getElectronHubRoutedModel() {
+    const isSameRouter = oai_settings.chat_completion_source === chat_completion_sources.ELECTRONHUB
+        && electronHubRoutedModel.router === getChatCompletionModel();
+    return isSameRouter ? electronHubRoutedModel.model : '';
+}
+
+/**
+ * Gets the model to record on a generated message. For Electron Hub routers this is the
+ * model that actually answered, so the chat shows it instead of the router's name.
+ * @returns {string} Model name
+ */
+export function getRecordedChatCompletionModel() {
+    return getElectronHubRoutedModel() || getChatCompletionModel();
+}
+
 export function getChatCompletionModel(settings = null) {
     settings = settings ?? oai_settings;
     const source = settings.chat_completion_source;
@@ -1840,19 +1866,23 @@ function getElectronHubModelTemplate(option) {
     const visionIcon = model.metadata?.vision ? '<i class="fa-solid fa-eye fa-sm" title="This model supports vision"></i>' : '';
     const reasoningIcon = model.metadata?.reasoning ? '<i class="fa-solid fa-brain fa-sm" title="This model supports reasoning"></i>' : '';
     const toolCallsIcon = model.metadata?.function_call ? '<i class="fa-solid fa-wrench fa-sm" title="This model supports function tools"></i>' : '';
-    const premiumIcon = model?.premium_model ? '<i class="fa-solid fa-crown fa-sm" title="This model requires a subscription"></i>' : '';
+    const webSearchIcon = model.metadata?.web_search ? '<i class="fa-solid fa-globe fa-sm" title="This model can search the web"></i>' : '';
+    const accessIcon = model.ultimate_model
+        ? '<i class="fa-solid fa-gem fa-sm" title="Pro plan and above"></i>'
+        : model.premium_model ? '<i class="fa-solid fa-crown fa-sm" title="Needs a subscription or pay-as-you-go credits"></i>' : '';
 
     const iconsContainer = document.createElement('span');
     iconsContainer.insertAdjacentHTML('beforeend', visionIcon);
     iconsContainer.insertAdjacentHTML('beforeend', reasoningIcon);
     iconsContainer.insertAdjacentHTML('beforeend', toolCallsIcon);
-    iconsContainer.insertAdjacentHTML('beforeend', premiumIcon);
+    iconsContainer.insertAdjacentHTML('beforeend', webSearchIcon);
+    iconsContainer.insertAdjacentHTML('beforeend', accessIcon);
 
     const capabilities = (iconsContainer.children.length) ? ` | ${iconsContainer.innerHTML}` : '';
 
     return $((`
         <div class="flex-container alignItemsBaseline" title="${DOMPurify.sanitize(model.id)}">
-            <strong>${DOMPurify.sanitize(model.name)}</strong> | ${model.tokens} ctx | <small>${price}</small>${capabilities}
+            <strong>${DOMPurify.sanitize(model.name)}</strong> | ${formatElectronHubTokens(model.tokens)} ctx | <small>${price}</small>${capabilities}
         </div>
     `));
 }
@@ -1877,6 +1907,75 @@ function getElectronHubPriceLabel(model) {
         return 'Routed model price';
     }
     return 'Unknown';
+}
+
+/**
+ * Formats a token count as a short label, for example 200K or 1M.
+ * @param {number} tokens Token count
+ * @returns {string} Short label
+ */
+function formatElectronHubTokens(tokens) {
+    const value = Number(tokens);
+    if (!Number.isFinite(value) || value <= 0) {
+        return '?';
+    }
+    if (value >= 1_000_000) {
+        return `${Number((value / 1_000_000).toFixed(1))}M`;
+    }
+    if (value >= 1000) {
+        return `${Math.round(value / 1000)}K`;
+    }
+    return String(value);
+}
+
+/**
+ * Shows what the selected Electron Hub model offers and costs under the model picker.
+ */
+function renderElectronHubModelInfo() {
+    const container = $('#electronhub_model_info');
+    const model = Array.isArray(model_list) ? model_list.find(m => m.id === oai_settings.electronhub_model) : null;
+    container.empty().toggle(!!model);
+
+    if (!model) {
+        return;
+    }
+
+    const pricing = model.pricing ?? {};
+    const facts = [t`${formatElectronHubTokens(model.tokens)} context`, getElectronHubPriceLabel(model)];
+    if (typeof pricing.cache_read === 'number') {
+        facts.push(t`cache read $${pricing.cache_read}/Mtoken`);
+    }
+
+    const supports = [
+        model.metadata?.vision && t`images`,
+        model.metadata?.function_call && t`tools`,
+        model.metadata?.reasoning && t`reasoning`,
+        model.metadata?.web_search && t`web search`,
+    ].filter(Boolean);
+
+    const efforts = model.metadata?.supported_reasoning_efforts;
+    const access = model.metadata?.router ? t`Picks a model for each request; the reply shows which one answered.`
+        : pricing.plan === 'devpass' ? t`Included in the Coding Plan.`
+            : model.ultimate_model ? t`Pro plan and above.`
+                : model.premium_model ? t`Needs a subscription or pay-as-you-go credits.` : '';
+
+    const lines = [
+        facts.join(' · '),
+        supports.length ? t`Supports: ${supports.join(', ')}` : '',
+        Array.isArray(efforts) && efforts.length ? t`Reasoning effort: ${efforts.join(', ')}` : '',
+        access,
+    ].filter(Boolean);
+
+    for (const line of lines) {
+        container.append($('<div>').text(line));
+    }
+
+    container.append($('<a>', {
+        href: `https://www.electronhub.ai/models/${encodeURIComponent(model.id)}`,
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        text: t`Model page`,
+    }));
 }
 
 function calculateElectronHubCost() {
@@ -2146,6 +2245,8 @@ function saveModelList(data) {
     if (oai_settings.chat_completion_source == chat_completion_sources.ELECTRONHUB) {
         model_list = model_list.filter(model => model?.endpoints?.includes('/v1/chat/completions'));
         model_list = sortModelsBy(model_list, oai_settings.sort_models, chat_completion_sources.ELECTRONHUB);
+        // Keep the router on top: it is the recommended starting point.
+        model_list.sort((a, b) => Number(!!b.metadata?.router) - Number(!!a.metadata?.router));
         $('#model_electronhub_select').empty();
 
         if (oai_settings.group_models) {
@@ -3174,6 +3275,16 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
 
     const model = getChatCompletionModel(oai_settings);
     const { generate_data, stream, canMultiSwipe, customProviderId } = await createGenerationParameters(oai_settings, model, type, messages, { jsonSchema });
+    const isElectronHubRouter = oai_settings.chat_completion_source === chat_completion_sources.ELECTRONHUB && type !== 'quiet'
+        && !!(Array.isArray(model_list) && model_list.find(m => m.id === model)?.metadata?.router);
+    if (type !== 'quiet') {
+        electronHubRoutedModel = { router: '', model: '' };
+    }
+    const trackRoutedModel = (/** @type {any} */ data) => {
+        if (isElectronHubRouter && typeof data?.model === 'string' && data.model) {
+            electronHubRoutedModel = { router: model, model: data.model };
+        }
+    };
     // The second argument tells a provider extension whose request this is. The selected provider may have changed since.
     await eventSource.emit(event_types.CHAT_COMPLETION_SETTINGS_READY, generate_data, { customProviderId });
 
@@ -3205,6 +3316,7 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
                 if (rawData === '[DONE]') return;
                 tryParseStreamingError(response, rawData);
                 const parsed = JSON.parse(rawData);
+                trackRoutedModel(parsed);
 
                 if (canMultiSwipe && Array.isArray(parsed?.choices) && parsed?.choices?.[0]?.index > 0) {
                     const swipeIndex = parsed.choices[0].index - 1;
@@ -3221,6 +3333,7 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
         };
     } else {
         const data = await response.json();
+        trackRoutedModel(data);
 
         checkQuotaError(data);
         checkModerationError(data);
@@ -5925,6 +6038,7 @@ async function onModelChange() {
         $('#temp_openai').attr('max', oai_max_temp).val(oai_settings.temp_openai).trigger('input');
 
         calculateElectronHubCost();
+        renderElectronHubModelInfo();
     }
 
     if (oai_settings.chat_completion_source === chat_completion_sources.NANOGPT) {
