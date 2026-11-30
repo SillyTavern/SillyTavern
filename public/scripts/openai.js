@@ -1835,9 +1835,7 @@ function getElectronHubModelTemplate(option) {
         return option.text;
     }
 
-    const inputPrice = model.pricing?.input;
-    const outputPrice = model.pricing?.output;
-    const price = inputPrice && outputPrice ? `$${inputPrice}/$${outputPrice} in/out Mtoken` : 'Unknown';
+    const price = getElectronHubPriceLabel(model);
 
     const visionIcon = model.metadata?.vision ? '<i class="fa-solid fa-eye fa-sm" title="This model supports vision"></i>' : '';
     const reasoningIcon = model.metadata?.reasoning ? '<i class="fa-solid fa-brain fa-sm" title="This model supports reasoning"></i>' : '';
@@ -1857,6 +1855,28 @@ function getElectronHubModelTemplate(option) {
             <strong>${DOMPurify.sanitize(model.name)}</strong> | ${model.tokens} ctx | <small>${price}</small>${capabilities}
         </div>
     `));
+}
+
+/**
+ * Formats the price of an Electron Hub chat model from its /v1/models entry.
+ * @param {object} model Model object
+ * @returns {string} Price label
+ */
+function getElectronHubPriceLabel(model) {
+    const pricing = model?.pricing;
+    if (pricing?.plan === 'devpass') {
+        return 'Coding Plan';
+    }
+    if (pricing?.type === 'per_million_tokens' && typeof pricing.input === 'number' && typeof pricing.output === 'number') {
+        return `$${pricing.input}/$${pricing.output} in/out Mtoken`;
+    }
+    if (pricing?.type === 'per_request' && String(model.id).endsWith(':free')) {
+        return 'Free';
+    }
+    if (pricing?.type === 'routed') {
+        return 'Routed model price';
+    }
+    return 'Unknown';
 }
 
 function calculateElectronHubCost() {
@@ -2649,16 +2669,17 @@ function getReasoningEffort(settings = null, model = null) {
 
     const reasoningEffort = resolveReasoningEffort();
 
-    // Check if the resolved effort supported by the model
-    if (settings.chat_completion_source === chat_completion_sources.ELECTRONHUB) {
-        if (Array.isArray(model_list) && reasoningEffort) {
-            const currentModel = model_list.find(m => m.id === model);
-            const supportedEfforts = currentModel?.metadata?.supported_reasoning_efforts;
-            if (Array.isArray(supportedEfforts) && supportedEfforts.includes(reasoningEffort)) {
-                return reasoningEffort;
-            }
-            return undefined;
+    // Electron Hub lists the efforts each model accepts and silently ignores the rest.
+    if (settings.chat_completion_source === chat_completion_sources.ELECTRONHUB && reasoningEffort) {
+        const supportedEfforts = Array.isArray(model_list) ? model_list.find(m => m.id === model)?.metadata?.supported_reasoning_efforts : null;
+        if (!Array.isArray(supportedEfforts)) {
+            return reasoningEffort;
         }
+        const candidates = {
+            [reasoning_effort_types.min]: ['minimal', 'low'],
+            [reasoning_effort_types.max]: ['max', 'xhigh', 'high'],
+        }[settings.reasoning_effort] ?? [reasoningEffort];
+        return candidates.find(effort => supportedEfforts.includes(effort));
     }
 
     return reasoningEffort;

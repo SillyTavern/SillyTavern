@@ -11,6 +11,7 @@ import {
     AIMLAPI_HEADERS,
     AZURE_OPENAI_KEYS,
     CHAT_COMPLETION_SOURCES,
+    ELECTRONHUB_HEADERS,
     GEMINI_SAFETY,
     NANOGPT_REASONING_EFFORT_MAP,
     OPENAI_FIXED_REASONING_EFFORT,
@@ -1468,6 +1469,7 @@ async function sendElectronHubRequest(request, response) {
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': 'Bearer ' + apiKey,
+                ...ELECTRONHUB_HEADERS,
             },
             body: JSON.stringify(requestBody),
             signal: controller.signal,
@@ -1817,7 +1819,7 @@ router.post('/status', async function (request, statusResponse) {
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.ELECTRONHUB) {
             apiUrl = API_ELECTRONHUB;
             apiKey = readSecret(request.user.directories, SECRET_KEYS.ELECTRONHUB, request.body.secret_id);
-            headers = {};
+            headers = { ...ELECTRONHUB_HEADERS };
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.NANOGPT) {
             apiUrl = API_NANOGPT;
             apiKey = readSecret(request.user.directories, SECRET_KEYS.NANOGPT, request.body.secret_id);
@@ -2831,7 +2833,7 @@ multimodalModels.post('/nanogpt', async (_req, res) => {
 
 multimodalModels.post('/electronhub', async (_req, res) => {
     try {
-        const response = await fetch('https://api.electronhub.ai/v1/models');
+        const response = await fetch(`${API_ELECTRONHUB}/models`, { headers: ELECTRONHUB_HEADERS });
 
         if (!response.ok) {
             return res.json([]);

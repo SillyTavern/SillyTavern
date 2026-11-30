@@ -3635,7 +3635,7 @@ function getClosestAspectRatio(width, height, source) {
 }
 
 /**
- * Get closest size for Electron Hub
+ * Get the closest supported size for the requested dimensions.
  * @param {number} width - The width of the image
  * @param {number} height - The height of the image
  * @param {string[]} sizes - Available sizes
@@ -3646,20 +3646,6 @@ async function getClosestSize(width, height, sizes = []) {
 
     if (Array.isArray(sizes) && sizes.length > 0) {
         sizesData.push(...sizes);
-    } else if (extension_settings.sd.source === sources.electronhub) {
-        const response = await fetch('/api/sd/electronhub/sizes', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({
-                model: extension_settings.sd.model,
-            }),
-        });
-        if (!response.ok) {
-            const text = await response.text();
-            throw new Error(text);
-        }
-        const result = await response.json();
-        sizesData.push(...result.sizes);
     } else {
         return null;
     }
@@ -4398,7 +4384,12 @@ async function generateChutesImage(prompt, negativePrompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateElectronHubImage(prompt, signal) {
-    const size = await getClosestSize(extension_settings.sd.width, extension_settings.sd.height);
+    // Sizes come from the model list; /v1/models/{id} is not publicly reachable.
+    const cachedModel = $('#sd_model').find(':selected').data('model');
+    const model = cachedModel?.id === extension_settings.sd.model
+        ? cachedModel
+        : (await loadElectronHubModels()).find(m => m.id === extension_settings.sd.model);
+    const size = await getClosestSize(extension_settings.sd.width, extension_settings.sd.height, model?.sizes);
 
     const result = await fetch('/api/sd/electronhub/generate', {
         method: 'POST',
