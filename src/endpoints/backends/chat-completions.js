@@ -2418,6 +2418,14 @@ router.post('/generate', async function (request, response) {
 
             mergeObjectWithYaml(bodyParams, request.body.custom_include_body);
             mergeObjectWithYaml(headers, request.body.custom_include_headers);
+            if (!isTextCompletion && getConfigValue('openai.looseCustomModelChecks', false, 'boolean')) {
+                for (const key of ['reasoning_effort', 'verbosity']) {
+                    const value = request.body[key];
+                    if (typeof value === 'string' && value && value !== 'auto' && !Object.hasOwn(bodyParams, key)) {
+                        bodyParams[key] = value;
+                    }
+                }
+            }
             embedOpenRouterMedia(request.body.messages, { audio: true, video: false });
             if (request.body.json_schema) {
                 bodyParams['response_format'] = {

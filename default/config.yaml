@@ -328,6 +328,9 @@ promptPlaceholder: "[Start a new chat]"
 openai:
   # Will send a random user ID to OpenAI completion API
   randomizeUserId: false
+  # Allow Custom (OpenAI-compatible) chat endpoints to receive selected reasoning effort
+  # and verbosity for models outside the OpenAI lists. Enable only if your endpoint supports them.
+  looseCustomModelChecks: false
   # If not empty, will add this as a system message to the start of every caption completion prompt
   # Example: "Perform the instructions to the best of your ability.\n" (for LLaVA)
   # Not used in image inlining mode
