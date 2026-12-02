@@ -497,6 +497,7 @@ async function sendMakerSuiteRequest(request, response) {
     const imageSize = String(request.body.request_image_resolution);
     const isGemma3 = /gemma-3/.test(model);
     const isLearnLM = model.includes('learnlm');
+    const isArgon = model === 'gemini-4-argon';
 
     const responseMimeType = request.body.responseMimeType ?? (request.body.json_schema ? 'application/json' : undefined);
     const responseSchema = request.body.responseSchema ?? (request.body.json_schema ? request.body.json_schema.value : undefined);
@@ -525,10 +526,10 @@ async function sendMakerSuiteRequest(request, response) {
             'gemini-3.1-flash-image',
         ];
 
-        const isThinkingConfigModel = m => (/^gemini-2.5-(flash|pro)/.test(m) && !/-image(-preview)?$/.test(m)) || (/^gemini-3[.\d]*-(flash|pro)/.test(m));
+        const isThinkingConfigModel = isArgon || (/^gemini-2.5-(flash|pro)/.test(model) && !/-image(-preview)?$/.test(model)) || /^gemini-3[.\d]*-(flash|pro)/.test(model);
         const isImageSizeModel = m => /^gemini-3/.test(m);
         // https://ai.google.dev/gemini-api/docs/latest-model#api-changes-and-parameter-updates
-        const noSamplingModel = /gemini-3\.[678]-flash|gemini-3\.5-flash-lite/.test(model);
+        const noSamplingModel = isArgon || /gemini-3\.[678]-flash|gemini-3\.5-flash-lite/.test(model);
 
         const noSearchModels = [
             'gemini-2.0-flash-lite',
@@ -547,6 +548,12 @@ async function sendMakerSuiteRequest(request, response) {
             delete generationConfig.topP;
             delete generationConfig.topK;
             delete generationConfig.candidateCount;
+        }
+
+        // https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-argon
+        const argonOutputLimit = stream ? 65536 : 32768;
+        if (isArgon && generationConfig.maxOutputTokens > argonOutputLimit) {
+            generationConfig.maxOutputTokens = argonOutputLimit;
         }
 
         const enableImageModality = requestImages && imageGenerationModels.includes(model);
@@ -602,7 +609,7 @@ async function sendMakerSuiteRequest(request, response) {
             }
         }
 
-        if (isThinkingConfigModel(model)) {
+        if (isThinkingConfigModel) {
             const thinkingConfig = { includeThoughts: includeReasoning };
 
             const thinkingBudget = calculateGoogleBudgetTokens(generationConfig.maxOutputTokens, reasoningEffort, model);
@@ -611,7 +618,7 @@ async function sendMakerSuiteRequest(request, response) {
             }
 
             if (typeof thinkingBudget === 'string' && thinkingBudget.length > 0) {
-                thinkingConfig.thinkingLevel = thinkingBudget;
+                thinkingConfig.thinkingLevel = isArgon ? thinkingBudget.toUpperCase() : thinkingBudget;
             }
 
             // Vertex doesn't allow mixing disabled thinking with includeThoughts
