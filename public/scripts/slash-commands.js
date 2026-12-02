@@ -6313,7 +6313,7 @@ function getModelOptions(quiet) {
      */
     const getOptions = (control) => {
         if (control instanceof HTMLSelectElement) {
-            return Array.from(control.options);
+            return Array.from(control.options).filter(option => option.matches(':enabled'));
         }
 
         const valueOption = new Option(control.value, control.value);

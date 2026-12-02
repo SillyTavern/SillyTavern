@@ -5190,6 +5190,7 @@ function getGeminiMaxContext(model, isUnlocked) {
         [/gemini-2\.5-flash-image/, max_32k],
         [/gemini-3\.1-flash-image/, max_128k],
         [/gemini-3-pro-image/, max_64k],
+        [/^gemini-4-argon$/, max_1mil],
         [/gemini-(?:3[.\d]*|2\.(?:5|0))-(pro|flash)/, max_1mil],
         [/(gemini-exp|learnlm-2\.0-flash|gemini-robotics)/, max_1mil],
         [/gemma-3-27b-it/, max_128k],
@@ -6169,9 +6170,9 @@ function toggleChatCompletionForms() {
     } else if (oai_settings.chat_completion_source == chat_completion_sources.MAKERSUITE) {
         $('#model_google_select').trigger('change');
     } else if (oai_settings.chat_completion_source == chat_completion_sources.VERTEXAI) {
-        $('#model_vertexai_select').trigger('change');
-        // Update UI based on authentication mode
+        // Enable the selected mode's options before reading the model from the dropdown.
         onVertexAIAuthModeChange.call($('#vertexai_auth_mode')[0]);
+        $('#model_vertexai_select').trigger('change');
     } else if (oai_settings.chat_completion_source == chat_completion_sources.OPENROUTER) {
         $('#model_openrouter_select').trigger('change');
     } else if (oai_settings.chat_completion_source == chat_completion_sources.AI21) {
@@ -6371,6 +6372,7 @@ export function isImageInliningSupported() {
         'gemini-2.0',
         'gemini-2.5',
         'gemini-3',
+        'gemini-4-argon',
         'gemini-exp-1206',
         'learnlm',
         'gemini-robotics',
@@ -6491,6 +6493,7 @@ export function isVideoInliningSupported() {
         'gemini-2.5',
         'gemini-exp-1206',
         'gemini-3',
+        'gemini-4-argon',
         'gemma-4',
         // Z.AI (GLM)
         'glm-5.3-flash',
@@ -6530,6 +6533,7 @@ export function isAudioInliningSupported() {
         'gemini-2.0',
         'gemini-2.5',
         'gemini-3',
+        'gemini-4-argon',
         'gemini-exp-1206',
         'gpt-4o-audio',
         'gpt-4o-realtime',
@@ -6729,7 +6733,14 @@ function onVertexAIAuthModeChange() {
         const mode = $(this).data('mode');
         $(this).toggle(mode === authMode);
         $(this).find('option').toggle(mode === authMode);
+        $(this).filter('optgroup').prop('disabled', mode !== authMode);
     });
+
+    const modelSelect = $('#model_vertexai_select');
+    const selectedMode = modelSelect.find('option:selected').closest('[data-mode]').data('mode');
+    if (selectedMode && selectedMode !== authMode) {
+        modelSelect.val(default_settings.vertexai_model).trigger('change');
+    }
 
     saveSettingsDebounced();
 }

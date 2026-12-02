@@ -454,7 +454,8 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
     const toolNameMap = {};
 
     // https://ai.google.dev/gemini-api/docs/latest-model#prefilled-model-turn-validation
-    const noPrefillModel = /gemini-3\.[678]-flash|gemini-3\.5-flash-lite/.test(model);
+    const isArgon = model === 'gemini-4-argon';
+    const noPrefillModel = isArgon || /gemini-3\.[678]-flash|gemini-3\.5-flash-lite/.test(model);
 
     const contents = [];
     messages.forEach((message, index) => {
@@ -596,8 +597,20 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
             });
         }
 
+        if (isArgon && enableThoughtSignatures && message.role === 'model' && message.signature) {
+            const signedPart = parts.findLast(part => typeof part.text === 'string');
+            if (signedPart) {
+                signedPart.thoughtSignature = message.signature;
+            }
+        }
+
         // merge consecutive messages with the same role
         if (index > 0 && message.role === contents[contents.length - 1].role) {
+            if (isArgon && message.role === 'model') {
+                contents[contents.length - 1].parts.push(...parts);
+                return;
+            }
+
             parts.forEach((part) => {
                 if (part.text) {
                     const textPart = contents[contents.length - 1].parts.find(p => typeof p.text === 'string');
@@ -1266,9 +1279,9 @@ export function calculateGoogleBudgetTokens(maxTokens, reasoningEffort, model) {
         return budgetTokens;
     }
 
-    function getGemini3FlashBudget() {
+    function getGeminiThinkingLevel() {
         // https://ai.google.dev/gemini-api/docs/models/gemini-3.7-flash
-        const noMinimalThinking = /gemini-3\.[78]-flash/.test(model);
+        const noMinimalThinking = model === 'gemini-4-argon' || /gemini-3\.[78]-flash/.test(model);
         switch (reasoningEffort) {
             case REASONING_EFFORT.auto:
                 return null;
@@ -1310,8 +1323,8 @@ export function calculateGoogleBudgetTokens(maxTokens, reasoningEffort, model) {
         return getGemini3ProBudget();
     }
 
-    if (/gemini-3[.\d]*-flash/.test(model)) {
-        return getGemini3FlashBudget();
+    if (model === 'gemini-4-argon' || /gemini-3[.\d]*-flash/.test(model)) {
+        return getGeminiThinkingLevel();
     }
 
     if (/flash-lite/.test(model)) {

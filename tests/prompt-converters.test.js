@@ -162,6 +162,15 @@ describe('calculateGoogleBudgetTokens', () => {
         expect(mod.calculateGoogleBudgetTokens(8192, 'medium', 'gpt-4')).toBeNull();
     });
 
+    test('Gemini 4 Argon uses low, medium, and high thinking levels', () => {
+        expect(mod.calculateGoogleBudgetTokens(8192, 'auto', 'gemini-4-argon')).toBeNull();
+        expect(mod.calculateGoogleBudgetTokens(8192, 'min', 'gemini-4-argon')).toBe('low');
+        expect(mod.calculateGoogleBudgetTokens(8192, 'low', 'gemini-4-argon')).toBe('low');
+        expect(mod.calculateGoogleBudgetTokens(8192, 'medium', 'gemini-4-argon')).toBe('medium');
+        expect(mod.calculateGoogleBudgetTokens(8192, 'high', 'gemini-4-argon')).toBe('high');
+        expect(mod.calculateGoogleBudgetTokens(8192, 'max', 'gemini-4-argon')).toBe('high');
+    });
+
     describe('gemini-3 flash', () => {
         test('auto returns null', () => expect(mod.calculateGoogleBudgetTokens(8192, 'auto', 'gemini-3.5-flash')).toBeNull());
         test('min returns minimal', () => expect(mod.calculateGoogleBudgetTokens(8192, 'min', 'gemini-3.5-flash')).toBe('minimal'));
@@ -1074,7 +1083,7 @@ describe('convertGooglePrompt', () => {
         expect(result.contents.filter(c => c.role === 'user')).toHaveLength(1);
     });
 
-    for (const model of ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']) {
+    for (const model of ['gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']) {
         test(`merges a trailing prefill into the user turn on ${model}`, () => {
             const messages = [
                 { role: 'user', content: 'Hi' },
@@ -1095,6 +1104,47 @@ describe('convertGooglePrompt', () => {
         ];
         const result = mod.convertGooglePrompt(messages, 'gemini-3.6-flash', false, names);
         expect(result.contents.map(c => c.role)).toEqual(['user', 'model', 'user']);
+    });
+
+    test('attaches an Argon reply signature only to its last text part', () => {
+        const messages = [
+            { role: 'user', content: 'Hi' },
+            { role: 'assistant', signature: 'reply-signature', content: [
+                { type: 'text', text: 'First part' },
+                { type: 'text', text: 'Last part' },
+            ] },
+            { role: 'user', content: 'Go on' },
+        ];
+        const { contents } = mod.convertGooglePrompt(messages, 'gemini-4-argon', false, names);
+        expect(contents[1]).toEqual({ role: 'model', parts: [
+            { text: 'First part' },
+            { text: 'Last part', thoughtSignature: 'reply-signature' },
+        ] });
+    });
+
+    test('keeps Argon signed parts intact when merging model turns', () => {
+        const messages = [
+            { role: 'user', content: 'Hi' },
+            { role: 'assistant', content: 'First reply', signature: 'first-signature' },
+            { role: 'assistant', content: 'Second reply', signature: 'second-signature' },
+            { role: 'assistant', content: 'Unsigned reply' },
+            { role: 'user', content: 'Go on' },
+        ];
+        const { contents } = mod.convertGooglePrompt(messages, 'gemini-4-argon', false, names);
+        expect(contents[1]).toEqual({ role: 'model', parts: [
+            { text: 'First reply', thoughtSignature: 'first-signature' },
+            { text: 'Second reply', thoughtSignature: 'second-signature' },
+            { text: 'Unsigned reply' },
+        ] });
+    });
+
+    test('omits an Argon reply signature when converting a trailing assistant turn to user', () => {
+        const messages = [
+            { role: 'user', content: 'Hi' },
+            { role: 'assistant', content: 'Continue this reply', signature: 'reply-signature' },
+        ];
+        const { contents } = mod.convertGooglePrompt(messages, 'gemini-4-argon', false, names);
+        expect(contents).toEqual([{ role: 'user', parts: [{ text: 'Hi\n\nContinue this reply' }] }]);
     });
 
     test('converts image_url to inlineData', () => {
