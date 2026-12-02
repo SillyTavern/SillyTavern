@@ -9,6 +9,7 @@ import { CustomAuthError, redactCustomKey, resolveCustomAuth } from '../custom-a
 import { getConfigValue, mergeObjectWithYaml, excludeKeysByYaml, trimV1, delay } from '../util.js';
 import { setAdditionalHeaders } from '../additional-headers.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
+import { NANOGPT_HOST } from '../nanogpt-host.js';
 import { POLLINATIONS_ENDPOINT } from '../constants.js';
 import { AIMLAPI_HEADERS, OPENROUTER_HEADERS, SILICONFLOW_ENDPOINT, ZAI_ENDPOINT } from '../constants.js';
 
@@ -195,7 +196,7 @@ router.post('/caption-image', async (request, response) => {
         }
 
         if (request.body.api === 'nanogpt') {
-            apiUrl = 'https://nano-gpt.com/api/v1/chat/completions';
+            apiUrl = `${NANOGPT_HOST}/api/v1/chat/completions`;
         }
 
         if (request.body.api === 'chutes') {
@@ -507,7 +508,7 @@ router.post('/nanogpt/models/embedding', async (request, response) => {
             return response.sendStatus(400);
         }
 
-        const result = await fetch('https://nano-gpt.com/api/v1/embedding-models', {
+        const result = await fetch(`${NANOGPT_HOST}/api/v1/embedding-models`, {
             method: 'GET',
             headers: {
                 'Authorization': `Bearer ${key}`,

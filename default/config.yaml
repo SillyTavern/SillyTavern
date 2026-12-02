@@ -393,6 +393,13 @@ gemini:
   image:
     # Leave empty to use the API-default value.
     personGeneration: 'allow_adult'
+# -- NANOGPT API CONFIGURATION --
+nanogpt:
+  # Set to true to use the direct API host for larger requests and longer inference.
+  # Keep false in IPv6-only environments.
+  # Requires a server restart after changing.
+  # https://docs.nano-gpt.com/api-reference/miscellaneous/api-hosts
+  useDirectApi: false
 # -- SERVER PLUGIN CONFIGURATION --
 enableServerPlugins: false
 # Attempt to automatically update server plugins on startup
