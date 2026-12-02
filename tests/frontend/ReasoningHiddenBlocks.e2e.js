@@ -45,7 +45,21 @@ function createEditableReasoningMessageHtml({ detailsAttributes = 'data-has-cont
 }
 
 test.describe('Reasoning hidden blocks', () => {
-    test.beforeEach(testSetup.awaitST);
+    test.beforeEach(async ({ page }) => {
+        // These tests replace the chat and build their own message DOM. A profile that remembers its last character or
+        // group would have it auto-loaded as soon as the preloader disappears, replacing that chat mid-test. Keep the
+        // auto-load from happening, and keep the stripped settings from being persisted to the profile.
+        await page.route('**/api/settings/get', async route => {
+            const response = await route.fetch();
+            const data = await response.json();
+            data.settings = JSON.stringify({ ...JSON.parse(data.settings), active_character: null, active_group: null });
+            await route.fulfill({ response, json: data });
+        });
+        await page.route('**/api/settings/save', route => route.fulfill({ json: { result: 'ok' } }));
+        await testSetup.awaitST({ page });
+        // The welcome screen adds its greeting to the chat right after the preloader disappears
+        await testSetup.awaitAppReady({ page });
+    });
 
     test('keeps unrelated hidden reasoning blocks hidden while another block is being edited', async ({ page }) => {
         const result = await page.evaluate(() => {
@@ -399,8 +413,10 @@ test.describe('Reasoning hidden blocks', () => {
                 messageTextareaCount: chat.querySelectorAll('#curEditTextarea').length,
             };
 
+            // The reasoning editor is closed by messageEditDone, which reports the finished edit with MESSAGE_UPDATED
+            const messageUpdated = new Promise(resolve => scriptModule.eventSource.once(scriptModule.event_types.MESSAGE_UPDATED, resolve));
             chat.querySelector('.mes_edit_done')?.click();
-            await new Promise(resolve => setTimeout(resolve, 1000));
+            await messageUpdated;
 
             return {
                 beforeDone,
@@ -649,10 +665,13 @@ test.describe('Reasoning hidden blocks', () => {
 
             chat.querySelector('.mes_edit_add_reasoning')?.click();
             await new Promise(resolve => setTimeout(resolve, 100));
+            const { eventSource, event_types } = await import('/script.js');
+            const reasoningEdited = new Promise(resolve => eventSource.once(event_types.MESSAGE_REASONING_EDITED, resolve));
             const textarea = chat.querySelector('.reasoning_edit_textarea');
             textarea.value = 'visible reasoning';
             chat.querySelector('.mes_reasoning_edit_done')?.click();
-            await new Promise(resolve => setTimeout(resolve, 1000));
+            // The done handler saves the chat before it re-renders the reasoning block
+            await reasoningEdited;
 
             const details = chat.querySelector('.mes_reasoning_details');
             return {
@@ -684,10 +703,13 @@ test.describe('Reasoning hidden blocks', () => {
 
             chat.querySelector('.mes_edit_add_reasoning')?.click();
             await new Promise(resolve => setTimeout(resolve, 100));
+            const { eventSource, event_types } = await import('/script.js');
+            const reasoningEdited = new Promise(resolve => eventSource.once(event_types.MESSAGE_REASONING_EDITED, resolve));
             const textarea = chat.querySelector('.reasoning_edit_textarea');
             textarea.value = '   ';
             chat.querySelector('.mes_reasoning_edit_done')?.click();
-            await new Promise(resolve => setTimeout(resolve, 1000));
+            // The done handler saves the chat before it re-renders the reasoning block
+            await reasoningEdited;
 
             const details = chat.querySelector('.mes_reasoning_details');
             return {
