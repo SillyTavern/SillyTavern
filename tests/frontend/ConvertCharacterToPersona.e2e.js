@@ -13,6 +13,24 @@ test.describe('Convert character to persona', () => {
             const name = 'STAGE_REPRO_CONVERT_TO_PERSONA';
             const personaAvatar = `${name} (Persona).png`;
 
+            // A run that timed out could not clean up after itself. Remove what it left behind, as the conversion would
+            // otherwise ask to overwrite the existing persona and wait forever for an answer.
+            delete power_user.personas[personaAvatar];
+            delete power_user.persona_descriptions[personaAvatar];
+            await fetch('/api/avatars/delete', {
+                method: 'POST',
+                headers: getRequestHeaders(),
+                body: JSON.stringify({ avatar: personaAvatar }),
+            });
+            await getCharacters();
+            for (const leftover of characters.filter(x => x.name === name)) {
+                await fetch('/api/characters/delete', {
+                    method: 'POST',
+                    headers: getRequestHeaders(),
+                    body: JSON.stringify({ avatar_url: leftover.avatar, delete_chats: true }),
+                });
+            }
+
             const canvas = document.createElement('canvas');
             canvas.width = 400;
             canvas.height = 600;
