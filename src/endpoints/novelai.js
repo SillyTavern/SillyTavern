@@ -5,6 +5,7 @@ import fetch from 'node-fetch';
 import express from 'express';
 
 import { readSecret, SECRET_KEYS } from './secrets.js';
+import { generateXialong } from './novelai-xialong.js';
 import { readAllChunks, extractFileFromZipBuffer, forwardFetchResponse } from '../util.js';
 
 const API_NOVELAI = 'https://api.novelai.net';
@@ -179,6 +180,10 @@ router.post('/generate', async function (req, res) {
     req.socket.on('close', function () {
         controller.abort();
     });
+
+    if (req.body.model === 'xialong-v1') {
+        return generateXialong(req.body, api_key_novel, res, controller.signal, fetch);
+    }
 
     // Add customized bad words for Clio, Kayra, and Erato
     const badWordsList = getBadWordsList(req.body.model);

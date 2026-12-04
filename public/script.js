@@ -5951,6 +5951,9 @@ export function getMaxContextTokens() {
             // Added special tokens and whatnot
             this_max_context -= 10;
         }
+        if (nai_settings.model_novel === 'xialong-v1') {
+            this_max_context = Math.min(this_max_context, 28672) - 64;
+        }
         return this_max_context;
     }
     if (main_api == 'openai') {

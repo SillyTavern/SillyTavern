@@ -28,6 +28,7 @@ const default_presets = {
     'clio-v1': 'Talker-Chat-Clio',
     'kayra-v1': 'Carefree-Kayra',
     'llama-3-erato-v1': 'Erato-Dragonfruit',
+    'xialong-v1': 'Xialong-Default',
 };
 
 export let novelai_settings;
@@ -520,6 +521,21 @@ export function getNovelGenerationData(finalPrompt, settings, maxLength, isImper
     const tokenizerType = getTokenizerTypeForModel(nai_settings.model_novel);
     const stoppingStrings = getStoppingStrings(isImpersonate, isContinue);
 
+    if (nai_settings.model_novel === 'xialong-v1') {
+        // Preserve hand-authored GLM templates. Otherwise give the raw completion API an explicit story prefill.
+        const input = /^\s*\[gMASK\]<sop>/.test(finalPrompt)
+            ? finalPrompt
+            : '[gMASK]<sop><|user|>\nContinue the following scene in its established voice./nothink<|assistant|>\n<think></think>\n' + finalPrompt;
+        return {
+            input,
+            model: nai_settings.model_novel,
+            temperature: Number(nai_settings.temperature),
+            max_length: maxLength,
+            top_p: Number(nai_settings.top_p),
+            stop: stoppingStrings,
+        };
+    }
+
     // Llama 3 tokenizer, huh?
     if (isErato) {
         const additionalStopStrings = [];
@@ -762,6 +778,12 @@ export async function generateNovelWithStreaming(generate_data, signal) {
             if (done) return;
 
             const data = JSON.parse(value.data);
+
+            if (data.error) {
+                const message = data.error.message || 'NovelAI streaming error.';
+                toastr.error(message, 'NovelAI API');
+                throw new Error(message);
+            }
 
             if (data.token) {
                 text += data.token;

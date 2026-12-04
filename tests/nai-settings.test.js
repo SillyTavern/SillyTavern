@@ -56,9 +56,11 @@ jest.unstable_mockModule('../public/scripts/secrets.js', () => ({
 let loadNovelPreset;
 let loadNovelSettings;
 let naiSettings;
+let getNovelGenerationData;
 
 beforeAll(async () => {
     ({
+        getNovelGenerationData,
         loadNovelPreset,
         loadNovelSettings,
         nai_settings: naiSettings,
@@ -76,5 +78,25 @@ describe('NovelAI settings', () => {
         naiSettings.math1_temp = 1;
         loadNovelPreset({ ...naiSettings, genamt: 150, math1_temp: 0 });
         expect(naiSettings.math1_temp).toBe(0);
+    });
+});
+
+describe('Xialong request generation', () => {
+    test('uses GLM prefill and forwards string stops without old sampler settings', async () => {
+        const { getStoppingStrings } = await import('../public/script.js');
+        getStoppingStrings.mockReturnValue(['\nUser:']);
+        const previous = { ...naiSettings };
+        try {
+            Object.assign(naiSettings, { model_novel: 'xialong-v1', temperature: 0.85, top_p: 1 });
+            const result = getNovelGenerationData('A scene', {}, 250, false, false, null, 'normal');
+            expect(result).toEqual({
+                model: 'xialong-v1', input: expect.stringMatching(/^\[gMASK\]<sop>[\s\S]*A scene$/),
+                temperature: 0.85, max_length: 250, top_p: 1, stop: ['\nUser:'],
+            });
+            const custom = '[gMASK]<sop>Custom template';
+            expect(getNovelGenerationData(custom, {}, 10, false, false, null, 'normal').input).toBe(custom);
+        } finally {
+            Object.assign(naiSettings, previous);
+        }
     });
 });
