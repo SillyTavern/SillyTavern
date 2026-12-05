@@ -80,7 +80,6 @@ export let world_info_use_group_scoring = false;
 export let world_info_character_strategy = world_info_insertion_strategy.character_first;
 export let world_info_budget_cap = 0;
 export let world_info_max_recursion_steps = 0;
-const saveWorldDebounced = debounce(async (name, data) => await _save(name, data), debounce_timeout.relaxed);
 const saveSettingsDebounced = debounce(() => {
     Object.assign(world_info, { globalSelect: selected_world_info });
     saveSettings();
@@ -880,6 +879,11 @@ export const wi_anchor_position = {
  * @type {StructuredCloneMap<string,object>}
  * */
 export const worldInfoCache = new StructuredCloneMap({ cloneOnGet: true, cloneOnSet: false });
+
+/** @type {Map<string, {loading?: Promise<void>, save?: () => void, writing?: Promise<Response>}>} */
+const worldInfoTransfers = new Map();
+/** @type {Map<string, Promise<Response>>} */
+const worldInfoDeletions = new Map();
 
 /**
  * Gets the world info based on chat messages.
@@ -2028,34 +2032,57 @@ export async function showWorldEditor(name) {
 /**
  * Loads world info from the backend.
  *
- * This function will return from `worldInfoCache` if it has already been loaded before.
- *
  * @param {string} name - The name of the world to load
- * @return {Promise<Object|null>} A promise that resolves to the loaded world information, or null if the request fails.
+ * @param {boolean} revalidate - Check the server for changes before using a cached world.
+ * @returns {Promise<object|null>} The loaded world information, or null if the request fails.
  */
-export async function loadWorldInfo(name) {
+export async function loadWorldInfo(name, revalidate = false) {
     if (!name) {
         return;
     }
 
-    if (worldInfoCache.has(name)) {
+    let transfer = worldInfoTransfers.get(name);
+    if (worldInfoCache.has(name) && (!revalidate || transfer?.save)) {
         return worldInfoCache.get(name);
     }
 
-    const response = await fetch('/api/worldinfo/get', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ name: name }),
-        cache: 'no-cache',
-    });
-
-    if (response.ok) {
-        const data = await response.json();
-        worldInfoCache.set(name, data);
-        return data;
+    if (!transfer?.loading) {
+        transfer = {};
+        worldInfoTransfers.set(name, transfer);
+        transfer.loading = refreshWorldInfo(name, transfer);
     }
 
-    return null;
+    await transfer.loading;
+    return worldInfoCache.get(name) ?? null;
+}
+
+async function refreshWorldInfo(name, transfer) {
+    try {
+        const response = await fetch(`/api/worldinfo/get?${new URLSearchParams({ name })}`, {
+            headers: getRequestHeaders({ omitContentType: true }),
+            cache: 'no-cache',
+        });
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+        const data = await response.json();
+
+        // A local edit or deletion can finish while this read is in flight.
+        if (worldInfoTransfers.get(name) === transfer) {
+            worldInfoCache.set(name, data);
+        }
+    } catch (error) {
+        if (worldInfoTransfers.get(name) === transfer) {
+            console.warn('Could not load World Info:', name, error);
+            if (worldInfoCache.has(name)) {
+                toastr.warning(t`Could not refresh World Info. Using the last loaded copy.`);
+            }
+        }
+    } finally {
+        if (worldInfoTransfers.get(name) === transfer) {
+            worldInfoTransfers.delete(name);
+        }
+    }
 }
 
 export async function updateWorldInfoList() {
@@ -4148,15 +4175,18 @@ export function createWorldInfoEntry(_name, data) {
     return newEntry;
 }
 
-async function _save(name, data) {
-    // Prevent double saving if both immediate and debounced save are called
-    cancelDebounce(saveWorldDebounced);
-
-    await fetch('/api/worldinfo/edit', {
+async function _save(name, data, transfer) {
+    const write = () => fetch('/api/worldinfo/edit', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({ name: name, data: data }),
     });
+    // Preserve edit order even if an earlier request for this book is still in flight.
+    transfer.writing = transfer.writing ? transfer.writing.then(write, write) : write();
+    const response = await transfer.writing;
+    if (response.ok && worldInfoTransfers.get(name) === transfer) {
+        worldInfoTransfers.delete(name);
+    }
     await eventSource.emit(event_types.WORLDINFO_UPDATED, name, data);
 }
 
@@ -4179,14 +4209,29 @@ export async function saveWorldInfo(name, data, immediately = false) {
         return;
     }
 
-    // Update cache immediately, so any future call can pull from this
+    const deletion = worldInfoDeletions.get(name);
+    if (deletion) {
+        // A new save for this name must follow the deletion, even if the deletion fails.
+        await Promise.allSettled([deletion]);
+    }
+    const previous = worldInfoTransfers.get(name);
+    if (previous?.save) {
+        cancelDebounce(previous.save);
+    }
+
+    // Only coalesce edits to the same book. Keep them visible until their write succeeds.
+    const transfer = {
+        writing: previous?.writing,
+        save: debounce(() => _save(name, data, transfer), debounce_timeout.relaxed),
+    };
+    worldInfoTransfers.set(name, transfer);
     worldInfoCache.set(name, data);
 
     if (immediately) {
-        return await _save(name, data);
+        return await _save(name, data, transfer);
     }
 
-    saveWorldDebounced(name, data);
+    transfer.save();
 }
 
 async function renameWorldInfo(name, data) {
@@ -4348,16 +4393,36 @@ export async function deleteWorldInfo(worldInfoName) {
         return false;
     }
 
-    const response = await fetch('/api/worldinfo/delete', {
+    const existing = worldInfoDeletions.get(worldInfoName);
+    if (existing) {
+        return (await existing).ok;
+    }
+
+    const transfer = worldInfoTransfers.get(worldInfoName);
+    if (transfer?.save) {
+        cancelDebounce(transfer.save);
+    }
+    const remove = () => fetch('/api/worldinfo/delete', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({ name: worldInfoName }),
     });
-
-    if (!response.ok) {
+    const deletion = transfer?.writing ? transfer.writing.then(remove, remove) : remove();
+    worldInfoDeletions.set(worldInfoName, deletion);
+    let deleted = false;
+    try {
+        deleted = (await deletion).ok;
+    } finally {
+        worldInfoDeletions.delete(worldInfoName);
+        if (!deleted && transfer?.save && worldInfoTransfers.get(worldInfoName) === transfer) {
+            transfer.save();
+        }
+    }
+    if (!deleted) {
         return false;
     }
 
+    worldInfoTransfers.delete(worldInfoName);
     if (worldInfoCache.has(worldInfoName)) {
         worldInfoCache.delete(worldInfoName);
     }
@@ -4472,7 +4537,7 @@ export async function createNewWorldInfo(worldName, { interactive = false } = {}
     return true;
 }
 
-async function getCharacterLore() {
+async function getCharacterLore(revalidate) {
     const character = characters[this_chid];
     const name = character?.name;
     /** @type {Set<string>} */
@@ -4511,7 +4576,7 @@ async function getCharacterLore() {
             continue;
         }
 
-        const data = await loadWorldInfo(worldName);
+        const data = await loadWorldInfo(worldName, revalidate);
         const newEntries = data ? Object.keys(data.entries).map((x) => data.entries[x]).map(({ uid, ...rest }) => ({ uid, world: worldName, ...rest })) : [];
         entries = entries.concat(newEntries);
 
@@ -4524,14 +4589,14 @@ async function getCharacterLore() {
     return entries;
 }
 
-async function getGlobalLore() {
+async function getGlobalLore(revalidate) {
     if (!selected_world_info?.length) {
         return [];
     }
 
     let entries = [];
     for (const worldName of selected_world_info) {
-        const data = await loadWorldInfo(worldName);
+        const data = await loadWorldInfo(worldName, revalidate);
         const newEntries = data ? Object.keys(data.entries).map((x) => data.entries[x]).map(({ uid, ...rest }) => ({ uid, world: worldName, ...rest })) : [];
         entries = entries.concat(newEntries);
     }
@@ -4541,7 +4606,7 @@ async function getGlobalLore() {
     return entries;
 }
 
-async function getChatLore() {
+async function getChatLore(revalidate) {
     const chatWorld = chat_metadata[METADATA_KEY];
 
     if (!chatWorld) {
@@ -4553,7 +4618,7 @@ async function getChatLore() {
         return [];
     }
 
-    const data = await loadWorldInfo(chatWorld);
+    const data = await loadWorldInfo(chatWorld, revalidate);
     const entries = data ? Object.keys(data.entries).map((x) => data.entries[x]).map(({ uid, ...rest }) => ({ uid, world: chatWorld, ...rest })) : [];
 
     console.debug(`[WI] Chat lore has ${entries.length} entries`, [chatWorld]);
@@ -4561,7 +4626,7 @@ async function getChatLore() {
     return entries;
 }
 
-async function getPersonaLore() {
+async function getPersonaLore(revalidate) {
     const chatWorld = chat_metadata[METADATA_KEY];
     const personaWorld = power_user.persona_description_lorebook;
 
@@ -4579,7 +4644,7 @@ async function getPersonaLore() {
         return [];
     }
 
-    const data = await loadWorldInfo(personaWorld);
+    const data = await loadWorldInfo(personaWorld, revalidate);
     const entries = data ? Object.keys(data.entries).map((x) => data.entries[x]).map(({ uid, ...rest }) => ({ uid, world: personaWorld, ...rest })) : [];
 
     console.debug(`[WI] Persona lore has ${entries.length} entries`, [personaWorld]);
@@ -4587,7 +4652,7 @@ async function getPersonaLore() {
     return entries;
 }
 
-export async function getSortedEntries() {
+export async function getSortedEntries(revalidate = false) {
     try {
         const [
             globalLore,
@@ -4595,10 +4660,10 @@ export async function getSortedEntries() {
             chatLore,
             personaLore,
         ] = await Promise.all([
-            getGlobalLore(),
-            getCharacterLore(),
-            getChatLore(),
-            getPersonaLore(),
+            getGlobalLore(revalidate),
+            getCharacterLore(revalidate),
+            getChatLore(revalidate),
+            getPersonaLore(revalidate),
         ]);
 
         await eventSource.emit(event_types.WORLDINFO_ENTRIES_LOADED, { globalLore, characterLore, chatLore, personaLore });
@@ -4742,7 +4807,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
     }
 
     console.debug(`[WI] Context size: ${maxContext}; WI budget: ${budget} (max% = ${world_info_budget}%, cap = ${world_info_budget_cap})`);
-    const sortedEntries = await getSortedEntries();
+    const sortedEntries = await getSortedEntries(!isDryRun);
     const timedEffects = new WorldInfoTimedEffects(chat, sortedEntries, isDryRun);
 
     timedEffects.checkTimedEffects();
