@@ -123,6 +123,20 @@ describe('character import', () => {
         expect(isSameImage(await Jimp.read(avatarPath), avatar)).toBe(true);
     });
 
+    test('replacing a character with a PNG card keeps its avatar', async () => {
+        const avatarPath = path.join(charactersDir, 'Seraphina.png');
+        const avatar = new Jimp({ width: 400, height: 600, color: 0xff0000ff });
+        fs.writeFileSync(avatarPath, writeCard(await avatar.getBuffer('image/png'), makeV2Card('Seraphina', 'Original')));
+
+        const updated = new Jimp({ width: 500, height: 700, color: 0x00ff00ff });
+        const pngCard = writeCard(await updated.getBuffer('image/png'), makeV2Card('Seraphina', 'Updated'));
+
+        expect(await importCharacter('png', pngCard, 'Seraphina.png')).toBe('Seraphina');
+
+        expect(JSON.parse(readCard(fs.readFileSync(avatarPath))).data.description).toBe('Updated');
+        expect(isSameImage(await Jimp.read(avatarPath), updated)).toBe(true);
+    });
+
     test('importing a new character from a JSON card uses the default avatar', async () => {
         expect(await importCharacter('json', makeV2Card('Newcomer', 'New'))).toBe('Newcomer');
 
