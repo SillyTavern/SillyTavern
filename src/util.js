@@ -205,57 +205,12 @@ export function formatBytes(numBytes) {
  * @returns {Promise<Buffer|null>} Buffer containing the extracted file. Null if the file was not found.
  */
 export async function extractFileFromZipBuffer(archiveBuffer, fileExtension) {
-    return await new Promise((resolve) => {
-        try {
-            yauzl.fromBuffer(Buffer.from(archiveBuffer), { lazyEntries: true }, (err, zipfile) => {
-                if (err) {
-                    console.warn(`Error opening ZIP file: ${err.message}`);
-                    return resolve(null);
-                }
-
-                zipfile.readEntry();
-
-                zipfile.on('entry', (entry) => {
-                    if (entry.fileName.endsWith(fileExtension) && !entry.fileName.startsWith('__MACOSX')) {
-                        zipfile.openReadStream(entry, (err, readStream) => {
-                            if (err) {
-                                console.warn(`Error opening read stream: ${err.message}`);
-                                return zipfile.readEntry();
-                            } else {
-                                const chunks = [];
-                                readStream.on('data', (chunk) => {
-                                    chunks.push(chunk);
-                                });
-
-                                readStream.on('end', () => {
-                                    const buffer = Buffer.concat(chunks);
-                                    resolve(buffer);
-                                    zipfile.readEntry(); // Continue to the next entry
-                                });
-
-                                readStream.on('error', (err) => {
-                                    console.warn(`Error reading stream: ${err.message}`);
-                                    zipfile.readEntry();
-                                });
-                            }
-                        });
-                    } else {
-                        zipfile.readEntry();
-                    }
-                });
-
-                zipfile.on('error', (err) => {
-                    console.warn('ZIP processing error', err);
-                    resolve(null);
-                });
-
-                zipfile.on('end', () => resolve(null));
-            });
-        } catch (error) {
-            console.warn('Failed to process ZIP buffer', error);
-            resolve(null);
-        }
-    });
+    const entries = await readZipEntries(
+        archiveBuffer,
+        fileName => fileName.endsWith(fileExtension) && !fileName.startsWith('__MACOSX'),
+        results => results.size > 0,
+    );
+    return entries.values().next().value ?? null;
 }
 
 /**
@@ -289,51 +244,36 @@ export function normalizeZipEntryPath(entryName) {
 }
 
 /**
- * Extracts multiple files from an ArrayBuffer containing a ZIP archive.
+ * Reads ZIP entries through one yauzl pass.
  * @param {ArrayBufferLike} archiveBuffer Buffer containing a ZIP archive
- * @param {string[]} fileNames Array of file paths to extract
- * @returns {Promise<Map<string, Buffer>>} Map of normalized paths to their extracted buffers
+ * @param {(fileName: string, normalized: string) => boolean} select Entry selector
+ * @param {(results: Map<string, Buffer>) => boolean} stop Whether the read is complete
+ * @returns {Promise<Map<string, Buffer>>} Normalized paths to their buffers
  */
-export async function extractFilesFromZipBuffer(archiveBuffer, fileNames) {
-    const targets = new Map();
-
-    if (Array.isArray(fileNames)) {
-        for (const fileName of fileNames) {
-            const normalized = normalizeZipEntryPath(fileName);
-            if (normalized && !targets.has(normalized)) {
-                targets.set(normalized, true);
-            }
-        }
-    }
-
-    if (targets.size === 0) {
-        return new Map();
-    }
-
-    return await new Promise((resolve) => {
+function readZipEntries(archiveBuffer, select, stop) {
+    return new Promise((resolve) => {
         const results = new Map();
+        let finished = false;
+        const finalize = () => {
+            if (finished) {
+                return;
+            }
+            finished = true;
+            resolve(results);
+        };
 
         try {
             yauzl.fromBuffer(Buffer.from(archiveBuffer), { lazyEntries: true }, (err, zipfile) => {
                 if (err) {
                     console.warn(`Error opening ZIP file: ${err.message}`);
-                    return resolve(results);
+                    return finalize();
                 }
-
-                let finished = false;
-                const finalize = () => {
-                    if (finished) {
-                        return;
-                    }
-                    finished = true;
-                    resolve(results);
-                };
 
                 zipfile.readEntry();
 
                 zipfile.on('entry', (entry) => {
-                    const normalizedEntry = normalizeZipEntryPath(entry.fileName);
-                    if (!normalizedEntry || !targets.has(normalizedEntry)) {
+                    const normalized = normalizeZipEntryPath(entry.fileName);
+                    if (!normalized || !select(entry.fileName, normalized)) {
                         return zipfile.readEntry();
                     }
 
@@ -344,21 +284,15 @@ export async function extractFilesFromZipBuffer(archiveBuffer, fileNames) {
                         }
 
                         const chunks = [];
-                        readStream.on('data', (chunk) => {
-                            chunks.push(chunk);
-                        });
-
+                        readStream.on('data', chunk => chunks.push(chunk));
                         readStream.on('end', () => {
-                            results.set(normalizedEntry, Buffer.concat(chunks));
-                            targets.delete(normalizedEntry);
-
-                            if (targets.size === 0) {
+                            results.set(normalized, Buffer.concat(chunks));
+                            if (stop(results)) {
                                 finalize();
                             } else {
                                 zipfile.readEntry();
                             }
                         });
-
                         readStream.on('error', (streamError) => {
                             console.warn(`Error reading stream: ${streamError.message}`);
                             zipfile.readEntry();
@@ -370,20 +304,42 @@ export async function extractFilesFromZipBuffer(archiveBuffer, fileNames) {
                     console.warn('ZIP processing error', zipError);
                     finalize();
                 });
-
-                zipfile.on('close', () => {
-                    finalize();
-                });
-
-                zipfile.on('end', () => {
-                    finalize();
-                });
+                zipfile.on('close', finalize);
+                zipfile.on('end', finalize);
             });
         } catch (error) {
             console.warn('Failed to process ZIP buffer', error);
-            resolve(results);
+            finalize();
         }
     });
+}
+
+/**
+ * Extracts multiple files from an ArrayBuffer containing a ZIP archive.
+ * @param {ArrayBufferLike} archiveBuffer Buffer containing a ZIP archive
+ * @param {string[]} fileNames Array of file paths to extract
+ * @returns {Promise<Map<string, Buffer>>} Map of normalized paths to their extracted buffers
+ */
+export async function extractFilesFromZipBuffer(archiveBuffer, fileNames) {
+    const targets = new Set();
+    if (Array.isArray(fileNames)) {
+        for (const fileName of fileNames) {
+            const normalized = normalizeZipEntryPath(fileName);
+            if (normalized) {
+                targets.add(normalized);
+            }
+        }
+    }
+
+    if (targets.size === 0) {
+        return new Map();
+    }
+
+    return await readZipEntries(
+        archiveBuffer,
+        (_fileName, normalized) => targets.has(normalized),
+        results => results.size === targets.size,
+    );
 }
 
 /**
