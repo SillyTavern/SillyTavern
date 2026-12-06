@@ -1064,17 +1064,70 @@ async function sendCohereRequest(request, response) {
     }
 }
 
+function addLogprobsParams(request, bodyParams) {
+    if (request.body.logprobs > 0) {
+        bodyParams['top_logprobs'] = request.body.logprobs;
+        bodyParams['logprobs'] = true;
+    }
+}
+
+function addToolsParams(request, bodyParams) {
+    if (Array.isArray(request.body.tools) && request.body.tools.length > 0) {
+        bodyParams['tools'] = request.body.tools;
+        bodyParams['tool_choice'] = request.body.tool_choice;
+    }
+}
+
+function addStopParams(request, bodyParams) {
+    if (Array.isArray(request.body.stop) && request.body.stop.length > 0) {
+        bodyParams['stop'] = request.body.stop;
+    }
+}
+
+function addReasoningParams(request, bodyParams, mode = 'plain') {
+    if (!request.body.reasoning_effort) {
+        return;
+    }
+    if (mode === 'deepseek') {
+        if (request.body.include_reasoning) {
+            bodyParams['reasoning_effort'] = request.body.reasoning_effort;
+        }
+    } else if (mode === 'xai') {
+        bodyParams['reasoning_effort'] = request.body.reasoning_effort === 'high' ? 'high' : 'low';
+    } else {
+        bodyParams['reasoning_effort'] = request.body.reasoning_effort;
+    }
+}
+
+function addJsonSchemaParams(request, bodyParams, { description = false } = {}) {
+    if (!request.body.json_schema) {
+        return;
+    }
+    bodyParams['response_format'] = {
+        type: 'json_schema',
+        json_schema: {
+            name: request.body.json_schema.name,
+            ...(description ? { description: request.body.json_schema.description } : {}),
+            schema: request.body.json_schema.value,
+            strict: request.body.json_schema.strict ?? true,
+        },
+    };
+}
+
 /**
- * Sends a request to DeepSeek API.
+ * Sends one OpenAI-compatible request. The descriptor owns provider data
+ * (URL, key, headers, body fields, message preparation); the transport owns
+ * abort, fetch, stream/error/catch once.
  * @param {express.Request} request Express request
  * @param {express.Response} response Express response
+ * @param {object} descriptor Provider descriptor
  */
-async function sendDeepSeekRequest(request, response) {
-    const apiUrl = new URL(request.body.reverse_proxy || API_DEEPSEEK).toString();
-    const apiKey = request.body.reverse_proxy ? request.body.proxy_password : readSecret(request.user.directories, SECRET_KEYS.DEEPSEEK, request.body.secret_id);
+async function sendOpenAICompatibleRequest(request, response, descriptor) {
+    const apiUrl = descriptor.apiUrl(request);
+    const apiKey = descriptor.apiKey(request);
 
-    if (!apiKey && !request.body.reverse_proxy) {
-        console.warn('DeepSeek API key is missing.');
+    if (!apiKey && !descriptor.allowMissingKey?.(request)) {
+        console.warn(`${descriptor.label} API key is missing.`);
         return response.status(400).send({ error: true });
     }
 
@@ -1085,71 +1138,20 @@ async function sendDeepSeekRequest(request, response) {
     });
 
     try {
-        let bodyParams = {};
-
-        if (request.body.logprobs > 0) {
-            bodyParams['top_logprobs'] = request.body.logprobs;
-            bodyParams['logprobs'] = true;
-        }
-
-        if (Array.isArray(request.body.tools) && request.body.tools.length > 0) {
-            bodyParams['tools'] = request.body.tools;
-            bodyParams['tool_choice'] = request.body.tool_choice;
-
-            // DeepSeek doesn't permit empty required arrays
-            bodyParams.tools.forEach(tool => {
-                const required = tool?.function?.parameters?.required;
-                if (Array.isArray(required) && required.length === 0) {
-                    delete tool.function.parameters.required;
-                }
-            });
-        }
-
-        // Hack to support JSON schema
-        if (request.body.json_schema) {
-            bodyParams.response_format = {
-                type: 'json_object',
-            };
-            const message = {
-                role: 'user',
-                content: `JSON schema for the response:\n${JSON.stringify(request.body.json_schema.value, null, 4)}`,
-            };
-            request.body.messages.push(message);
-        }
-
-        const processedMessages = addAssistantPrefix(postProcessPrompt(request.body.messages, PROMPT_PROCESSING_TYPE.SEMI_TOOLS, getPromptNames(request)), bodyParams.tools, 'prefix');
-        addReasoningContentToToolCalls(processedMessages);
-
-        if (request.body.include_reasoning && request.body.reasoning_effort) {
-            bodyParams['reasoning_effort'] = request.body.reasoning_effort;
-        }
-
-        const requestBody = {
-            'messages': processedMessages,
-            'model': request.body.model,
-            'temperature': request.body.temperature,
-            'max_tokens': request.body.max_tokens,
-            'stream': request.body.stream,
-            'presence_penalty': request.body.presence_penalty,
-            'frequency_penalty': request.body.frequency_penalty,
-            'top_p': request.body.top_p,
-            'stop': request.body.stop,
-            'seed': request.body.seed,
-            'thinking': { type: request.body.include_reasoning ? 'enabled' : 'disabled' },
-            ...bodyParams,
-        };
-
+        const { bodyParams, messages } = descriptor.prepare(request);
+        const requestBody = descriptor.body(request, messages, bodyParams);
         const config = {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': 'Bearer ' + apiKey,
+                ...descriptor.headers?.(request),
             },
             body: JSON.stringify(requestBody),
             signal: controller.signal,
         };
 
-        console.debug('DeepSeek request:', requestBody);
+        console.debug(`${descriptor.label} request:`, requestBody);
 
         const generateResponse = await fetch(apiUrl + '/chat/completions', config);
 
@@ -1158,22 +1160,229 @@ async function sendDeepSeekRequest(request, response) {
         } else {
             if (!generateResponse.ok) {
                 const errorText = await generateResponse.text();
-                console.warn(`DeepSeek API returned error: ${generateResponse.status} ${generateResponse.statusText} ${errorText}`);
+                console.warn(`${descriptor.label} API returned error: ${generateResponse.status} ${generateResponse.statusText} ${errorText}`);
                 const errorJson = tryParse(errorText) ?? { error: true };
                 return response.status(500).send(errorJson);
             }
             const generateResponseJson = await generateResponse.json();
-            console.debug('DeepSeek response:', generateResponseJson);
+            console.debug(`${descriptor.label} response:`, generateResponseJson);
             return response.send(generateResponseJson);
         }
     } catch (error) {
-        console.error('Error communicating with DeepSeek API: ', error);
+        console.error(`Error communicating with ${descriptor.label} API: `, error);
         if (!response.headersSent) {
             response.send({ error: true });
         } else {
             response.end();
         }
     }
+}
+
+const DEEPSEEK_DESCRIPTOR = {
+    label: 'DeepSeek',
+    apiUrl: request => new URL(request.body.reverse_proxy || API_DEEPSEEK).toString(),
+    apiKey: request => request.body.reverse_proxy ? request.body.proxy_password : readSecret(request.user.directories, SECRET_KEYS.DEEPSEEK, request.body.secret_id),
+    allowMissingKey: request => Boolean(request.body.reverse_proxy),
+    prepare(request) {
+        const bodyParams = {};
+        addLogprobsParams(request, bodyParams);
+        addToolsParams(request, bodyParams);
+        if (Array.isArray(bodyParams.tools)) {
+            bodyParams.tools.forEach(tool => {
+                const required = tool?.function?.parameters?.required;
+                if (Array.isArray(required) && required.length === 0) {
+                    delete tool.function.parameters.required;
+                }
+            });
+        }
+        if (request.body.json_schema) {
+            bodyParams.response_format = { type: 'json_object' };
+            request.body.messages.push({
+                role: 'user',
+                content: `JSON schema for the response:\n${JSON.stringify(request.body.json_schema.value, null, 4)}`,
+            });
+        }
+        const processedMessages = addAssistantPrefix(postProcessPrompt(request.body.messages, PROMPT_PROCESSING_TYPE.SEMI_TOOLS, getPromptNames(request)), bodyParams.tools, 'prefix');
+        addReasoningContentToToolCalls(processedMessages);
+        addReasoningParams(request, bodyParams, 'deepseek');
+        return { bodyParams, messages: processedMessages };
+    },
+    body: (request, messages, bodyParams) => ({
+        'messages': messages,
+        'model': request.body.model,
+        'temperature': request.body.temperature,
+        'max_tokens': request.body.max_tokens,
+        'stream': request.body.stream,
+        'presence_penalty': request.body.presence_penalty,
+        'frequency_penalty': request.body.frequency_penalty,
+        'top_p': request.body.top_p,
+        'stop': request.body.stop,
+        'seed': request.body.seed,
+        'thinking': { type: request.body.include_reasoning ? 'enabled' : 'disabled' },
+        ...bodyParams,
+    }),
+};
+
+const XAI_DESCRIPTOR = {
+    label: 'xAI',
+    apiUrl: request => new URL(request.body.reverse_proxy || API_XAI).toString(),
+    apiKey: request => request.body.reverse_proxy ? request.body.proxy_password : readSecret(request.user.directories, SECRET_KEYS.XAI, request.body.secret_id),
+    allowMissingKey: request => Boolean(request.body.reverse_proxy),
+    prepare(request) {
+        const bodyParams = {};
+        addLogprobsParams(request, bodyParams);
+        addToolsParams(request, bodyParams);
+        addStopParams(request, bodyParams);
+        addReasoningParams(request, bodyParams, 'xai');
+        addJsonSchemaParams(request, bodyParams);
+        request.body.messages = convertXAIMessages(request.body.messages, getPromptNames(request));
+        return { bodyParams, messages: request.body.messages };
+    },
+    body: (request, messages, bodyParams) => ({
+        'messages': messages,
+        'model': request.body.model,
+        'temperature': request.body.temperature,
+        'max_tokens': request.body.max_tokens,
+        'max_completion_tokens': request.body.max_completion_tokens,
+        'stream': request.body.stream,
+        'presence_penalty': request.body.presence_penalty,
+        'frequency_penalty': request.body.frequency_penalty,
+        'top_p': request.body.top_p,
+        'seed': request.body.seed,
+        'n': request.body.n,
+        ...bodyParams,
+    }),
+};
+
+const AIMLAPI_DESCRIPTOR = {
+    label: 'AI/ML API',
+    apiUrl: () => API_AIMLAPI,
+    apiKey: request => readSecret(request.user.directories, SECRET_KEYS.AIMLAPI, request.body.secret_id),
+    headers: () => AIMLAPI_HEADERS,
+    prepare(request) {
+        const bodyParams = {};
+        addLogprobsParams(request, bodyParams);
+        addToolsParams(request, bodyParams);
+        addStopParams(request, bodyParams);
+        addReasoningParams(request, bodyParams);
+        addJsonSchemaParams(request, bodyParams, { description: true });
+        return { bodyParams, messages: request.body.messages };
+    },
+    body: (request, messages, bodyParams) => ({
+        'messages': messages,
+        'model': request.body.model,
+        'temperature': request.body.temperature,
+        'max_tokens': request.body.max_tokens,
+        'stream': request.body.stream,
+        'presence_penalty': request.body.presence_penalty,
+        'frequency_penalty': request.body.frequency_penalty,
+        'top_p': request.body.top_p,
+        'seed': request.body.seed,
+        'n': request.body.n,
+        ...bodyParams,
+    }),
+};
+
+const ELECTRONHUB_DESCRIPTOR = {
+    label: 'Electron Hub',
+    apiUrl: () => API_ELECTRONHUB,
+    apiKey: request => readSecret(request.user.directories, SECRET_KEYS.ELECTRONHUB, request.body.secret_id),
+    prepare(request) {
+        const bodyParams = {};
+        if (request.body.enable_web_search) {
+            bodyParams['web_search'] = true;
+        }
+        addToolsParams(request, bodyParams);
+        addReasoningParams(request, bodyParams);
+        addJsonSchemaParams(request, bodyParams, { description: true });
+
+        const isClaude = /^claude-/.test(request.body.model);
+        if (Array.isArray(request.body.messages) && isClaude) {
+            if (enableSystemPromptCache) {
+                cachingSystemPromptForOpenRouter(request.body.messages, cacheTTL);
+            }
+            if (cachingAtDepth !== -1) {
+                cachingAtDepthForOpenRouterClaude(request.body.messages, cachingAtDepth, cacheTTL);
+            }
+        }
+        return { bodyParams, messages: request.body.messages };
+    },
+    body: (request, messages, bodyParams) => ({
+        'messages': messages,
+        'model': request.body.model,
+        'temperature': request.body.temperature,
+        'max_tokens': request.body.max_tokens,
+        'stream': request.body.stream,
+        'presence_penalty': request.body.presence_penalty,
+        'frequency_penalty': request.body.frequency_penalty,
+        'top_p': request.body.top_p,
+        'top_k': request.body.top_k,
+        'logit_bias': request.body.logit_bias,
+        'seed': request.body.seed,
+        ...bodyParams,
+    }),
+};
+
+const CHUTES_DESCRIPTOR = {
+    label: 'Chutes',
+    apiUrl: () => API_CHUTES,
+    apiKey: request => readSecret(request.user.directories, SECRET_KEYS.CHUTES, request.body.secret_id),
+    prepare(request) {
+        const bodyParams = {};
+        addToolsParams(request, bodyParams);
+        addLogprobsParams(request, bodyParams);
+        addJsonSchemaParams(request, bodyParams, { description: true });
+        return { bodyParams, messages: request.body.messages };
+    },
+    body: (request, messages, bodyParams) => ({
+        'messages': messages,
+        'model': request.body.model,
+        'temperature': request.body.temperature,
+        'max_tokens': request.body.max_tokens,
+        'stream': request.body.stream,
+        'presence_penalty': request.body.presence_penalty,
+        'frequency_penalty': request.body.frequency_penalty,
+        'repetition_penalty': request.body.repetition_penalty,
+        'min_p': request.body.min_p,
+        'top_p': request.body.top_p,
+        'top_k': request.body.top_k,
+        'seed': request.body.seed,
+        'stop': request.body.stop,
+        'reasoning_effort': request.body.reasoning_effort,
+        'logit_bias': request.body.logit_bias,
+        ...bodyParams,
+    }),
+};
+
+const MINIMAX_DESCRIPTOR = {
+    label: 'MiniMax',
+    apiUrl: request => request.body.minimax_endpoint === MINIMAX_ENDPOINT.CN ? API_MINIMAX_CN : API_MINIMAX,
+    apiKey: request => readSecret(request.user.directories, SECRET_KEYS.MINIMAX, request.body.secret_id),
+    prepare(request) {
+        const bodyParams = {};
+        addToolsParams(request, bodyParams);
+        const messages = postProcessPrompt(request.body.messages, PROMPT_PROCESSING_TYPE.MERGE_TOOLS, getPromptNames(request));
+        return { bodyParams, messages };
+    },
+    body: (request, messages, bodyParams) => ({
+        'messages': messages,
+        'model': request.body.model,
+        'temperature': request.body.temperature,
+        'max_tokens': request.body.model === 'M2-her' ? Math.min(request.body.max_tokens, 2048) : request.body.max_tokens,
+        'stream': request.body.stream,
+        'top_p': request.body.top_p,
+        'stop': request.body.stop,
+        ...bodyParams,
+    }),
+};
+
+/**
+ * Sends a request to DeepSeek API.
+ * @param {express.Request} request Express request
+ * @param {express.Response} response Express response
+ */
+async function sendDeepSeekRequest(request, response) {
+    return await sendOpenAICompatibleRequest(request, response, DEEPSEEK_DESCRIPTOR);
 }
 
 /**
@@ -1182,104 +1391,7 @@ async function sendDeepSeekRequest(request, response) {
  * @param {express.Response} response Express response
  */
 async function sendXaiRequest(request, response) {
-    const apiUrl = new URL(request.body.reverse_proxy || API_XAI).toString();
-    const apiKey = request.body.reverse_proxy ? request.body.proxy_password : readSecret(request.user.directories, SECRET_KEYS.XAI, request.body.secret_id);
-
-    if (!apiKey && !request.body.reverse_proxy) {
-        console.warn('xAI API key is missing.');
-        return response.status(400).send({ error: true });
-    }
-
-    const controller = new AbortController();
-    request.socket.removeAllListeners('close');
-    request.socket.on('close', function () {
-        controller.abort();
-    });
-
-    try {
-        let bodyParams = {};
-
-        if (request.body.logprobs > 0) {
-            bodyParams['top_logprobs'] = request.body.logprobs;
-            bodyParams['logprobs'] = true;
-        }
-
-        if (Array.isArray(request.body.tools) && request.body.tools.length > 0) {
-            bodyParams['tools'] = request.body.tools;
-            bodyParams['tool_choice'] = request.body.tool_choice;
-        }
-
-        if (Array.isArray(request.body.stop) && request.body.stop.length > 0) {
-            bodyParams['stop'] = request.body.stop;
-        }
-
-        if (request.body.reasoning_effort) {
-            bodyParams['reasoning_effort'] = request.body.reasoning_effort === 'high' ? 'high' : 'low';
-        }
-
-        if (request.body.json_schema) {
-            bodyParams['response_format'] = {
-                type: 'json_schema',
-                json_schema: {
-                    name: request.body.json_schema.name,
-                    strict: request.body.json_schema.strict ?? true,
-                    schema: request.body.json_schema.value,
-                },
-            };
-        }
-
-        const processedMessages = request.body.messages = convertXAIMessages(request.body.messages, getPromptNames(request));
-
-        const requestBody = {
-            'messages': processedMessages,
-            'model': request.body.model,
-            'temperature': request.body.temperature,
-            'max_tokens': request.body.max_tokens,
-            'max_completion_tokens': request.body.max_completion_tokens,
-            'stream': request.body.stream,
-            'presence_penalty': request.body.presence_penalty,
-            'frequency_penalty': request.body.frequency_penalty,
-            'top_p': request.body.top_p,
-            'seed': request.body.seed,
-            'n': request.body.n,
-            ...bodyParams,
-        };
-
-        const config = {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + apiKey,
-            },
-            body: JSON.stringify(requestBody),
-            signal: controller.signal,
-        };
-
-        console.debug('xAI request:', requestBody);
-
-        const generateResponse = await fetch(apiUrl + '/chat/completions', config);
-
-        if (request.body.stream) {
-            await forwardFetchResponse(generateResponse, response);
-        } else {
-            if (!generateResponse.ok) {
-                const errorText = await generateResponse.text();
-                console.warn(`xAI API returned error: ${generateResponse.status} ${generateResponse.statusText} ${errorText}`);
-                const errorJson = tryParse(errorText) ?? { error: true };
-                return response.status(500).send(errorJson);
-            }
-            const generateResponseJson = await generateResponse.json();
-            console.debug('xAI response:', generateResponseJson);
-            return response.send(generateResponseJson);
-        }
-    } catch (error) {
-        console.error('Error communicating with xAI API: ', error);
-        if (!response.headersSent) {
-            response.send({ error: true });
-        } else {
-            response.end();
-        }
-    }
+    return await sendOpenAICompatibleRequest(request, response, XAI_DESCRIPTOR);
 }
 
 /**
@@ -1288,103 +1400,7 @@ async function sendXaiRequest(request, response) {
  * @param {express.Response} response Express response
  */
 async function sendAimlapiRequest(request, response) {
-    const apiUrl = API_AIMLAPI;
-    const apiKey = readSecret(request.user.directories, SECRET_KEYS.AIMLAPI, request.body.secret_id);
-
-    if (!apiKey) {
-        console.warn('AI/ML API key is missing.');
-        return response.status(400).send({ error: true });
-    }
-
-    const controller = new AbortController();
-    request.socket.removeAllListeners('close');
-    request.socket.on('close', function () {
-        controller.abort();
-    });
-
-    try {
-        let bodyParams = {};
-
-        if (request.body.logprobs > 0) {
-            bodyParams['top_logprobs'] = request.body.logprobs;
-            bodyParams['logprobs'] = true;
-        }
-
-        if (Array.isArray(request.body.tools) && request.body.tools.length > 0) {
-            bodyParams['tools'] = request.body.tools;
-            bodyParams['tool_choice'] = request.body.tool_choice;
-        }
-
-        if (Array.isArray(request.body.stop) && request.body.stop.length > 0) {
-            bodyParams['stop'] = request.body.stop;
-        }
-
-        if (request.body.reasoning_effort) {
-            bodyParams['reasoning_effort'] = request.body.reasoning_effort;
-        }
-
-        if (request.body.json_schema) {
-            bodyParams['response_format'] = {
-                type: 'json_schema',
-                json_schema: {
-                    name: request.body.json_schema.name,
-                    description: request.body.json_schema.description,
-                    schema: request.body.json_schema.value,
-                    strict: request.body.json_schema.strict ?? true,
-                },
-            };
-        }
-
-        const requestBody = {
-            'messages': request.body.messages,
-            'model': request.body.model,
-            'temperature': request.body.temperature,
-            'max_tokens': request.body.max_tokens,
-            'stream': request.body.stream,
-            'presence_penalty': request.body.presence_penalty,
-            'frequency_penalty': request.body.frequency_penalty,
-            'top_p': request.body.top_p,
-            'seed': request.body.seed,
-            'n': request.body.n,
-            ...bodyParams,
-        };
-
-        const config = {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + apiKey,
-                ...AIMLAPI_HEADERS,
-            },
-            body: JSON.stringify(requestBody),
-            signal: controller.signal,
-        };
-
-        console.debug('AI/ML API request:', requestBody);
-
-        const generateResponse = await fetch(apiUrl + '/chat/completions', config);
-
-        if (request.body.stream) {
-            await forwardFetchResponse(generateResponse, response);
-        } else {
-            if (!generateResponse.ok) {
-                const errorText = await generateResponse.text();
-                console.warn(`AI/ML API returned error: ${generateResponse.status} ${generateResponse.statusText} ${errorText}`);
-                const errorJson = tryParse(errorText) ?? { error: true };
-                return response.status(500).send(errorJson);
-            }
-            const generateResponseJson = await generateResponse.json();
-            console.debug('AI/ML API response:', generateResponseJson);
-            return response.send(generateResponseJson);
-        }
-    } catch (error) {
-        console.error('Error communicating with AI/ML API: ', error);
-        if (!response.headersSent) {
-            response.send({ error: true });
-        } else {
-            response.end();
-        }
-    }
+    return await sendOpenAICompatibleRequest(request, response, AIMLAPI_DESCRIPTOR);
 }
 
 /**
@@ -1393,110 +1409,7 @@ async function sendAimlapiRequest(request, response) {
  * @param {express.Response} response Express response
  */
 async function sendElectronHubRequest(request, response) {
-    const apiUrl = API_ELECTRONHUB;
-    const apiKey = readSecret(request.user.directories, SECRET_KEYS.ELECTRONHUB, request.body.secret_id);
-
-    if (!apiKey) {
-        console.warn('Electron Hub key is missing.');
-        return response.status(400).send({ error: true });
-    }
-
-    const controller = new AbortController();
-    request.socket.removeAllListeners('close');
-    request.socket.on('close', function () {
-        controller.abort();
-    });
-
-    try {
-        let bodyParams = {};
-
-        if (request.body.enable_web_search) {
-            bodyParams['web_search'] = true;
-        }
-
-        if (Array.isArray(request.body.tools) && request.body.tools.length > 0) {
-            bodyParams['tools'] = request.body.tools;
-            bodyParams['tool_choice'] = request.body.tool_choice;
-        }
-
-        if (request.body.reasoning_effort) {
-            bodyParams['reasoning_effort'] = request.body.reasoning_effort;
-        }
-
-        if (request.body.json_schema) {
-            bodyParams['response_format'] = {
-                type: 'json_schema',
-                json_schema: {
-                    name: request.body.json_schema.name,
-                    description: request.body.json_schema.description,
-                    schema: request.body.json_schema.value,
-                    strict: request.body.json_schema.strict ?? true,
-                },
-            };
-        }
-
-        const isClaude = /^claude-/.test(request.body.model);
-
-        if (Array.isArray(request.body.messages) && isClaude) {
-            if (enableSystemPromptCache) {
-                cachingSystemPromptForOpenRouter(request.body.messages, cacheTTL);
-            }
-
-            if (cachingAtDepth !== -1) {
-                cachingAtDepthForOpenRouterClaude(request.body.messages, cachingAtDepth, cacheTTL);
-            }
-        }
-
-        const requestBody = {
-            'messages': request.body.messages,
-            'model': request.body.model,
-            'temperature': request.body.temperature,
-            'max_tokens': request.body.max_tokens,
-            'stream': request.body.stream,
-            'presence_penalty': request.body.presence_penalty,
-            'frequency_penalty': request.body.frequency_penalty,
-            'top_p': request.body.top_p,
-            'top_k': request.body.top_k,
-            'logit_bias': request.body.logit_bias,
-            'seed': request.body.seed,
-            ...bodyParams,
-        };
-
-        const config = {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + apiKey,
-            },
-            body: JSON.stringify(requestBody),
-            signal: controller.signal,
-        };
-
-        console.debug('Electron Hub request:', requestBody);
-
-        const generateResponse = await fetch(apiUrl + '/chat/completions', config);
-
-        if (request.body.stream) {
-            await forwardFetchResponse(generateResponse, response);
-        } else {
-            if (!generateResponse.ok) {
-                const errorText = await generateResponse.text();
-                console.warn('Electron Hub returned error: ', errorText);
-                const errorJson = tryParse(errorText) ?? { error: true };
-                return response.status(500).send(errorJson);
-            }
-            const generateResponseJson = await generateResponse.json();
-            console.debug('Electron Hub response:', generateResponseJson);
-            return response.send(generateResponseJson);
-        }
-    } catch (error) {
-        console.error('Error communicating with Electron Hub: ', error);
-        if (!response.headersSent) {
-            response.send({ error: true });
-        } else {
-            response.end();
-        }
-    }
+    return await sendOpenAICompatibleRequest(request, response, ELECTRONHUB_DESCRIPTOR);
 }
 
 /**
@@ -1505,99 +1418,7 @@ async function sendElectronHubRequest(request, response) {
  * @param {express.Response} response Express response
  */
 async function sendChutesRequest(request, response) {
-    const apiUrl = API_CHUTES;
-    const apiKey = readSecret(request.user.directories, SECRET_KEYS.CHUTES, request.body.secret_id);
-
-    if (!apiKey) {
-        console.warn('Chutes key is missing.');
-        return response.status(400).send({ error: true });
-    }
-
-    const controller = new AbortController();
-    request.socket.removeAllListeners('close');
-    request.socket.on('close', function () {
-        controller.abort();
-    });
-
-    try {
-        let bodyParams = {};
-
-        if (Array.isArray(request.body.tools) && request.body.tools.length > 0) {
-            bodyParams['tools'] = request.body.tools;
-            bodyParams['tool_choice'] = request.body.tool_choice;
-        }
-
-        if (request.body.logprobs > 0) {
-            bodyParams['top_logprobs'] = request.body.logprobs;
-            bodyParams['logprobs'] = true;
-        }
-
-        if (request.body.json_schema) {
-            bodyParams['response_format'] = {
-                type: 'json_schema',
-                json_schema: {
-                    name: request.body.json_schema.name,
-                    description: request.body.json_schema.description,
-                    schema: request.body.json_schema.value,
-                    strict: request.body.json_schema.strict ?? true,
-                },
-            };
-        }
-
-        const requestBody = {
-            'messages': request.body.messages,
-            'model': request.body.model,
-            'temperature': request.body.temperature,
-            'max_tokens': request.body.max_tokens,
-            'stream': request.body.stream,
-            'presence_penalty': request.body.presence_penalty,
-            'frequency_penalty': request.body.frequency_penalty,
-            'repetition_penalty': request.body.repetition_penalty,
-            'min_p': request.body.min_p,
-            'top_p': request.body.top_p,
-            'top_k': request.body.top_k,
-            'seed': request.body.seed,
-            'stop': request.body.stop,
-            'reasoning_effort': request.body.reasoning_effort,
-            'logit_bias': request.body.logit_bias,
-            ...bodyParams,
-        };
-
-        const config = {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + apiKey,
-            },
-            body: JSON.stringify(requestBody),
-            signal: controller.signal,
-        };
-
-        console.debug('Chutes request:', requestBody);
-
-        const generateResponse = await fetch(apiUrl + '/chat/completions', config);
-
-        if (request.body.stream) {
-            await forwardFetchResponse(generateResponse, response);
-        } else {
-            if (!generateResponse.ok) {
-                const errorText = await generateResponse.text();
-                console.warn('Chutes returned error: ', errorText);
-                const errorJson = tryParse(errorText) ?? { error: true };
-                return response.status(500).send(errorJson);
-            }
-            const generateResponseJson = await generateResponse.json();
-            console.debug('Chutes response:', generateResponseJson);
-            return response.send(generateResponseJson);
-        }
-    } catch (error) {
-        console.error('Error communicating with Chutes: ', error);
-        if (!response.headersSent) {
-            response.send({ error: true });
-        } else {
-            response.end();
-        }
-    }
+    return await sendOpenAICompatibleRequest(request, response, CHUTES_DESCRIPTOR);
 }
 
 /**
@@ -1606,79 +1427,7 @@ async function sendChutesRequest(request, response) {
  * @param {express.Response} response Express response
  */
 async function sendMinimaxRequest(request, response) {
-    const apiUrl = request.body.minimax_endpoint === MINIMAX_ENDPOINT.CN
-        ? API_MINIMAX_CN : API_MINIMAX;
-    const apiKey = readSecret(request.user.directories, SECRET_KEYS.MINIMAX, request.body.secret_id);
-
-    if (!apiKey) {
-        console.warn('MiniMax key is missing.');
-        return response.status(400).send({ error: true });
-    }
-
-    const controller = new AbortController();
-    request.socket.removeAllListeners('close');
-    request.socket.on('close', function () {
-        controller.abort();
-    });
-
-    try {
-        // MiniMax does not allow consecutive messages with the same role.
-        // Merge them into a single message to avoid "invalid chat setting (2013)".
-        const messages = postProcessPrompt(request.body.messages, PROMPT_PROCESSING_TYPE.MERGE_TOOLS, getPromptNames(request));
-
-        let bodyParams = {};
-
-        if (Array.isArray(request.body.tools) && request.body.tools.length > 0) {
-            bodyParams['tools'] = request.body.tools;
-            bodyParams['tool_choice'] = request.body.tool_choice;
-        }
-
-        const requestBody = {
-            'messages': messages,
-            'model': request.body.model,
-            'temperature': request.body.temperature,
-            'max_tokens': request.body.model === 'M2-her' ? Math.min(request.body.max_tokens, 2048) : request.body.max_tokens,
-            'stream': request.body.stream,
-            'top_p': request.body.top_p,
-            'stop': request.body.stop,
-            ...bodyParams,
-        };
-
-        const config = {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + apiKey,
-            },
-            body: JSON.stringify(requestBody),
-            signal: controller.signal,
-        };
-
-        console.debug('MiniMax request:', requestBody);
-
-        const generateResponse = await fetch(apiUrl + '/chat/completions', config);
-
-        if (request.body.stream) {
-            await forwardFetchResponse(generateResponse, response);
-        } else {
-            if (!generateResponse.ok) {
-                const errorText = await generateResponse.text();
-                console.warn('MiniMax returned error: ', errorText);
-                const errorJson = tryParse(errorText) ?? { error: true };
-                return response.status(500).send(errorJson);
-            }
-            const generateResponseJson = await generateResponse.json();
-            console.debug('MiniMax response:', generateResponseJson);
-            return response.send(generateResponseJson);
-        }
-    } catch (error) {
-        console.error('Error communicating with MiniMax: ', error);
-        if (!response.headersSent) {
-            response.send({ error: true });
-        } else {
-            response.end();
-        }
-    }
+    return await sendOpenAICompatibleRequest(request, response, MINIMAX_DESCRIPTOR);
 }
 
 /**

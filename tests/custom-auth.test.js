@@ -4,12 +4,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setConfigFilePath } from '../src/util.js';
+import { Readable } from 'node:stream';
 
 setConfigFilePath(new URL('../default/config.yaml', import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1'));
 const upstream = jest.fn();
 jest.unstable_mockModule('node-fetch', () => ({ default: upstream }));
 jest.unstable_mockModule('../src/users.js', () => ({ getCookieSecret: () => 'synthetic-cookie' }));
 const { SecretManager, SECRET_KEYS } = await import('../src/endpoints/secrets.js');
+const { CHAT_COMPLETION_SOURCES } = await import('../src/constants.js');
 const { resolveCustomAuth } = await import('../src/custom-auth.js');
 
 const endpoint = 'https://provider.test/tenant/v1';
@@ -21,6 +23,14 @@ let server;
 let base;
 const envelope = credential => ({ version: 1, auth: { mode: 'bearer', required: true }, credential });
 const reference = () => ({ mode: 'reference', key: SECRET_KEYS.OPENAI, id: selectedId, endpoint });
+const providers = [
+    { source: CHAT_COMPLETION_SOURCES.DEEPSEEK, key: SECRET_KEYS.DEEPSEEK, secret: 'synthetic-deepseek', url: 'https://api.deepseek.com/beta/chat/completions', marker: body => body.thinking !== undefined },
+    { source: CHAT_COMPLETION_SOURCES.XAI, key: SECRET_KEYS.XAI, secret: 'synthetic-xai', url: 'https://api.x.ai/v1/chat/completions', marker: body => body.max_completion_tokens === 50 },
+    { source: CHAT_COMPLETION_SOURCES.AIMLAPI, key: SECRET_KEYS.AIMLAPI, secret: 'synthetic-aimlapi', url: 'https://api.aimlapi.com/v1/chat/completions', marker: body => body.n === 2 },
+    { source: CHAT_COMPLETION_SOURCES.ELECTRONHUB, key: SECRET_KEYS.ELECTRONHUB, secret: 'synthetic-electronhub', url: 'https://api.electronhub.ai/v1/chat/completions', marker: body => body.top_k === 4 },
+    { source: CHAT_COMPLETION_SOURCES.CHUTES, key: SECRET_KEYS.CHUTES, secret: 'synthetic-chutes', url: 'https://llm.chutes.ai/v1/chat/completions', marker: body => body.min_p === 0.1 },
+    { source: CHAT_COMPLETION_SOURCES.MINIMAX, key: SECRET_KEYS.MINIMAX, secret: 'synthetic-minimax', url: 'https://api.minimax.io/v1/chat/completions', marker: body => body.max_tokens === 100 },
+];
 const post = async (route, body) => fetch(`${base}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 beforeAll(async () => {
@@ -29,6 +39,9 @@ beforeAll(async () => {
     selectedId = manager.writeSecret(SECRET_KEYS.OPENAI, 'synthetic-selected', 'Selected');
     manager.writeSecret(SECRET_KEYS.OPENAI, 'synthetic-ambient', 'Ambient');
     customId = manager.writeSecret(SECRET_KEYS.CUSTOM, 'synthetic-custom', 'Custom');
+    for (const provider of providers) {
+        manager.writeSecret(provider.key, provider.secret, provider.source);
+    }
     const { default: express } = await import('express');
     const { router: chat } = await import('../src/endpoints/backends/chat-completions.js');
     const { router: caption } = await import('../src/endpoints/openai.js');
@@ -196,4 +209,78 @@ test('a key echoed by a failing upstream never reaches the client or the log, st
     }
     expect(logged.join('\n')).not.toContain('synthetic-selected');
     expect(logged.join('\n')).toContain('[redacted key]');
+});
+
+
+describe('OpenAI-compatible provider senders', () => {
+    const requestBody = provider => ({
+        chat_completion_source: provider.source,
+        messages: [{ role: 'user', content: 'Synthetic' }],
+        model: 'model',
+        temperature: 0.5,
+        max_tokens: 100,
+        max_completion_tokens: 50,
+        top_p: 0.9,
+        top_k: 4,
+        min_p: 0.1,
+        seed: 7,
+        n: 2,
+        stream: false,
+    });
+
+    test.each(providers)('$source sends one transport request', async provider => {
+        const response = await post('/chat/generate', requestBody(provider));
+        expect(response.status).toBe(200);
+        expect(upstream).toHaveBeenCalledTimes(1);
+        const [url, options] = upstream.mock.calls[0];
+        expect(String(url)).toBe(provider.url);
+        expect(options.headers.Authorization).toBe(`Bearer ${provider.secret}`);
+        const body = JSON.parse(options.body);
+        expect(body.model).toBe('model');
+        expect(body.stream).toBe(false);
+        expect(body.temperature).toBe(0.5);
+        expect(body.messages.some(message => message.content === 'Synthetic')).toBe(true);
+        expect(provider.marker(body)).toBe(true);
+    });
+
+    test.each(providers)('$source maps an upstream error', async provider => {
+        upstream.mockResolvedValueOnce({ ok: false, status: 500, statusText: 'Synthetic', text: async () => '{"error":{"message":"bad"}}' });
+        const response = await post('/chat/generate', requestBody(provider));
+        expect(response.status).toBe(500);
+        expect(await response.json()).toEqual({ error: { message: 'bad' } });
+    });
+
+    test('deepseek removes an empty required array', async () => {
+        const provider = providers.find(item => item.source === CHAT_COMPLETION_SOURCES.DEEPSEEK);
+        const tools = [{ type: 'function', function: { name: 'f', parameters: { type: 'object', required: [] } } }];
+        const response = await post('/chat/generate', { ...requestBody(provider), tools });
+        expect(response.status).toBe(200);
+        const body = JSON.parse(upstream.mock.calls[0][1].body);
+        expect(body.tools[0].function.parameters.required).toBeUndefined();
+    });
+
+    test('electronhub carries the web search flag', async () => {
+        const provider = providers.find(item => item.source === CHAT_COMPLETION_SOURCES.ELECTRONHUB);
+        const response = await post('/chat/generate', { ...requestBody(provider), enable_web_search: true });
+        expect(response.status).toBe(200);
+        const body = JSON.parse(upstream.mock.calls[0][1].body);
+        expect(body.web_search).toBe(true);
+    });
+
+    test('minimax clamps M2-her max tokens', async () => {
+        const provider = providers.find(item => item.source === CHAT_COMPLETION_SOURCES.MINIMAX);
+        const response = await post('/chat/generate', { ...requestBody(provider), model: 'M2-her', max_tokens: 3000 });
+        expect(response.status).toBe(200);
+        const body = JSON.parse(upstream.mock.calls[0][1].body);
+        expect(body.max_tokens).toBe(2048);
+    });
+
+    test.each(providers)('$source forwards a stream', async provider => {
+        upstream.mockResolvedValueOnce({ ok: true, status: 200, statusText: 'OK' });
+        const response = await post('/chat/generate', { ...requestBody(provider), stream: true });
+        expect(response.status).toBe(200);
+        expect(upstream).toHaveBeenCalledTimes(1);
+        const body = JSON.parse(upstream.mock.calls[0][1].body);
+        expect(body.stream).toBe(true);
+    });
 });
