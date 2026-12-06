@@ -128,3 +128,48 @@ describe('getChatInfo', () => {
         expect(nonMatching.file_name).toBe('chat.jsonl');
     });
 });
+
+describe('createFragmentMatcher', () => {
+    const reference = (fragments, textArray) => fragments.length === 0
+        || fragments.every(fragment => textArray.some(text => String(text ?? '').toLowerCase().includes(fragment)));
+
+    test('matches the naive reference at every prefix over a grid', () => {
+        const alphabet = ['', 'alpha', 'ALPHA beta', 'beta gamma', 'zzz', 'gamma alpha beta'];
+        const fragments = ['alpha', 'beta', 'gamma'];
+        let cases = 0;
+        let mismatches = 0;
+        for (let mask = 0; mask < 1 << fragments.length; mask++) {
+            const chosen = fragments.filter((_, index) => mask & (1 << index));
+            for (let length = 0; length <= 5; length++) {
+                const total = alphabet.length ** length;
+                for (let code = 0; code < total; code++) {
+                    const messages = [];
+                    let rest = code;
+                    for (let index = 0; index < length; index++) {
+                        messages.push(alphabet[rest % alphabet.length]);
+                        rest = Math.floor(rest / alphabet.length);
+                    }
+                    const matcher = chats.createFragmentMatcher(chosen);
+                    for (let prefix = 0; prefix <= messages.length; prefix++) {
+                        const window = messages.slice(0, prefix);
+                        if (matcher(window) !== reference(chosen, window)) {
+                            mismatches++;
+                        }
+                        cases++;
+                    }
+                }
+            }
+        }
+        expect(mismatches).toBe(0);
+        expect(cases).toBe(432968);
+    });
+
+    test('scans only the new suffix and resets when the buffer shrinks', () => {
+        const matcher = chats.createFragmentMatcher(['alpha', 'beta']);
+        expect(matcher(['alpha'])).toBe(false);
+        expect(matcher(['alpha', 'beta'])).toBe(true);
+        expect(matcher(['alpha'])).toBe(false);
+        expect(matcher(['alpha', 'beta'])).toBe(true);
+        expect(chats.createFragmentMatcher([])([])).toBe(true);
+    });
+});

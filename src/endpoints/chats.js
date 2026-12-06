@@ -961,6 +961,39 @@ router.post('/group/save', async function (request, response) {
     }
 });
 
+/**
+ * Creates a streaming matcher: every fragment must appear in some message.
+ * Each call receives the messages seen so far; only the suffix after the last
+ * scan is inspected, so a chat costs O(fragments * messages) instead of
+ * rescanning the whole prefix per message.
+ * @param {string[]} fragments Lowercased, non-empty query fragments
+ * @returns {(textArray: Array<string | null | undefined>) => boolean}
+ */
+export function createFragmentMatcher(fragments) {
+    const found = new Array(fragments.length).fill(false);
+    let scanned = 0;
+
+    return function (textArray) {
+        if (fragments.length === 0) {
+            return true;
+        }
+        if (textArray.length < scanned) {
+            found.fill(false);
+            scanned = 0;
+        }
+        for (let index = scanned; index < textArray.length; index++) {
+            const text = String(textArray[index] ?? '').toLowerCase();
+            for (let fragment = 0; fragment < fragments.length; fragment++) {
+                if (!found[fragment] && text.includes(fragments[fragment])) {
+                    found[fragment] = true;
+                }
+            }
+        }
+        scanned = textArray.length;
+        return found.every(Boolean);
+    };
+}
+
 router.post('/search', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         const { query, avatar_url, group_id } = request.body;
@@ -1033,7 +1066,7 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
         };
 
         for (const chatFile of chatFiles) {
-            const matcher = query ? hasTextMatch : null;
+            const matcher = query ? createFragmentMatcher(fragments) : null;
             const chatInfo = await getChatInfo(chatFile, {}, false, matcher);
             const hasMatch = chatInfo.match || hasTextMatch([chatInfo.file_id ?? '']);
 
