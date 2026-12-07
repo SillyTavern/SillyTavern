@@ -7199,11 +7199,9 @@ function initCustomProviderSetup() {
     eventSource.on(event_types.SETTINGS_LOADED_AFTER, renderCustomProviderSetup);
     eventSource.on(event_types.SECRET_WRITTEN, renderCustomProviderSetup);
     eventSource.on(event_types.SECRET_DELETED, renderCustomProviderSetup);
-    eventSource.on(event_types.CHATCOMPLETION_SOURCE_CHANGED, () => {
-        customConnectionRevision++;
-        cancelStatusCheck();
-        renderCustomProviderSetup();
-    });
+    // Whoever changes the source invalidates status before connecting: the source select at its top, a Profile through
+    // commitCustomConnection. Invalidating here would cancel the check the source select has just started.
+    eventSource.on(event_types.CHATCOMPLETION_SOURCE_CHANGED, () => renderCustomProviderSetup());
     renderCustomProviderSetup();
 }
 
@@ -7425,6 +7423,8 @@ export function initOpenAI() {
             toggleChatCompletionForms();
             return;
         }
+        // Checks started for the previous source are stale; the reconnect below starts a fresh one.
+        customConnectionRevision++;
         cancelStatusCheck('Chat Completion source changed');
         model_list = [];
         oai_settings.chat_completion_source = source;
