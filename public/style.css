@@ -631,7 +631,8 @@ input[type='checkbox']:focus-visible {
 
 .mes .mes_timer,
 .mes .mesIDDisplay,
-.mes .tokenCounterDisplay {
+.mes .tokenCounterDisplay,
+.mes .wordCounterDisplay {
     cursor: default;
     opacity: 0.7;
     font-size: calc(var(--mainFontSize) * 0.9);

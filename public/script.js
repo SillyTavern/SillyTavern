@@ -186,6 +186,7 @@ import {
     clamp,
     shakeElement,
     createTimeout,
+    countRenderedWords,
 } from './scripts/utils.js';
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
 
@@ -2038,6 +2039,7 @@ export function updateMessageBlock(messageId, message, { rerenderMessage = true 
     if (rerenderMessage) {
         const text = message?.extra?.display_text ?? message.mes;
         messageElement.find('.mes_text').html(messageFormatting(text, message.name, message.is_system, message.is_user, messageId, {}, false));
+        updateWordCounts(messageElement.get());
     }
 
     updateReasoningUI(messageElement);
@@ -2610,6 +2612,24 @@ export function addOneMessage(mes, { type = undefined, insertAfter = null, scrol
 }
 
 /**
+ * Shows the displayed word count of messages below their token count. Skipped if the word count is disabled.
+ * @param {ArrayLike<Element>|JQuery<HTMLElement>} [messageElements] Message elements to update. Defaults to all messages in the chat.
+ */
+export function updateWordCounts(messageElements = chatElement.find('.mes').get()) {
+    if (!power_user.message_word_count_enabled) {
+        return;
+    }
+
+    for (const messageElement of Array.from(messageElements)) {
+        const messageText = messageElement.querySelector('.mes_text');
+        // Hidden messages are system-flagged but keep their count. Typed system messages (help, comments) are not chat text.
+        const isSystemNote = messageElement.getAttribute('is_system') === 'true' && !['', system_message_types.NARRATOR].includes(messageElement.getAttribute('type'));
+        const isCounted = messageText && !isSystemNote;
+        messageElement.querySelector('.wordCounterDisplay').textContent = isCounted ? `${countRenderedWords(messageText)}w` : '';
+    }
+}
+
+/**
  * Creates the element of a single message as if it were the last message or at forceMesId
  * @param {ChatMessage} mes Message object
  * @param {object} [options] Options
@@ -2698,6 +2718,8 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
     appendMediaToMessage(mes, messageElement, adjustMediaScroll);
     messageElement.find('.mes_text').html(messageHTML);
     addCopyToCodeBlocks(messageElement);
+    // A streamed message is counted once it is finished.
+    !streamingProcessor && updateWordCounts(messageElement.get());
 
     // Set the swipes counter for all non-user messages.
     if (!mes.is_user) {
@@ -3561,6 +3583,8 @@ class StreamingProcessor {
         this.messageTimerDom = null;
         /** @type {HTMLElement} */
         this.messageTokenCounterDom = null;
+        /** @type {HTMLElement} */
+        this.messageWordCounterDom = null;
         /** @type {HTMLTextAreaElement} */
         this.sendTextarea = document.querySelector('#send_textarea');
         this.type = type;
@@ -3600,6 +3624,7 @@ class StreamingProcessor {
             this.messageTextDom = this.messageDom?.querySelector('.mes_text');
             this.messageTimerDom = this.messageDom?.querySelector('.mes_timer');
             this.messageTokenCounterDom = this.messageDom?.querySelector('.tokenCounterDisplay');
+            this.messageWordCounterDom = this.messageDom?.querySelector('.wordCounterDisplay');
         }
         if (continueOnReasoning) {
             await this.reasoningHandler.process(messageId, false, this.promptReasoning);
@@ -3731,6 +3756,11 @@ class StreamingProcessor {
                 } else {
                     this.messageTextDom.innerHTML = formattedText;
                 }
+            }
+
+            // Word count update.
+            if (isFinal && power_user.message_word_count_enabled && this.messageWordCounterDom instanceof HTMLElement) {
+                this.messageWordCounterDom.textContent = `${countRenderedWords(this.messageTextDom)}w`;
             }
 
             const timePassed = formatGenerationTimer(this.timeStarted, currentTime, currentTokenCount, this.reasoningHandler.getDuration(), this.timeToFirstToken);
@@ -8462,6 +8492,7 @@ async function messageEditDone(div) {
     mesBlock.find('.mes_bias').append(messageFormatting(bias, '', false, false, -1, {}, false));
     appendMediaToMessage(mes, div.closest('.mes'));
     addCopyToCodeBlocks(div.closest('.mes'));
+    updateWordCounts(div.closest('.mes').get());
 
     const reasoningEditDone = mesBlock.find('.mes_reasoning_edit_done:visible');
     if (reasoningEditDone.length > 0) {
@@ -10340,6 +10371,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
             // resets the timer
             thisMesDiv.find('.mes_timer').html('');
             thisMesDiv.find('.tokenCounterDisplay').text('');
+            thisMesDiv.find('.wordCounterDisplay').text('');
             updateReasoningUI(thisMesDiv, { reset: true });
         } else {
             //console.log('showing previously generated swipe candidate, or "..."');

@@ -31,6 +31,7 @@ import {
     extension_prompt_roles,
     deleteMessage,
     settingsReady,
+    updateWordCounts,
 } from '../script.js';
 import { isMobile, initMovingUI, favsToHotswap } from './RossAscends-mods.js';
 import {
@@ -198,6 +199,7 @@ export const power_user = {
     hideChatAvatars_enabled: false,
     max_context_unlocked: false,
     message_token_count_enabled: false,
+    message_word_count_enabled: false,
     expand_message_actions: false,
     enableZenSliders: false,
     enableLabMode: false,
@@ -491,6 +493,12 @@ function switchIcons() {
 function switchTokenCount() {
     $('body').toggleClass('no-tokenCount', !power_user.message_token_count_enabled);
     $('#messageTokensEnabled').prop('checked', power_user.message_token_count_enabled);
+}
+
+function switchWordCount() {
+    $('body').toggleClass('no-wordCount', !power_user.message_word_count_enabled);
+    $('#messageWordsEnabled').prop('checked', power_user.message_word_count_enabled);
+    updateWordCounts();
 }
 
 function switchMesIDDisplay() {
@@ -1351,6 +1359,12 @@ function applyTheme(name) {
             },
         },
         {
+            key: 'message_word_count_enabled',
+            action: () => {
+                switchWordCount();
+            },
+        },
+        {
             key: 'mesIDDisplay_enabled',
             action: () => {
                 switchMesIDDisplay();
@@ -1504,6 +1518,7 @@ export function applyPowerUserSettings() {
     switchMesIDDisplay();
     switchHideChatAvatars();
     switchTokenCount();
+    switchWordCount();
     switchMessageActions();
     switchSwipeNumAllMessages();
 }
@@ -2576,6 +2591,7 @@ export function getThemeObject(name) {
         mesIDDisplay_enabled: power_user.mesIDDisplay_enabled,
         hideChatAvatars_enabled: power_user.hideChatAvatars_enabled,
         message_token_count_enabled: power_user.message_token_count_enabled,
+        message_word_count_enabled: power_user.message_word_count_enabled,
         expand_message_actions: power_user.expand_message_actions,
         enableZenSliders: power_user.enableZenSliders,
         enableLabMode: power_user.enableLabMode,
@@ -3720,6 +3736,13 @@ jQuery(() => {
         const value = !!$(this).prop('checked');
         power_user.message_token_count_enabled = value;
         switchTokenCount();
+        saveSettingsDebounced();
+    });
+
+    $('#messageWordsEnabled').on('input', function () {
+        const value = !!$(this).prop('checked');
+        power_user.message_word_count_enabled = value;
+        switchWordCount();
         saveSettingsDebounced();
     });
 
