@@ -84,6 +84,17 @@ async function getExistingChatNames() {
     return [];
 }
 
+/**
+ * Checks whether the checkpoint chat linked to a message still exists.
+ * If the list of chats can't be retrieved, the checkpoint is assumed to exist.
+ * @param {string} checkpointName - Name of the checkpoint chat.
+ * @returns {Promise<boolean>} - Whether the checkpoint chat exists.
+ */
+async function checkpointChatExists(checkpointName) {
+    const existingChats = await getExistingChatNames();
+    return existingChats.length === 0 || existingChats.includes(checkpointName);
+}
+
 async function getBookmarkName({ isReplace = false, forceName = null } = {}) {
     const mainChatName = (getCurrentChatDetails()).sessionName;
 
@@ -586,6 +597,11 @@ function registerBookmarksSlashCommands() {
                 return '';
             }
 
+            if (!await checkpointChatExists(checkPointName)) {
+                toastr.warning(t`The checkpoint chat linked to the selected message no longer exists.`, t`Open Checkpoint`);
+                return '';
+            }
+
             if (selected_group) {
                 await openGroupChat(selected_group, checkPointName);
             } else {
@@ -699,6 +715,11 @@ export function initBookmarks() {
             : $(this).attr('file_name');
 
         if (!fileName) {
+            return;
+        }
+
+        if ($(this).hasClass('mes_bookmark') && !await checkpointChatExists(fileName)) {
+            toastr.warning(t`The checkpoint chat no longer exists. Shift+click the flag to create a new checkpoint.`, t`Open Checkpoint`);
             return;
         }
 
