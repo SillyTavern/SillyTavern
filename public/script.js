@@ -2622,11 +2622,15 @@ export function updateWordCounts(messageElements = null) {
     }
 
     for (const messageElement of Array.from(messageElements ?? chatElement.find('.mes'))) {
+        const wordCounter = messageElement.querySelector('.wordCounterDisplay');
+        if (!wordCounter) {
+            continue;
+        }
         const messageText = messageElement.querySelector('.mes_text');
         // Hidden messages are system-flagged but keep their count. Typed system messages (help, comments) are not chat text.
         const isSystemNote = messageElement.getAttribute('is_system') === 'true' && !['', system_message_types.NARRATOR].includes(messageElement.getAttribute('type'));
         const isCounted = messageText && !isSystemNote;
-        messageElement.querySelector('.wordCounterDisplay').textContent = isCounted ? `${countRenderedWords(messageText)}w` : '';
+        wordCounter.textContent = isCounted ? `${countRenderedWords(messageText)}w` : '';
     }
 }
 
