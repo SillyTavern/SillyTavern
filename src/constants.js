@@ -204,6 +204,7 @@ export const CHAT_COMPLETION_SOURCES = {
     XAI: 'xai',
     POLLINATIONS: 'pollinations',
     MOONSHOT: 'moonshot',
+    CLOUDWISE: 'cloudwise',
     FIREWORKS: 'fireworks',
     COMETAPI: 'cometapi',
     AZURE_OPENAI: 'azure_openai',
