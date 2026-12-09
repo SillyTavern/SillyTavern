@@ -1021,15 +1021,20 @@ export function countOccurrences(string, character) {
 }
 
 /**
- * Counts the words of an element as they are displayed: collapsed <details>, <style> and <script> are skipped,
- * and line and block boundaries separate words.
+ * Counts the words of an element as they are displayed: <style>, <script> and the contents of collapsed <details>
+ * are skipped (their summary is counted), and line and block boundaries separate words.
  * @param {Element} element Element to count the words in, such as a rendered message text.
  * @returns {number} The number of words.
  */
 export function countRenderedWords(element) {
     const clone = element.cloneNode(true);
-    clone.querySelectorAll('details:not([open]), style, script').forEach(node => node.remove());
-    clone.querySelectorAll('br, hr, p, div, li, tr, td, th, pre, blockquote, summary, dt, dd, h1, h2, h3, h4, h5, h6').forEach(node => node.after(' '));
+    clone.querySelectorAll('style, script').forEach(node => node.remove());
+    // A collapsed <details> shows only its summary.
+    clone.querySelectorAll('details:not([open])').forEach(node => node.replaceChildren(...node.querySelectorAll(':scope > summary:first-of-type')));
+    clone.querySelectorAll('address, article, aside, blockquote, br, caption, center, dd, details, dialog, div, dl, dt, fieldset, figcaption, figure, footer, form, h1, h2, h3, h4, h5, h6, header, hgroup, hr, legend, li, main, menu, nav, ol, p, pre, search, section, summary, table, td, th, tr, ul').forEach(node => {
+        node.before(' ');
+        node.after(' ');
+    });
     const text = clone.textContent;
 
     if (isSegmenterSupported()) {
