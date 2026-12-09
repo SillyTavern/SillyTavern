@@ -2943,6 +2943,7 @@
                                 <option value="mistralai">MistralAI</option>
                                 <option value="minimax">MiniMax</option>
                                 <option value="moonshot">Moonshot AI</option>
+                                <option value="cloudwise">CloudWise MaaS</option>
                                 <option value="nanogpt">NanoGPT</option>
                                 <option value="openrouter">OpenRouter</option>
                                 <option value="perplexity">Perplexity</option>
@@ -3923,6 +3924,31 @@
                                 <option value="moonshot-v1-32k-vision-preview">moonshot-v1-32k-vision-preview</option>
                                 <option value="moonshot-v1-128k-vision-preview">moonshot-v1-128k-vision-preview</option>
                                 <option value="kimi-thinking-preview">kimi-thinking-preview</option>
+                            </select>
+                        </div>
+                        <div id="cloudwise_form" data-source="cloudwise">
+                            <h4>
+                                <a data-i18n="CloudWise MaaS API Key" href="https://maas.cloudwise.ai/" target="_blank" rel="noopener noreferrer">
+                                    CloudWise MaaS API Key
+                                </a>
+                            </h4>
+                            <div class="flex-container">
+                                <input id="api_key_cloudwise" name="api_key_cloudwise" class="text_pole flex1" value="" type="text" autocomplete="off">
+                                <div title="Manage API keys" data-i18n="[title]Manage API keys" class="menu_button fa-solid fa-key fa-fw manage-api-keys" data-key="api_key_cloudwise"></div>
+                            </div>
+                            <div data-for="api_key_cloudwise" class="neutral_warning" data-i18n="For privacy reasons, your API key will be hidden after you click 'Connect'.">
+                                For privacy reasons, your API key will be hidden after you click 'Connect'.
+                            </div>
+                            <h4 data-i18n="CloudWise MaaS Model">CloudWise MaaS Model</h4>
+                            <select id="model_cloudwise_select">
+                                <option value="glm-5.3">glm-5.3</option>
+                                <option value="glm-5.3-flash">glm-5.3-flash</option>
+                                <option value="glm-5.2">glm-5.2</option>
+                                <option value="deepseek-v4-pro">deepseek-v4-pro</option>
+                                <option value="deepseek-v4-flash">deepseek-v4-flash</option>
+                                <option value="deepseek-v4.1-flash">deepseek-v4.1-flash</option>
+                                <option value="kimi-k3">kimi-k3</option>
+                                <option value="qwen3.7-max">qwen3.7-max</option>
                             </select>
                         </div>
                         <div id="zai_form" data-source="zai">

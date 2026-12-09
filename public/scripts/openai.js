@@ -194,6 +194,7 @@ export const chat_completion_sources = {
     XAI: 'xai',
     POLLINATIONS: 'pollinations',
     MOONSHOT: 'moonshot',
+    CLOUDWISE: 'cloudwise',
     FIREWORKS: 'fireworks',
     COMETAPI: 'cometapi',
     AZURE_OPENAI: 'azure_openai',
@@ -344,6 +345,7 @@ export const settingsToUpdate = {
     pollinations_model: ['#model_pollinations_select', 'pollinations_model', false, true],
     pollinations_endpoint: ['#pollinations_endpoint', 'pollinations_endpoint', false, true],
     moonshot_model: ['#model_moonshot_select', 'moonshot_model', false, true],
+    cloudwise_model: ['#model_cloudwise_select', 'cloudwise_model', false, true],
     fireworks_model: ['#model_fireworks_select', 'fireworks_model', false, true],
     cometapi_model: ['#model_cometapi_select', 'cometapi_model', false, true],
     custom_model: ['#custom_model_id', 'custom_model', false, true],
@@ -462,6 +464,7 @@ const default_settings = {
     pollinations_endpoint: POLLINATIONS_ENDPOINT.AUTHENTICATED,
     cometapi_model: 'gpt-4o',
     moonshot_model: 'kimi-latest',
+    cloudwise_model: 'glm-5.3',
     fireworks_model: 'accounts/fireworks/models/kimi-k2-instruct',
     zai_model: 'glm-4.6',
     zai_endpoint: ZAI_ENDPOINT.COMMON,
@@ -1767,6 +1770,8 @@ export function getChatCompletionModel(settings = null) {
             return settings.cometapi_model;
         case chat_completion_sources.MOONSHOT:
             return settings.moonshot_model;
+        case chat_completion_sources.CLOUDWISE:
+            return settings.cloudwise_model;
         case chat_completion_sources.FIREWORKS:
             return settings.fireworks_model;
         case chat_completion_sources.AZURE_OPENAI:
@@ -2403,6 +2408,20 @@ function saveModelList(data) {
         }
 
         $('#model_moonshot_select').val(oai_settings.moonshot_model).trigger('change');
+    }
+
+    if (oai_settings.chat_completion_source == chat_completion_sources.CLOUDWISE) {
+        $('#model_cloudwise_select').empty();
+        model_list.forEach((model) => {
+            $('#model_cloudwise_select').append(new Option(model.id, model.id));
+        });
+
+        const selectedModel = model_list.find(model => model.id === oai_settings.cloudwise_model);
+        if (model_list.length > 0 && (!selectedModel || !oai_settings.cloudwise_model)) {
+            oai_settings.cloudwise_model = model_list[0].id;
+        }
+
+        $('#model_cloudwise_select').val(oai_settings.cloudwise_model).trigger('change');
     }
 }
 
@@ -3286,7 +3305,7 @@ export function getStreamingReply(data, state, { chatCompletionSource = null, ov
             }
         });
         return data.choices?.[0]?.delta?.content ?? data.choices?.[0]?.message?.content ?? data.choices?.[0]?.text ?? '';
-    } else if ([chat_completion_sources.CUSTOM, chat_completion_sources.POLLINATIONS, chat_completion_sources.AIMLAPI, chat_completion_sources.MOONSHOT, chat_completion_sources.COMETAPI, chat_completion_sources.ELECTRONHUB, chat_completion_sources.NANOGPT, chat_completion_sources.ZAI, chat_completion_sources.SILICONFLOW, chat_completion_sources.CHUTES, chat_completion_sources.WORKERS_AI, chat_completion_sources.FIREWORKS].includes(chat_completion_source)) {
+    } else if ([chat_completion_sources.CUSTOM, chat_completion_sources.POLLINATIONS, chat_completion_sources.AIMLAPI, chat_completion_sources.MOONSHOT, chat_completion_sources.CLOUDWISE, chat_completion_sources.COMETAPI, chat_completion_sources.ELECTRONHUB, chat_completion_sources.NANOGPT, chat_completion_sources.ZAI, chat_completion_sources.SILICONFLOW, chat_completion_sources.CHUTES, chat_completion_sources.WORKERS_AI, chat_completion_sources.FIREWORKS].includes(chat_completion_source)) {
         if (show_thoughts) {
             state.reasoning +=
                 data.choices?.filter(x => x?.delta?.reasoning_content)?.[0]?.delta?.reasoning_content ??
@@ -5643,6 +5662,16 @@ async function onModelChange() {
         oai_settings.xai_model = value;
     }
 
+    if ($(this).is('#model_cloudwise_select')) {
+        const value = String($(this).val());
+        if (!value) {
+            console.debug('Null CloudWise model selected. Ignoring.');
+            return;
+        }
+        console.log('CloudWise model changed to', value);
+        oai_settings.cloudwise_model = value;
+    }
+
     if ($(this).is('#model_moonshot_select')) {
         if (!value || !hasModelsLoaded) {
             console.debug('Null Moonshot model selected. Ignoring.');
@@ -6055,6 +6084,7 @@ async function onConnectButtonClick(e) {
         [chat_completion_sources.XAI]: { key: SECRET_KEYS.XAI, selector: '#api_key_xai', proxy: true },
         [chat_completion_sources.AIMLAPI]: { key: SECRET_KEYS.AIMLAPI, selector: '#api_key_aimlapi', proxy: false },
         [chat_completion_sources.MOONSHOT]: { key: SECRET_KEYS.MOONSHOT, selector: '#api_key_moonshot', proxy: true },
+        [chat_completion_sources.CLOUDWISE]: { key: SECRET_KEYS.CLOUDWISE, selector: '#api_key_cloudwise', proxy: false },
         [chat_completion_sources.FIREWORKS]: { key: SECRET_KEYS.FIREWORKS, selector: '#api_key_fireworks', proxy: false },
         [chat_completion_sources.COMETAPI]: { key: SECRET_KEYS.COMETAPI, selector: '#api_key_cometapi', proxy: false },
         [chat_completion_sources.AZURE_OPENAI]: { key: SECRET_KEYS.AZURE_OPENAI, selector: '#api_key_azure_openai', proxy: false },
@@ -6147,6 +6177,8 @@ function toggleChatCompletionForms() {
         $('#model_pollinations_select').trigger('change');
     } else if (oai_settings.chat_completion_source == chat_completion_sources.MOONSHOT) {
         $('#model_moonshot_select').trigger('change');
+    } else if (oai_settings.chat_completion_source == chat_completion_sources.CLOUDWISE) {
+        $('#model_cloudwise_select').trigger('change');
     } else if (oai_settings.chat_completion_source == chat_completion_sources.FIREWORKS) {
         $('#model_fireworks_select').trigger('change');
     } else if (oai_settings.chat_completion_source == chat_completion_sources.COMETAPI) {
@@ -7373,6 +7405,7 @@ export function initOpenAI() {
     $('#model_pollinations_select').on('change', onModelChange);
     $('#model_cometapi_select').on('change', onModelChange);
     $('#model_moonshot_select').on('change', onModelChange);
+    $('#model_cloudwise_select').on('change', onModelChange);
     $('#model_fireworks_select').on('change', onModelChange);
     $('#azure_openai_model').on('change', onModelChange);
     $('#model_zai_select').on('change', onModelChange);
