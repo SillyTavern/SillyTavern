@@ -1863,8 +1863,27 @@ aimlapi.post('/generate-image', async (req, res) => {
         const isGoogleLike = modelLower.includes('google') || modelLower.includes('gemini') || modelLower.includes('nano-banana') || modelLower.includes('imagen');
         const isXaiLike = modelLower.includes('x-ai') || modelLower.includes('grok');
         const isOpenAiLike = modelLower.includes('openai') || modelLower.includes('dall-e') || modelLower.includes('gpt-image');
+        const isAimlapiSeedream = modelLower.includes('seedream-5.5') || modelLower.startsWith('aimlapi/seedream');
+        const isBytedanceSeedream = modelLower.includes('seedream') && !isAimlapiSeedream;
 
-        if (!isGoogleLike && !isXaiLike && !isOpenAiLike) {
+        if (isAimlapiSeedream) {
+            const clampDim = (val, fallback) => {
+                const n = Number(val) || fallback;
+                return Math.min(4096, Math.max(512, Math.round(n / 32) * 32));
+            };
+            if (typeof payload.size === 'string' && /^\d+x\d+$/i.test(payload.size)) {
+                const [sw, sh] = payload.size.toLowerCase().split('x').map(Number);
+                payload.size = { width: clampDim(sw, 1024), height: clampDim(sh, 1024) };
+            } else if (!payload.size) {
+                payload.size = {
+                    width: clampDim(payload.width, 1024),
+                    height: clampDim(payload.height, 1024),
+                };
+            }
+            for (const keyToDelete of ['image_size', 'width', 'height', 'steps', 'num_inference_steps', 'guidance', 'guidance_scale', 'negative_prompt', 'seed']) {
+                delete payload[keyToDelete];
+            }
+        } else if (!isGoogleLike && !isXaiLike && !isOpenAiLike && !isBytedanceSeedream) {
             // For SD/Flux/Recraft/Qwen models, ensure image_size is an object with multiples of 32
             if (!payload.image_size && (payload.width || payload.height)) {
                 const w = Math.round((Number(payload.width) || 512) / 32) * 32;

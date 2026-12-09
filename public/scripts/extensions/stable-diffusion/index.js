@@ -4198,6 +4198,13 @@ async function generateAimlapiImage(prompt, negativePrompt, signal) {
         modelLower.includes('dall-e') ||
         modelLower.includes('gpt-image');
 
+    const isAimlapiSeedream =
+        modelLower.includes('seedream-5.5') ||
+        modelLower.startsWith('aimlapi/seedream');
+
+    const isBytedanceSeedream =
+        modelLower.includes('seedream') && !isAimlapiSeedream;
+
     const body = { prompt, model };
 
     if (isGoogleLike) {
@@ -4232,8 +4239,20 @@ async function generateAimlapiImage(prompt, negativePrompt, signal) {
         }
         if (extension_settings.sd.openai_quality) body.quality = extension_settings.sd.openai_quality;
         if (extension_settings.sd.openai_style) body.style = extension_settings.sd.openai_style;
+    } else if (isAimlapiSeedream) {
+        // AIMLAPI Seedream 5.5 accepts size: { width, height } in [512, 4096] (or '1K'/'1.5K'/'2K'/'4K')
+        const w = clamp(Math.round(rawWidth / 32) * 32, 512, 4096);
+        const h = clamp(Math.round(rawHeight / 32) * 32, 512, 4096);
+        body.size = { width: w, height: h };
+        body.response_format = 'url';
+    } else if (isBytedanceSeedream) {
+        // Bytedance Seedream 4/5 models use image_size: { width, height } in [1024, 2752] (or '1.5K'/'2K')
+        const w = clamp(Math.round(rawWidth / 32) * 32, 1024, 2752);
+        const h = clamp(Math.round(rawHeight / 32) * 32, 1024, 2752);
+        body.image_size = { width: w, height: h };
+        body.response_format = 'url';
     } else {
-        // Flux, Stable Diffusion, Recraft, Qwen Image, Bytedance Seedream, etc.
+        // Flux, Stable Diffusion, Recraft, Qwen Image, etc.
         // Requires image_size: { width, height } where width & height are multiples of 32
         const w = clamp(Math.round(rawWidth / 32) * 32, 256, 1536);
         const h = clamp(Math.round(rawHeight / 32) * 32, 256, 1536);
@@ -4255,7 +4274,7 @@ async function generateAimlapiImage(prompt, negativePrompt, signal) {
         }
     }
 
-    if (extension_settings.sd.seed >= 0) {
+    if (!isAimlapiSeedream && !isBytedanceSeedream && extension_settings.sd.seed >= 0) {
         body.seed = extension_settings.sd.seed;
     }
 
