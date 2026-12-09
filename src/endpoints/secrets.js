@@ -63,6 +63,7 @@ export const SECRET_KEYS = {
     MOONSHOT: 'api_key_moonshot',
     COMETAPI: 'api_key_cometapi',
     AZURE_OPENAI: 'api_key_azure_openai',
+    MALIBU: 'api_key_malibu',
     ZAI: 'api_key_zai',
     SILICONFLOW: 'api_key_siliconflow',
     ELEVENLABS: 'api_key_elevenlabs',
