@@ -198,6 +198,7 @@ export const CHAT_COMPLETION_SOURCES = {
     GROQ: 'groq',
     CHUTES: 'chutes',
     ELECTRONHUB: 'electronhub',
+    MALIBU: 'malibu',
     NANOGPT: 'nanogpt',
     DEEPSEEK: 'deepseek',
     AIMLAPI: 'aimlapi',
