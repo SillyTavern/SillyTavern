@@ -6282,6 +6282,7 @@ function parseAndSaveLogprobs(data, continueFrom) {
                 case textgen_types.INFERMATICAI:
                 case textgen_types.APHRODITE:
                 case textgen_types.MANCER:
+                case textgen_types.GENERIC:
                 case textgen_types.TABBY: {
                     logprobs = parseTabbyLogprobs(data) || null;
                 } break;
