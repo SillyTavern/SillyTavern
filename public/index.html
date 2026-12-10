@@ -589,6 +589,20 @@
                                         <textarea id="nai_preamble_textarea" class="text_pole textarea_compact" name="nai_preamble" rows="2" placeholder=""></textarea>
                                     </div>
                                 </div>
+                                <div class="range-block" id="nai_oa_system_prompt_block" style="display: none;">
+                                    <div class="range-block-title openai_restorable">
+                                        <span data-i18n="System Prompt">System Prompt</span>
+                                        <div id="nai_oa_system_prompt_restore" title="Restore default prompt" data-i18n="[title]Restore default prompt" class="right_menu_button">
+                                            <div class="fa-solid fa-clock-rotate-left "></div>
+                                        </div>
+                                    </div>
+                                    <div class="toggle-description justifyLeft">
+                                        Sent before the story, as on novelai.net. Supports macros.
+                                    </div>
+                                    <div class="wide100p">
+                                        <textarea id="nai_oa_system_prompt" class="text_pole textarea_compact" name="nai_oa_system_prompt" rows="4" placeholder=""></textarea>
+                                    </div>
+                                </div>
                                 <div class="range-block">
                                     <div class="range-block-title justifyLeft">
                                         <span data-i18n="Banned Tokens">Banned Tokens</span>
@@ -2412,6 +2426,8 @@
                                 <option value="clio-v1">Clio</option>
                                 <option value="kayra-v1">Kayra</option>
                                 <option value="llama-3-erato-v1">Erato</option>
+                                <option value="glm-4-6">GLM-4.6</option>
+                                <option value="xialong-v1">Xialong</option>
                             </select>
                             <div class="flex-container">
                                 <div id="api_button_novel" class="api_button menu_button menu_button_icon" type="submit" data-i18n="Connect">Connect</div>

@@ -9,6 +9,7 @@ import {
     setGenerationParamsFromPreset,
     setOnlineStatus,
     startStatusLoading,
+    substituteParams,
 } from '../script.js';
 import { MAX_CONTEXT_DEFAULT, MAX_RESPONSE_DEFAULT, power_user } from './power-user.js';
 import { getTextTokens, tokenizers } from './tokenizers.js';
@@ -28,7 +29,43 @@ const default_presets = {
     'clio-v1': 'Talker-Chat-Clio',
     'kayra-v1': 'Carefree-Kayra',
     'llama-3-erato-v1': 'Erato-Dragonfruit',
+    'glm-4-6': 'GLM-4.6-Default',
+    'xialong-v1': 'Xialong-Default',
 };
+
+/**
+ * System prompt NovelAI's own editor sends to Xialong in Storyteller mode.
+ */
+const default_oa_system_prompt = 'You are Xialong (夏龍), an AI model finetuned by Anlatan. You follow the user\'s instructions precisely while bringing creativity, nuance, and depth to every response. Adapt your voice and style to match what the task demands.';
+
+/**
+ * Context window of the models served through NovelAI's OpenAI-compatible routes.
+ */
+const oa_max_context = 28672;
+
+/**
+ * GLM-4.5 tokenizer special tokens that NovelAI's own editor bans for Xialong:
+ * [gMASK], <think>, </think> and /nothink.
+ */
+const oa_banned_special_tokens = { 151331: -100, 151350: -100, 151351: -100, 151360: -100 };
+
+/**
+ * Checks if a NovelAI text model is only served through the OpenAI-compatible routes (/oa/v1),
+ * which is the case for GLM-4.6 and Xialong.
+ * @param {string} [model] Model ID, defaults to the selected model
+ * @returns {boolean} True if the model uses the OpenAI-compatible routes
+ */
+export function isNovelOaModel(model = nai_settings.model_novel) {
+    return typeof model === 'string' && (model.startsWith('glm-') || model.startsWith('xialong'));
+}
+
+/**
+ * Gets the context window size of the selected NovelAI model, if it is fixed by the model.
+ * @returns {number|null} Context size in tokens, or null to use the existing per-model rules
+ */
+export function getNovelOaMaxContextTokens() {
+    return isNovelOaModel() ? oa_max_context : null;
+}
 
 export let novelai_settings;
 export let novelai_setting_names;
@@ -58,6 +95,7 @@ export const nai_settings = {
     banned_tokens: '',
     order: default_order,
     logit_bias: [],
+    oa_system_prompt: default_oa_system_prompt,
     extensions: {},
 };
 
@@ -262,11 +300,52 @@ export function loadNovelSettings(data, settings) {
     nai_settings.math1_temp = settings.math1_temp ?? 1;
     nai_settings.math1_quad = settings.math1_quad || 0;
     nai_settings.math1_quad_entropy_scale = settings.math1_quad_entropy_scale || 0;
+    nai_settings.oa_system_prompt = typeof settings.oa_system_prompt === 'string' ? settings.oa_system_prompt : default_oa_system_prompt;
     nai_settings.extensions = settings.extensions || {};
     loadNovelSettingsUi(nai_settings);
 }
 
+/**
+ * Shows the settings that the selected NovelAI model supports and hides the rest.
+ * GLM-4.6 and Xialong (OpenAI-compatible routes) support far fewer samplers than Kayra and Erato.
+ */
+function updateNovelModelSettingsUi() {
+    const isOa = isNovelOaModel();
+    const legacyOnlyInputs = [
+        '#rep_pen_novel',
+        '#rep_pen_size_novel',
+        '#rep_pen_slope_novel',
+        '#tail_free_sampling_novel',
+        '#top_a_novel',
+        '#mirostat_tau_novel',
+        '#mirostat_lr_novel',
+        '#typical_p_novel',
+        '#math1_temp_novel',
+        '#math1_quad_novel',
+        '#math1_quad_entropy_scale_novel',
+        '#min_length_novel',
+        '#phrase_rep_pen_novel',
+        '#nai_preamble_textarea',
+        '#nai_banned_tokens',
+        '#logit_bias_novel',
+    ];
+
+    for (const selector of legacyOnlyInputs) {
+        $(selector).closest('.range-block').toggle(!isOa);
+    }
+
+    $('#ai_module_block_novel').toggle(!isOa);
+    $('#novel_api-settings').toggle(!isOa);
+    $('#nai_oa_system_prompt_block').toggle(isOa);
+
+    // The OpenAI-style penalties are labeled plainly for these models
+    $('#rep_pen_freq_novel').closest('.range-block').find('.range-block-title').text(isOa ? 'Frequency Penalty' : 'Repetition Penalty Frequency');
+    $('#rep_pen_presence_novel').closest('.range-block').find('.range-block-title').text(isOa ? 'Presence Penalty' : 'Repetition Penalty Presence');
+}
+
 function loadNovelSettingsUi(ui_settings) {
+    $('#nai_oa_system_prompt').val(ui_settings.oa_system_prompt ?? default_oa_system_prompt);
+    updateNovelModelSettingsUi();
     $('#temp_novel').val(ui_settings.temperature);
     $('#temp_counter_novel').val(Number(ui_settings.temperature).toFixed(2));
     $('#rep_pen_novel').val(ui_settings.repetition_penalty);
@@ -512,8 +591,55 @@ function getBadWordPermutations(text) {
     return result.filter(onlyUnique);
 }
 
+/**
+ * Wraps a story prompt in the message scaffold that NovelAI's own editor uses for GLM-4.6 and Xialong
+ * in Storyteller mode: a GLM-4.5 chat template whose assistant turn continues the story text.
+ * @param {string} prompt Story prompt
+ * @returns {string} Prompt with the scaffold
+ */
+export function getNovelOaScaffoldedPrompt(prompt) {
+    const systemPrompt = substituteParams(nai_settings.oa_system_prompt ?? default_oa_system_prompt);
+    return `[gMASK]<sop><|system|>\n${systemPrompt}<|user|>\nWrite./nothink<|assistant|>\n<think></think>\n${prompt}`;
+}
+
+/**
+ * Builds a request for GLM-4.6 and Xialong, which NovelAI serves through its OpenAI-compatible text completion route.
+ * @param {string} finalPrompt Story prompt
+ * @param {number} maxLength Maximum response length in tokens
+ * @param {boolean} isImpersonate Is this an impersonation
+ * @param {boolean} isContinue Is this a continuation
+ * @returns {object} Request body for /api/novelai/generate
+ */
+function getNovelOaGenerationData(finalPrompt, maxLength, isImpersonate, isContinue) {
+    if (power_user.console_log_prompts) {
+        console.log(finalPrompt);
+    }
+
+    const stop = getStoppingStrings(isImpersonate, isContinue).filter(x => typeof x === 'string' && x.length > 0);
+
+    return {
+        'model': nai_settings.model_novel,
+        'prompt': getNovelOaScaffoldedPrompt(finalPrompt),
+        'max_tokens': Number(maxLength),
+        'temperature': Number(nai_settings.temperature),
+        'top_k': Number(nai_settings.top_k),
+        'top_p': Number(nai_settings.top_p),
+        'min_p': Number(nai_settings.min_p) > 0 ? Number(nai_settings.min_p) : undefined,
+        'frequency_penalty': Number(nai_settings.repetition_penalty_frequency),
+        'presence_penalty': Number(nai_settings.repetition_penalty_presence),
+        'stop': stop.length ? stop : undefined,
+        'logit_bias': oa_banned_special_tokens,
+        'logprobs': power_user.request_token_probabilities ? 10 : undefined,
+    };
+}
+
 export function getNovelGenerationData(finalPrompt, settings, maxLength, isImpersonate, isContinue, _cfgValues, type) {
     console.debug('NovelAI generation data for', type);
+
+    if (isNovelOaModel()) {
+        return getNovelOaGenerationData(finalPrompt, maxLength, isImpersonate, isContinue);
+    }
+
     const isKayra = nai_settings.model_novel.includes('kayra');
     const isErato = nai_settings.model_novel.includes('erato');
 
@@ -761,7 +887,20 @@ export async function generateNovelWithStreaming(generate_data, signal) {
             const { done, value } = await reader.read();
             if (done) return;
 
+            // GLM-4.6 and Xialong stream OpenAI-style completion chunks
+            if (value.data === '[DONE]') return;
+
             const data = JSON.parse(value.data);
+
+            if (Array.isArray(data.choices)) {
+                const choice = data.choices[0];
+                text += choice?.text ?? '';
+                // A chunk may carry several tokens; the streaming processor accepts an array
+                const logprobs = parseNovelAIOaLogprobs(choice?.logprobs);
+                // @ts-ignore
+                yield { text, swipes: [], logprobs: logprobs?.length ? logprobs : null, toolCalls: [], state: {} };
+                continue;
+            }
 
             if (data.token) {
                 text += data.token;
@@ -770,6 +909,30 @@ export async function generateNovelWithStreaming(generate_data, signal) {
             yield { text, swipes: [], logprobs: parseNovelAILogprobs(data.logprobs), toolCalls: [], state: {} };
         }
     };
+}
+
+/**
+ * Converts the OpenAI-style text completion logprobs that NovelAI returns for GLM-4.6 and Xialong
+ * into the structure used by the Token Probabilities view. Unlike the native NovelAI API, these
+ * contain the token text, so no token ID decoding is needed.
+ * @param {{tokens?: string[], token_logprobs?: number[], top_logprobs?: Record<string, number>[]}} logprobs Logprobs of one choice
+ * @returns {import('./logprobs.js').TokenLogprobs[] | null} Converted logprobs, one entry per token
+ */
+export function parseNovelAIOaLogprobs(logprobs) {
+    const { tokens, token_logprobs, top_logprobs } = logprobs ?? {};
+
+    if (!Array.isArray(tokens)) {
+        return null;
+    }
+
+    return tokens.map((token, i) => {
+        /** @type {import('./logprobs.js').Candidate[]} */
+        const topLogprobs = Object.entries(top_logprobs?.[i] ?? {});
+        if (!topLogprobs.some(([candidate]) => candidate === token) && typeof token_logprobs?.[i] === 'number') {
+            topLogprobs.push([token, token_logprobs[i]]);
+        }
+        return { token, topLogprobs };
+    });
 }
 
 /**
@@ -842,6 +1005,17 @@ $('#nai_preamble_restore').on('click', function () {
     saveSettingsDebounced();
 });
 
+$('#nai_oa_system_prompt').on('input', function () {
+    nai_settings.oa_system_prompt = String($('#nai_oa_system_prompt').val());
+    saveSettingsDebounced();
+});
+
+$('#nai_oa_system_prompt_restore').on('click', function () {
+    nai_settings.oa_system_prompt = default_oa_system_prompt;
+    $('#nai_oa_system_prompt').val(nai_settings.oa_system_prompt);
+    saveSettingsDebounced();
+});
+
 export async function getStatusNovel() {
     try {
         const result = await loadNovelSubscriptionData();
@@ -903,9 +1077,14 @@ export function initNovelAISettings() {
     $('#model_novel_select').on('change', function () {
         nai_settings.model_novel = String($('#model_novel_select').find(':selected').val());
         saveSettingsDebounced();
+        updateNovelModelSettingsUi();
 
         // Update the selected preset to something appropriate
         const default_preset = default_presets[nai_settings.model_novel];
+        if (novelai_setting_names[default_preset] === undefined) {
+            console.warn(`Default NovelAI preset "${default_preset}" is not installed`);
+            return;
+        }
         $('#settings_preset_novel').val(novelai_setting_names[default_preset]);
         $(`#settings_preset_novel option[value=${novelai_setting_names[default_preset]}]`).attr('selected', 'true');
         $('#settings_preset_novel').trigger('change');
