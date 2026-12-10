@@ -430,3 +430,55 @@ elevenlabs.post('/recognize', async (req, res) => {
 });
 
 router.use('/elevenlabs', elevenlabs);
+
+const lokutor = express.Router();
+
+lokutor.post('/voices', async (_req, res) => {
+    try {
+        const response = await fetch('https://api.lokutor.com/v1/audio/voices');
+        res.set('Content-Type', 'application/json');
+        await forwardFetchResponse(response, res);
+    } catch (error) {
+        console.error(error);
+        return res.sendStatus(500);
+    }
+});
+
+lokutor.post('/generate', async (req, res) => {
+    try {
+        const key = readSecret(req.user.directories, SECRET_KEYS.LOKUTOR);
+        if (!key) {
+            console.warn('No API key saved for Lokutor TTS.');
+            return res.sendStatus(400);
+        }
+
+        const response = await fetch('https://api.lokutor.com/v1/audio/speech', {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${key}`,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                model: 'tts-1',
+                input: req.body.text,
+                voice: req.body.voice,
+                response_format: 'mp3',
+                speed: req.body.speed ?? 1,
+            }),
+        });
+
+        if (!response.ok) {
+            const errorText = await response.text();
+            console.warn(`Lokutor TTS failed: HTTP ${response.status} - ${errorText}`);
+            return res.status(500).send(errorText);
+        }
+
+        res.set('Content-Type', 'audio/mpeg');
+        await forwardFetchResponse(response, res);
+    } catch (error) {
+        console.error(error);
+        return res.sendStatus(500);
+    }
+});
+
+router.use('/lokutor', lokutor);
