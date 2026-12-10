@@ -1,4 +1,4 @@
-import { TEXTGEN_TYPES, OPENROUTER_HEADERS, FEATHERLESS_HEADERS } from './constants.js';
+import { TEXTGEN_TYPES, OPENROUTER_HEADERS, FEATHERLESS_HEADERS, CLIENT_NAME_HEADERS } from './constants.js';
 import { SECRET_KEYS, readSecret } from './endpoints/secrets.js';
 import { getConfigValue } from './util.js';
 
@@ -199,6 +199,25 @@ function getGenericHeaders(directories, secretId = null) {
     }) : {};
 }
 
+/**
+ * Adds the client name headers that the request doesn't already have. Names are
+ * compared without case, so a header the user set as `user-agent` replaces ours
+ * rather than being joined with it.
+ * @param {object} requestHeaders Request headers, changed in place
+ * @returns {object} The same headers
+ */
+export function addClientNameHeaders(requestHeaders) {
+    const present = new Set(Object.keys(requestHeaders).map((name) => name.toLowerCase()));
+
+    for (const [name, value] of Object.entries(CLIENT_NAME_HEADERS)) {
+        if (!present.has(name.toLowerCase())) {
+            requestHeaders[name] = value;
+        }
+    }
+
+    return requestHeaders;
+}
+
 export function getOverrideHeaders(urlHost) {
     const requestOverrides = getConfigValue('requestOverrides', []);
     const overrideHeaders = requestOverrides?.find((e) => e.hosts?.includes(urlHost))?.headers;
@@ -262,4 +281,5 @@ export function setAdditionalHeadersByType(requestHeaders, type, server, directo
     }
 
     Object.assign(requestHeaders, headers);
+    addClientNameHeaders(requestHeaders);
 }
