@@ -1803,6 +1803,114 @@ xai.post('/generate', async (request, response) => {
     }
 });
 
+/**
+ * Normalizes width/height to multiples of `step` within [minDim, maxDim] and upscales
+ * proportionally if needed to satisfy `minArea`.
+ * @param {number|string} rawWidth Raw width
+ * @param {number|string} rawHeight Raw height
+ * @param {object} [options] Normalization options
+ * @param {number} [options.minDim=512] Minimum dimension
+ * @param {number} [options.maxDim=4096] Maximum dimension
+ * @param {number} [options.step=32] Dimension step multiple
+ * @param {number} [options.minArea=0] Minimum pixel area (width * height)
+ * @param {number} [options.fallback=1024] Fallback dimension when input is invalid/zero
+ * @returns {{ width: number, height: number }} Normalized dimensions
+ */
+export function normalizeAimlapiDimensions(rawWidth, rawHeight, { minDim = 512, maxDim = 4096, step = 32, minArea = 0, fallback = 1024 } = {}) {
+    const clampVal = (val) => Math.min(maxDim, Math.max(minDim, val));
+    let w = clampVal(Math.round((Number(rawWidth) || fallback) / step) * step);
+    let h = clampVal(Math.round((Number(rawHeight) || fallback) / step) * step);
+
+    if (minArea > 0 && w * h < minArea) {
+        const scale = Math.sqrt(minArea / (w * h));
+        w = clampVal(Math.ceil((w * scale) / step) * step);
+        h = clampVal(Math.ceil((h * scale) / step) * step);
+
+        if (w * h < minArea) {
+            if (w <= h && h > 0) {
+                w = clampVal(Math.ceil((minArea / h) / step) * step);
+            } else if (w > 0) {
+                h = clampVal(Math.ceil((minArea / w) / step) * step);
+            }
+        }
+    }
+
+    return { width: w, height: h };
+}
+
+/**
+ * Extracts a minimum pixel area requirement from an AIMLAPI 400 error message.
+ * @param {string} errorText Raw error body
+ * @returns {number|null} Required minimum pixel area, or null if not matched
+ */
+export function parseAimlapiMinAreaError(errorText) {
+    const match = String(errorText || '').match(/image area must be at least\s+(\d+)\s+pixels/i);
+    if (!match) return null;
+    const parsed = Number.parseInt(match[1], 10);
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 4096 * 4096) {
+        return null;
+    }
+    return parsed;
+}
+
+/**
+ * Clones an AIMLAPI image generation payload and upscales numeric dimensions to meet `minArea`.
+ * @param {Record<string, any>} payload Request payload
+ * @param {number} minArea Required minimum pixel area
+ * @returns {{ updatedPayload: Record<string, any>, changed: boolean }} Updated payload and whether any dimension increased
+ */
+export function upscaleAimlapiPayloadForMinArea(payload, minArea) {
+    const updatedPayload = payload && typeof payload === 'object' ? { ...payload } : {};
+    if (!payload || typeof payload !== 'object' || !Number.isFinite(minArea) || minArea <= 0) {
+        return { updatedPayload, changed: false };
+    }
+
+    let changed = false;
+    const normOpts = { minDim: 512, maxDim: 4096, step: 32, minArea, fallback: 1024 };
+
+    if (typeof payload.size === 'string' && /^\d+x\d+$/i.test(payload.size)) {
+        const [origW, origH] = payload.size.toLowerCase().split('x').map(Number);
+        const { width, height } = normalizeAimlapiDimensions(origW, origH, normOpts);
+        if (width > origW || height > origH) {
+            updatedPayload.size = `${width}x${height}`;
+            changed = true;
+        }
+    } else if (payload.size && typeof payload.size === 'object') {
+        const origW = Number(payload.size.width);
+        const origH = Number(payload.size.height);
+        if (origW > 0 && origH > 0) {
+            const { width, height } = normalizeAimlapiDimensions(origW, origH, normOpts);
+            if (width > origW || height > origH) {
+                updatedPayload.size = { ...payload.size, width, height };
+                changed = true;
+            }
+        }
+    }
+
+    if (payload.image_size && typeof payload.image_size === 'object') {
+        const origW = Number(payload.image_size.width);
+        const origH = Number(payload.image_size.height);
+        if (origW > 0 && origH > 0) {
+            const { width, height } = normalizeAimlapiDimensions(origW, origH, normOpts);
+            if (width > origW || height > origH) {
+                updatedPayload.image_size = { ...payload.image_size, width, height };
+                changed = true;
+            }
+        }
+    }
+
+    if (typeof payload.width === 'number' && typeof payload.height === 'number' && payload.width > 0 && payload.height > 0) {
+        const { width, height } = normalizeAimlapiDimensions(payload.width, payload.height, normOpts);
+        if (width > payload.width || height > payload.height) {
+            updatedPayload.width = width;
+            updatedPayload.height = height;
+            changed = true;
+        }
+    }
+
+    return { updatedPayload, changed };
+}
+
 const aimlapi = express.Router();
 
 aimlapi.post('/models', async (request, response) => {
@@ -1867,23 +1975,26 @@ aimlapi.post('/generate-image', async (req, res) => {
         const isBytedanceSeedream = modelLower.includes('seedream') && !isAimlapiSeedream;
 
         if (isAimlapiSeedream) {
-            const clampDim = (val, fallback) => {
-                const n = Number(val) || fallback;
-                return Math.min(4096, Math.max(512, Math.round(n / 32) * 32));
-            };
+            const seedreamOpts = { minDim: 512, maxDim: 4096, step: 32, minArea: 921600, fallback: 1024 };
             if (typeof payload.size === 'string' && /^\d+x\d+$/i.test(payload.size)) {
                 const [sw, sh] = payload.size.toLowerCase().split('x').map(Number);
-                payload.size = { width: clampDim(sw, 1024), height: clampDim(sh, 1024) };
+                payload.size = normalizeAimlapiDimensions(sw, sh, seedreamOpts);
+            } else if (payload.size && typeof payload.size === 'object') {
+                payload.size = normalizeAimlapiDimensions(payload.size.width, payload.size.height, seedreamOpts);
             } else if (!payload.size) {
-                payload.size = {
-                    width: clampDim(payload.width, 1024),
-                    height: clampDim(payload.height, 1024),
-                };
+                payload.size = normalizeAimlapiDimensions(payload.width, payload.height, seedreamOpts);
             }
             for (const keyToDelete of ['image_size', 'width', 'height', 'steps', 'num_inference_steps', 'guidance', 'guidance_scale', 'negative_prompt', 'seed']) {
                 delete payload[keyToDelete];
             }
-        } else if (!isGoogleLike && !isXaiLike && !isOpenAiLike && !isBytedanceSeedream) {
+        } else if (isBytedanceSeedream) {
+            const bytedanceOpts = { minDim: 1024, maxDim: 2752, step: 32, minArea: 921600, fallback: 1024 };
+            if (payload.image_size && typeof payload.image_size === 'object') {
+                payload.image_size = normalizeAimlapiDimensions(payload.image_size.width, payload.image_size.height, bytedanceOpts);
+            } else if (!payload.image_size) {
+                payload.image_size = normalizeAimlapiDimensions(payload.width, payload.height, bytedanceOpts);
+            }
+        } else if (!isGoogleLike && !isXaiLike && !isOpenAiLike) {
             // For SD/Flux/Recraft/Qwen models, ensure image_size is an object with multiples of 32
             if (!payload.image_size && (payload.width || payload.height)) {
                 const w = Math.round((Number(payload.width) || 512) / 32) * 32;
@@ -1894,15 +2005,38 @@ aimlapi.post('/generate-image', async (req, res) => {
 
         console.debug('AI/ML API image request:', payload);
 
-        const apiRes = await fetch('https://api.aimlapi.com/v1/images/generations', {
+        const sendAimlapiRequest = (requestPayload) => fetch('https://api.aimlapi.com/v1/images/generations', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, ...AIMLAPI_HEADERS },
-            body: JSON.stringify(payload),
+            body: JSON.stringify(requestPayload),
         });
+
+        let apiRes = await sendAimlapiRequest(payload);
         if (!apiRes.ok) {
             const err = await apiRes.text();
-            console.warn('AI/ML API image generation failed:', err);
-            return res.status(apiRes.status || 500).send(err);
+            const requiredMinArea = apiRes.status === 400 ? parseAimlapiMinAreaError(err) : null;
+            if (requiredMinArea) {
+                const { updatedPayload, changed } = upscaleAimlapiPayloadForMinArea(payload, requiredMinArea);
+                if (changed) {
+                    console.warn('AI/ML API rejected image area; retrying with upscaled dimensions:', {
+                        requiredMinArea,
+                        size: updatedPayload.size,
+                        image_size: updatedPayload.image_size,
+                    });
+                    apiRes = await sendAimlapiRequest(updatedPayload);
+                    if (!apiRes.ok) {
+                        const retryErr = await apiRes.text();
+                        console.warn('AI/ML API image generation failed after retry:', retryErr);
+                        return res.status(apiRes.status || 500).send(retryErr);
+                    }
+                } else {
+                    console.warn('AI/ML API image generation failed:', err);
+                    return res.status(apiRes.status || 500).send(err);
+                }
+            } else {
+                console.warn('AI/ML API image generation failed:', err);
+                return res.status(apiRes.status || 500).send(err);
+            }
         }
         /** @type {any} */
         const data = await apiRes.json();

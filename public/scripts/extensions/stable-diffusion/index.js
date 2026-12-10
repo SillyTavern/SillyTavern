@@ -4167,6 +4167,40 @@ async function generateOpenAiImage(prompt, signal) {
 }
 
 /**
+ * Normalizes width/height to multiples of `step` within [minDim, maxDim] and upscales
+ * proportionally if needed to satisfy `minArea`.
+ * @param {number|string} rawWidth Raw width
+ * @param {number|string} rawHeight Raw height
+ * @param {object} [options] Normalization options
+ * @param {number} [options.minDim=512] Minimum dimension
+ * @param {number} [options.maxDim=4096] Maximum dimension
+ * @param {number} [options.step=32] Dimension step multiple
+ * @param {number} [options.minArea=0] Minimum pixel area (width * height)
+ * @param {number} [options.fallback=1024] Fallback dimension when input is invalid/zero
+ * @returns {{ width: number, height: number }} Normalized dimensions
+ */
+function normalizeAimlapiDimensions(rawWidth, rawHeight, { minDim = 512, maxDim = 4096, step = 32, minArea = 0, fallback = 1024 } = {}) {
+    let w = clamp(Math.round((Number(rawWidth) || fallback) / step) * step, minDim, maxDim);
+    let h = clamp(Math.round((Number(rawHeight) || fallback) / step) * step, minDim, maxDim);
+
+    if (minArea > 0 && w * h < minArea) {
+        const scale = Math.sqrt(minArea / (w * h));
+        w = clamp(Math.ceil((w * scale) / step) * step, minDim, maxDim);
+        h = clamp(Math.ceil((h * scale) / step) * step, minDim, maxDim);
+
+        if (w * h < minArea) {
+            if (w <= h && h > 0) {
+                w = clamp(Math.ceil((minArea / h) / step) * step, minDim, maxDim);
+            } else if (w > 0) {
+                h = clamp(Math.ceil((minArea / w) / step) * step, minDim, maxDim);
+            }
+        }
+    }
+
+    return { width: w, height: h };
+}
+
+/**
  * Universal image generation via AIMLAPI:
  * - Builds the right request body for any model (OpenAI vs SD/Flux/Recraft).
  * - Extracts the URL or base64 response.
@@ -4240,15 +4274,25 @@ async function generateAimlapiImage(prompt, negativePrompt, signal) {
         if (extension_settings.sd.openai_quality) body.quality = extension_settings.sd.openai_quality;
         if (extension_settings.sd.openai_style) body.style = extension_settings.sd.openai_style;
     } else if (isAimlapiSeedream) {
-        // AIMLAPI Seedream 5.5 accepts size: { width, height } in [512, 4096] (or '1K'/'1.5K'/'2K'/'4K')
-        const w = clamp(Math.round(rawWidth / 32) * 32, 512, 4096);
-        const h = clamp(Math.round(rawHeight / 32) * 32, 512, 4096);
+        // AIMLAPI Seedream 5.5 accepts size: { width, height } in [512, 4096] with minimum area 921,600 px
+        const { width: w, height: h } = normalizeAimlapiDimensions(rawWidth, rawHeight, {
+            minDim: 512,
+            maxDim: 4096,
+            step: 32,
+            minArea: 921600,
+            fallback: 1024,
+        });
         body.size = { width: w, height: h };
         body.response_format = 'url';
     } else if (isBytedanceSeedream) {
-        // Bytedance Seedream 4/5 models use image_size: { width, height } in [1024, 2752] (or '1.5K'/'2K')
-        const w = clamp(Math.round(rawWidth / 32) * 32, 1024, 2752);
-        const h = clamp(Math.round(rawHeight / 32) * 32, 1024, 2752);
+        // Bytedance Seedream 4/5 models use image_size: { width, height } in [1024, 2752] with minimum area 921,600 px
+        const { width: w, height: h } = normalizeAimlapiDimensions(rawWidth, rawHeight, {
+            minDim: 1024,
+            maxDim: 2752,
+            step: 32,
+            minArea: 921600,
+            fallback: 1024,
+        });
         body.image_size = { width: w, height: h };
         body.response_format = 'url';
     } else {
