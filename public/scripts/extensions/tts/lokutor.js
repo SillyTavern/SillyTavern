@@ -13,7 +13,6 @@ class LokutorTtsProvider {
 
     defaultSettings = {
         voiceMap: {},
-        speed: 1,
         customVoices: [],
     };
 
@@ -29,9 +28,7 @@ class LokutorTtsProvider {
             </div>
         </div>
         <label for="lokutor_tts_custom_voices">Cloned voice IDs (comma separated, optional):</label>
-        <input id="lokutor_tts_custom_voices" type="text" class="text_pole">
-        <label for="lokutor_tts_speed">Speed: <span id="lokutor_tts_speed_output"></span></label>
-        <input type="range" id="lokutor_tts_speed" value="1" min="0.5" max="2" step="0.05">`;
+        <input id="lokutor_tts_custom_voices" type="text" class="text_pole">`;
     }
 
     constructor() {
@@ -50,15 +47,12 @@ class LokutorTtsProvider {
     async loadSettings(settings) {
         this.settings = settings;
         this.settings.voiceMap ??= {};
-        this.settings.speed ??= this.defaultSettings.speed;
         this.settings.customVoices ??= [];
 
         $('#lokutor_tts_custom_voices').val(this.settings.customVoices.join(', ')).on('change', async () => {
             this.onSettingsChange();
             await initVoiceMap();
         });
-        $('#lokutor_tts_speed').val(this.settings.speed).on('input', () => this.onSettingsChange());
-        $('#lokutor_tts_speed_output').text(this.settings.speed);
 
         $('#lokutor_tts_key').toggleClass('success', !!secret_state[SECRET_KEYS.LOKUTOR]);
         [event_types.SECRET_WRITTEN, event_types.SECRET_DELETED, event_types.SECRET_ROTATED].forEach(event => {
@@ -68,8 +62,6 @@ class LokutorTtsProvider {
 
     onSettingsChange() {
         this.settings.customVoices = String($('#lokutor_tts_custom_voices').val()).split(',').map(v => v.trim()).filter(v => v);
-        this.settings.speed = Number($('#lokutor_tts_speed').val());
-        $('#lokutor_tts_speed_output').text(this.settings.speed);
         saveTtsProviderSettings();
     }
 
@@ -118,7 +110,7 @@ class LokutorTtsProvider {
         const response = await fetch('/api/speech/lokutor/generate', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ text, voice: voiceId, speed: this.settings.speed }),
+            body: JSON.stringify({ text, voice: voiceId }),
         });
 
         if (!response.ok) {

@@ -463,7 +463,6 @@ lokutor.post('/generate', async (req, res) => {
                 input: req.body.text,
                 voice: req.body.voice,
                 response_format: 'mp3',
-                speed: req.body.speed ?? 1,
             }),
         });
 
