@@ -857,7 +857,7 @@ async function downloadPerchanceCharacter(slug) {
  */
 async function extractPerchanceCharacterFromGz(result) {
     const compressedBuffer = await result.arrayBuffer();
-    const decompressedBuffer = zlib.gunzipSync(compressedBuffer);
+    const decompressedBuffer = zlib.gunzipSync(compressedBuffer, { maxOutputLength: 50 * 1024 * 1024 });
 
     // inside the gz file, there is a file of the same name without extensions, but it is a json file
 
