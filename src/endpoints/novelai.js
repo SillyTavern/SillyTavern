@@ -128,7 +128,94 @@ function calculateSkipCfgAboveSigma(width, height, modelName) {
     return Math.pow(ratio, 0.5) * magicConstant;
 }
 
+/**
+ * Fields passed through to NovelAI's OpenAI-compatible completions route.
+ * See https://text.novelai.net/docs/index.html (text.OAITextGenerateRequest).
+ */
+const NOVELAI_OA_KEYS = [
+    'model',
+    'prompt',
+    'max_tokens',
+    'temperature',
+    'top_p',
+    'top_k',
+    'min_p',
+    'frequency_penalty',
+    'presence_penalty',
+    'stop',
+    'logit_bias',
+    'logprobs',
+    'seed',
+];
+
+/**
+ * Checks if a NovelAI text model is only served through the OpenAI-compatible routes (/oa/v1).
+ * As of GLM-4.6 and Xialong, the native /ai/generate route only accepts Kayra and Erato.
+ * @param {string} model Model ID
+ * @returns {boolean} True if the model uses the OpenAI-compatible routes
+ */
+export function isNovelOaModel(model) {
+    return typeof model === 'string' && (model.startsWith('glm-') || model.startsWith('xialong'));
+}
+
 export const router = express.Router();
+
+/**
+ * Sends a text completion request to NovelAI's OpenAI-compatible route.
+ * @param {import('express').Request} req Request
+ * @param {import('express').Response} res Response
+ * @param {string} apiKey NovelAI API key
+ * @param {AbortController} controller Abort controller tied to the client socket
+ */
+async function generateOa(req, res, apiKey, controller) {
+    const body = {};
+    for (const key of NOVELAI_OA_KEYS) {
+        if (req.body[key] !== undefined && req.body[key] !== null) {
+            body[key] = req.body[key];
+        }
+    }
+    body.stream = !!req.body.streaming;
+
+    console.debug(util.inspect({ ...body, prompt: `(${String(body.prompt).length} characters)` }, { depth: 4 }));
+
+    try {
+        const response = await fetch(`${TEXT_NOVELAI}/oa/v1/completions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+        });
+
+        if (body.stream) {
+            return await forwardFetchResponse(response, res);
+        }
+
+        if (!response.ok) {
+            const text = await response.text();
+            console.warn(`NovelAI API returned error: ${response.status} ${response.statusText} ${text}`);
+            let message = text;
+            try {
+                message = JSON.parse(text)?.message ?? text;
+            } catch {
+                // not JSON
+            }
+            return res.status(500).send({ error: { message } });
+        }
+
+        /** @type {any} */
+        const data = await response.json();
+        // Normalize to the shape the frontend expects from NovelAI, keeping the OpenAI-style data
+        data.output = data?.choices?.[0]?.text ?? '';
+        console.info('NovelAI Output', data.output);
+        return res.send(data);
+    } catch (error) {
+        console.error('NovelAI generation failed:', error);
+        if (!res.headersSent) {
+            return res.send({ error: true });
+        }
+        return res.end();
+    }
+}
 
 router.post('/status', async function (req, res) {
     if (!req.body) return res.sendStatus(400);
@@ -179,6 +266,10 @@ router.post('/generate', async function (req, res) {
     req.socket.on('close', function () {
         controller.abort();
     });
+
+    if (isNovelOaModel(req.body.model)) {
+        return await generateOa(req, res, api_key_novel, controller);
+    }
 
     // Add customized bad words for Clio, Kayra, and Erato
     const badWordsList = getBadWordsList(req.body.model);

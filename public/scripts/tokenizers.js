@@ -297,6 +297,11 @@ export function getTokenizerBestMatch(forApi) {
         if (nai_settings.model_novel.includes('erato')) {
             return tokenizers.LLAMA3;
         }
+        // GLM-4.6 and Xialong use the GLM-4.5 tokenizer, which SillyTavern doesn't ship.
+        // Qwen2's vocabulary is close enough for counting tokens.
+        if (nai_settings.model_novel.startsWith('glm-') || nai_settings.model_novel.startsWith('xialong')) {
+            return tokenizers.QWEN2;
+        }
     }
     if (forApi === 'kobold' || forApi === 'textgenerationwebui' || forApi === 'koboldhorde') {
         // Try to use the API tokenizer if possible:
