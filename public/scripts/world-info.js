@@ -4991,20 +4991,12 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
 
         console.debug(`[WI] Search done. Found ${activatedNow.size} possible entries.`);
 
-        // Sort the entries for the probability and the budget limit checks
-        let newEntries;
-        if (activatedNow.size > 1) {
-            const sortedEntriesIndex = new Map(sortedEntries.map((entry, index) => [entry, index]));
-            newEntries = [...activatedNow]
-                .sort((a, b) => {
-                    const isASticky = timedEffects.isEffectActive('sticky', a) ? 1 : 0;
-                    const isBSticky = timedEffects.isEffectActive('sticky', b) ? 1 : 0;
-                    return isBSticky - isASticky
-                        || (sortedEntriesIndex.get(a) ?? -1) - (sortedEntriesIndex.get(b) ?? -1);
-                });
-        } else {
-            newEntries = [...activatedNow];
-        }
+        // Entries were activated in scan order. A stable sort keeps that order within each sticky group.
+        const newEntries = [...activatedNow].sort((a, b) => {
+            const isASticky = timedEffects.isEffectActive('sticky', a) ? 1 : 0;
+            const isBSticky = timedEffects.isEffectActive('sticky', b) ? 1 : 0;
+            return isBSticky - isASticky;
+        });
 
 
         let newContent = '';
