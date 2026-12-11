@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { getConfigValue, tryParse } from './util.js';
+import { getMediaPartUrl, parseDataUri } from '../public/scripts/content-parts.js';
 
 const PROMPT_PLACEHOLDER = getConfigValue('promptPlaceholder', 'Let\'s get started.');
 
@@ -229,6 +230,67 @@ export function convertClaudeMessages(messages, prefillString, useSysPrompt, use
         }
     }
 
+    const convertPartForClaude = (content, messageName = null) => {
+        if (!content || typeof content !== 'object') {
+            return { type: 'text', text: String(content ?? '') || '\u200b' };
+        }
+        if (content.type === 'image_url' || content.type === 'image') {
+            if (content.type === 'image' && content.source?.type === 'base64' && content.source?.data) {
+                return content;
+            }
+            const imageData = getMediaPartUrl(content);
+            const parsed = parseDataUri(imageData);
+            if (parsed && parsed.isBase64) {
+                return {
+                    type: 'image',
+                    source: {
+                        type: 'base64',
+                        media_type: content.mimeType || parsed.mimeType || 'image/png',
+                        data: parsed.payload,
+                    },
+                };
+            }
+            if (imageData && /^https?:\/\//i.test(imageData)) {
+                return {
+                    type: 'image',
+                    source: { type: 'url', url: imageData },
+                };
+            }
+            return { type: 'text', text: `[image:${content.title || content.alt || 'unavailable'}]` };
+        }
+
+        if (content.type === 'document' || content.type === 'file') {
+            const docUrl = getMediaPartUrl(content) || content.file?.file_data || '';
+            const parsed = parseDataUri(docUrl);
+            if (parsed && parsed.isBase64) {
+                return {
+                    type: 'document',
+                    source: {
+                        type: 'base64',
+                        media_type: content.mimeType || parsed.mimeType || 'application/pdf',
+                        data: parsed.payload,
+                    },
+                };
+            }
+            return { type: 'text', text: `[document:${content.title || content.file?.filename || 'file'}]` };
+        }
+
+        if (content.type === 'video_url' || content.type === 'video'
+            || content.type === 'audio_url' || content.type === 'audio' || content.type === 'input_audio') {
+            // Anthropic Messages API does not accept video_url/audio_url blocks directly.
+            const kind = content.type.startsWith('video') ? 'video' : 'audio';
+            return { type: 'text', text: `[${kind}:${content.title || 'attachment'}]` };
+        }
+
+        if (content.type === 'text') {
+            const prefixed = messageName ? `${messageName}: ${content.text}` : content.text;
+            // If the text is empty, replace it with a zero-width space
+            return { type: 'text', text: prefixed || '\u200b' };
+        }
+
+        return content;
+    };
+
     // Now replace all further messages that have the role 'system' with the role 'user'. (or all if we're not using one)
     const parse = (str) => typeof str === 'string' ? JSON.parse(str) : str;
     messages.forEach((message) => {
@@ -243,10 +305,13 @@ export function convertClaudeMessages(messages, prefillString, useSysPrompt, use
 
         if (message.role === 'tool') {
             message.role = 'user';
+            const toolContent = Array.isArray(message.content)
+                ? message.content.map((part) => convertPartForClaude(part))
+                : message.content;
             message.content = [{
                 type: 'tool_result',
                 tool_use_id: message.tool_call_id,
-                content: message.content,
+                content: toolContent,
             }];
         }
 
@@ -276,34 +341,7 @@ export function convertClaudeMessages(messages, prefillString, useSysPrompt, use
 
             message.content = [{ type: 'text', text: message.content }];
         } else if (Array.isArray(message.content)) {
-            message.content = message.content.map((content) => {
-                if (content.type === 'image_url') {
-                    const imageEntry = content?.image_url;
-                    const imageData = imageEntry?.url;
-                    const mimeType = imageData?.split(';')?.[0].split(':')?.[1];
-                    const base64Data = imageData?.split(',')?.[1];
-
-                    return {
-                        type: 'image',
-                        source: {
-                            type: 'base64',
-                            media_type: mimeType,
-                            data: base64Data,
-                        },
-                    };
-                }
-
-                if (content.type === 'text') {
-                    if (message.name) {
-                        content.text = `${message.name}: ${content.text}`;
-                    }
-
-                    // If the text is empty, replace it with a zero-width space
-                    return { type: 'text', text: content.text || '\u200b' };
-                }
-
-                return content;
-            });
+            message.content = message.content.map((content) => convertPartForClaude(content, message.name));
         }
 
         // Remove offending properties
@@ -467,11 +505,10 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
         }
 
         // Convert the content to an array of parts
+        const hasToolCalls = Array.isArray(message.tool_calls) && message.tool_calls.length > 0;
+        const hasToolCallId = typeof message.tool_call_id === 'string' && message.tool_call_id.length > 0;
         if (!Array.isArray(message.content)) {
             const content = (() => {
-                const hasToolCalls = Array.isArray(message.tool_calls) && message.tool_calls.length > 0;
-                const hasToolCallId = typeof message.tool_call_id === 'string' && message.tool_call_id.length > 0;
-
                 if (hasToolCalls) {
                     return { type: 'tool_calls', tool_calls: message.tool_calls };
                 }
@@ -483,6 +520,18 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
                 return { type: 'text', text: String(message.content ?? '') };
             })();
             message.content = [content];
+        } else if (hasToolCallId) {
+            // Multipart tool response: emit functionResponse for text summary AND
+            // preserve any media parts (image/audio/video) as sibling inlineData parts.
+            const textSummary = message.content
+                .filter((p) => p && p.type === 'text' && typeof p.text === 'string')
+                .map((p) => p.text)
+                .join('\n') || '[multimodal tool result]';
+            const mediaParts = message.content.filter((p) => p && p.type !== 'text');
+            message.content = [
+                { type: 'tool_call_id', tool_call_id: message.tool_call_id, content: textSummary },
+                ...mediaParts,
+            ];
         }
 
         // similar story as claude
@@ -558,17 +607,20 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
 
                     toolNameMap[toolCall.id] = toolCall.function.name;
                 });
-            } else if (part.type === 'image_url') {
-                const imageUrl = part.image_url?.url;
-                const detail = part.image_url?.detail;
-                addDataUrlPart(imageUrl, 'image/png', detail);
-            } else if (part.type === 'video_url') {
-                const videoUrl = part.video_url?.url;
-                const detail = part.video_url?.detail;
-                addDataUrlPart(videoUrl, 'video/mp4', detail);
-            } else if (part.type === 'audio_url') {
-                const audioUrl = part.audio_url?.url;
-                addDataUrlPart(audioUrl, 'audio/mpeg');
+            } else if (part.type === 'image_url' || part.type === 'image') {
+                const imageUrl = getMediaPartUrl(part);
+                const detail = part.image_url?.detail || part.detail || null;
+                addDataUrlPart(imageUrl, part.mimeType || 'image/png', detail);
+            } else if (part.type === 'video_url' || part.type === 'video') {
+                const videoUrl = getMediaPartUrl(part);
+                const detail = part.video_url?.detail || part.detail || null;
+                addDataUrlPart(videoUrl, part.mimeType || 'video/mp4', detail);
+            } else if (part.type === 'audio_url' || part.type === 'audio' || part.type === 'input_audio') {
+                const audioUrl = getMediaPartUrl(part);
+                addDataUrlPart(audioUrl, part.mimeType || 'audio/mpeg');
+            } else if (part.type === 'document' || part.type === 'file') {
+                const docUrl = getMediaPartUrl(part) || part.file?.file_data || '';
+                addDataUrlPart(docUrl, part.mimeType || 'application/pdf');
             }
         });
 
@@ -835,19 +887,19 @@ export function mergeMessages(messages, names, { strict = false, placeholders = 
         if (!message.content) {
             message.content = '';
         }
-        // Flatten contents and replace image URLs with random tokens
+        // Flatten contents and replace ALL non-text structured parts with tokens
+        // so merging consecutive roles never silently drops input_audio/file/document/media parts.
         if (Array.isArray(message.content)) {
             const text = message.content.map((content) => {
+                if (!content || typeof content !== 'object') {
+                    return typeof content === 'string' ? content : '';
+                }
                 if (content.type === 'text') {
-                    return content.text;
+                    return content.text ?? '';
                 }
-                // Could be extended with other non-text types
-                if (['image_url', 'video_url', 'audio_url'].includes(content.type)) {
-                    const token = crypto.randomBytes(32).toString('base64');
-                    contentTokens.set(token, content);
-                    return token;
-                }
-                return '';
+                const token = crypto.randomBytes(32).toString('base64');
+                contentTokens.set(token, content);
+                return token;
             }).join('\n\n');
             message.content = text;
         }
@@ -1044,7 +1096,7 @@ export function cachingAtDepthForOpenRouterClaude(messages, cachingAtDepth, ttl)
                         text: content,
                         cache_control: { type: 'ephemeral', ttl: ttl },
                     }];
-                } else if (content?.length > 0) {
+                } else {
                     const contentPartCount = content.length;
                     content[contentPartCount - 1].cache_control = {
                         type: 'ephemeral',
@@ -1355,7 +1407,16 @@ export function embedOpenRouterMedia(messages, { audio = true, video = true } = 
             if (audio && contentPart?.type === 'audio_url' && contentPart.audio_url?.url?.startsWith('data:')) {
                 const formatMap = {
                     'audio/mpeg': 'mp3',
+                    'audio/mp3': 'mp3',
                     'audio/wav': 'wav',
+                    'audio/x-wav': 'wav',
+                    'audio/wave': 'wav',
+                    'audio/ogg': 'ogg',
+                    'audio/flac': 'flac',
+                    'audio/webm': 'webm',
+                    'audio/mp4': 'm4a',
+                    'audio/m4a': 'm4a',
+                    'audio/aac': 'aac',
                 };
 
                 const [header, base64Data] = contentPart.audio_url.url.split(',');
