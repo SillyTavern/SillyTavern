@@ -1200,6 +1200,44 @@ describe('convertMistralMessages', () => {
         expect(result[0].name).toBeUndefined();
     });
 
+    test('deletes name even when content already starts with the name prefix', () => {
+        const messages = [
+            { role: 'assistant', name: 'NPC', content: 'NPC: already prefixed' },
+        ];
+        const result = mod.convertMistralMessages(messages, names);
+        expect(result[0].content).toBe('NPC: already prefixed');
+        expect(result[0].name).toBeUndefined();
+    });
+
+    test('preserves tool message name and content without prefixing', () => {
+        const messages = [
+            { role: 'assistant', content: null, name: 'Bot', tool_calls: [{ id: 'tc1', function: { name: 'get_weather' } }] },
+            { role: 'tool', name: 'get_weather', content: '{"temp":72}', tool_call_id: 'tc1' },
+        ];
+        const result = mod.convertMistralMessages(messages, names);
+        expect(result[0].name).toBeUndefined();
+        expect(result[0].content).toBeNull();
+        expect(result[1].name).toBe('get_weather');
+        expect(result[1].content).toBe('{"temp":72}');
+    });
+
+    test('handles multimodal array content on named messages without throwing', () => {
+        const messages = [
+            {
+                role: 'user',
+                name: 'Alice',
+                content: [
+                    { type: 'text', text: 'Look at this' },
+                    { type: 'image_url', image_url: { url: 'data:image/png;base64,AAA' } },
+                ],
+            },
+        ];
+        const result = mod.convertMistralMessages(messages, names);
+        expect(result[0].name).toBeUndefined();
+        expect(result[0].content[0].text).toBe('Alice: Look at this');
+        expect(result[0].content[1]).toEqual({ type: 'image_url', image_url: { url: 'data:image/png;base64,AAA' } });
+    });
+
     test('hashes tool call IDs', () => {
         const messages = [
             { role: 'assistant', content: 'calling', tool_calls: [{ id: 'original-id', function: { name: 'f' } }] },

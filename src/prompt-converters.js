@@ -725,21 +725,28 @@ export function convertMistralMessages(messages, names) {
             msg.tool_call_id = sanitizeToolId(msg.tool_call_id);
         }
         if (msg.role === 'system' && msg.name === 'example_assistant') {
-            if (names.charName && !msg.content.startsWith(`${names.charName}: `) && !names.startsWithGroupName(msg.content)) {
+            if (names.charName && typeof msg.content === 'string' && !msg.content.startsWith(`${names.charName}: `) && !names.startsWithGroupName(msg.content)) {
                 msg.content = `${names.charName}: ${msg.content}`;
             }
             delete msg.name;
         }
 
         if (msg.role === 'system' && msg.name === 'example_user') {
-            if (names.userName && !msg.content.startsWith(`${names.userName}: `)) {
+            if (names.userName && typeof msg.content === 'string' && !msg.content.startsWith(`${names.userName}: `)) {
                 msg.content = `${names.userName}: ${msg.content}`;
             }
             delete msg.name;
         }
 
-        if (msg.name && msg.role !== 'system' && !msg.content.startsWith(`${msg.name}: `)) {
-            msg.content = `${msg.name}: ${msg.content}`;
+        if (msg.name && msg.role !== 'system' && msg.role !== 'tool') {
+            if (typeof msg.content === 'string' && !msg.content.startsWith(`${msg.name}: `)) {
+                msg.content = `${msg.name}: ${msg.content}`;
+            } else if (Array.isArray(msg.content)) {
+                const textPart = msg.content.find(part => part?.type === 'text' && typeof part.text === 'string');
+                if (textPart && !textPart.text.startsWith(`${msg.name}: `)) {
+                    textPart.text = `${msg.name}: ${textPart.text}`;
+                }
+            }
             delete msg.name;
         }
     });
