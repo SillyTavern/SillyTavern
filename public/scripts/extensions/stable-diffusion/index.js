@@ -3362,7 +3362,7 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
                 result = await generateOpenAiImage(prefixedPrompt, signal);
                 break;
             case sources.aimlapi:
-                result = await generateAimlapiImage(prefixedPrompt, signal);
+                result = await generateAimlapiImage(prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.comfy:
                 switch (extension_settings.sd.comfy_type) {
@@ -4167,32 +4167,159 @@ async function generateOpenAiImage(prompt, signal) {
 }
 
 /**
+ * Normalizes width/height to multiples of `step` within [minDim, maxDim] and upscales
+ * proportionally if needed to satisfy `minArea`.
+ * @param {number|string} rawWidth Raw width
+ * @param {number|string} rawHeight Raw height
+ * @param {object} [options] Normalization options
+ * @param {number} [options.minDim=512] Minimum dimension
+ * @param {number} [options.maxDim=4096] Maximum dimension
+ * @param {number} [options.step=32] Dimension step multiple
+ * @param {number} [options.minArea=0] Minimum pixel area (width * height)
+ * @param {number} [options.fallback=1024] Fallback dimension when input is invalid/zero
+ * @returns {{ width: number, height: number }} Normalized dimensions
+ */
+function normalizeAimlapiDimensions(rawWidth, rawHeight, { minDim = 512, maxDim = 4096, step = 32, minArea = 0, fallback = 1024 } = {}) {
+    let w = clamp(Math.round((Number(rawWidth) || fallback) / step) * step, minDim, maxDim);
+    let h = clamp(Math.round((Number(rawHeight) || fallback) / step) * step, minDim, maxDim);
+
+    if (minArea > 0 && w * h < minArea) {
+        const scale = Math.sqrt(minArea / (w * h));
+        w = clamp(Math.ceil((w * scale) / step) * step, minDim, maxDim);
+        h = clamp(Math.ceil((h * scale) / step) * step, minDim, maxDim);
+
+        if (w * h < minArea) {
+            if (w <= h && h > 0) {
+                w = clamp(Math.ceil((minArea / h) / step) * step, minDim, maxDim);
+            } else if (w > 0) {
+                h = clamp(Math.ceil((minArea / w) / step) * step, minDim, maxDim);
+            }
+        }
+    }
+
+    return { width: w, height: h };
+}
+
+/**
  * Universal image generation via AIMLAPI:
  * - Builds the right request body for any model (OpenAI vs SD/Flux/Recraft).
  * - Extracts the URL or base64 response.
  * - If it’s a URL, fetches the image and converts to base64.
  * - Returns { format: 'png', data: '<base64 string>' }, ready for saveBase64AsFile().
+ * @param {string} prompt Prompt text
+ * @param {string} [negativePrompt] Negative prompt text
+ * @param {AbortSignal} [signal] Abort signal
  */
-async function generateAimlapiImage(prompt, signal) {
-    const model = extension_settings.sd.model.toLowerCase();
-    const isSdLike =
-        model.startsWith('flux/') ||
-        model.startsWith('stable') ||
-        model === 'recraft-v3' ||
-        model === 'triposr';
+async function generateAimlapiImage(prompt, negativePrompt, signal) {
+    const model = (extension_settings.sd.model || '').trim();
+    const modelLower = model.toLowerCase();
+
+    const rawWidth = Number(extension_settings.sd.width) || 512;
+    const rawHeight = Number(extension_settings.sd.height) || 512;
+
+    const isGoogleLike =
+        modelLower.includes('google') ||
+        modelLower.includes('gemini') ||
+        modelLower.includes('nano-banana') ||
+        modelLower.includes('imagen');
+
+    const isXaiLike =
+        modelLower.includes('x-ai') ||
+        modelLower.includes('grok');
+
+    const isOpenAiLike =
+        modelLower.includes('openai') ||
+        modelLower.includes('dall-e') ||
+        modelLower.includes('gpt-image');
+
+    const isAimlapiSeedream =
+        modelLower.includes('seedream-5.5') ||
+        modelLower.startsWith('aimlapi/seedream');
+
+    const isBytedanceSeedream =
+        modelLower.includes('seedream') && !isAimlapiSeedream;
 
     const body = { prompt, model };
-    if (isSdLike) {
-        body.steps = clamp(extension_settings.sd.steps, 1, 50);
-        body.guidance = clamp(extension_settings.sd.scale, 1.5, 5);
-        body.width = clamp(extension_settings.sd.width, 256, 1440);
-        body.height = clamp(extension_settings.sd.height, 256, 1440);
-        if (extension_settings.sd.seed >= 0) body.seed = extension_settings.sd.seed;
-    } else {
+
+    if (isGoogleLike) {
+        // Google models (Imagen, Gemini Nano Banana) require aspect_ratio and resolution ('1K', '2K', '4K')
+        body.aspect_ratio = getClosestAspectRatio(rawWidth, rawHeight, 'google');
+        const maxDim = Math.max(rawWidth, rawHeight);
+        body.resolution = maxDim >= 3072 ? '4K' : (maxDim >= 1536 ? '2K' : '1K');
+    } else if (isXaiLike) {
+        // xAI Grok Imagine models require aspect_ratio and resolution ('1k', '1.5k', '2k')
+        body.aspect_ratio = getClosestAspectRatio(rawWidth, rawHeight, 'xai');
+        const maxDim = Math.max(rawWidth, rawHeight);
+        body.resolution = maxDim >= 1920 ? '2k' : (maxDim >= 1280 ? '1.5k' : '1k');
+    } else if (isOpenAiLike) {
         body.n = 1;
-        body.size = `${extension_settings.sd.width}x${extension_settings.sd.height}`;
-        body.quality = extension_settings.sd.openai_quality;
-        body.style = extension_settings.sd.openai_style;
+        if (modelLower.includes('dall-e-3')) {
+            // DALL-E 3 only allows 1024x1024, 1024x1792, or 1792x1024
+            if (rawWidth > rawHeight) {
+                body.size = '1792x1024';
+            } else if (rawHeight > rawWidth) {
+                body.size = '1024x1792';
+            } else {
+                body.size = '1024x1024';
+            }
+        } else if (modelLower.includes('dall-e-2')) {
+            const maxDim = Math.max(rawWidth, rawHeight);
+            body.size = maxDim <= 256 ? '256x256' : (maxDim <= 512 ? '512x512' : '1024x1024');
+        } else {
+            // GPT Image models (e.g. gpt-image-2.6) require multiples of 16, min 256, max 3840
+            const w = clamp(Math.round(rawWidth / 16) * 16, 256, 3840);
+            const h = clamp(Math.round(rawHeight / 16) * 16, 256, 3840);
+            body.size = `${w}x${h}`;
+        }
+        if (extension_settings.sd.openai_quality) body.quality = extension_settings.sd.openai_quality;
+        if (extension_settings.sd.openai_style) body.style = extension_settings.sd.openai_style;
+    } else if (isAimlapiSeedream) {
+        // AIMLAPI Seedream 5.5 accepts size: { width, height } in [512, 4096] with minimum area 921,600 px
+        const { width: w, height: h } = normalizeAimlapiDimensions(rawWidth, rawHeight, {
+            minDim: 512,
+            maxDim: 4096,
+            step: 32,
+            minArea: 921600,
+            fallback: 1024,
+        });
+        body.size = { width: w, height: h };
+        body.response_format = 'url';
+    } else if (isBytedanceSeedream) {
+        // Bytedance Seedream 4/5 models use image_size: { width, height } in [1024, 2752] with minimum area 921,600 px
+        const { width: w, height: h } = normalizeAimlapiDimensions(rawWidth, rawHeight, {
+            minDim: 1024,
+            maxDim: 2752,
+            step: 32,
+            minArea: 921600,
+            fallback: 1024,
+        });
+        body.image_size = { width: w, height: h };
+        body.response_format = 'url';
+    } else {
+        // Flux, Stable Diffusion, Recraft, Qwen Image, etc.
+        // Requires image_size: { width, height } where width & height are multiples of 32
+        const w = clamp(Math.round(rawWidth / 32) * 32, 256, 1536);
+        const h = clamp(Math.round(rawHeight / 32) * 32, 256, 1536);
+        body.image_size = { width: w, height: h };
+        body.width = w;
+        body.height = h;
+        body.size = `${w}x${h}`;
+
+        const steps = clamp(extension_settings.sd.steps, 1, 50);
+        body.steps = steps;
+        body.num_inference_steps = steps;
+
+        const guidance = clamp(extension_settings.sd.scale, 1.5, 20);
+        body.guidance = guidance;
+        body.guidance_scale = guidance;
+
+        if (negativePrompt) {
+            body.negative_prompt = negativePrompt;
+        }
+    }
+
+    if (!isAimlapiSeedream && !isBytedanceSeedream && extension_settings.sd.seed >= 0) {
+        body.seed = extension_settings.sd.seed;
     }
 
     const res = await fetch('/api/sd/aimlapi/generate-image', {
@@ -4204,7 +4331,7 @@ async function generateAimlapiImage(prompt, signal) {
     if (!res.ok) throw new Error(await res.text());
 
     const { format, data } = await res.json();
-    return { format, data };
+    return { format: format || 'png', data };
 }
 
 /**

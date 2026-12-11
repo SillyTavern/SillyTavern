@@ -111,3 +111,55 @@ describe('ComfyUI generation', () => {
         expect(await response.text()).toContain('did not return any recognizable outputs');
     });
 });
+
+describe('AIMLAPI dimension normalization and retry', () => {
+    let normalizeAimlapiDimensions;
+    let parseAimlapiMinAreaError;
+    let upscaleAimlapiPayloadForMinArea;
+
+    beforeAll(async () => {
+        ({
+            normalizeAimlapiDimensions,
+            parseAimlapiMinAreaError,
+            upscaleAimlapiPayloadForMinArea,
+        } = await import('../src/endpoints/stable-diffusion.js'));
+    });
+
+    test('upscales square 512x512 to meet 921600 pixel minimum area', () => {
+        const result = normalizeAimlapiDimensions(512, 512, { minArea: 921600 });
+        expect(result).toEqual({ width: 960, height: 960 });
+        expect(result.width * result.height).toBeGreaterThanOrEqual(921600);
+    });
+
+    test('upscales portrait 512x768 proportionally to multiples of 32', () => {
+        const result = normalizeAimlapiDimensions(512, 768, { minArea: 921600 });
+        expect(result).toEqual({ width: 800, height: 1184 });
+        expect(result.width % 32).toBe(0);
+        expect(result.height % 32).toBe(0);
+        expect(result.width * result.height).toBeGreaterThanOrEqual(921600);
+    });
+
+    test('extracts minimum area from AIMLAPI 400 error JSON and ignores unrelated errors', () => {
+        const aimlapiError = JSON.stringify({
+            title: 'Bad Request',
+            status: 400,
+            message: 'The parameter `size` specified in the request are not valid: image area must be at least 921600 pixels. Request id: vEZzmPZad_lDjpMJPh7lY',
+        });
+        expect(parseAimlapiMinAreaError(aimlapiError)).toBe(921600);
+        expect(parseAimlapiMinAreaError('Invalid API key')).toBeNull();
+    });
+
+    test('upscales object size, string WxH size, and object image_size payloads', () => {
+        const objSize = upscaleAimlapiPayloadForMinArea({ model: 'aimlapi/seedream-5.5-uncensored', size: { width: 512, height: 512 } }, 921600);
+        expect(objSize.changed).toBe(true);
+        expect(objSize.updatedPayload.size).toEqual({ width: 960, height: 960 });
+
+        const strSize = upscaleAimlapiPayloadForMinArea({ model: 'some-model', size: '512x512' }, 921600);
+        expect(strSize.changed).toBe(true);
+        expect(strSize.updatedPayload.size).toBe('960x960');
+
+        const imageSize = upscaleAimlapiPayloadForMinArea({ model: 'bytedance/seedream-4.0', image_size: { width: 512, height: 768 } }, 921600);
+        expect(imageSize.changed).toBe(true);
+        expect(imageSize.updatedPayload.image_size).toEqual({ width: 800, height: 1184 });
+    });
+});
