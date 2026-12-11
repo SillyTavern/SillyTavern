@@ -817,11 +817,12 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
         }
 
         // Get the most relevant messages, excluding the last few
-        const queryResults = await queryCollection(chatId, queryText, settings.insert);
+        const protectCount = Math.max(0, settings.protect);
+        const queryResults = await queryCollection(chatId, queryText, settings.insert + protectCount);
         const queryHashes = queryResults.hashes.filter(onlyUnique);
         const queriedMessages = [];
         const insertedHashes = new Set();
-        const retainMessages = chat.slice(-settings.protect);
+        const retainMessages = protectCount > 0 ? chat.slice(-protectCount) : [];
 
         for (const message of chat) {
             if (retainMessages.includes(message) || !message.mes) {
@@ -838,10 +839,15 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
         // Order is reversed because more relevant are at the lower indices
         queriedMessages.sort((a, b) => queryHashes.indexOf(getStringHash(substituteParams(b.mes))) - queryHashes.indexOf(getStringHash(substituteParams(a.mes))));
 
+        if (queriedMessages.length > settings.insert) {
+            queriedMessages.splice(0, queriedMessages.length - settings.insert);
+        }
+
         // Remove queried messages from the original chat array
-        for (const message of chat) {
-            if (queriedMessages.includes(message)) {
-                chat.splice(chat.indexOf(message), 1);
+        for (const message of queriedMessages) {
+            const index = chat.indexOf(message);
+            if (index !== -1) {
+                chat.splice(index, 1);
             }
         }
 
