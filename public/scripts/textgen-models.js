@@ -27,7 +27,6 @@ export let openRouterModels = [];
 const OPENROUTER_PROVIDERS = [
     // Providers endpoint: https://openrouter.ai/api/v1/providers
     // The list should match that of https://openrouter.ai/providers?sortCol=provider&sortDir=ascending 
-    // Prioritize the name that appears in the URL of the provider's OR page 
     'AionLabs',
     'Alibaba',
     'AkashML',
