@@ -11,6 +11,7 @@ import mime from 'mime-types';
 
 import { delay, getBasicAuthHeader, isValidUrl, tryParse } from '../util.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
+import { NANOGPT_HOST } from '../nanogpt-host.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
 import { AIMLAPI_HEADERS } from '../constants.js';
 
@@ -1397,7 +1398,7 @@ nanogpt.post('/models', async (request, response) => {
             return response.sendStatus(400);
         }
 
-        const modelsResponse = await fetch('https://nano-gpt.com/api/models', {
+        const modelsResponse = await fetch(`${NANOGPT_HOST}/api/models`, {
             method: 'GET',
             headers: {
                 'x-api-key': key,
@@ -1438,7 +1439,7 @@ nanogpt.post('/generate', async (request, response) => {
 
         console.debug('NanoGPT request:', request.body);
 
-        const result = await fetch('https://nano-gpt.com/api/generate-image', {
+        const result = await fetch(`${NANOGPT_HOST}/api/generate-image`, {
             method: 'POST',
             body: JSON.stringify(request.body),
             headers: {

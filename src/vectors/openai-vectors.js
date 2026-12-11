@@ -1,5 +1,6 @@
 import fetch from 'node-fetch';
 import { SECRET_KEYS, readSecret } from '../endpoints/secrets.js';
+import { NANOGPT_HOST } from '../nanogpt-host.js';
 import { OPENROUTER_HEADERS } from '../constants.js';
 
 const SOURCES = {
@@ -49,7 +50,7 @@ const SOURCES = {
     },
     'nanogpt': {
         secretKey: SECRET_KEYS.NANOGPT,
-        url: 'https://nano-gpt.com/api/v1',
+        url: `${NANOGPT_HOST}/api/v1`,
         model: 'text-embedding-3-small',
         headers: {},
         processBody: () => {},
