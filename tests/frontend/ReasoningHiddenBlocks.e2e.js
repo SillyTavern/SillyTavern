@@ -45,7 +45,21 @@ function createEditableReasoningMessageHtml({ detailsAttributes = 'data-has-cont
 }
 
 test.describe('Reasoning hidden blocks', () => {
-    test.beforeEach(testSetup.awaitST);
+    test.beforeEach(async ({ page }) => {
+        // These tests replace the chat and build their own message DOM. A profile that remembers its last character or
+        // group would have it auto-loaded as soon as the preloader disappears, replacing that chat mid-test. Keep the
+        // auto-load from happening, and keep the stripped settings from being persisted to the profile.
+        await page.route('**/api/settings/get', async route => {
+            const response = await route.fetch();
+            const data = await response.json();
+            data.settings = JSON.stringify({ ...JSON.parse(data.settings), active_character: null, active_group: null });
+            await route.fulfill({ response, json: data });
+        });
+        await page.route('**/api/settings/save', route => route.fulfill({ json: { result: 'ok' } }));
+        await testSetup.awaitST({ page });
+        // The welcome screen adds its greeting to the chat right after the preloader disappears
+        await testSetup.awaitAppReady({ page });
+    });
 
     test('keeps unrelated hidden reasoning blocks hidden while another block is being edited', async ({ page }) => {
         const result = await page.evaluate(() => {
@@ -163,9 +177,6 @@ test.describe('Reasoning hidden blocks', () => {
 
     test('does not create duplicate reasoning editors when add is clicked repeatedly', async ({ page }) => {
         const result = await page.evaluate(async () => {
-            const reasoningModule = await import('/scripts/reasoning.js');
-            reasoningModule.initReasoning();
-
             const context = window.SillyTavern.getContext();
             const chat = document.getElementById('chat');
             if (!chat) {
@@ -222,9 +233,6 @@ test.describe('Reasoning hidden blocks', () => {
 
     test('close all collapses stale open hidden-like reasoning details', async ({ page }) => {
         const result = await page.evaluate(async () => {
-            const reasoningModule = await import('/scripts/reasoning.js');
-            reasoningModule.initReasoning();
-
             const chat = document.getElementById('chat');
             if (!chat) {
                 throw new Error('Missing #chat container');
@@ -287,9 +295,6 @@ test.describe('Reasoning hidden blocks', () => {
 
     test('collapses whitespace-only reasoning after confirming edit with show hidden enabled', async ({ page }) => {
         const result = await page.evaluate(async (messageHtml) => {
-            const reasoningModule = await import('/scripts/reasoning.js');
-            reasoningModule.initReasoning();
-
             const context = window.SillyTavern.getContext();
             const chat = document.getElementById('chat');
             if (!chat) {
@@ -337,9 +342,6 @@ test.describe('Reasoning hidden blocks', () => {
 
     test('collapses whitespace-only reasoning after canceling edit with show hidden enabled', async ({ page }) => {
         const result = await page.evaluate(async (messageHtml) => {
-            const reasoningModule = await import('/scripts/reasoning.js');
-            reasoningModule.initReasoning();
-
             const context = window.SillyTavern.getContext();
             const chat = document.getElementById('chat');
             if (!chat) {
@@ -384,11 +386,7 @@ test.describe('Reasoning hidden blocks', () => {
 
     test('collapses whitespace-only reasoning after confirming message edit with reasoning edit open', async ({ page }) => {
         const result = await page.evaluate(async (messageHtml) => {
-            const [reasoningModule, scriptModule] = await Promise.all([
-                import('/scripts/reasoning.js'),
-                import('/script.js'),
-            ]);
-            reasoningModule.initReasoning();
+            const scriptModule = await import('/script.js');
 
             const context = window.SillyTavern.getContext();
             const chat = document.getElementById('chat');
@@ -415,8 +413,10 @@ test.describe('Reasoning hidden blocks', () => {
                 messageTextareaCount: chat.querySelectorAll('#curEditTextarea').length,
             };
 
+            // The reasoning editor is closed by messageEditDone, which reports the finished edit with MESSAGE_UPDATED
+            const messageUpdated = new Promise(resolve => scriptModule.eventSource.once(scriptModule.event_types.MESSAGE_UPDATED, resolve));
             chat.querySelector('.mes_edit_done')?.click();
-            await new Promise(resolve => setTimeout(resolve, 100));
+            await messageUpdated;
 
             return {
                 beforeDone,
@@ -442,11 +442,7 @@ test.describe('Reasoning hidden blocks', () => {
 
     test('collapses whitespace-only reasoning after canceling message edit with reasoning edit open', async ({ page }) => {
         const result = await page.evaluate(async (messageHtml) => {
-            const [reasoningModule, scriptModule] = await Promise.all([
-                import('/scripts/reasoning.js'),
-                import('/script.js'),
-            ]);
-            reasoningModule.initReasoning();
+            const scriptModule = await import('/script.js');
 
             const context = window.SillyTavern.getContext();
             const chat = document.getElementById('chat');
@@ -504,8 +500,6 @@ test.describe('Reasoning hidden blocks', () => {
                 import('/scripts/reasoning.js'),
                 import('/scripts/power-user.js'),
             ]);
-            reasoningModule.initReasoning();
-            reasoningModule.initReasoning();
 
             const context = window.SillyTavern.getContext();
             const chat = document.getElementById('chat');
@@ -543,8 +537,6 @@ test.describe('Reasoning hidden blocks', () => {
                 import('/scripts/reasoning.js'),
                 import('/scripts/power-user.js'),
             ]);
-            reasoningModule.initReasoning();
-
             const context = window.SillyTavern.getContext();
             const chat = document.getElementById('chat');
             if (!chat) {
@@ -590,11 +582,7 @@ test.describe('Reasoning hidden blocks', () => {
 
     test('does not expand whitespace-only reasoning through slash commands', async ({ page }) => {
         const result = await page.evaluate(async (messageHtml) => {
-            const [reasoningModule, slashCommandsModule] = await Promise.all([
-                import('/scripts/reasoning.js'),
-                import('/scripts/slash-commands.js'),
-            ]);
-            reasoningModule.initReasoning();
+            const slashCommandsModule = await import('/scripts/slash-commands.js');
 
             const context = window.SillyTavern.getContext();
             const chat = document.getElementById('chat');
@@ -627,11 +615,7 @@ test.describe('Reasoning hidden blocks', () => {
 
     test('expands visible reasoning through slash commands', async ({ page }) => {
         const result = await page.evaluate(async (messageHtml) => {
-            const [reasoningModule, slashCommandsModule] = await Promise.all([
-                import('/scripts/reasoning.js'),
-                import('/scripts/slash-commands.js'),
-            ]);
-            reasoningModule.initReasoning();
+            const slashCommandsModule = await import('/scripts/slash-commands.js');
 
             const context = window.SillyTavern.getContext();
             const chat = document.getElementById('chat');
@@ -667,9 +651,6 @@ test.describe('Reasoning hidden blocks', () => {
 
     test('keeps reasoning expanded after changing whitespace-only reasoning to visible content', async ({ page }) => {
         const result = await page.evaluate(async (messageHtml) => {
-            const reasoningModule = await import('/scripts/reasoning.js');
-            reasoningModule.initReasoning();
-
             const context = window.SillyTavern.getContext();
             const chat = document.getElementById('chat');
             if (!chat) {
@@ -683,10 +664,13 @@ test.describe('Reasoning hidden blocks', () => {
 
             chat.querySelector('.mes_edit_add_reasoning')?.click();
             await new Promise(resolve => setTimeout(resolve, 100));
+            const { eventSource, event_types } = await import('/script.js');
+            const reasoningEdited = new Promise(resolve => eventSource.once(event_types.MESSAGE_REASONING_EDITED, resolve));
             const textarea = chat.querySelector('.reasoning_edit_textarea');
             textarea.value = 'visible reasoning';
             chat.querySelector('.mes_reasoning_edit_done')?.click();
-            await new Promise(resolve => setTimeout(resolve, 100));
+            // The done handler saves the chat before it re-renders the reasoning block
+            await reasoningEdited;
 
             const details = chat.querySelector('.mes_reasoning_details');
             return {
@@ -705,9 +689,6 @@ test.describe('Reasoning hidden blocks', () => {
 
     test('collapses reasoning after changing whitespace-only reasoning to different whitespace', async ({ page }) => {
         const result = await page.evaluate(async (messageHtml) => {
-            const reasoningModule = await import('/scripts/reasoning.js');
-            reasoningModule.initReasoning();
-
             const context = window.SillyTavern.getContext();
             const chat = document.getElementById('chat');
             if (!chat) {
@@ -721,10 +702,13 @@ test.describe('Reasoning hidden blocks', () => {
 
             chat.querySelector('.mes_edit_add_reasoning')?.click();
             await new Promise(resolve => setTimeout(resolve, 100));
+            const { eventSource, event_types } = await import('/script.js');
+            const reasoningEdited = new Promise(resolve => eventSource.once(event_types.MESSAGE_REASONING_EDITED, resolve));
             const textarea = chat.querySelector('.reasoning_edit_textarea');
             textarea.value = '   ';
             chat.querySelector('.mes_reasoning_edit_done')?.click();
-            await new Promise(resolve => setTimeout(resolve, 100));
+            // The done handler saves the chat before it re-renders the reasoning block
+            await reasoningEdited;
 
             const details = chat.querySelector('.mes_reasoning_details');
             return {
