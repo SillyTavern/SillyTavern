@@ -17,6 +17,7 @@ import { getTagsList } from './tags.js';
 import { groups, selected_group } from './group-chats.js';
 import { getCurrentLocale, t } from './i18n.js';
 import { importWorldInfo } from './world-info.js';
+import { isSegmenterSupported } from './util/stream-fadein.js';
 
 export const shiftUpByOne = (e, i, a) => a[i] = e + 1;
 export const shiftDownByOne = (e, i, a) => a[i] = e - 1;
@@ -1017,6 +1018,31 @@ export function countOccurrences(string, character) {
     }
 
     return count;
+}
+
+/**
+ * Counts the words of an element as they are displayed: <style>, <script> and the contents of collapsed <details>
+ * are skipped (their summary is counted), and line and block boundaries separate words.
+ * @param {Element} element Element to count the words in, such as a rendered message text.
+ * @returns {number} The number of words.
+ */
+export function countRenderedWords(element) {
+    const clone = element.cloneNode(true);
+    clone.querySelectorAll('style, script').forEach(node => node.remove());
+    // A collapsed <details> shows only its summary.
+    clone.querySelectorAll('details:not([open])').forEach(node => node.replaceChildren(...node.querySelectorAll(':scope > summary:first-of-type')));
+    clone.querySelectorAll('address, article, aside, blockquote, br, caption, center, dd, details, dialog, div, dl, dt, fieldset, figcaption, figure, footer, form, h1, h2, h3, h4, h5, h6, header, hgroup, hr, legend, li, main, menu, nav, ol, p, pre, search, section, summary, table, td, th, tr, ul').forEach(node => {
+        node.before(' ');
+        node.after(' ');
+    });
+    const text = clone.textContent;
+
+    if (isSegmenterSupported()) {
+        const segments = new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text);
+        return Array.from(segments).filter(segment => segment.isWordLike).length;
+    }
+
+    return text.split(/\s+/).filter(Boolean).length;
 }
 
 /**
