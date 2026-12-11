@@ -5168,6 +5168,18 @@ function getMaxContextOpenAI(value) {
 }
 
 /**
+ * @param {string} model MiniMax model identifier
+ * @returns {number} Maximum context size in tokens
+ */
+function getMiniMaxMaxContext(model) {
+    switch (model) {
+        case 'MiniMax-M4': return max_1mil;
+        case 'M2-her': return 65536;
+        default: return 204800;
+    }
+}
+
+/**
  * Get the maximum context size for Gemini models based on model identifier and optional model list.
  * @param {string} model Model identifier
  * @param {boolean} isUnlocked Whether context limits are unlocked
@@ -6041,7 +6053,7 @@ async function onModelChange() {
     }
 
     if (oai_settings.chat_completion_source === chat_completion_sources.MINIMAX) {
-        const maxContext = oai_settings.minimax_model === 'M2-her' ? 65536 : 204800;
+        const maxContext = getMiniMaxMaxContext(oai_settings.minimax_model);
         $('#openai_max_context').attr('max', maxContext);
         oai_settings.openai_max_context = Math.min(Number($('#openai_max_context').attr('max')), oai_settings.openai_max_context);
         $('#openai_max_context').val(oai_settings.openai_max_context).trigger('input');
