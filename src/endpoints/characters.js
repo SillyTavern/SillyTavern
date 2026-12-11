@@ -894,18 +894,16 @@ async function importFromByaf(uploadPath, { request }, preservedFileName) {
 }
 
 /**
- * Import a character from a JSON file.
- * @param {string} uploadPath Path to the uploaded file
- * @param {{ request: import('express').Request, response: import('express').Response }} context Express request and response objects
+ * Import a character from parsed card data.
+ * @param {object} jsonData Parsed card data
+ * @param {string} imageSource Image to write the card data into
+ * @param {{ request: import('express').Request }} context Express request
  * @param {string|undefined} preservedFileName Preserved file name
+ * @param {boolean} unlinkSource Remove the image after a successful import
  * @returns {Promise<string>} Internal name of the character
  */
-async function importFromJson(uploadPath, { request }, preservedFileName) {
-    const data = fs.readFileSync(uploadPath, 'utf8');
-    fs.unlinkSync(uploadPath);
-
-    let jsonData = JSON.parse(data);
-    const avatarPath = getImportAvatarPath(request.user.directories, preservedFileName);
+async function importFromCardData(jsonData, imageSource, { request }, preservedFileName, unlinkSource) {
+    let written = '';
 
     if (jsonData.spec !== undefined) {
         console.info(`Importing from ${jsonData.spec} json`);
@@ -919,8 +917,8 @@ async function importFromJson(uploadPath, { request }, preservedFileName) {
         jsonData.create_date = new Date().toISOString();
         const pngName = preservedFileName || getPngName(jsonData.name, request.user.directories);
         const char = JSON.stringify(jsonData);
-        const result = await writeCharacterData(avatarPath, char, pngName, request);
-        return result ? pngName : '';
+        const result = await writeCharacterData(imageSource, char, pngName, request);
+        written = result ? pngName : '';
     } else if (jsonData.name !== undefined) {
         console.info('Importing from v1 json');
         jsonData.name = sanitize(jsonData.name);
@@ -944,9 +942,8 @@ async function importFromJson(uploadPath, { request }, preservedFileName) {
             'tags': jsonData.tags ?? '',
         };
         char = convertToV2(char, request.user.directories);
-        let charJSON = JSON.stringify(char);
-        const result = await writeCharacterData(avatarPath, charJSON, pngName, request);
-        return result ? pngName : '';
+        const result = await writeCharacterData(imageSource, JSON.stringify(char), pngName, request);
+        written = result ? pngName : '';
     } else if (jsonData.char_name !== undefined) {
         //json Pygmalion notepad
         console.info('Importing from gradio json');
@@ -971,12 +968,30 @@ async function importFromJson(uploadPath, { request }, preservedFileName) {
             'tags': jsonData.tags ?? '',
         };
         char = convertToV2(char, request.user.directories);
-        const charJSON = JSON.stringify(char);
-        const result = await writeCharacterData(avatarPath, charJSON, pngName, request);
-        return result ? pngName : '';
+        const result = await writeCharacterData(imageSource, JSON.stringify(char), pngName, request);
+        written = result ? pngName : '';
     }
 
-    return '';
+    if (unlinkSource && written) {
+        fs.unlinkSync(imageSource);
+    }
+
+    return written;
+}
+
+/**
+ * Import a character from a JSON file.
+ * @param {string} uploadPath Path to the uploaded file
+ * @param {{ request: import('express').Request, response: import('express').Response }} context Express request and response objects
+ * @param {string|undefined} preservedFileName Preserved file name
+ * @returns {Promise<string>} Internal name of the character
+ */
+async function importFromJson(uploadPath, { request }, preservedFileName) {
+    const data = fs.readFileSync(uploadPath, 'utf8');
+    fs.unlinkSync(uploadPath);
+    const jsonData = JSON.parse(data);
+    const avatarPath = getImportAvatarPath(request.user.directories, preservedFileName);
+    return await importFromCardData(jsonData, avatarPath, { request }, preservedFileName, false);
 }
 
 /**
@@ -989,55 +1004,8 @@ async function importFromJson(uploadPath, { request }, preservedFileName) {
 async function importFromPng(uploadPath, { request }, preservedFileName) {
     const imgData = await readCharacterData(uploadPath);
     if (imgData === undefined) throw new Error('Failed to read character data');
-
-    let jsonData = JSON.parse(imgData);
-
-    if (jsonData.data?.name) {
-        jsonData.data.name = sanitize(jsonData.data.name);
-    }
-    jsonData.name = sanitize(jsonData.data?.name || jsonData.name);
-    const pngName = preservedFileName || getPngName(jsonData.name, request.user.directories);
-
-    if (jsonData.spec !== undefined) {
-        console.info(`Found a ${jsonData.spec} character file.`);
-        importRisuSprites(request.user.directories, jsonData);
-        unsetPrivateFields(jsonData);
-        jsonData = readFromV2(jsonData);
-        jsonData.create_date = new Date().toISOString();
-        const char = JSON.stringify(jsonData);
-        const result = await writeCharacterData(uploadPath, char, pngName, request);
-        fs.unlinkSync(uploadPath);
-        return result ? pngName : '';
-    } else if (jsonData.name !== undefined) {
-        console.info('Found a v1 character file.');
-
-        if (jsonData.creator_notes) {
-            jsonData.creator_notes = jsonData.creator_notes.replace('Creator\'s notes go here.', '');
-        }
-
-        let char = {
-            'name': jsonData.name,
-            'description': jsonData.description ?? '',
-            'creatorcomment': jsonData.creatorcomment ?? jsonData.creator_notes ?? '',
-            'personality': jsonData.personality ?? '',
-            'first_mes': jsonData.first_mes ?? '',
-            'avatar': 'none',
-            'chat': jsonData.name + ' - ' + humanizedDateTime(),
-            'mes_example': jsonData.mes_example ?? '',
-            'scenario': jsonData.scenario ?? '',
-            'create_date': new Date().toISOString(),
-            'talkativeness': jsonData.talkativeness ?? 0.5,
-            'creator': jsonData.creator ?? '',
-            'tags': jsonData.tags ?? '',
-        };
-        char = convertToV2(char, request.user.directories);
-        const charJSON = JSON.stringify(char);
-        const result = await writeCharacterData(uploadPath, charJSON, pngName, request);
-        fs.unlinkSync(uploadPath);
-        return result ? pngName : '';
-    }
-
-    return '';
+    const jsonData = JSON.parse(imgData);
+    return await importFromCardData(jsonData, uploadPath, { request }, preservedFileName, true);
 }
 
 export const router = express.Router();

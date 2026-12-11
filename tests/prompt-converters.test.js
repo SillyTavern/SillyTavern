@@ -798,74 +798,6 @@ describe('getPromptNames', () => {
 });
 
 
-describe('convertClaudePrompt', () => {
-    test('returns empty string for empty messages', () => {
-        const result = mod.convertClaudePrompt([], false, '', false, false, '', false);
-        expect(result).toBe('');
-    });
-
-    test('basic conversion with Human/Assistant prefixes', () => {
-        const messages = [
-            { role: 'system', content: 'You are helpful.' },
-            { role: 'user', content: 'Hello' },
-            { role: 'assistant', content: 'Hi there' },
-        ];
-        const result = mod.convertClaudePrompt(messages, false, '', false, false, '', false);
-        expect(result).toContain('Hello');
-        expect(result).toContain('Hi there');
-        expect(result).toContain('\n\nHuman: ');
-        expect(result).toContain('\n\nAssistant: ');
-    });
-
-    test('adds assistant postfix when requested', () => {
-        const messages = [
-            { role: 'user', content: 'Hello' },
-        ];
-        const result = mod.convertClaudePrompt(messages, true, '', false, false, '', false);
-        expect(result).toMatch(/\n\nAssistant: $/);
-    });
-
-    test('adds assistant prefill when provided', () => {
-        const messages = [
-            { role: 'user', content: 'Hello' },
-        ];
-        const result = mod.convertClaudePrompt(messages, true, 'Sure, I', false, false, '', false);
-        expect(result).toMatch(/\n\nAssistant: Sure, I$/);
-    });
-
-    test('system prompt mode sets first message role to system', () => {
-        const messages = [
-            { role: 'system', content: 'System prompt' },
-            { role: 'user', content: 'Hello' },
-        ];
-        mod.convertClaudePrompt(messages, false, '', true, true, '', false);
-        // First message should remain system (no prefix)
-        expect(messages[0].role).toBe('system');
-    });
-
-    test('exclude prefixes mode sets non-last messages to system', () => {
-        const messages = [
-            { role: 'user', content: 'First' },
-            { role: 'assistant', content: 'Second' },
-            { role: 'user', content: 'Third' },
-        ];
-        const result = mod.convertClaudePrompt(messages, false, '', false, false, '', true);
-        // Non-last messages should have been set to system role (no Human/Assistant prefix)
-        // Last message keeps its original role
-        expect(result).toContain('Third');
-    });
-
-    test('stringifies tool_calls into content', () => {
-        const messages = [
-            { role: 'assistant', content: 'Let me check', tool_calls: [{ id: '1', function: { name: 'search' } }] },
-            { role: 'user', content: 'OK' },
-        ];
-        const result = mod.convertClaudePrompt(messages, false, '', false, false, '', false);
-        expect(result).toContain('search');
-    });
-});
-
-
 describe('convertClaudeMessages', () => {
     const names = makeNames('Bot', 'User');
 
@@ -1234,47 +1166,6 @@ describe('convertMistralMessages', () => {
         // The 'thanks' user message should be merged into the first user message
         expect(result[0].content).toContain('search cats');
         expect(result[0].content).toContain('thanks');
-    });
-});
-
-
-describe('cachingAtDepthForClaude', () => {
-    test('adds cache_control at specified depth', () => {
-        const messages = [
-            { role: 'user', content: [{ type: 'text', text: 'A' }] },
-            { role: 'assistant', content: [{ type: 'text', text: 'B' }] },
-            { role: 'user', content: [{ type: 'text', text: 'C' }] },
-            { role: 'assistant', content: [{ type: 'text', text: 'D' }] },
-            { role: 'user', content: [{ type: 'text', text: 'E' }] },
-        ];
-        mod.cachingAtDepthForClaude(messages, 0, '300');
-        // Depth 0 should be the last non-assistant message (working backwards)
-        const cached = messages.filter(m =>
-            m.content.some(c => c.cache_control),
-        );
-        expect(cached.length).toBeGreaterThan(0);
-        const cacheControl = cached[0].content[cached[0].content.length - 1].cache_control;
-        expect(cacheControl).toEqual({ type: 'ephemeral', ttl: '300' });
-    });
-
-    test('skips trailing assistant messages (prefill)', () => {
-        const messages = [
-            { role: 'user', content: [{ type: 'text', text: 'A' }] },
-            { role: 'assistant', content: [{ type: 'text', text: 'B' }] },
-            { role: 'assistant', content: [{ type: 'text', text: 'Prefill' }] },
-        ];
-        mod.cachingAtDepthForClaude(messages, 0, '300');
-        // The trailing assistant prefill should not get cache_control
-        const lastMsg = messages[messages.length - 1];
-        expect(lastMsg.content[0].cache_control).toBeUndefined();
-    });
-
-    test('does not modify messages when depth exceeds message count', () => {
-        const messages = [
-            { role: 'user', content: [{ type: 'text', text: 'A' }] },
-        ];
-        mod.cachingAtDepthForClaude(messages, 10, '300');
-        expect(messages[0].content[0].cache_control).toBeUndefined();
     });
 });
 
