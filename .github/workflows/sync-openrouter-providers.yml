@@ -1,0 +1,213 @@
+name: 🔄 Sync OpenRouter providers
+
+on:
+  schedule:
+    # Every Monday at 03:17 UTC
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-openrouter-providers
+  cancel-in-progress: false
+
+jobs:
+  sync-providers:
+    if: github.repository == 'SillyTavern/SillyTavern'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout staging
+        uses: actions/checkout@v6
+        with:
+          ref: staging
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Fetch and synchronize providers
+        id: sync
+        shell: bash
+        run: |
+          node --input-type=module <<'EOF'
+          import fs from 'node:fs';
+
+          const file = 'public/scripts/textgen-models.js';
+          const endpoint = 'https://openrouter.ai/api/v1/providers';
+
+          // Fetch the current provider list.
+          const response = await fetch(endpoint, {
+              signal: AbortSignal.timeout(30000),
+          });
+
+          if (!response.ok) {
+              throw new Error(`OpenRouter returned HTTP ${response.status}`);
+          }
+
+          const payload = await response.json();
+
+          // Validate the response structure.
+          if (!Array.isArray(payload.data) || payload.data.length === 0) {
+              throw new Error('Invalid or empty provider response');
+          }
+
+          const names = payload.data.map(provider => provider?.name);
+
+          if (names.some(name =>
+              typeof name !== 'string' ||
+              !name.trim() ||
+              name !== name.trim() ||
+              /[\x00-\x1F\x7F\u2028\u2029]/u.test(name)
+          )) {
+              throw new Error('Invalid provider name in API response');
+          }
+
+          // Deduplicate and sort alphabetically.
+          const providers = [...new Set(names)]
+              .sort((a, b) => a.localeCompare(b, 'en'));
+
+          // Locate the existing provider array.
+          const source = fs.readFileSync(file, 'utf8');
+          const pattern = /^const OPENROUTER_PROVIDERS = \[\r?\n([\s\S]*?)^\];/gm;
+          const matches = [...source.matchAll(pattern)];
+
+          if (matches.length !== 1) {
+              throw new Error('Expected exactly one OPENROUTER_PROVIDERS array');
+          }
+
+          const match = matches[0];
+          const lines = match[1].split(/\r?\n/);
+          const comments = [];
+          const existing = [];
+
+          for (const line of lines) {
+              if (!line.trim()) {
+                  continue;
+              }
+
+              if (line.trim().startsWith('//')) {
+                  comments.push(line);
+                  continue;
+              }
+
+              const entry = line.match(/^\s*'((?:\\.|[^'\\])*)',\s*$/);
+
+              if (!entry) {
+                  throw new Error(`Unexpected array entry: ${line}`);
+              }
+
+              existing.push(entry[1].replace(/\\(['\\])/g, '$1'));
+          }
+
+          // Protect against incomplete or suspicious API responses.
+          if (providers.length < 20 ||
+              providers.length < existing.length * 0.75) {
+              throw new Error('Suspicious reduction in provider count');
+          }
+
+          const added = providers.filter(name => !existing.includes(name));
+          const removed = existing.filter(name => !providers.includes(name));
+
+          if (removed.length > existing.length * 0.25) {
+              throw new Error('Too many providers removed in a single update');
+          }
+
+          console.log(`Existing providers: ${existing.length}`);
+          console.log(`Current providers: ${providers.length}`);
+          console.log('Added:', added);
+          console.log('Removed:', removed);
+
+          // Avoid changes that only reorder the existing entries.
+          if (added.length === 0 && removed.length === 0) {
+              console.log('Provider list is already up to date.');
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, 'changed=false\n');
+              process.exit(0);
+          }
+
+          // Escape provider names as JavaScript string literals.
+          const escapeName = name => name
+              .replace(/\\/g, '\\\\')
+              .replace(/'/g, "\\'");
+
+          const entries = providers.map(name =>
+              `    '${escapeName(name)}',`
+          );
+
+          const replacement = [
+              'const OPENROUTER_PROVIDERS = [',
+              ...comments,
+              ...entries,
+              '];',
+          ].join('\n');
+
+          // Replace only the intended array.
+          const updated =
+              source.slice(0, match.index) +
+              replacement +
+              source.slice(match.index + match[0].length);
+
+          fs.writeFileSync(file, updated);
+
+          // Generate a human-readable PR description.
+          const markdownList = values => values.length
+              ? values.map(value =>
+                  `- ${value.replace(/[&<>`*_~\[\]\\]/g, c =>
+                      `&#${c.charCodeAt(0)};`)}`
+                ).join('\n')
+              : '- None';
+
+          const body = [
+              'Automatically synchronize the OpenRouter provider list',
+              'with the official providers API.',
+              '',
+              `Source: ${endpoint}`,
+              '',
+              '## Added providers',
+              markdownList(added),
+              '',
+              '## Removed providers',
+              markdownList(removed),
+              '',
+              '## Summary',
+              `- Previous provider count: ${existing.length}`,
+              `- Updated provider count: ${providers.length}`,
+              '',
+              'JavaScript syntax validation is performed before',
+              'this pull request is created or updated.',
+          ].join('\n');
+
+          fs.writeFileSync(
+              `${process.env.RUNNER_TEMP}/openrouter-pr-body.md`,
+              body
+          );
+
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'changed=true\n');
+          EOF
+
+      - name: Validate JavaScript syntax
+        if: steps.sync.outputs.changed == 'true'
+        run: node --check public/scripts/textgen-models.js
+
+      - name: Validate diff
+        if: steps.sync.outputs.changed == 'true'
+        run: git diff --check
+
+      - name: Create or update pull request
+        if: steps.sync.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: automation/sync-openrouter-providers
+          base: staging
+          delete-branch: true
+          commit-message: 'Sync OpenRouter providers list'
+          title: 'Sync OpenRouter providers list'
+          body-path: ${{ runner.temp }}/openrouter-pr-body.md
+          add-paths: |
+            public/scripts/textgen-models.js
