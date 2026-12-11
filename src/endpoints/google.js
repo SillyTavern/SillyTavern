@@ -10,6 +10,7 @@ import lodash from 'lodash';
 import { readSecret, SECRET_KEYS } from './secrets.js';
 import { GEMINI_SAFETY, VERTEX_SAFETY } from '../constants.js';
 import { delay, getConfigValue, trimTrailingSlash } from '../util.js';
+import { isGeminiDeveloperTts, resolveGoogleTtsModel } from '../../public/scripts/extensions/tts/google-native-models.js';
 
 const API_MAKERSUITE = 'https://generativelanguage.googleapis.com';
 const API_VERTEX_AI = 'https://us-central1-aiplatform.googleapis.com';
@@ -355,7 +356,8 @@ router.post('/list-native-voices', async (_, response) => {
 
 router.post('/generate-native-tts', async (request, response) => {
     try {
-        const { text, voice, model } = request.body;
+        const { text, voice, model: configuredModel, api, reverse_proxy: reverseProxy } = request.body;
+        const model = resolveGoogleTtsModel(configuredModel, api, reverseProxy);
         const { url, headers, apiName, safetySettings } = await getGoogleApiConfig(request, model);
 
         console.debug(`${apiName} TTS request`, { model, text, voice });
@@ -375,7 +377,8 @@ router.post('/generate-native-tts', async (request, response) => {
                     },
                 },
             },
-            safetySettings: safetySettings,
+            // Use Google's defaults for direct speech requests; leave custom routes unchanged.
+            ...(!isGeminiDeveloperTts(api, reverseProxy) ? { safetySettings } : {}),
         };
 
         const result = await fetch(url, {
