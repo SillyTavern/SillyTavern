@@ -11,6 +11,7 @@ import {
     AIMLAPI_HEADERS,
     AZURE_OPENAI_KEYS,
     CHAT_COMPLETION_SOURCES,
+    ELECTRONHUB_HEADERS,
     GEMINI_SAFETY,
     NANOGPT_REASONING_EFFORT_MAP,
     OPENAI_FIXED_REASONING_EFFORT,
@@ -1390,6 +1391,35 @@ async function sendAimlapiRequest(request, response) {
 }
 
 /**
+ * Gets a readable message from a failed Electron Hub response. The API answers with JSON errors,
+ * but its edge can return an HTML page instead (for example, a malformed key is blocked with 403).
+ * @param {number} status HTTP status code
+ * @param {string} text Response body
+ * @returns {string} Error message
+ */
+export function getElectronHubErrorMessage(status, text) {
+    const json = tryParse(text);
+    const message = json?.error?.message ?? json?.message;
+    if (typeof message === 'string' && message) {
+        return message;
+    }
+    if (status === 401 || status === 403) {
+        return 'Electron Hub rejected the API key. Check the key in API Connections.';
+    }
+    return `Electron Hub returned HTTP ${status}. Try again in a moment.`;
+}
+
+/**
+ * Makes sure a failed Electron Hub response body is JSON the UI can show.
+ * @param {number} status HTTP status code
+ * @param {string} text Response body
+ * @returns {string} JSON error body
+ */
+function toElectronHubErrorJson(status, text) {
+    return tryParse(text) ? text : JSON.stringify({ error: { message: getElectronHubErrorMessage(status, text), code: status } });
+}
+
+/**
  * Sends a request to Electron Hub.
  * @param {express.Request} request Express request
  * @param {express.Response} response Express response
@@ -1469,6 +1499,7 @@ async function sendElectronHubRequest(request, response) {
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': 'Bearer ' + apiKey,
+                ...ELECTRONHUB_HEADERS,
             },
             body: JSON.stringify(requestBody),
             signal: controller.signal,
@@ -1479,13 +1510,12 @@ async function sendElectronHubRequest(request, response) {
         const generateResponse = await fetch(apiUrl + '/chat/completions', config);
 
         if (request.body.stream) {
-            await forwardFetchResponse(generateResponse, response);
+            await forwardFetchResponse(generateResponse, response, { transformErrorText: text => toElectronHubErrorJson(generateResponse.status, text) });
         } else {
             if (!generateResponse.ok) {
                 const errorText = await generateResponse.text();
                 console.warn('Electron Hub returned error: ', errorText);
-                const errorJson = tryParse(errorText) ?? { error: true };
-                return response.status(500).send(errorJson);
+                return response.status(500).send(tryParse(toElectronHubErrorJson(generateResponse.status, errorText)));
             }
             const generateResponseJson = await generateResponse.json();
             console.debug('Electron Hub response:', generateResponseJson);
@@ -1817,9 +1847,45 @@ router.post('/status', async function (request, statusResponse) {
             apiKey = readSecret(request.user.directories, SECRET_KEYS.CHUTES, request.body.secret_id);
             headers = {};
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.ELECTRONHUB) {
-            apiUrl = API_ELECTRONHUB;
             apiKey = readSecret(request.user.directories, SECRET_KEYS.ELECTRONHUB, request.body.secret_id);
-            headers = {};
+
+            if (!apiKey) {
+                console.warn('Electron Hub key is missing.');
+                return statusResponse.status(400).send({ error: true });
+            }
+
+            try {
+                const authHeaders = { 'Authorization': 'Bearer ' + apiKey, ...ELECTRONHUB_HEADERS };
+
+                // The model list is public, so check the key on a free authenticated endpoint first.
+                const keyCheck = await fetch(`${API_ELECTRONHUB}/messages/count_tokens`, {
+                    method: 'POST',
+                    headers: { ...authHeaders, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ model: 'auto', max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] }),
+                });
+
+                if (keyCheck.status === 401 || keyCheck.status === 403) {
+                    console.warn('Electron Hub rejected the API key:', keyCheck.status);
+                    return statusResponse.status(400).send({ error: true });
+                }
+
+                const modelsResponse = await fetch(`${API_ELECTRONHUB}/models`, { headers: authHeaders });
+
+                if (!modelsResponse.ok) {
+                    console.warn('Electron Hub models endpoint failed:', modelsResponse.status, modelsResponse.statusText);
+                    return statusResponse.status(500).send({ error: true });
+                }
+
+                /** @type {any} */
+                const data = await modelsResponse.json();
+                // Coding Plan models only answer Coding Plan (DevPass) keys.
+                const isCodingPlanKey = apiKey.startsWith('ek-dev-');
+                const models = (Array.isArray(data?.data) ? data.data : []).filter(m => isCodingPlanKey || !m?.metadata?.devpass_only);
+                return statusResponse.send({ data: models });
+            } catch (error) {
+                console.error('Error fetching Electron Hub models:', error);
+                return statusResponse.status(500).send({ error: true });
+            }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.NANOGPT) {
             apiUrl = API_NANOGPT;
             apiKey = readSecret(request.user.directories, SECRET_KEYS.NANOGPT, request.body.secret_id);
@@ -2832,9 +2898,9 @@ multimodalModels.post('/nanogpt', async (_req, res) => {
     }
 });
 
-multimodalModels.post('/electronhub', async (_req, res) => {
+multimodalModels.post('/electronhub', async (req, res) => {
     try {
-        const response = await fetch('https://api.electronhub.ai/v1/models');
+        const response = await fetch(`${API_ELECTRONHUB}/models`, { headers: ELECTRONHUB_HEADERS });
 
         if (!response.ok) {
             return res.json([]);
@@ -2842,7 +2908,11 @@ multimodalModels.post('/electronhub', async (_req, res) => {
 
         /** @type {any} */
         const data = await response.json();
-        const multimodalModels = data.data.filter(m => m.metadata?.vision).map(m => m.id);
+        // Coding Plan models only answer Coding Plan (DevPass) keys.
+        const isCodingPlanKey = String(readSecret(req.user.directories, SECRET_KEYS.ELECTRONHUB) ?? '').startsWith('ek-dev-');
+        const multimodalModels = (Array.isArray(data?.data) ? data.data : [])
+            .filter(m => m.metadata?.vision && (isCodingPlanKey || !m.metadata?.devpass_only))
+            .map(m => m.id);
         return res.json(multimodalModels);
     } catch (error) {
         console.error(error);

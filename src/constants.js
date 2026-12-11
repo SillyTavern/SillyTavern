@@ -382,6 +382,11 @@ export const FEATHERLESS_HEADERS = {
     'X-Title': 'SillyTavern',
 };
 
+export const ELECTRONHUB_HEADERS = {
+    'HTTP-Referer': 'https://sillytavern.app',
+    'X-Title': 'SillyTavern',
+};
+
 export const OPENROUTER_KEYS = [
     'max_tokens',
     'temperature',
