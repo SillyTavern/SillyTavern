@@ -671,30 +671,60 @@ async function ingestDataBankAttachments(source) {
 }
 
 /**
+ * Gets the extension prompt text of the Data Bank files.
+ * @param {string} queryText Text to query
+ * @param {string[]} collectionIds File collection IDs
+ * @returns {Promise<string>} Extension prompt for Data Bank files
+ */
+async function getDataBankChunks(queryText, collectionIds) {
+    try {
+        const queryResults = await queryMultipleCollections(collectionIds, queryText, settings.chunk_count_db, settings.score_threshold);
+        let textResult = '';
+
+        console.debug(`Vectors: Retrieved ${collectionIds.length} Data Bank collections`, queryResults);
+
+        for (const collectionId in queryResults) {
+            console.debug(`Vectors: Processing Data Bank collection ${collectionId}`, queryResults[collectionId]);
+
+            const metadata = queryResults[collectionId].metadata
+                ?.filter(x => x.text)
+                ?.sort((a, b) => a.index - b.index)
+                ?.map(x => x.text)
+                ?.filter(onlyUnique) || [];
+
+            textResult += metadata.join('\n') + '\n\n';
+        }
+
+        if (!textResult) {
+            console.debug('Vectors: No Data Bank chunks found');
+            return '';
+        }
+
+        return substituteParamsExtended(settings.file_template_db, { text: textResult }) || '';
+    } catch (error) {
+        console.error(error);
+        return '';
+    }
+}
+
+/**
  * Inserts file chunks from the Data Bank into the prompt.
  * @param {string} queryText Text to query
  * @param {string[]} collectionIds File collection IDs
  * @returns {Promise<void>}
  */
 async function injectDataBankChunks(queryText, collectionIds) {
+    if (settings.file_position_db === extension_prompt_types.NONE) return;
+
     try {
         const queryResults = await queryMultipleCollections(collectionIds, queryText, settings.chunk_count_db, settings.score_threshold);
         console.debug(`Vectors: Retrieved ${collectionIds.length} Data Bank collections`, queryResults);
-        let textResult = '';
 
-        for (const collectionId in queryResults) {
-            console.debug(`Vectors: Processing Data Bank collection ${collectionId}`, queryResults[collectionId]);
-            const metadata = queryResults[collectionId].metadata?.filter(x => x.text)?.sort((a, b) => a.index - b.index)?.map(x => x.text)?.filter(onlyUnique) || [];
-            textResult += metadata.join('\n') + '\n\n';
-        }
+        const prompt = await getDataBankChunks(queryText, collectionIds);
 
-        if (!textResult) {
-            console.debug('Vectors: No Data Bank chunks found');
-            return;
-        }
+        if (!prompt) return;
 
-        const insertedText = substituteParamsExtended(settings.file_template_db, { text: textResult });
-        setExtensionPrompt(EXTENSION_PROMPT_TAG_DB, insertedText, settings.file_position_db, settings.file_depth_db, settings.include_wi, settings.file_depth_role_db);
+        setExtensionPrompt(EXTENSION_PROMPT_TAG_DB, prompt, settings.file_position_db, settings.file_depth_db, settings.include_wi, settings.file_depth_role_db);
     } catch (error) {
         console.error('Vectors: Failed to insert Data Bank chunks', error);
     }
@@ -2327,6 +2357,40 @@ export async function init() {
                 .trigger('input');
 
             return String(settings.enabled_files);
+        },
+    }));
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'vector-files-prompt',
+        helpString: 'Get the prompt from Data Bank vectorized files used during normal text generation.',
+        returns: 'digested data bank prompt if file vectorization is enabled',
+        namedArgumentList: [
+            SlashCommandNamedArgument.fromProps({
+                name: 'source',
+                description: 'Optional filter to only build the prompt with attachments from a certain source.',
+                typeList: ARGUMENT_TYPE.STRING,
+                enumList: ['global', 'character', 'chat'],
+            }),
+        ],
+        callback: async (_args, value) => {
+            if (!settings.enabled_files) {
+                toastr.warning('File vectorization is not enabled in extension settings.', 'Vector Storage');
+                return '';
+            }
+
+            try {
+                const { source } = _args;
+
+                const chat = SillyTavern.getContext().chat;
+                const queryText = await getQueryText(chat, 'file');
+                const dataBankCollectionIds = await ingestDataBankAttachments(String(source || ''));
+                const dataBankChunks = await getDataBankChunks(queryText, dataBankCollectionIds);
+
+                return dataBankChunks;
+            } catch (error) {
+                console.error(error);
+                return '';
+            }
         },
     }));
 
