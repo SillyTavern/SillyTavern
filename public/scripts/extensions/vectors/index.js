@@ -714,6 +714,8 @@ async function getDataBankChunks(queryText, collectionIds) {
  * @returns {Promise<void>}
  */
 async function injectDataBankChunks(queryText, collectionIds) {
+    if (settings.file_position_db === extension_prompt_types.NONE) return;
+
     try {
         const queryResults = await queryMultipleCollections(collectionIds, queryText, settings.chunk_count_db, settings.score_threshold);
         console.debug(`Vectors: Retrieved ${collectionIds.length} Data Bank collections`, queryResults);
