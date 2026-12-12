@@ -2371,6 +2371,11 @@ export async function init() {
             }),
         ],
         callback: async (_args, value) => {
+            if (!settings.enabled_files) {
+                toastr.warning('File vectorization is not enabled in extension settings.', 'Vector Storage');
+                return '';
+            }
+
             try {
                 const { source } = _args;
 
