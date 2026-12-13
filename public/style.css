@@ -1203,6 +1203,19 @@ body .panelControlBar {
     position: relative;
 }
 
+/* Skip off-screen layout/paint for long chats while preserving DOM nodes and native Ctrl+F.
+   Excluded on Safari due to WebKit find-in-page quirks with content-visibility: auto. */
+body:not(.safari) #chat > .mes {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 200px;
+}
+
+body:not(.safari) #chat > .mes.last_mes,
+body:not(.safari) #chat > .mes:hover,
+body:not(.safari) #chat > .mes:focus-within {
+    content-visibility: visible;
+}
+
 #chat .mes.selected {
     /* background-color: rgb(from var(--SmartThemeQuoteColor) r g b / .5); */
     background-color: rgb(102, 0, 0);

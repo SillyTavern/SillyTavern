@@ -1500,11 +1500,10 @@ export async function printMessages() {
  * @param {Boolean} [options.fade=true] When false, the swipe chevrons will not fade in.
  */
 export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = true } = {}) {
-    const messageElements = chatElement.find('.mes');
-    messageElements.removeClass('last_mes');
+    chatElement.find('.mes.last_mes').removeClass('last_mes');
 
     //Remove messages after index.
-    messageElements.filter(`.mes[mesid="${startIndex}"]`).nextAll('.mes').addBack().remove();
+    chatElement.find(`.mes[mesid="${startIndex}"]`).nextAll('.mes').addBack().remove();
 
     const t1 = performance.now();
 
@@ -2595,8 +2594,8 @@ export function addOneMessage(mes, { type = undefined, insertAfter = null, scrol
 
 
     //last_mes should always be updated.
-    chatElement.find('.mes').removeClass('last_mes');
-    chatElement.find('.mes').last().addClass('last_mes');
+    chatElement.find('.mes.last_mes').removeClass('last_mes');
+    chatElement.children('.mes').last().addClass('last_mes');
 
     if (showSwipes) refreshSwipeButtons();
     // Don't scroll if not inserting last
