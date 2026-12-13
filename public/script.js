@@ -7654,6 +7654,65 @@ export function nextChatSaveSequence() {
 }
 
 /**
+ * Lightweight per-chat sync state for append-only saves (~24 bytes/message, no full-chat clone).
+ * @type {{ fileKey: string, fileSize: number, tailHash: string, headerFingerprint: string, messageFingerprints: string[] } | null}
+ */
+let savedChatState = null;
+
+/**
+ * Computes a collision-resistant 64-bit hash + length fingerprint of a serialized JSON string.
+ * @param {string} str Serialized JSON string
+ * @returns {string} Compact fingerprint
+ */
+function fingerprintJsonString(str) {
+    let h1 = 0xdeadbeef;
+    let h2 = 0x41c6ce57;
+    for (let i = 0; i < str.length; i++) {
+        const ch = str.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 2654435761);
+        h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return `${str.length}:${h1 >>> 0}:${h2 >>> 0}`;
+}
+
+/**
+ * Computes a header fingerprint excluding the auto-incrementing save_sequence field
+ * so append-only saves still match when no other header metadata changed.
+ * @param {object} header Normalized chat header object
+ * @returns {string} Compact fingerprint
+ */
+function fingerprintChatHeader(header) {
+    const chatMetadata = header?.chat_metadata && typeof header.chat_metadata === 'object'
+        ? { ...header.chat_metadata, save_sequence: undefined }
+        : header?.chat_metadata;
+    return fingerprintJsonString(JSON.stringify({ ...header, chat_metadata: chatMetadata }));
+}
+
+/**
+ * Builds the tracked sync baseline for a chat after a verified load or full save.
+ * @param {string} fileKey Stable key combining character avatar and chat file name
+ * @param {object} header Normalized chat header object
+ * @param {object[]} messages Chat message objects currently persisted on disk
+ * @param {number} fileSize Byte size of the chat file on disk
+ * @param {string} tailHash Trailing SHA-256 hash of the chat file on disk
+ */
+function setSavedChatState(fileKey, header, messages, fileSize, tailHash) {
+    if (!Number.isInteger(fileSize) || fileSize <= 0 || !tailHash) {
+        savedChatState = null;
+        return;
+    }
+    savedChatState = {
+        fileKey,
+        fileSize,
+        tailHash,
+        headerFingerprint: fingerprintChatHeader(header),
+        messageFingerprints: messages.map(m => fingerprintJsonString(JSON.stringify(m))),
+    };
+}
+
+/**
  * Saves the chat to the server.
  * @param {object} [options] - Additional options.
  * @param {string} [options.chatName] The name of the chat file to save to
@@ -7723,23 +7782,99 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
         character_name: 'unused',
     };
 
+    const avatarUrl = characters[this_chid].avatar;
+    const fileKey = `${avatarUrl}\0${fileName}`;
+    const isTargetActiveChat = !chatName || chatName === characters[this_chid]?.chat;
+    const isStandardActiveSave = isTargetActiveChat
+        && !Array.isArray(chatData)
+        && !(mesId !== undefined && mesId >= 0 && mesId < chat.length)
+        && !withMetadata;
+
     try {
-        const saveChatRequest = await compressRequest({
-            method: 'POST',
-            cache: 'no-cache',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({
-                ch_name: characters[this_chid].name,
-                file_name: fileName,
-                chat: [chatHeader, ...trimmedChat],
-                avatar_url: characters[this_chid].avatar,
-                force: force,
-                new_chat: newChat,
-            }),
-        });
-        const result = await fetch('/api/chats/save', saveChatRequest);
+        let result = null;
+        const canTryAppend = !force
+            && !newChat
+            && isStandardActiveSave
+            && savedChatState !== null
+            && savedChatState.fileKey === fileKey
+            && trimmedChat.length > savedChatState.messageFingerprints.length
+            && savedChatState.messageFingerprints.length > 0
+            && fingerprintChatHeader(chatHeader) === savedChatState.headerFingerprint;
+
+        if (canTryAppend) {
+            const baseLen = savedChatState.messageFingerprints.length;
+            let prefixUnchanged = true;
+            for (let i = 0; i < baseLen; i++) {
+                if (fingerprintJsonString(JSON.stringify(trimmedChat[i])) !== savedChatState.messageFingerprints[i]) {
+                    prefixUnchanged = false;
+                    break;
+                }
+            }
+
+            if (prefixUnchanged) {
+                const appendedMessages = trimmedChat.slice(baseLen);
+                const appendResult = await fetch('/api/chats/append', {
+                    method: 'POST',
+                    cache: 'no-cache',
+                    headers: getRequestHeaders(),
+                    body: JSON.stringify({
+                        ch_name: characters[this_chid].name,
+                        file_name: fileName,
+                        avatar_url: avatarUrl,
+                        integrity: metadata?.integrity,
+                        expected_size: savedChatState.fileSize,
+                        expected_tail_hash: savedChatState.tailHash,
+                        messages: appendedMessages,
+                    }),
+                });
+
+                if (appendResult.ok) {
+                    const appendData = await appendResult.json().catch(() => null);
+                    if (Number.isInteger(appendData?.file_size) && appendData?.tail_hash) {
+                        savedChatState.fileSize = appendData.file_size;
+                        savedChatState.tailHash = appendData.tail_hash;
+                        for (const msg of appendedMessages) {
+                            savedChatState.messageFingerprints.push(fingerprintJsonString(JSON.stringify(msg)));
+                        }
+                    } else {
+                        savedChatState = null;
+                    }
+                    return;
+                }
+
+                if (appendResult.status === 409 || appendResult.status === 404) {
+                    // Disk state diverged or endpoint unavailable; transparently fall back to full save.
+                    savedChatState = null;
+                } else {
+                    result = appendResult;
+                }
+            }
+        }
+
+        if (!result) {
+            const saveChatRequest = await compressRequest({
+                method: 'POST',
+                cache: 'no-cache',
+                headers: getRequestHeaders(),
+                body: JSON.stringify({
+                    ch_name: characters[this_chid].name,
+                    file_name: fileName,
+                    chat: [chatHeader, ...trimmedChat],
+                    avatar_url: avatarUrl,
+                    force: force,
+                    new_chat: newChat,
+                }),
+            });
+            result = await fetch('/api/chats/save', saveChatRequest);
+        }
 
         if (result.ok) {
+            const saveData = await result.json().catch(() => null);
+            if (isStandardActiveSave) {
+                setSavedChatState(fileKey, chatHeader, trimmedChat, saveData?.file_size, saveData?.tail_hash);
+            } else if (isTargetActiveChat) {
+                savedChatState = null;
+            }
             return;
         }
 
@@ -7785,6 +7920,7 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
 
         await saveChat({ chatName: fileName, withMetadata, mesId, force: true, chatData });
     } catch (error) {
+        savedChatState = null;
         console.error(error);
         toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Chat could not be saved`);
     }
@@ -7953,6 +8089,8 @@ export async function getChat() {
     const isStale = () => isOutdated() || isSelectionChanged();
 
     let data;
+    let loadedFileSize = 0;
+    let loadedTailHash = '';
     try {
         await unshallowCharacter(this_chid);
 
@@ -7971,6 +8109,8 @@ export async function getChat() {
             throw new Error('Chat could not be loaded');
         }
 
+        loadedFileSize = Number(response.headers.get('X-Chat-File-Size'));
+        loadedTailHash = response.headers.get('X-Chat-Tail-Hash') || '';
         data = await response.json();
     } catch (error) {
         if (isStale()) {
@@ -7986,10 +8126,21 @@ export async function getChat() {
     }
 
     try {
+        savedChatState = null;
         if (Array.isArray(data) && data.length > 0) {
             /** @type {ChatHeader} */
             const chatHeader = data.shift();
             chat_metadata = chatHeader?.chat_metadata ?? {};
+            if (chat_metadata.integrity && loadedFileSize > 0 && loadedTailHash) {
+                const fileKey = `${characters[this_chid].avatar}\0${characters[this_chid].chat}`;
+                setSavedChatState(
+                    fileKey,
+                    { chat_metadata, user_name: 'unused', character_name: 'unused' },
+                    data,
+                    loadedFileSize,
+                    loadedTailHash,
+                );
+            }
             chat.splice(0, chat.length, ...data);
             chat.forEach(ensureMessageMediaIsArray);
         } else {
