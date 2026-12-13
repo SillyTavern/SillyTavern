@@ -1204,16 +1204,24 @@ body .panelControlBar {
 }
 
 /* Skip off-screen layout/paint for long chats while preserving DOM nodes and native Ctrl+F.
-   Excluded on Safari due to WebKit find-in-page quirks with content-visibility: auto. */
+   Excluded on Safari due to WebKit find-in-page quirks with content-visibility: auto.
+   flex-shrink: 0 prevents #chat's column flex layout from collapsing size-contained
+   off-screen messages down to their padding height (which causes severe scroll jumping). */
 body:not(.safari) #chat > .mes {
+    flex-shrink: 0;
     content-visibility: auto;
-    contain-intrinsic-block-size: auto 200px;
+    contain-intrinsic-block-size: auto var(--mes-intrinsic-height, 200px);
 }
 
 body:not(.safari) #chat > .mes.last_mes,
-body:not(.safari) #chat > .mes:hover,
 body:not(.safari) #chat > .mes:focus-within {
     content-visibility: visible;
+}
+
+@media (hover: hover) {
+    body:not(.safari) #chat > .mes:hover {
+        content-visibility: visible;
+    }
 }
 
 #chat .mes.selected {

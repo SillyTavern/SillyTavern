@@ -1433,6 +1433,102 @@ export async function replaceCurrentChat() {
     }
 }
 
+/**
+ * Reads chat container typography metrics once for estimating off-screen message
+ * intrinsic heights without triggering per-message layout reads.
+ * @returns {{ unitsPerLine: number, lineHeight: number, fontSize: number }}
+ */
+function getChatHeightEstimateMetrics() {
+    const rootFontSize = parseFloat(getComputedStyle(document.documentElement).fontSize) || 15;
+    const chatWidth = chatElement[0]?.clientWidth || window.innerWidth || 390;
+    // Account for .mes horizontal padding, avatar column, and text block margins.
+    const textWidth = Math.max(160, chatWidth - 104);
+    const halfWidthPx = rootFontSize * 0.53;
+    return {
+        unitsPerLine: Math.max(12, textWidth / halfWidthPx),
+        lineHeight: rootFontSize * 1.48,
+        fontSize: rootFontSize,
+    };
+}
+
+/**
+ * Estimates a message's rendered block height from raw text without DOM queries or layout reads.
+ * Used as the initial fallback for `contain-intrinsic-block-size: auto <est>` until first visit.
+ * @param {ChatMessage} mes Message object
+ * @param {{ unitsPerLine: number, lineHeight: number, fontSize: number }} metrics Container typography metrics
+ * @returns {number} Estimated height in pixels
+ */
+function estimateMessageIntrinsicHeight(mes, metrics) {
+    const text = typeof mes?.mes === 'string' ? mes.mes : '';
+    let lines = 0;
+    let lineUnits = 0;
+    let paragraphGaps = 0;
+    let inTag = false;
+    let tagChars = 0;
+    let hadLineContent = false;
+
+    for (let i = 0; i < text.length; i++) {
+        const code = text.charCodeAt(i);
+        if (inTag) {
+            tagChars++;
+            if (code === 62 || tagChars > 200) {
+                inTag = false;
+                tagChars = 0;
+            }
+            continue;
+        }
+        if (code === 60) {
+            // Skip inline <style> blocks commonly embedded in custom character status cards.
+            const nextSlice = text.slice(i + 1, i + 7).toLowerCase();
+            if (nextSlice.startsWith('style')) {
+                const endIdx = text.toLowerCase().indexOf('</style>', i + 6);
+                if (endIdx !== -1) {
+                    i = endIdx + 7;
+                    continue;
+                }
+            }
+            inTag = true;
+            tagChars = 0;
+            continue;
+        }
+        if (code === 10) {
+            if (hadLineContent) {
+                lines += Math.max(1, Math.ceil(lineUnits / metrics.unitsPerLine));
+                lineUnits = 0;
+                hadLineContent = false;
+            } else {
+                paragraphGaps++;
+            }
+            continue;
+        }
+        if (code === 13) {
+            continue;
+        }
+        hadLineContent = true;
+        // Full-width CJK / emoji glyphs occupy roughly 1.9x ASCII glyph width.
+        lineUnits += code > 0x2E7F ? 1.9 : 1;
+    }
+
+    if (hadLineContent) {
+        lines += Math.max(1, Math.ceil(lineUnits / metrics.unitsPerLine));
+    }
+
+    let extraHeight = 0;
+    if (mes?.extra?.image || (Array.isArray(mes?.extra?.media) && mes.extra.media.length > 0)) {
+        extraHeight += 220;
+    }
+    if (mes?.extra?.reasoning) {
+        extraHeight += 36;
+    }
+
+    const baseChrome = 48;
+    const rawHeight = baseChrome
+        + Math.max(1, lines) * metrics.lineHeight
+        + paragraphGaps * metrics.fontSize * 0.65
+        + extraHeight;
+    return clamp(Math.round(rawHeight), 76, 12000);
+}
+
 export async function showMoreMessages(messagesToLoad = null) {
     const firstDisplayedMesId = chatElement.children('.mes').first().attr('mesid');
     let messageId = Number(firstDisplayedMesId);
@@ -1450,9 +1546,12 @@ export async function showMoreMessages(messagesToLoad = null) {
     const isButtonInView = isElementInViewport(showMoreButton[0]);
 
     const firstId = clamp(messageId - count, 0, Infinity);
+    const heightMetrics = getChatHeightEstimateMetrics();
     const messageElements = [];
     chat.slice(firstId, messageId).forEach((message, id) => {
-        messageElements.push(updateMessageElement(message, { messageId: firstId + id }));
+        const messageElement = updateMessageElement(message, { messageId: firstId + id });
+        messageElement[0].style.setProperty('--mes-intrinsic-height', `${estimateMessageIntrinsicHeight(message, heightMetrics)}px`);
+        messageElements.push(messageElement);
     });
     // This could be faster: https://developer.mozilla.org/en-US/docs/Web/API/Element/insertAdjacentElement
     // Fallback to chatElement if the button isn't where it's expected to be.
@@ -1510,9 +1609,11 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
     const messages = targetChat.slice(startIndex);
 
     if (messages.length > 0) {
+        const heightMetrics = getChatHeightEstimateMetrics();
         const newMessageElements = messages.map((message, offset) => {
             const i = startIndex + offset;
             const messageElement = updateMessageElement(message, { messageId: i });
+            messageElement[0].style.setProperty('--mes-intrinsic-height', `${estimateMessageIntrinsicHeight(message, heightMetrics)}px`);
 
             return messageElement[0];
         });

@@ -164,4 +164,83 @@ test.describe('Long chat rendering and keyboard observer performance', () => {
         expect(result.afterParentClass).toBe(true);
         expect(result.afterParentTabIndex).toBe('0');
     });
+
+    test('prevents off-screen flex-shrink collapse and scroll height jumping on mobile viewports', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+
+        const result = await page.evaluate(async () => {
+            const { newAssistantChat, printMessages } = await import('/script.js');
+            const { power_user } = await import('/scripts/power-user.js');
+            const ctx = window.SillyTavern.getContext();
+
+            power_user.chat_truncation = 0;
+            await newAssistantChat({ temporary: true });
+            ctx.chat.length = 0;
+
+            const longPara = 'The rain drums steadily against the stained-glass windows as she sets the brass lantern onto the mahogany archive desk, illuminating rows of leather-bound ledgers without truncation.';
+            const total = 160;
+            for (let i = 0; i < total; i++) {
+                const isUser = i % 2 === 0;
+                ctx.chat.push({
+                    name: isUser ? 'User' : 'Assistant',
+                    is_user: isUser,
+                    is_system: false,
+                    send_date: new Date().toISOString(),
+                    mes: isUser
+                        ? `Turn ${i}: Short reply.`
+                        : `${longPara}\n\n${longPara}\n\n${longPara}`,
+                    extra: {},
+                });
+            }
+
+            await printMessages();
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+            const chatEl = document.getElementById('chat');
+            const firstMes = document.querySelector('#chat > .mes[mesid="0"]');
+            const secondMes = document.querySelector('#chat > .mes[mesid="1"]');
+            const initialScrollHeight = chatEl.scrollHeight;
+            const firstFlexShrink = firstMes ? getComputedStyle(firstMes).flexShrink : null;
+            const firstRectH = firstMes ? Math.round(firstMes.getBoundingClientRect().height) : 0;
+            const secondRectH = secondMes ? Math.round(secondMes.getBoundingClientRect().height) : 0;
+
+            // Scroll up from bottom in increments, then oscillate down and back up over visited messages.
+            chatEl.scrollTop = chatEl.scrollHeight;
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+            let maxSingleStepChurn = 0;
+            for (let step = 0; step < 12; step++) {
+                const shBefore = chatEl.scrollHeight;
+                chatEl.scrollTop = Math.max(0, chatEl.scrollTop - 320);
+                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                maxSingleStepChurn = Math.max(maxSingleStepChurn, Math.abs(chatEl.scrollHeight - shBefore));
+            }
+
+            // Re-scrolling back down and up over already-visited messages must not re-collapse their heights.
+            let visitedChurn = 0;
+            for (const delta of [320, 320, 320, 320, -320, -320, -320, -320]) {
+                const shBefore = chatEl.scrollHeight;
+                chatEl.scrollTop = Math.max(0, chatEl.scrollTop + delta);
+                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                visitedChurn += Math.abs(chatEl.scrollHeight - shBefore);
+            }
+
+            return {
+                initialScrollHeight,
+                firstFlexShrink,
+                firstRectH,
+                secondRectH,
+                maxSingleStepChurn,
+                visitedChurn,
+            };
+        });
+
+        // Without flex-shrink: 0, off-screen messages collapse to ~10px padding and total scrollHeight collapses to ~2000px.
+        expect(result.firstFlexShrink).toBe('0');
+        expect(result.firstRectH).toBeGreaterThanOrEqual(70);
+        expect(result.secondRectH).toBeGreaterThan(result.firstRectH);
+        expect(result.initialScrollHeight).toBeGreaterThan(25000);
+        expect(result.maxSingleStepChurn).toBeLessThan(600);
+        expect(result.visitedChurn).toBeLessThan(200);
+    });
 });
