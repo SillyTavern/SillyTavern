@@ -677,6 +677,43 @@ function parseAICC(url) {
 }
 
 /**
+ * Parses a Botbooru URL to extract the numeric post ID.
+ * @param {string} url Botbooru URL
+ * @returns {string | null} Post ID
+ */
+function parseBotbooruUrl(url) {
+    // Examples: https://botbooru.com/character/104560
+    // or https://botbooru.com/post/123
+    // or https://botbooru.com/download/png/123
+    const pattern = /^https?:\/\/(?:www\.)?botbooru\.com\/(?:character|post|download\/(?:png|json))\/(\d+)\/?(?:[?#].*)?$/i;
+    const match = url.match(pattern);
+    return match ? match[1] : null;
+}
+
+/**
+ * Download a character card from Botbooru.
+ * @param {string} id Numeric post ID
+ * @returns {Promise<{buffer: Buffer, fileName: string, fileType: string}>}
+ */
+async function downloadBotbooruCharacter(id) {
+    const result = await fetch(`https://botbooru.com/download/png/${id}`, {
+        headers: { 'User-Agent': USER_AGENT },
+    });
+
+    if (!result.ok) {
+        const text = await result.text();
+        console.error('Botbooru returned error', result.statusText, text);
+        throw new Error('Failed to download character');
+    }
+
+    const buffer = Buffer.from(await result.arrayBuffer());
+    const fileName = `${sanitize(id)}.png`;
+    const fileType = 'image/png';
+
+    return { buffer, fileName, fileType };
+}
+
+/**
  * Download character card from generic url.
  * @param {String} url
  */
@@ -992,6 +1029,7 @@ router.post('/importURL', async (request, response) => {
         const isAICharacterCardsContent = host.includes('aicharactercards.com');
         const isRisu = host.includes('realm.risuai.net');
         const isPerchance = host.includes('perchance.org');
+        const isBotbooru = host === 'botbooru.com' || host === 'www.botbooru.com';
         const isGeneric = isHostWhitelisted(host);
 
         if (isPygmalionContent) {
@@ -1045,6 +1083,14 @@ router.post('/importURL', async (request, response) => {
             }
             type = 'character';
             result = await downloadPerchanceCharacter(perchanceSlug);
+        } else if (isBotbooru) {
+            const botbooruId = parseBotbooruUrl(url);
+            if (!botbooruId) {
+                return response.sendStatus(404);
+            }
+
+            type = 'character';
+            result = await downloadBotbooruCharacter(botbooruId);
         } else if (isGeneric) {
             console.info('Downloading from generic url:', url);
             type = 'character';
