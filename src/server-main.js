@@ -239,7 +239,23 @@ app.get('/login', loginPageMiddleware);
 const webpackMiddleware = getWebpackServeMiddleware();
 app.use(webpackMiddleware);
 app.use(userCssMiddleware);
-app.use(express.static(path.join(serverDirectory, 'public'), {}));
+// Static frontend assets. HTML/JS/CSS/sourcemaps must be revalidated on every
+// request (`Cache-Control: no-cache` keeps ETag/304 revalidation) so that a
+// frontend update is picked up immediately even on plain HTTP LAN setups where
+// `Clear-Site-Data` is ignored. Immutable binary assets (images, fonts, audio)
+// keep the configured browser cache lifetime.
+const NO_CACHE_EXTENSIONS = new Set(['.html', '.htm', '.js', '.mjs', '.cjs', '.css', '.map']);
+const STATIC_ASSETS_CACHE_MAX_AGE = getConfigValue('performance.staticAssetsCacheMaxAge', '1h');
+app.use(express.static(path.join(serverDirectory, 'public'), {
+    maxAge: STATIC_ASSETS_CACHE_MAX_AGE,
+    setHeaders: (response, filePath) => {
+        if (NO_CACHE_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
+            // Set before `send` adds its max-age header; `send` only fills in
+            // Cache-Control when it is not already present, so this wins.
+            response.setHeader('Cache-Control', 'no-cache');
+        }
+    },
+}));
 
 // Public API
 app.use('/api/users', usersPublicRouter);
