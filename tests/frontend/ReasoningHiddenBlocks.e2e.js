@@ -669,6 +669,39 @@ test.describe('Reasoning hidden blocks', () => {
         expect(result.reasoningText).toContain('visible reasoning');
     });
 
+    test('keeps the edited reasoning when done is clicked a second time before the save returns', async ({ page }) => {
+        const result = await page.evaluate(async (messageHtml) => {
+            const context = window.SillyTavern.getContext();
+            const chat = document.getElementById('chat');
+            if (!chat) {
+                throw new Error('Missing #chat container');
+            }
+
+            context.chat.length = 0;
+            context.chat.push({ extra: { reasoning: '\n' }, name: 'Ilo', mes: 'Foo' });
+            chat.setAttribute('data-show-hidden-reasoning', 'true');
+            chat.innerHTML = messageHtml;
+
+            chat.querySelector('.mes_edit_add_reasoning')?.click();
+            await new Promise(resolve => setTimeout(resolve, 100));
+            const textarea = chat.querySelector('.reasoning_edit_textarea');
+            textarea.value = 'visible reasoning';
+            chat.querySelector('.mes_reasoning_edit_done')?.click();
+            chat.querySelector('.mes_reasoning_edit_done')?.click();
+            await new Promise(resolve => setTimeout(resolve, 100));
+
+            return {
+                reasoningValue: context.chat[0]?.extra?.reasoning,
+                reasoningText: chat.querySelector('.mes_reasoning')?.textContent,
+                textareaCount: chat.querySelectorAll('.reasoning_edit_textarea').length,
+            };
+        }, createEditableReasoningMessageHtml({ includeMessageContainers: true }));
+
+        expect(result.textareaCount).toBe(0);
+        expect(result.reasoningValue).toBe('visible reasoning');
+        expect(result.reasoningText).toContain('visible reasoning');
+    });
+
     test('collapses reasoning after changing whitespace-only reasoning to different whitespace', async ({ page }) => {
         const result = await page.evaluate(async (messageHtml) => {
             const context = window.SillyTavern.getContext();
