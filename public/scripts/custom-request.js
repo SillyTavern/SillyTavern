@@ -541,7 +541,6 @@ export class ChatCompletionService {
      * @param {Object} options - Configuration options
      * @param {string?} [options.presetName] - Name of the preset to use for generation settings
      * @param {array?} [options.tools] - list of custom tool definitions
-     * @param {string?} [options.tool_choice] - Tool choice to use for the request. Default "auto"
      * @param {import('./custom-providers.js').CustomConnectionSnapshot} [options.customConnection] - Complete isolated Custom tuple
      * @param {boolean} [extractData=true] - Whether to extract structured data from response
      * @param {AbortSignal?} [signal] - Abort signal
@@ -549,12 +548,11 @@ export class ChatCompletionService {
      * @throws {Error}
      */
     static async processRequest(requestData, options, extractData = true, signal = null) {
-        const { presetName, tool_choice, tools, customConnection } = options;
+        const { presetName, tools, customConnection } = options;
         requestData = this.createRequestData(requestData);
 
         // Tool calling info if present in options
         const toolMap = this.buildCustomToolMap(tools);
-        if (tool_choice) requestData.tool_choice = tool_choice;
 
         // Apply generation preset if specified
         if (presetName || customConnection) {
