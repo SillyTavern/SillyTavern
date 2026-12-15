@@ -195,20 +195,35 @@ export function extractReasoningSignatureFromData(data, {
 
     // OpenRouter format: reasoning_details array with type "reasoning.encrypted" (exclude tool calls)
     if (isOpenRouter && Array.isArray(data?.choices?.[0]?.message?.reasoning_details)) {
-        for (const detail of data.choices[0].message.reasoning_details) {
-            if (!/^tool_/.test(detail.id) && detail.type === 'reasoning.encrypted' && detail.data) {
-                return detail.data;
+        const message = data.choices[0].message;
+        const toolCallIds = new Set(
+            (Array.isArray(message.tool_calls) ? message.tool_calls : [])
+                .map(tc => tc?.id)
+                .filter(id => typeof id === 'string' && id.length > 0),
+        );
+        let signature = null;
+        for (const detail of message.reasoning_details) {
+            if (!detail || typeof detail !== 'object') {
+                continue;
+            }
+            const isToolLikeId = typeof detail.id === 'string' && (/^(tool_|call_)/.test(detail.id) || toolCallIds.has(detail.id));
+            if (!isToolLikeId && detail.type === 'reasoning.encrypted' && typeof detail.data === 'string' && detail.data.length > 0) {
+                signature = detail.data;
             }
         }
+        return signature;
     }
 
-    // Direct Gemini format: Extract from responseContent.parts if available (only text parts)
+    // Direct Gemini format: Extract from responseContent.parts only when a single visible text part owns the signature
     if (isGemini && Array.isArray(data?.responseContent?.parts)) {
-        data.responseContent.parts.forEach((part) => {
-            if (part.thoughtSignature && typeof part.text === 'string') {
-                return part.thoughtSignature;
-            }
-        });
+        const visibleTextParts = data.responseContent.parts.filter(
+            part => part && typeof part === 'object' && !part.thought && typeof part.text === 'string',
+        );
+        if (visibleTextParts.length === 1) {
+            const sig = visibleTextParts[0].thoughtSignature;
+            return typeof sig === 'string' && sig.length > 0 ? sig : null;
+        }
+        return null;
     }
 
     return null;
