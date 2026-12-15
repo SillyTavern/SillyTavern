@@ -362,9 +362,19 @@ router.post('/restore-snapshot', getFileNameValidationFunction('name'), async (r
             return response.sendStatus(404);
         }
 
+        const content = fs.readFileSync(snapshotPath, 'utf8').replace(/^\uFEFF/, '');
+        let settings;
+        try {
+            settings = JSON.parse(content);
+        } catch {
+            return response.sendStatus(400);
+        }
+        if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+            return response.sendStatus(400);
+        }
+
         const pathToSettings = path.join(request.user.directories.root, SETTINGS_FILE);
-        fs.rmSync(pathToSettings, { force: true });
-        fs.copyFileSync(snapshotPath, pathToSettings);
+        writeFileAtomicSync(pathToSettings, content, 'utf8');
 
         response.sendStatus(204);
     } catch (error) {
