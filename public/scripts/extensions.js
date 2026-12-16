@@ -3,7 +3,7 @@ import { Popper } from '../lib.js';
 import { eventSource, event_types, saveSettings, saveSettingsDebounced, getRequestHeaders, animation_duration, CLIENT_VERSION } from '../script.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup } from './popup.js';
 import { renderTemplate, renderTemplateAsync } from './templates.js';
-import { delay, deleteValueByPath, equalsIgnoreCaseAndAccents, escapeHtml, isSubsetOf, sanitizeSelector, setValueByPath, versionCompare } from './utils.js';
+import { delay, deleteValueByPath, equalsIgnoreCaseAndAccents, escapeHtml, sanitizeSelector, setValueByPath, versionCompare } from './utils.js';
 import { getContext } from './st-context.js';
 import { isAdmin } from './user.js';
 import { addLocaleData, getCurrentLocale, t } from './i18n.js';
@@ -564,9 +564,9 @@ async function activateExtensions() {
         let disabledDependencies = [];
         if (extensionDependencies !== undefined) {
             if (Array.isArray(extensionDependencies)) {
-                // Check if all dependencies exist
-                meetsExtensionDeps = isSubsetOf(extensionNames, extensionDependencies);
-                missingDependencies = extensionDependencies.filter(dep => !extensionNames.includes(dep));
+                // Check if all dependencies exist. Extensions that need the Extras API are never loaded, so they count as missing.
+                missingDependencies = extensionDependencies.filter(dep => !extensionNames.includes(dep) || requiresExtrasApi(manifests[dep]));
+                meetsExtensionDeps = missingDependencies.length === 0;
                 // Check for disabled dependencies
                 if (meetsExtensionDeps) {
                     disabledDependencies = extensionDependencies.filter(dep => extension_settings.disabledExtensions.includes(dep));
