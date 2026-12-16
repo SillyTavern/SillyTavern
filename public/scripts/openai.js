@@ -2683,7 +2683,7 @@ function getVerbosity(settings = null) {
 }
 
 /**
- * Override only the token limit key for OpenAI Chat Completions, including model aliases.
+ * Choose the token limit key independently of model-specific sampling rules.
  * @param {Record<string, any>} payload Request after model-specific adjustments
  * @param {ChatCompletionSettings} settings Chat completion settings
  * @param {number} limit Response budget, including any per-request override
@@ -2693,10 +2693,14 @@ export function applyOpenAITokenLimit(payload, settings, limit) {
         return;
     }
 
-    if (settings.openai_token_limit_parameter === 'max_completion_tokens') {
+    const mode = settings.openai_token_limit_parameter ?? 'auto';
+    // New GPT generations can arrive in the API model list before they have dedicated rules.
+    const major = /^(?:openai\/)?gpt-(\d+)(?:\.\d+)?(?:-|$)/i.exec(payload.model)?.[1];
+    const useCompletionTokens = Number(major) >= 5 || payload.max_completion_tokens != null;
+    if (mode === 'max_completion_tokens' || (mode === 'auto' && useCompletionTokens)) {
         payload.max_completion_tokens = limit;
         delete payload.max_tokens;
-    } else if (settings.openai_token_limit_parameter === 'max_tokens') {
+    } else if (mode === 'max_tokens') {
         payload.max_tokens = limit;
         delete payload.max_completion_tokens;
     }
