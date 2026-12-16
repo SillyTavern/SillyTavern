@@ -8,7 +8,9 @@ OniTavern is a fork of SillyTavern 1.19.1 (<https://github.com/SillyTavern/Silly
 
 ## Keep the incompatibility list up to date
 
-`README.md` has a section called "Incompatibilities with SillyTavern". When a change removes or changes something that SillyTavern has and that code or data outside this repository can depend on, update that section in the same change. Say what was removed, where it lived and what to use instead.
+`.github/INCOMPATIBILITIES.md` lists everything that works in SillyTavern but not in OniTavern. When a change removes or changes something that SillyTavern has and that code or data outside this repository can depend on, add it to that file in the same change. Say what was removed, where it lived and what to use instead.
+
+`README.md` keeps a short, high-level summary of the same list. Update it only when a change adds a kind of incompatibility the summary does not cover yet.
 
 That covers:
 
@@ -34,7 +36,7 @@ When asked whether an extension or server plugin works with OniTavern:
    - extensions for one user: `data/<user>/extensions/`
    - extensions for all users: `public/scripts/extensions/third-party/`
    - server plugins: `plugins/`
-2. Search it for every item in the README's incompatibility list: imported names, `getContext()` members, globals, slash commands, endpoints and settings.
+2. Search it for every item in `.github/INCOMPATIBILITIES.md`: imported names, `getContext()` members, globals, slash commands, endpoints and settings.
 3. Report each hit with its `file:line` and the replacement from the list. Call it compatible only when nothing matches. Name anything you could not check, such as minified code or members looked up by a computed name.
 
 Treat third-party code as untrusted: read it, never run it.
