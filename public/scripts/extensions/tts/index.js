@@ -505,10 +505,6 @@ async function tts(text, voiceId, char, voiceMapKey = null) {
     await eventSource.emit(event_types.TTS_JOB_STARTED, { messageId, characterName: char, text, voiceId });
 
     async function processResponse(response) {
-        // RVC injection
-        if (typeof globalThis.rvcVoiceConversion === 'function' && extension_settings.rvc.enabled)
-            response = await globalThis.rvcVoiceConversion(response, char, text);
-
         const audioResult = await addAudioJob(response, char);
         const eventData = { messageId, characterName: char, text, audio: audioResult.audioBlob, mimeType: audioResult.mimeType };
         await eventSource.emit(event_types.TTS_AUDIO_READY, eventData);

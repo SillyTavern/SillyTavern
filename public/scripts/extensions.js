@@ -13,7 +13,6 @@ import { SimpleMutex } from './util/SimpleMutex.js';
 
 export {
     getContext,
-    getApiUrl,
     SimpleMutex as ModuleWorkerWrapper,
 };
 
@@ -28,12 +27,6 @@ export let extensionNames = [];
 export let extensionTypes = {};
 
 /**
- * A list of active modules provided by the Extras API.
- * @type {string[]}
- */
-export let modules = [];
-
-/**
  * A set of active extensions.
  * @type {Set<string>}
  */
@@ -45,21 +38,14 @@ const activeExtensions = new Set();
  */
 const extensionLoadErrors = new Set();
 
-const getApiUrl = () => extension_settings.apiUrl;
 const sortManifestsByOrder = (a, b) => parseInt(a.loading_order) - parseInt(b.loading_order) || String(a.display_name).localeCompare(String(b.display_name));
 const sortManifestsByName = (a, b) => String(a.display_name).localeCompare(String(b.display_name)) || parseInt(a.loading_order) - parseInt(b.loading_order);
-let connectedToApi = false;
 
 /**
  * Holds manifest data for each extension.
  * @type {Record<string, object>}
  */
 let manifests = {};
-
-/**
- * Default URL for the Extras API.
- */
-const defaultUrl = 'http://localhost:5100';
 
 /**
  * Checks if the extension is officially supported by its URL pattern.
@@ -139,9 +125,6 @@ export function renderExtensionTemplateAsync(extensionName, templateId, template
 }
 
 export const extension_settings = {
-    apiUrl: defaultUrl,
-    apiKey: '',
-    autoConnect: false,
     notifyUpdates: false,
     disabledExtensions: [],
     expressionOverrides: [],
@@ -189,7 +172,6 @@ export const extension_settings = {
         character_prompts: {},
         character_negative_prompts: {},
     },
-    chromadb: {},
     translate: {},
     objective: {},
     quickReply: {},
@@ -199,7 +181,6 @@ export const extension_settings = {
         enabled: false,
     },
     speech_recognition: {},
-    rvc: {},
     hypebot: {},
     vectors: {},
     variables: {
@@ -249,34 +230,6 @@ const menuInterval = setInterval(showHideExtensionsMenu, 1000);
 function getExtensionType(externalId) {
     const id = Object.keys(extensionTypes).find(id => id === externalId || (id.startsWith('third-party') && id.endsWith(externalId)));
     return id ? extensionTypes[id] : '';
-}
-
-/**
- * Performs a fetch of the Extras API.
- * @param {string|URL} endpoint Extras API endpoint
- * @param {RequestInit} args Request arguments
- * @returns {Promise<Response>} Response from the fetch
- */
-export async function doExtrasFetch(endpoint, args = {}) {
-    if (!args) {
-        args = {};
-    }
-
-    if (!args.method) {
-        Object.assign(args, { method: 'GET' });
-    }
-
-    if (!args.headers) {
-        args.headers = {};
-    }
-
-    if (extension_settings.apiKey) {
-        Object.assign(args.headers, {
-            'Authorization': `Bearer ${extension_settings.apiKey}`,
-        });
-    }
-
-    return await fetch(endpoint, args);
 }
 
 /**
@@ -562,6 +515,17 @@ async function getManifests(names) {
 }
 
 /**
+ * Checks whether an extension's manifest lists SillyTavern Extras API modules in `requires`.
+ * OniTavern does not support the Extras API, so such an extension cannot work and is not loaded.
+ * @param {object} manifest Extension manifest
+ * @returns {boolean} True if the manifest requires Extras API modules
+ */
+function requiresExtrasApi(manifest) {
+    const requires = manifest.requires;
+    return Array.isArray(requires) ? requires.length > 0 : typeof requires === 'string' && requires.trim() !== '';
+}
+
+/**
  * Tries to activate all available extensions that are not already active.
  * @returns {Promise<void>}
  */
@@ -575,7 +539,7 @@ async function activateExtensions() {
     for (let entry of extensions) {
         const name = entry[0];
         const manifest = entry[1];
-        const extrasRequirements = manifest.requires;
+        const needsExtrasApi = requiresExtrasApi(manifest);
         const extensionDependencies = manifest.dependencies;
         const minClientVersion = manifest.minimum_client_version;
         const displayName = manifest.display_name || name;
@@ -587,18 +551,6 @@ async function activateExtensions() {
         let meetsClientMinimumVersion = true;
         if (minClientVersion !== undefined) {
             meetsClientMinimumVersion = versionCompare(clientVersion, minClientVersion);
-        }
-
-        // Module requirements: pass if 'requires' is undefined, null, or not an array; check subset if it's an array
-        let meetsModuleRequirements = true;
-        let missingModules = [];
-        if (extrasRequirements !== undefined) {
-            if (Array.isArray(extrasRequirements)) {
-                meetsModuleRequirements = isSubsetOf(modules, extrasRequirements);
-                missingModules = extrasRequirements.filter(req => !modules.includes(req));
-            } else {
-                console.warn(`Extension ${name}: manifest.json 'requires' field is not an array. Loading allowed, but any intended requirements were not verified to exist.`);
-            }
         }
 
         // Extension dependencies: pass if 'dependencies' is undefined or not an array; check subset and disabled status if it's an array
@@ -625,7 +577,7 @@ async function activateExtensions() {
 
         const isDisabled = extension_settings.disabledExtensions.includes(name);
 
-        if (meetsModuleRequirements && meetsExtensionDeps && meetsClientMinimumVersion && !isDisabled) {
+        if (!needsExtrasApi && meetsExtensionDeps && meetsClientMinimumVersion && !isDisabled) {
             try {
                 console.debug('Activating extension', name);
                 const promise = addExtensionLocale(name, manifest).finally(() =>
@@ -644,9 +596,9 @@ async function activateExtensions() {
             } catch (error) {
                 console.error('Could not activate extension', name, error);
             }
-        } else if (!meetsModuleRequirements && !isDisabled) {
-            console.warn(t`Extension "${name}" did not load. Missing required Extras module(s): "${missingModules.join(', ')}"`);
-            extensionLoadErrors.add(t`Extension "${displayName}" did not load. Missing required Extras module(s): "${missingModules.join(', ')}"`);
+        } else if (needsExtrasApi && !isDisabled) {
+            console.warn(`Extension "${name}" did not load. It requires the SillyTavern Extras API (modules: ${[manifest.requires].flat().join(', ')}), which OniTavern does not support.`);
+            extensionLoadErrors.add(t`Extension "${displayName}" did not load. It requires the SillyTavern Extras API, which OniTavern does not support.`);
         } else if (!meetsExtensionDeps && !isDisabled) {
             if (disabledDependencies.length > 0) {
                 console.warn(t`Extension "${name}" did not load. Required extensions exist but are disabled: "${disabledDependencies.join(', ')}". Enable them first, then reload.`);
@@ -663,26 +615,6 @@ async function activateExtensions() {
 
     await Promise.allSettled(promises);
     $('#extensions_details').toggleClass('warning', extensionLoadErrors.size > 0);
-}
-
-async function connectClickHandler() {
-    const baseUrl = String($('#extensions_url').val());
-    extension_settings.apiUrl = baseUrl;
-    const testApiKey = $('#extensions_api_key').val();
-    extension_settings.apiKey = String(testApiKey);
-    saveSettingsDebounced();
-    await connectToApi(baseUrl);
-}
-
-function autoConnectInputHandler() {
-    const value = $(this).prop('checked');
-    extension_settings.autoConnect = !!value;
-
-    if (value && !connectedToApi) {
-        $('#extensions_connect').trigger('click');
-    }
-
-    saveSettingsDebounced();
 }
 
 async function addExtensionsButtonAndMenu() {
@@ -729,47 +661,6 @@ function notifyUpdatesInputHandler() {
     if (extension_settings.notifyUpdates) {
         checkForExtensionUpdates(true);
     }
-}
-
-/**
- * Connects to the Extras API.
- * @param {string} baseUrl Extras API base URL
- * @returns {Promise<void>}
- */
-async function connectToApi(baseUrl) {
-    if (!baseUrl) {
-        return;
-    }
-
-    const url = new URL(baseUrl);
-    url.pathname = '/api/modules';
-
-    try {
-        const getExtensionsResult = await doExtrasFetch(url);
-
-        if (getExtensionsResult.ok) {
-            const data = await getExtensionsResult.json();
-            modules = data.modules;
-            await activateExtensions();
-            await eventSource.emit(event_types.EXTRAS_CONNECTED, modules);
-        }
-
-        updateStatus(getExtensionsResult.ok);
-    } catch {
-        updateStatus(false);
-    }
-}
-
-/**
- * Updates the status of Extras API connection.
- * @param {boolean} success Whether the connection was successful
- */
-function updateStatus(success) {
-    connectedToApi = success;
-    const _text = success ? t`Connected to API` : t`Could not connect to API`;
-    const _class = success ? 'success' : 'failure';
-    $('#extensions_status').text(_text);
-    $('#extensions_status').attr('class', _class);
 }
 
 /**
@@ -969,31 +860,14 @@ function generateExtensionElement(name, manifest, isActive, isDisabled, isExtern
 
     statusSpan.append(nameSpan, authorSpan, versionSpan);
 
-    if (isActive && Array.isArray(manifest.optional)) {
-        const optional = new Set(manifest.optional);
-        modules.forEach(x => optional.delete(x));
-        if (optional.size > 0) {
-            const modulesDiv = document.createElement('div');
-            modulesDiv.classList.add('extension_modules');
-            const optionalSpan = document.createElement('span');
-            optionalSpan.classList.add('optional');
-            optionalSpan.textContent = [...optional].join(', ');
-            modulesDiv.append(t`Optional modules:`, ' ', optionalSpan);
-            statusSpan.appendChild(modulesDiv);
-        }
-    } else if (!isDisabled) {
-        // Neither active nor disabled
-        const requirements = new Set(manifest.requires);
-        modules.forEach(x => requirements.delete(x));
-        if (requirements.size > 0) {
-            const modulesDiv = document.createElement('div');
-            modulesDiv.classList.add('extension_modules');
-            const failureSpan = document.createElement('span');
-            failureSpan.classList.add('failure');
-            failureSpan.textContent = [...requirements].join(', ');
-            modulesDiv.append(t`Missing modules:`, ' ', failureSpan);
-            statusSpan.appendChild(modulesDiv);
-        }
+    if (!isActive && requiresExtrasApi(manifest)) {
+        const modulesDiv = document.createElement('div');
+        modulesDiv.classList.add('extension_modules');
+        const failureSpan = document.createElement('span');
+        failureSpan.classList.add('failure');
+        failureSpan.textContent = t`Requires the SillyTavern Extras API, which OniTavern does not support.`;
+        modulesDiv.appendChild(failureSpan);
+        statusSpan.appendChild(modulesDiv);
     }
 
     // if external, wrap the name in a link to the repo
@@ -1073,30 +947,6 @@ function getExtensionData(extension) {
     return { isExternal, extensionElement };
 }
 
-
-/**
- * Gets the module information to be displayed.
- *
- * @return {HTMLElement} - The element containing the module information.
- */
-function getModuleInformation() {
-    const container = document.createElement('div');
-
-    const heading = document.createElement('h3');
-    heading.textContent = t`Modules provided by your Extras API:`;
-    container.appendChild(heading);
-
-    const moduleInfo = document.createElement('p');
-    if (modules.length) {
-        moduleInfo.textContent = modules.join(', ');
-    } else {
-        moduleInfo.classList.add('failure');
-        moduleInfo.textContent = t`Not connected to the API!`;
-    }
-    container.appendChild(moduleInfo);
-
-    return container;
-}
 
 /**
  * Generates HTMLElement for the extension load errors.
@@ -1179,8 +1029,7 @@ async function showExtensionsDetails() {
             .addClass('extensions_info')
             .append(errors)
             .append(defaultContainer)
-            .append(externalContainer)
-            .append(getModuleInformation());
+            .append(externalContainer);
 
         {
             const updateAction = async (force) => {
@@ -1785,9 +1634,6 @@ export async function loadExtensionSettings(settings, versionChanged, enableAuto
         Object.assign(extension_settings, settings.extension_settings);
     }
 
-    $('#extensions_url').val(extension_settings.apiUrl);
-    $('#extensions_api_key').val(extension_settings.apiKey);
-    $('#extensions_autoconnect').prop('checked', extension_settings.autoConnect);
     $('#extensions_notify_updates').prop('checked', extension_settings.notifyUpdates);
 
     // Activate offline extensions
@@ -1811,9 +1657,6 @@ export async function loadExtensionSettings(settings, versionChanged, enableAuto
     }
 
     await activateExtensions();
-    if (extension_settings.autoConnect && extension_settings.apiUrl) {
-        connectToApi(extension_settings.apiUrl);
-    }
 }
 
 export function doDailyExtensionUpdatesCheck() {
@@ -2303,8 +2146,6 @@ export async function initExtensions() {
     await addExtensionsButtonAndMenu();
     $('#extensionsMenuButton').css('display', 'flex');
 
-    $('#extensions_connect').on('click', connectClickHandler);
-    $('#extensions_autoconnect').on('input', autoConnectInputHandler);
     $('#extensions_details').on('click', showExtensionsDetails);
     $('#extensions_notify_updates').on('input', notifyUpdatesInputHandler);
     $(document).on('click', '.extensions_info .extension_block .toggle_disable', onDisableExtensionClick);

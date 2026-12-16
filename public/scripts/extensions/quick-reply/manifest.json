@@ -1,7 +1,6 @@
 {
     "display_name": "Quick Replies",
     "loading_order": 12,
-    "requires": [],
     "js": "index.js",
     "css": "style.css",
     "author": "RossAscends#1779",

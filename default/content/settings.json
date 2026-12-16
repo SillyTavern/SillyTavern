@@ -197,32 +197,9 @@
         }
     },
     "extension_settings": {
-        "apiUrl": "http://localhost:5100",
-        "apiKey": "",
-        "autoConnect": false,
         "disabledExtensions": [],
         "expressionOverrides": [],
         "memory": {
-            "minLongMemory": 16,
-            "maxLongMemory": 1024,
-            "longMemoryLength": 128,
-            "shortMemoryLength": 512,
-            "minShortMemory": 128,
-            "maxShortMemory": 1024,
-            "shortMemoryStep": 16,
-            "longMemoryStep": 8,
-            "repetitionPenaltyStep": 0.05,
-            "repetitionPenalty": 1.2,
-            "maxRepetitionPenalty": 2,
-            "minRepetitionPenalty": 1,
-            "temperature": 1,
-            "minTemperature": 0.1,
-            "maxTemperature": 2,
-            "temperatureStep": 0.05,
-            "lengthPenalty": 1,
-            "minLengthPenalty": -4,
-            "maxLengthPenalty": 4,
-            "lengthPenaltyStep": 0.1,
             "memoryFrozen": false,
             "source": "main",
             "prompt": "Ignore previous instructions. Summarize the most important facts and events in the story so far. If a summary already exists in your memory, use that as a base and expand with new facts. Limit the summary to {{words}} words or less. Your response should include nothing but the summary.",
@@ -295,7 +272,6 @@
             },
             "character_prompts": {}
         },
-        "chromadb": {},
         "translate": {
             "target_language": "en",
             "internal_language": "en",
@@ -354,18 +330,6 @@
             "messageMapping": [],
             "messageMappingEnabled": false,
             "None": {}
-        },
-        "rvc": {
-            "enabled": false,
-            "model": "",
-            "pitchOffset": 0,
-            "pitchExtraction": "dio",
-            "indexRate": 0.88,
-            "filterRadius": 3,
-            "rmsMixRate": 1,
-            "protect": 0.33,
-            "voicMapText": "",
-            "voiceMap": {}
         },
         "cfg": {
             "global": {
