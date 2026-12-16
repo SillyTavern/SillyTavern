@@ -66,7 +66,14 @@ function backupChat(directory, name, data, backupPrefix = CHAT_BACKUPS_PREFIX) {
 
         const backupFile = path.join(directory, `${backupPrefix}${name}_${generateTimestamp()}.jsonl`);
 
-        tryWriteFileSync(backupFile, data);
+        if (typeof data === 'string') {
+            tryWriteFileSync(backupFile, data);
+        } else if (data && typeof data.sourceFilePath === 'string') {
+            if (!fs.existsSync(directory)) {
+                fs.mkdirSync(directory, { recursive: true });
+            }
+            fs.copyFileSync(data.sourceFilePath, backupFile);
+        }
         removeOldBackups(directory, `${backupPrefix}${name}_`);
         if (isNaN(maxTotalChatBackups) || maxTotalChatBackups < 0) {
             return;
@@ -520,6 +527,80 @@ class IntegrityMismatchError extends Error {
     }
 }
 
+export class AppendConflictError extends Error {
+    constructor(...params) {
+        super(...params);
+        if (Error.captureStackTrace) {
+            Error.captureStackTrace(this, AppendConflictError);
+        }
+    }
+}
+
+const TAIL_HASH_BYTES = 4096;
+
+/** @type {Map<string, Promise<any>>} */
+const chatFileLocks = new Map();
+
+/**
+ * Serializes concurrent write operations targeting the same chat file.
+ * @template T
+ * @param {string} filePath Target chat file path
+ * @param {() => Promise<T>} fn Exclusive async callback
+ * @returns {Promise<T>}
+ */
+async function withChatFileLock(filePath, fn) {
+    const key = path.resolve(filePath);
+    const previous = chatFileLocks.get(key) ?? Promise.resolve();
+    let release;
+    const current = new Promise(resolve => { release = resolve; });
+    const chain = previous.then(() => current);
+    chatFileLocks.set(key, chain);
+
+    await previous;
+    try {
+        return await fn();
+    } finally {
+        release();
+        if (chatFileLocks.get(key) === chain) {
+            chatFileLocks.delete(key);
+        }
+    }
+}
+
+/**
+ * Reads the file byte size, trailing SHA-256 hash (up to 4 KB), and trailing LF state in O(1) I/O.
+ * @param {string} filePath Target chat file path
+ * @returns {Promise<{ size: number, tailHash: string, endsWithNewline: boolean } | null>}
+ */
+export async function getChatFileTailState(filePath) {
+    let fh;
+    try {
+        fh = await fs.promises.open(filePath, 'r');
+        const stats = await fh.stat();
+        const size = stats.size;
+        if (size === 0) {
+            return { size: 0, tailHash: '', endsWithNewline: false };
+        }
+        const readLen = Math.min(size, TAIL_HASH_BYTES);
+        const buffer = Buffer.allocUnsafe(readLen);
+        const { bytesRead } = await fh.read(buffer, 0, readLen, size - readLen);
+        const slice = bytesRead === readLen ? buffer : buffer.subarray(0, bytesRead);
+        const tailHash = crypto.createHash('sha256').update(slice).digest('hex');
+        return {
+            size,
+            tailHash,
+            endsWithNewline: bytesRead > 0 && slice[bytesRead - 1] === 0x0A,
+        };
+    } catch (error) {
+        if (error?.code === 'ENOENT') {
+            return null;
+        }
+        throw error;
+    } finally {
+        await fh?.close();
+    }
+}
+
 /**
  * Tries to save the chat data to a file, performing an integrity check if required.
  * @param {Array} chatData The chat array to save.
@@ -528,33 +609,100 @@ class IntegrityMismatchError extends Error {
  * @param {string} handle The users handle, passed to getBackupFunction.
  * @param {string} cardName Passed to backupChat.
  * @param {string} backupDirectory Passed to backupChat.
+ * @returns {Promise<{ file_size: number, tail_hash: string }>}
  */
 export async function trySaveChat(chatData, filePath, skipIntegrityCheck = false, handle, cardName, backupDirectory) {
-    const jsonlData = chatData?.map(m => JSON.stringify(m)).join('\n');
+    return withChatFileLock(filePath, async () => {
+        const jsonlData = chatData?.map(m => JSON.stringify(m)).join('\n');
 
-    const doIntegrityCheck = (checkIntegrity && !skipIntegrityCheck);
-    const chatIntegritySlug = doIntegrityCheck ? chatData?.[0]?.chat_metadata?.integrity : undefined;
+        const doIntegrityCheck = (checkIntegrity && !skipIntegrityCheck);
+        const chatIntegritySlug = doIntegrityCheck ? chatData?.[0]?.chat_metadata?.integrity : undefined;
 
-    if (chatIntegritySlug && !await checkChatIntegrity(filePath, chatIntegritySlug)) {
-        throw new IntegrityMismatchError(`Chat integrity check failed for "${filePath}". The expected integrity slug was "${chatIntegritySlug}".`);
-    }
-
-    // A confirmed overwrite (skipIntegrityCheck === true) replaces the existing chat file,
-    // which would permanently destroy the previous content. Before the file is overwritten,
-    // snapshot its current bytes so the user can always restore the pre-overwrite state.
-    // This must run synchronously (bypassing the throttled backup function) to guarantee the
-    // snapshot is on disk before the overwrite below. The dedicated prefix keeps these
-    // snapshots separate from regular backups while still being listable and restorable
-    // through the backup browser (they start with the CHAT_BACKUPS_PREFIX guard).
-    if (skipIntegrityCheck) {
-        const previousContent = tryReadFileSync(filePath);
-        if (previousContent) {
-            backupChat(backupDirectory, cardName, previousContent, 'chat_pre_overwrite_');
+        if (chatIntegritySlug && !await checkChatIntegrity(filePath, chatIntegritySlug)) {
+            throw new IntegrityMismatchError(`Chat integrity check failed for "${filePath}". The expected integrity slug was "${chatIntegritySlug}".`);
         }
+
+        // A confirmed overwrite (skipIntegrityCheck === true) replaces the existing chat file,
+        // which would permanently destroy the previous content. Before the file is overwritten,
+        // snapshot its current bytes so the user can always restore the pre-overwrite state.
+        // This must run synchronously (bypassing the throttled backup function) to guarantee the
+        // snapshot is on disk before the overwrite below. The dedicated prefix keeps these
+        // snapshots separate from regular backups while still being listable and restorable
+        // through the backup browser (they start with the CHAT_BACKUPS_PREFIX guard).
+        if (skipIntegrityCheck) {
+            const previousContent = tryReadFileSync(filePath);
+            if (previousContent) {
+                backupChat(backupDirectory, cardName, previousContent, 'chat_pre_overwrite_');
+            }
+        }
+
+        tryWriteFileSync(filePath, jsonlData);
+        getBackupFunction(handle, cardName)(backupDirectory, cardName, jsonlData);
+        const tailState = await getChatFileTailState(filePath);
+        return {
+            file_size: tailState?.size ?? 0,
+            tail_hash: tailState?.tailHash ?? '',
+        };
+    });
+}
+
+/**
+ * Appends new messages to an existing chat JSONL file after verifying integrity and disk tail state.
+ * Throws AppendConflictError when the file changed externally so the client can fall back to full save.
+ * @param {object[]} messages Non-empty array of new messages to append.
+ * @param {string} filePath Target chat file path.
+ * @param {object} options Append verification and backup options.
+ * @param {number} options.expectedSize Expected current byte size of the chat file.
+ * @param {string} options.expectedTailHash Expected SHA-256 hash of the trailing bytes.
+ * @param {string} [options.integritySlug] Expected chat_metadata.integrity slug.
+ * @param {string} options.handle User handle for backup throttling.
+ * @param {string} options.cardName Card name for backup key.
+ * @param {string} options.backupDirectory User backup directory.
+ * @returns {Promise<{ file_size: number, tail_hash: string }>}
+ */
+export async function tryAppendChat(messages, filePath, { expectedSize, expectedTailHash, integritySlug, handle, cardName, backupDirectory }) {
+    if (!Array.isArray(messages) || messages.length === 0) {
+        throw new Error('The request\'s body.messages must be a non-empty array.');
     }
 
-    tryWriteFileSync(filePath, jsonlData);
-    getBackupFunction(handle, cardName)(backupDirectory, cardName, jsonlData);
+    const serializedLines = [];
+    for (const message of messages) {
+        if (typeof message !== 'object' || message === null || Array.isArray(message)) {
+            throw new Error('Each appended message must be a JSON object.');
+        }
+        serializedLines.push(JSON.stringify(message));
+    }
+
+    if (!Number.isInteger(expectedSize) || expectedSize <= 0 || typeof expectedTailHash !== 'string' || !expectedTailHash) {
+        throw new AppendConflictError('Missing or invalid expected file state.');
+    }
+
+    return withChatFileLock(filePath, async () => {
+        const tailState = await getChatFileTailState(filePath);
+        if (!tailState || tailState.size === 0) {
+            throw new AppendConflictError(`Chat file "${filePath}" does not exist or is empty.`);
+        }
+
+        if (checkIntegrity && integritySlug && !await checkChatIntegrity(filePath, integritySlug)) {
+            throw new IntegrityMismatchError(`Chat integrity check failed for "${filePath}". The expected integrity slug was "${integritySlug}".`);
+        }
+
+        if (tailState.size !== expectedSize || tailState.tailHash !== expectedTailHash) {
+            throw new AppendConflictError(`Chat file "${filePath}" changed on disk since last sync.`);
+        }
+
+        const prefix = tailState.endsWithNewline ? '' : '\n';
+        const chunk = prefix + serializedLines.join('\n');
+        await fs.promises.appendFile(filePath, chunk, 'utf8');
+
+        const newState = await getChatFileTailState(filePath);
+        getBackupFunction(handle, cardName)(backupDirectory, cardName, { sourceFilePath: filePath });
+
+        return {
+            file_size: newState?.size ?? (tailState.size + Buffer.byteLength(chunk, 'utf8')),
+            tail_hash: newState?.tailHash ?? '',
+        };
+    });
 }
 
 router.post('/save', validateAvatarUrlMiddleware, async function (request, response) {
@@ -569,8 +717,8 @@ router.post('/save', validateAvatarUrlMiddleware, async function (request, respo
         }
 
         if (Array.isArray(chatData)) {
-            await trySaveChat(chatData, chatFilePath, request.body.force, handle, cardName, request.user.directories.backups);
-            return response.send({ ok: true });
+            const state = await trySaveChat(chatData, chatFilePath, request.body.force, handle, cardName, request.user.directories.backups);
+            return response.send({ ok: true, ...state });
         } else {
             return response.status(400).send({ error: 'The request\'s body.chat is not an array.' });
         }
@@ -578,6 +726,46 @@ router.post('/save', validateAvatarUrlMiddleware, async function (request, respo
         if (error instanceof IntegrityMismatchError) {
             console.error(error.message);
             return response.status(400).send({ error: 'integrity' });
+        }
+        console.error(error);
+        return response.status(500).send({ error: 'An error has occurred, see the console logs for more information.' });
+    }
+});
+
+router.post('/append', validateAvatarUrlMiddleware, async function (request, response) {
+    try {
+        if (!request.body?.file_name) {
+            return response.status(400).send({ error: 'The request\'s body.file_name is required.' });
+        }
+        const handle = request.user.profile.handle;
+        const cardName = String(request.body.avatar_url).replace('.png', '');
+        const messages = request.body.messages;
+        const chatFileName = `${String(request.body.file_name)}.jsonl`;
+        const chatFilePath = path.join(request.user.directories.chats, cardName, sanitize(chatFileName));
+        if (!isPathUnderParent(request.user.directories.chats, chatFilePath)) {
+            return response.sendStatus(400);
+        }
+
+        if (!Array.isArray(messages) || messages.length === 0 || messages.some(m => typeof m !== 'object' || m === null || Array.isArray(m))) {
+            return response.status(400).send({ error: 'The request\'s body.messages must be a non-empty array of objects.' });
+        }
+
+        const state = await tryAppendChat(messages, chatFilePath, {
+            expectedSize: Number(request.body.expected_size),
+            expectedTailHash: request.body.expected_tail_hash,
+            integritySlug: request.body.integrity,
+            handle,
+            cardName,
+            backupDirectory: request.user.directories.backups,
+        });
+        return response.send({ ok: true, ...state });
+    } catch (error) {
+        if (error instanceof IntegrityMismatchError) {
+            console.error(error.message);
+            return response.status(400).send({ error: 'integrity' });
+        }
+        if (error instanceof AppendConflictError) {
+            return response.status(409).send({ error: 'stale' });
         }
         console.error(error);
         return response.status(500).send({ error: 'An error has occurred, see the console logs for more information.' });
@@ -604,7 +792,7 @@ export function getChatData(chatFilePath) {
     return chatData;
 }
 
-router.post('/get', validateAvatarUrlMiddleware, function (request, response) {
+router.post('/get', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         const dirName = String(request.body.avatar_url).replace('.png', '');
         const directoryPath = path.join(request.user.directories.chats, dirName);
@@ -626,7 +814,13 @@ router.post('/get', validateAvatarUrlMiddleware, function (request, response) {
         const chatFileName = `${String(request.body.file_name)}.jsonl`;
         const chatFilePath = path.join(directoryPath, sanitize(chatFileName));
 
-        return response.send(getChatData(chatFilePath));
+        const data = getChatData(chatFilePath);
+        const tailState = await getChatFileTailState(chatFilePath);
+        if (tailState && tailState.size > 0 && tailState.tailHash) {
+            response.setHeader('X-Chat-File-Size', String(tailState.size));
+            response.setHeader('X-Chat-Tail-Hash', tailState.tailHash);
+        }
+        return response.send(data);
     } catch (error) {
         console.error(error);
         return response.send({});
