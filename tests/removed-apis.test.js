@@ -64,12 +64,31 @@ describe('migrateRemovedApis', () => {
         }
     });
 
+    test('deletes the Extras API connection settings and the RVC and ChromaDB settings', () => {
+        const settings = {
+            main_api: 'openai',
+            extension_settings: {
+                apiUrl: 'http://localhost:5100',
+                apiKey: 'secret',
+                autoConnect: true,
+                rvc: { enabled: true },
+                chromadb: {},
+                notifyUpdates: true,
+                memory: { source: 'main' },
+            },
+        };
+        const result = migrateRemovedApis(settings);
+        expect(settings.extension_settings).toEqual({ notifyUpdates: true, memory: { source: 'main' } });
+        expect(result).toEqual({ changed: true, notices: [] });
+    });
+
     test('leaves supported settings alone', () => {
         const settings = {
             main_api: 'textgenerationwebui',
             textgenerationwebui_settings: { type: 'koboldcpp' },
             oai_settings: { chat_completion_source: 'claude' },
             power_user: { tokenizer: 12 },
+            extension_settings: { notifyUpdates: false, tts: {} },
         };
         const copy = structuredClone(settings);
         const result = migrateRemovedApis(settings);

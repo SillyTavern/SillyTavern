@@ -1,6 +1,6 @@
 /**
  * Upgrades saved settings that refer to APIs OniTavern no longer supports:
- * AI Horde, NovelAI and KoboldAI Classic.
+ * AI Horde, NovelAI, KoboldAI Classic and the SillyTavern Extras API.
  *
  * This module has no imports, so it can run before any other module reads the settings
  * and can be tested on its own.
@@ -14,6 +14,13 @@ const REMOVED_TOKENIZER_IDS = [4, 5, 10];
 
 /** ID of the "Best match" tokenizer. */
 const BEST_MATCH_TOKENIZER_ID = 99;
+
+/**
+ * Keys of `extension_settings` that only the SillyTavern Extras API used: its URL, its API key
+ * (saved in plain text, so it must not linger), the auto-connect flag, and the settings of the
+ * Extras-only RVC and ChromaDB extensions.
+ */
+const REMOVED_EXTENSION_SETTINGS_KEYS = ['apiUrl', 'apiKey', 'autoConnect', 'rvc', 'chromadb'];
 
 /** Chat Completion source used in place of a removed API. */
 export const FALLBACK_CHAT_COMPLETION_SOURCE = 'openrouter';
@@ -68,6 +75,16 @@ export function migrateRemovedApis(settings) {
     if (settings.power_user && REMOVED_TOKENIZER_IDS.includes(settings.power_user.tokenizer)) {
         settings.power_user.tokenizer = BEST_MATCH_TOKENIZER_ID;
         changed = true;
+    }
+
+    const extensionSettings = settings.extension_settings;
+    if (extensionSettings && typeof extensionSettings === 'object') {
+        for (const key of REMOVED_EXTENSION_SETTINGS_KEYS) {
+            if (Object.hasOwn(extensionSettings, key)) {
+                delete extensionSettings[key];
+                changed = true;
+            }
+        }
     }
 
     return { changed, notices };
