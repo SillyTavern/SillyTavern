@@ -282,7 +282,7 @@ function onEnableExtensionClick() {
  */
 function onToggleAllExtensions(extensionsToToggle, toggleContainer) {
     const extensionNames = Object.keys(manifests);
-    const thirdPartyExtensions = extensionNames.filter(name => ['local', 'global'].includes(getExtensionType(name)));
+    const thirdPartyExtensions = extensionNames.filter(name => ['local', 'global'].includes(getExtensionType(name)) && !requiresExtrasApi(manifests[name]));
 
     const checkIfDisabled = (name) => {
         const toggle = extensionsToToggle.find(ext => ext.name === name);
@@ -365,6 +365,11 @@ async function callExtensionHook(name, hookName) {
     }
 
     if (!manifest.hooks || typeof manifest.hooks !== 'object') {
+        return;
+    }
+
+    // Extensions that need the Extras API are never loaded, so none of their code runs
+    if (requiresExtrasApi(manifest)) {
         return;
     }
 
@@ -820,7 +825,7 @@ function generateExtensionElement(name, manifest, isActive, isDisabled, isExtern
     const toggle = document.createElement('input');
     toggle.type = 'checkbox';
     toggle.dataset.name = name;
-    if (isActive || isDisabled) {
+    if ((isActive || isDisabled) && !requiresExtrasApi(manifest)) {
         toggle.title = t`Click to toggle`;
         toggle.classList.add(isActive ? 'toggle_disable' : 'toggle_enable');
         if (checkboxClass) toggle.classList.add(checkboxClass);
