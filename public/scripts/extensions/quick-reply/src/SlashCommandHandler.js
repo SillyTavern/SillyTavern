@@ -84,13 +84,6 @@ export class SlashCommandHandler {
             ],
             helpString: 'Activates the specified Quick Reply',
         }));
-        SlashCommandParser.addCommandObject(SlashCommand.fromProps({ name: 'qrset',
-            callback: () => {
-                toastr.warning('The command /qrset has been deprecated. Use /qr-set, /qr-set-on, and /qr-set-off instead.');
-                return '';
-            },
-            helpString: '<strong>DEPRECATED</strong> – The command /qrset has been deprecated. Use /qr-set, /qr-set-on, and /qr-set-off instead.',
-        }));
         SlashCommandParser.addCommandObject(SlashCommand.fromProps({ name: 'qr-set',
             callback: (args, value) => {
                 this.toggleGlobalSet(value, args);

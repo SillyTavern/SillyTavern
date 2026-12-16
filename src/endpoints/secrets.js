@@ -430,15 +430,6 @@ export function writeSecret(directories, key, value) {
 }
 
 /**
- * Deletes a secret from the secrets file
- * @param {import('../users.js').UserDirectoryList} directories User directories
- * @param {string} key Secret key
- */
-export function deleteSecret(directories, key) {
-    return new SecretManager(directories).deleteSecret(key, null);
-}
-
-/**
  * Reads a secret from the secrets file
  * @param {import('../users.js').UserDirectoryList} directories User directories
  * @param {string} key Secret key
@@ -447,24 +438,6 @@ export function deleteSecret(directories, key) {
  */
 export function readSecret(directories, key, id = null) {
     return new SecretManager(directories).readSecret(key, id);
-}
-
-/**
- * Reads the secret state from the secrets file
- * @param {import('../users.js').UserDirectoryList} directories User directories
- * @returns {Record<string, boolean>} Secret state
- */
-export function readSecretState(directories) {
-    const state = new SecretManager(directories).getSecretState();
-    const result = /** @type {Record<string, boolean>} */ ({});
-    for (const key of Object.values(SECRET_KEYS)) {
-        // Skip migration marker
-        if (key === SECRET_KEYS._MIGRATED) {
-            continue;
-        }
-        result[key] = Array.isArray(state[key]) && state[key].length > 0;
-    }
-    return result;
 }
 
 /**
