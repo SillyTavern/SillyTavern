@@ -1085,6 +1085,8 @@ async function loadTtsProvider(provider) {
     extension_settings.tts.currentProvider = provider;
     ttsProviderName = provider;
     ttsProvider = new ttsProviders[provider];
+    const loadingProvider = ttsProvider;
+    setTtsStatus('', true);
 
     // Init provider settings
     $('#tts_provider_settings').append(ttsProvider.settingsHtml);
@@ -1098,7 +1100,10 @@ async function loadTtsProvider(provider) {
     } catch (error) {
         // For example, Edge TTS without its server plugin
         console.error(`TTS provider ${provider} failed to load`, error);
-        setTtsStatus(String(error?.message ?? error), false);
+        // Ignore failures of a provider the user has already switched away from
+        if (ttsProvider === loadingProvider) {
+            setTtsStatus(String(error?.message ?? error), false);
+        }
     }
 }
 
