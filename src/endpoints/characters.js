@@ -141,7 +141,10 @@ class DiskCache {
             }
             for (const key of this.hashedKeys) {
                 if (!validKeys.has(key)) {
-                    await cache.removeItem(key);
+                    // `removeItem` hashes its argument again, so it must be given the
+                    // original key. The directory listing only contains hashed file
+                    // names, so delete the file directly instead.
+                    await cache.deleteFile(path.join(this.cachePath, key));
                 }
             }
         } catch (error) {
