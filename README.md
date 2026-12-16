@@ -10,6 +10,7 @@ A streamlined, modernised fork of [SillyTavern](https://github.com/SillyTavern/S
 - Some deprecated functions that extensions and server plugins could use are gone, so a few older extensions and plugins may not work.
 - The deprecated `/qrset` slash command is gone.
 - Settings saved by SillyTavern before 1.9 are no longer upgraded.
+- The Docker Compose service and container are named `onitavern`, and the image is built from this repository.
 
 See [the full list](.github/INCOMPATIBILITIES.md) for every removed item and what to use instead.
 

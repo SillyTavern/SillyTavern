@@ -951,7 +951,9 @@ export function setWorldInfoSettings(settings, data) {
         world_info_use_group_scoring = false;
     }
 
-    world_info = settings.world_info ?? {};
+    // Pre-1.9 settings stored the selection as a string or array; start fresh so new selections save.
+    const savedWorldInfo = settings.world_info;
+    world_info = savedWorldInfo && typeof savedWorldInfo === 'object' && !Array.isArray(savedWorldInfo) ? savedWorldInfo : {};
 
     $('#world_info_depth_counter').val(world_info_depth);
     $('#world_info_depth').val(world_info_depth);
