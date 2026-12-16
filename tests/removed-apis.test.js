@@ -1,0 +1,79 @@
+import { describe, expect, test } from '@jest/globals';
+import { migrateRemovedApis } from '../public/scripts/removed-apis.js';
+
+describe('migrateRemovedApis', () => {
+    test('moves AI Horde to Chat Completion with OpenRouter', () => {
+        const settings = { main_api: 'koboldhorde', oai_settings: { chat_completion_source: 'openai' } };
+        const result = migrateRemovedApis(settings);
+        expect(settings.main_api).toBe('openai');
+        expect(settings.oai_settings.chat_completion_source).toBe('openrouter');
+        expect(result.changed).toBe(true);
+        expect(result.notices).toHaveLength(1);
+    });
+
+    test('moves NovelAI to Chat Completion with OpenRouter', () => {
+        const settings = { main_api: 'novel', oai_settings: {} };
+        const result = migrateRemovedApis(settings);
+        expect(settings.main_api).toBe('openai');
+        expect(settings.oai_settings.chat_completion_source).toBe('openrouter');
+        expect(result.notices).toHaveLength(1);
+    });
+
+    test('sets Chat Completion with OpenRouter when no API is saved, without a notice', () => {
+        const settings = {};
+        const result = migrateRemovedApis(settings);
+        expect(settings.main_api).toBe('openai');
+        // Old settings files keep the Chat Completion settings at the top level.
+        expect(settings.chat_completion_source).toBe('openrouter');
+        expect(result.changed).toBe(true);
+        expect(result.notices).toHaveLength(0);
+    });
+
+    test('moves KoboldAI Classic to KoboldCpp and copies the server URL without /api', () => {
+        const settings = { main_api: 'kobold', kai_settings: { api_server: 'http://127.0.0.1:5001/api/' } };
+        const result = migrateRemovedApis(settings);
+        expect(settings.main_api).toBe('textgenerationwebui');
+        expect(settings.textgenerationwebui_settings.type).toBe('koboldcpp');
+        expect(settings.textgenerationwebui_settings.server_urls.koboldcpp).toBe('http://127.0.0.1:5001');
+        expect(result.notices).toHaveLength(1);
+    });
+
+    test('falls back to the legacy flat api_server for KoboldAI Classic', () => {
+        const settings = { main_api: 'kobold', api_server: 'http://example.test/api' };
+        migrateRemovedApis(settings);
+        expect(settings.textgenerationwebui_settings.server_urls.koboldcpp).toBe('http://example.test');
+    });
+
+    test('keeps a KoboldCpp URL that is already set', () => {
+        const settings = {
+            main_api: 'kobold',
+            kai_settings: { api_server: 'http://old.test/api' },
+            textgenerationwebui_settings: { type: 'ooba', server_urls: { koboldcpp: 'http://kept.test' } },
+        };
+        migrateRemovedApis(settings);
+        expect(settings.textgenerationwebui_settings.server_urls.koboldcpp).toBe('http://kept.test');
+    });
+
+    test('replaces removed tokenizers with Best match', () => {
+        for (const id of [4, 5, 10]) {
+            const settings = { main_api: 'openai', power_user: { tokenizer: id } };
+            const result = migrateRemovedApis(settings);
+            expect(settings.power_user.tokenizer).toBe(99);
+            expect(result.changed).toBe(true);
+            expect(result.notices).toHaveLength(0);
+        }
+    });
+
+    test('leaves supported settings alone', () => {
+        const settings = {
+            main_api: 'textgenerationwebui',
+            textgenerationwebui_settings: { type: 'koboldcpp' },
+            oai_settings: { chat_completion_source: 'claude' },
+            power_user: { tokenizer: 12 },
+        };
+        const copy = structuredClone(settings);
+        const result = migrateRemovedApis(settings);
+        expect(settings).toEqual(copy);
+        expect(result).toEqual({ changed: false, notices: [] });
+    });
+});

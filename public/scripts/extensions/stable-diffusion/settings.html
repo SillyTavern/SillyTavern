@@ -53,7 +53,6 @@
                 <option value="google">Google AI</option>
                 <option value="huggingface">HuggingFace Inference API (serverless)</option>
                 <option value="nanogpt">NanoGPT</option>
-                <option value="novel">NovelAI Diffusion</option>
                 <option value="openai">OpenAI</option>
                 <option value="openrouter">OpenRouter</option>
                 <option value="pollinations">Pollinations</option>
@@ -61,7 +60,6 @@
                 <option value="stability">Stability AI</option>
                 <option value="auto">Stable Diffusion Web UI (AUTOMATIC1111)</option>
                 <option value="sdcpp">stable-diffusion.cpp server</option>
-                <option value="horde">Stable Horde</option>
                 <option value="togetherai">TogetherAI</option>
                 <option value="xai">xAI (Grok)</option>
                 <option value="zai">Z.AI</option>
@@ -145,36 +143,6 @@
                 <label for="sd_vlad_auth" data-i18n="Authentication (optional)">Authentication (optional)</label>
                 <input id="sd_vlad_auth" type="text" class="text_pole"  data-i18n="[placeholder]Example: username:password" placeholder="Example: username:password" value="" />
                 <i data-i18n="The server must be accessible from the SillyTavern host machine.">The server must be accessible from the SillyTavern host machine.</i>
-            </div>
-            <div data-sd-source="horde">
-                <i data-i18n="Hint: Save an API key in AI Horde API settings to use it here.">Hint: Save an API key in AI Horde API settings to use it here.</i>
-                <label for="sd_horde_nsfw" class="checkbox_label">
-                    <input id="sd_horde_nsfw" type="checkbox" />
-                    <span data-i18n="Allow NSFW images from Horde">
-                        Allow NSFW images from Horde
-                    </span>
-                </label>
-                <label for="sd_horde_sanitize" class="checkbox_label">
-                    <input id="sd_horde_sanitize" type="checkbox" />
-                    <span data-i18n="Sanitize prompts (recommended)">
-                        Sanitize prompts (recommended)
-                    </span>
-                </label>
-            </div>
-            <div data-sd-source="novel">
-                <div class="flex-container flexFlowColumn">
-                    <label for="sd_novel_anlas_guard" class="checkbox_label flex1" data-i18n="[title]Automatically adjust generation parameters to ensure free image generations." title="Automatically adjust generation parameters to ensure free image generations.">
-                        <input id="sd_novel_anlas_guard" type="checkbox" />
-                        <span data-i18n="Avoid spending Anlas">
-                            Avoid spending Anlas
-                        </span>
-                        <span data-i18n="Opus tier" class="toggle-description">(Opus tier)</span>
-                    </label>
-                    <div id="sd_novel_view_anlas" class="menu_button menu_button_icon" data-i18n="View my Anlas">
-                        View my Anlas
-                    </div>
-                </div>
-                <i data-i18n="Hint: Save an API key in the NovelAI API settings to use it here.">Hint: Save an API key in the NovelAI API settings to use it here.</i>
             </div>
             <div data-sd-source="aimlapi">
                 <div class="flex-container flexnowrap alignItemsBaseline marginBot5">
@@ -436,12 +404,12 @@
             </div>
 
             <div class="flex-container">
-                <div class="flex1" data-sd-source="extras,horde,auto,drawthings,novel,vlad,comfy,sdcpp">
+                <div class="flex1" data-sd-source="extras,auto,drawthings,vlad,comfy,sdcpp">
                     <label for="sd_sampler" data-i18n="Sampling method">Sampling method</label>
                     <select id="sd_sampler" class="text_pole"></select>
                 </div>
 
-                <div class="flex1" data-sd-source="comfy,auto,novel,sdcpp">
+                <div class="flex1" data-sd-source="comfy,auto,sdcpp">
                     <label for="sd_scheduler" data-i18n="Scheduler">Scheduler</label>
                     <select id="sd_scheduler" class="text_pole"></select>
                 </div>
@@ -500,7 +468,7 @@
             </div>
 
             <div class="flex-container">
-                <div class="alignitemscenter flex-container flexFlowColumn flexGrow flexShrink gap0 flexBasis48p" data-sd-source="auto,vlad,drawthings,novel">
+                <div class="alignitemscenter flex-container flexFlowColumn flexGrow flexShrink gap0 flexBasis48p" data-sd-source="auto,vlad,drawthings">
                     <small>
                         <span data-i18n="Upscale by">Upscale by</span>
                     </small>
@@ -524,7 +492,7 @@
                     <input class="neo-range-input" type="number" id="sd_hr_second_pass_steps_value" data-for="sd_hr_second_pass_steps" max="{{hr_second_pass_steps_max}}" step="{{hr_second_pass_steps_step}}" value="{{hr_second_pass_steps}}" >
                 </div>
 
-                <div class="alignitemscenter flex-container flexFlowColumn flexGrow flexShrink gap0 flexBasis48p" data-sd-source="auto,vlad,comfy,horde,drawthings,extras,sdcpp">
+                <div class="alignitemscenter flex-container flexFlowColumn flexGrow flexShrink gap0 flexBasis48p" data-sd-source="auto,vlad,comfy,drawthings,extras,sdcpp">
                     <small>
                         <span data-i18n="CLIP Skip">CLIP Skip</span>
                     </small>
@@ -533,7 +501,7 @@
                 </div>
             </div>
 
-            <div class="flex-container marginTopBot5" data-sd-source="auto,vlad,extras,horde,drawthings">
+            <div class="flex-container marginTopBot5" data-sd-source="auto,vlad,extras,drawthings">
                 <label class="flex1 checkbox_label">
                     <input id="sd_restore_faces" type="checkbox" />
                     <small data-i18n="Restore Faces">Restore Faces</small>
@@ -541,11 +509,6 @@
                 <label class="flex1 checkbox_label">
                     <input id="sd_enable_hr" type="checkbox" />
                     <small data-i18n="Hires. Fix">Hires. Fix</small>
-                </label>
-                <label data-sd-source="horde" for="sd_horde_karras" class="flex1 checkbox_label">
-                    <input id="sd_horde_karras" type="checkbox" />
-                    <small data-i18n="Karras">Karras</small>
-                    <i class="fa-solid fa-info-circle fa-sm opacity50p" data-i18n="[title]Not all samplers supported." title="Not all samplers supported."></i>
                 </label>
             </div>
 
@@ -559,26 +522,7 @@
                 </div>
             </div>
 
-            <div class="flex-container marginTopBot5" data-sd-source="novel">
-                <label class="flex1 checkbox_label" data-i18n="[title]SMEA versions of samplers are modified to perform better at high resolution." title="SMEA versions of samplers are modified to perform better at high resolution.">
-                    <input id="sd_novel_sm" type="checkbox" />
-                    <small data-i18n="SMEA">SMEA</small>
-                </label>
-                <label class="flex1 checkbox_label" data-i18n="[title]DYN variants of SMEA samplers often lead to more varied output, but may fail at very high resolutions." title="DYN variants of SMEA samplers often lead to more varied output, but may fail at very high resolutions.">
-                    <input id="sd_novel_sm_dyn" type="checkbox" />
-                    <small data-i18n="DYN">DYN</small>
-                </label>
-                <label class="flex1 checkbox_label" for="sd_novel_decrisper" title="Reduce artifacts caused by high guidance values.">
-                    <input id="sd_novel_decrisper" type="checkbox" />
-                    <small data-i18n="Decrisper">Decrisper</small>
-                </label>
-                <label class="flex1 checkbox_label" data-i18n="[title]Enable guidance only after body has been formed, to improve diversity and saturation of samples. May reduce relevance" title="Enable guidance only after body has been formed, to improve diversity and saturation of samples. May reduce relevance">
-                    <input id="sd_novel_variety_boost" type="checkbox" />
-                    <small data-i18n="Variety+">Variety+</small>
-                </label>
-            </div>
-
-            <div data-sd-source="novel,togetherai,pollinations,comfy,drawthings,vlad,auto,horde,extras,stability,bfl,sdcpp" class="marginTop5">
+            <div data-sd-source="togetherai,pollinations,comfy,drawthings,vlad,auto,extras,stability,bfl,sdcpp" class="marginTop5">
                 <label for="sd_seed">
                     <span data-i18n="Seed">Seed</span>
                     <small data-i18n="(-1 for random)">(-1 for random)</small>

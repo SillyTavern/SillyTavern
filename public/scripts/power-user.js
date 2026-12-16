@@ -206,7 +206,6 @@ export const power_user = {
     quick_impersonate: false,
     continue_on_send: false,
     trim_spaces: true,
-    relaxed_api_urls: false,
     world_import_dialog: true,
     enable_auto_select_input: false,
     enable_md_hotkeys: false,
@@ -599,11 +598,9 @@ async function switchZenSliders() {
         $('#clickSlidersTips').hide();
         $('#pro-settings-block input[type=\'number\']').hide();
         //hide number inputs that are not 'seed' inputs
-        $(`#textgenerationwebui_api-settings :input[type='number']:not([id^='seed']):not([id^='n_']),
-            #kobold_api-settings :input[type='number']:not([id^='seed'])`).hide();
+        $('#textgenerationwebui_api-settings :input[type=\'number\']:not([id^=\'seed\']):not([id^=\'n_\'])').hide();
         //hide original sliders
         $(`#textgenerationwebui_api-settings input[type='range'],
-            #kobold_api-settings input[type='range'],
             #pro-settings-block input[type='range']:not(#max_context)`) //exclude max context because its creation is handled by switchMaxContext()
             .hide()
             .each(function () {
@@ -619,10 +616,8 @@ async function switchZenSliders() {
 
     function revertOriginalSliders() {
         $('#pro-settings-block input[type=\'number\']').show();
-        $(`#textgenerationwebui_api-settings input[type='number'],
-            #kobold_api-settings input[type='number']`).show();
+        $('#textgenerationwebui_api-settings input[type=\'number\']').show();
         $(`#textgenerationwebui_api-settings input[type='range'],
-            #kobold_api-settings input[type='range'],
             #pro-settings-block input[type='range']`).each(function () {
             $(this).show();
         });
@@ -677,9 +672,6 @@ async function CreateZenSliders(elmnt) {
         sliderID == 'num_beams_textgenerationwebui' ||
         sliderID == 'no_repeat_ngram_size_textgenerationwebui' ||
         sliderID == 'min_length_textgenerationwebui' ||
-        sliderID == 'top_k' ||
-        sliderID == 'mirostat_mode_kobold' ||
-        sliderID == 'rep_pen_range' ||
         sliderID == 'dry_allowed_length_textgenerationwebui' ||
         sliderID == 'rep_pen_decay_textgenerationwebui' ||
         sliderID == 'dry_penalty_last_n_textgenerationwebui' ||
@@ -704,8 +696,7 @@ async function CreateZenSliders(elmnt) {
         decimals = 1;
     }
     //customize steps
-    if (sliderID == 'mirostat_mode_textgenerationwebui' ||
-        sliderID == 'mirostat_mode_kobold') {
+    if (sliderID == 'mirostat_mode_textgenerationwebui') {
         numSteps = 2;
     }
     if (sliderID == 'encoder_rep_pen_textgenerationwebui') {
@@ -721,8 +712,7 @@ async function CreateZenSliders(elmnt) {
         sliderID == 'epsilon_cutoff_textgenerationwebui' ||
         sliderID == 'tfs_textgenerationwebui' ||
         sliderID == 'min_p_textgenerationwebui' ||
-        sliderID == 'temp_textgenerationwebui' ||
-        sliderID == 'temp') {
+        sliderID == 'temp_textgenerationwebui') {
         numSteps = 20;
     }
     if (sliderID == 'mirostat_eta_textgenerationwebui' ||
@@ -736,25 +726,17 @@ async function CreateZenSliders(elmnt) {
     if (sliderID == 'presence_pen_textgenerationwebui' ||
         sliderID == 'freq_pen_textgenerationwebui' ||
         sliderID == 'mirostat_mode_textgenerationwebui' ||
-        sliderID == 'mirostat_mode_kobold' ||
         sliderID == 'mirostat_tau_textgenerationwebui' ||
-        sliderID == 'mirostat_tau_kobold' ||
         sliderID == 'mirostat_eta_textgenerationwebui' ||
-        sliderID == 'mirostat_eta_kobold' ||
         sliderID == 'min_p_textgenerationwebui' ||
-        sliderID == 'min_p' ||
         sliderID == 'no_repeat_ngram_size_textgenerationwebui' ||
         sliderID == 'penalty_alpha_textgenerationwebui' ||
         sliderID == 'length_penalty_textgenerationwebui' ||
         sliderID == 'epsilon_cutoff_textgenerationwebui' ||
         sliderID == 'nsigma' ||
-        sliderID == 'rep_pen_range' ||
         sliderID == 'eta_cutoff_textgenerationwebui' ||
         sliderID == 'top_a_textgenerationwebui' ||
-        sliderID == 'top_a' ||
         sliderID == 'top_k_textgenerationwebui' ||
-        sliderID == 'top_k' ||
-        sliderID == 'rep_pen_slope' ||
         sliderID == 'smoothing_factor_textgenerationwebui' ||
         sliderID == 'smoothing_curve_textgenerationwebui' ||
         sliderID == 'skew_textgenerationwebui' ||
@@ -763,16 +745,11 @@ async function CreateZenSliders(elmnt) {
         offVal = 0;
     }
     if (sliderID == 'rep_pen_textgenerationwebui' ||
-        sliderID == 'rep_pen' ||
         sliderID == 'tfs_textgenerationwebui' ||
-        sliderID == 'tfs' ||
         sliderID == 'top_p_textgenerationwebui' ||
-        sliderID == 'top_p' ||
         sliderID == 'typical_p_textgenerationwebui' ||
-        sliderID == 'typical_p' ||
         sliderID == 'encoder_rep_pen_textgenerationwebui' ||
         sliderID == 'temp_textgenerationwebui' ||
-        sliderID == 'temp' ||
         sliderID == 'min_temp_textgenerationwebui' ||
         sliderID == 'max_temp_textgenerationwebui' ||
         sliderID == 'dynatemp_exponent_textgenerationwebui' ||
@@ -1563,6 +1540,8 @@ export async function loadPowerUserSettings(settings, data) {
             settings.power_user.tag_sort_mode = settings.power_user.auto_sort_tags ? tag_sort_mode.ALPHABETICAL : tag_sort_mode.MANUAL;
             delete settings.power_user.auto_sort_tags;
         }
+        // Only KoboldAI Classic used this, and it was removed
+        delete settings.power_user.relaxed_api_urls;
         Object.assign(power_user, settings.power_user);
     }
 
@@ -1626,8 +1605,8 @@ export async function loadPowerUserSettings(settings, data) {
         power_user.chat_width = 50;
     }
 
-    if (power_user.tokenizer === tokenizers.LEGACY) {
-        power_user.tokenizer = tokenizers.GPT2;
+    if (typeof power_user.tokenizer !== 'number') {
+        power_user.tokenizer = tokenizers.BEST_MATCH;
     }
 
     // Clean up old/legacy settings
@@ -1645,7 +1624,6 @@ export async function loadPowerUserSettings(settings, data) {
     power_user.chat_template_hash = '';
 
     $('#single_line').prop('checked', power_user.single_line);
-    $('#relaxed_api_urls').prop('checked', power_user.relaxed_api_urls);
     $('#world_import_dialog').prop('checked', power_user.world_import_dialog);
     $('#enable_auto_select_input').prop('checked', power_user.enable_auto_select_input);
     $('#enable_md_hotkeys').prop('checked', power_user.enable_md_hotkeys);
@@ -1871,8 +1849,6 @@ function switchMaxContextSize() {
     const elements = [
         $('#max_context'),
         $('#max_context_counter'),
-        $('#rep_pen_range'),
-        $('#rep_pen_range_counter'),
         $('#rep_pen_range_textgenerationwebui'),
         $('#rep_pen_range_counter_textgenerationwebui'),
         $('#dry_penalty_last_n_textgenerationwebui'),
@@ -3795,12 +3771,6 @@ jQuery(() => {
     $('#trim_spaces').on('input', function () {
         const value = !!$(this).prop('checked');
         power_user.trim_spaces = value;
-        saveSettingsDebounced();
-    });
-
-    $('#relaxed_api_urls').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.relaxed_api_urls = value;
         saveSettingsDebounced();
     });
 

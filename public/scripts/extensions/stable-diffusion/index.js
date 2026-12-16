@@ -43,7 +43,6 @@ import {
 } from '../../utils.js';
 import { getMessageTimeStamp, humanizedDateTime } from '../../RossAscends-mods.js';
 import { SECRET_KEYS, secret_state } from '../../secrets.js';
-import { getNovelAnlas, getNovelUnlimitedImageGeneration, loadNovelSubscriptionData } from '../../nai-settings.js';
 import { getMultimodalCaption } from '../shared.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { SlashCommand } from '../../slash-commands/SlashCommand.js';
@@ -72,10 +71,8 @@ const PNG_PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkY
 
 const sources = {
     extras: 'extras',
-    horde: 'horde',
     auto: 'auto',
     sdcpp: 'sdcpp',
-    novel: 'novel',
     vlad: 'vlad',
     openai: 'openai',
     aimlapi: 'aimlapi',
@@ -231,7 +228,7 @@ const defaultStyles = [
 const placeholderVae = 'Automatic';
 
 const defaultSettings = {
-    source: sources.extras,
+    source: sources.auto,
 
     // CFG Scale
     scale_min: 1,
@@ -262,16 +259,13 @@ const defaultSettings = {
     vae: '',
     seed: -1,
 
-    // Automatic1111/Horde exclusives
+    // Automatic1111 exclusives
     restore_faces: false,
     enable_hr: false,
     adetailer_face: false,
 
-    // Horde settings
-    horde: false,
-    horde_nsfw: false,
+    // Karras schedule, read by the Extras source. The name is left over from the removed AI Horde source.
     horde_karras: true,
-    horde_sanitize: true,
 
     // Refine mode
     refine_mode: false,
@@ -316,13 +310,6 @@ const defaultSettings = {
     clip_skip_max: 12,
     clip_skip_step: 1,
     clip_skip: 1,
-
-    // NovelAI settings
-    novel_anlas_guard: false,
-    novel_sm: false,
-    novel_sm_dyn: false,
-    novel_decrisper: false,
-    novel_variety_boost: false,
 
     // OpenAI settings
     openai_style: 'vivid',
@@ -459,6 +446,35 @@ function toggleSourceControls() {
     });
 }
 
+/**
+ * Moves settings off image sources that are no longer supported.
+ * Prompts and styles are kept; model, sampler, scheduler and VAE are cleared because they belonged to the old source.
+ */
+function migrateRemovedSources() {
+    const removedSources = ['horde', 'novel'];
+    if (removedSources.includes(extension_settings.sd.source)) {
+        console.info(`Image generation source ${extension_settings.sd.source} is no longer supported, switching to ${sources.auto}`);
+        extension_settings.sd.source = sources.auto;
+        extension_settings.sd.model = null;
+        extension_settings.sd.sampler = null;
+        extension_settings.sd.scheduler = null;
+        extension_settings.sd.vae = null;
+        saveSettingsDebounced();
+    }
+
+    // Settings of the removed AI Horde and NovelAI sources. horde_karras stays: the Extras source reads it.
+    const removedKeys = [
+        'horde', 'horde_nsfw', 'horde_sanitize',
+        'novel_anlas_guard', 'novel_sm', 'novel_sm_dyn', 'novel_decrisper', 'novel_variety_boost',
+    ];
+    for (const key of removedKeys) {
+        if (Object.hasOwn(extension_settings.sd, key)) {
+            delete extension_settings.sd[key];
+            saveSettingsDebounced();
+        }
+    }
+}
+
 async function loadSettings() {
     // Initialize settings
     if (Object.keys(extension_settings.sd).length === 0) {
@@ -495,6 +511,8 @@ async function loadSettings() {
         extension_settings.sd.styles = defaultStyles;
     }
 
+    migrateRemovedSources();
+
     // Preserve an original seed if exists
     if (extension_settings.sd.original_seed >= 0) {
         extension_settings.sd.seed = extension_settings.sd.original_seed;
@@ -511,17 +529,7 @@ async function loadSettings() {
     $('#sd_hr_scale').val(extension_settings.sd.hr_scale).trigger('input');
     $('#sd_denoising_strength').val(extension_settings.sd.denoising_strength).trigger('input');
     $('#sd_hr_second_pass_steps').val(extension_settings.sd.hr_second_pass_steps).trigger('input');
-    $('#sd_novel_anlas_guard').prop('checked', extension_settings.sd.novel_anlas_guard);
-    $('#sd_novel_sm').prop('checked', extension_settings.sd.novel_sm);
-    $('#sd_novel_sm_dyn').prop('checked', extension_settings.sd.novel_sm_dyn);
-    $('#sd_novel_sm_dyn').prop('disabled', !extension_settings.sd.novel_sm);
-    $('#sd_novel_decrisper').prop('checked', extension_settings.sd.novel_decrisper);
-    $('#sd_novel_variety_boost').prop('checked', extension_settings.sd.novel_variety_boost);
     $('#sd_pollinations_enhance').prop('checked', extension_settings.sd.pollinations_enhance);
-    $('#sd_horde').prop('checked', extension_settings.sd.horde);
-    $('#sd_horde_nsfw').prop('checked', extension_settings.sd.horde_nsfw);
-    $('#sd_horde_karras').prop('checked', extension_settings.sd.horde_karras);
-    $('#sd_horde_sanitize').prop('checked', extension_settings.sd.horde_sanitize);
     $('#sd_restore_faces').prop('checked', extension_settings.sd.restore_faces);
     $('#sd_enable_hr').prop('checked', extension_settings.sd.enable_hr);
     $('#sd_adetailer_face').prop('checked', extension_settings.sd.adetailer_face);
@@ -1169,68 +1177,8 @@ async function onOpenAiDurationSelect() {
     saveSettingsDebounced();
 }
 
-async function onViewAnlasClick() {
-    const result = await loadNovelSubscriptionData();
-
-    if (!result) {
-        toastr.warning('Are you subscribed?', 'Could not load NovelAI subscription data');
-        return;
-    }
-
-    const anlas = getNovelAnlas();
-    const unlimitedGeneration = getNovelUnlimitedImageGeneration();
-
-    toastr.info(`Free image generation: ${unlimitedGeneration ? 'Yes' : 'No'}`, `Anlas: ${anlas}`);
-}
-
-function onNovelAnlasGuardInput() {
-    extension_settings.sd.novel_anlas_guard = !!$('#sd_novel_anlas_guard').prop('checked');
-    saveSettingsDebounced();
-}
-
-function onNovelSmInput() {
-    extension_settings.sd.novel_sm = !!$('#sd_novel_sm').prop('checked');
-    saveSettingsDebounced();
-
-    if (!extension_settings.sd.novel_sm) {
-        $('#sd_novel_sm_dyn').prop('checked', false).prop('disabled', true).trigger('input');
-    } else {
-        $('#sd_novel_sm_dyn').prop('disabled', false);
-    }
-}
-
-function onNovelSmDynInput() {
-    extension_settings.sd.novel_sm_dyn = !!$('#sd_novel_sm_dyn').prop('checked');
-    saveSettingsDebounced();
-}
-
-function onNovelDecrisperInput() {
-    extension_settings.sd.novel_decrisper = !!$('#sd_novel_decrisper').prop('checked');
-    saveSettingsDebounced();
-}
-
-function onNovelVarietyBoostInput() {
-    extension_settings.sd.novel_variety_boost = !!$('#sd_novel_variety_boost').prop('checked');
-    saveSettingsDebounced();
-}
-
 function onPollinationsEnhanceInput() {
     extension_settings.sd.pollinations_enhance = !!$('#sd_pollinations_enhance').prop('checked');
-    saveSettingsDebounced();
-}
-
-function onHordeNsfwInput() {
-    extension_settings.sd.horde_nsfw = !!$(this).prop('checked');
-    saveSettingsDebounced();
-}
-
-function onHordeKarrasInput() {
-    extension_settings.sd.horde_karras = !!$(this).prop('checked');
-    saveSettingsDebounced();
-}
-
-function onHordeSanitizeInput() {
-    extension_settings.sd.horde_sanitize = !!$(this).prop('checked');
     saveSettingsDebounced();
 }
 
@@ -1677,9 +1625,6 @@ async function loadSamplers() {
         case sources.extras:
             samplers = await loadExtrasSamplers();
             break;
-        case sources.horde:
-            samplers = await loadHordeSamplers();
-            break;
         case sources.auto:
             samplers = await loadAutoSamplers();
             break;
@@ -1688,9 +1633,6 @@ async function loadSamplers() {
             break;
         case sources.drawthings:
             samplers = await loadDrawthingsSamplers();
-            break;
-        case sources.novel:
-            samplers = await loadNovelSamplers();
             break;
         case sources.vlad:
             samplers = await loadVladSamplers();
@@ -1760,19 +1702,6 @@ async function loadSamplers() {
         extension_settings.sd.sampler = samplers[0];
         $('#sd_sampler').val(extension_settings.sd.sampler).trigger('change');
     }
-}
-
-async function loadHordeSamplers() {
-    const result = await fetch('/api/horde/sd-samplers', {
-        method: 'POST',
-        headers: getRequestHeaders({ omitContentType: true }),
-    });
-
-    if (result.ok) {
-        return await result.json();
-    }
-
-    return [];
 }
 
 async function loadExtrasSamplers() {
@@ -1885,18 +1814,6 @@ async function loadVladSamplers() {
     }
 }
 
-async function loadNovelSamplers() {
-    return [
-        'k_euler_ancestral',
-        'k_euler',
-        'k_dpmpp_2m',
-        'k_dpmpp_sde',
-        'k_dpmpp_2s_ancestral',
-        'k_dpm_fast',
-        'ddim',
-    ];
-}
-
 async function loadComfySamplers() {
     if (extension_settings.sd.comfy_type === comfyTypes.runpod_serverless) {
         return ['N/A'];
@@ -1930,9 +1847,6 @@ async function loadModels() {
         case sources.extras:
             models = await loadExtrasModels();
             break;
-        case sources.horde:
-            models = await loadHordeModels();
-            break;
         case sources.auto:
             models = await loadAutoModels();
             break;
@@ -1941,9 +1855,6 @@ async function loadModels() {
             break;
         case sources.drawthings:
             models = await loadDrawthingsModels();
-            break;
-        case sources.novel:
-            models = await loadNovelModels();
             break;
         case sources.vlad:
             models = await loadVladModels();
@@ -2258,25 +2169,6 @@ async function loadNanoGPTModels() {
     return [];
 }
 
-async function loadHordeModels() {
-    const result = await fetch('/api/horde/sd-models', {
-        method: 'POST',
-        headers: getRequestHeaders({ omitContentType: true }),
-    });
-
-
-    if (result.ok) {
-        const data = await result.json();
-        data.sort((a, b) => b.count - a.count);
-        return data.map(x => ({
-            value: x.name,
-            text: `${x.name} (ETA: ${x.eta}s, Queue: ${x.queued}, Workers: ${x.count})`,
-        }));
-    }
-
-    return [];
-}
-
 async function loadExtrasModels() {
     if (!modules.includes('sd')) {
         return [];
@@ -2454,39 +2346,6 @@ async function loadVladModels() {
     }
 }
 
-async function loadNovelModels() {
-    return [
-        {
-            value: 'nai-diffusion-4-5-full',
-            text: 'NAI Diffusion Anime V4.5 (Full)',
-        },
-        {
-            value: 'nai-diffusion-4-5-curated',
-            text: 'NAI Diffusion Anime V4.5 (Curated)',
-        },
-        {
-            value: 'nai-diffusion-4-full',
-            text: 'NAI Diffusion Anime V4 (Full)',
-        },
-        {
-            value: 'nai-diffusion-4-curated-preview',
-            text: 'NAI Diffusion Anime V4 (Curated)',
-        },
-        {
-            value: 'nai-diffusion-3',
-            text: 'NAI Diffusion Anime V3',
-        },
-        {
-            value: 'nai-diffusion-2',
-            text: 'NAI Diffusion Anime V2',
-        },
-        {
-            value: 'nai-diffusion-furry-3',
-            text: 'NAI Diffusion Furry V3',
-        },
-    ];
-}
-
 async function loadGoogleModels() {
     return [
         'imagen-4.0-generate-001',
@@ -2534,10 +2393,6 @@ async function loadOpenRouterModels() {
     return [];
 }
 
-function loadNovelSchedulers() {
-    return ['karras', 'native', 'exponential', 'polyexponential'];
-}
-
 async function loadComfyModels() {
     if (extension_settings.sd.comfy_type === comfyTypes.runpod_serverless) {
         $('#sd_runpod_key').toggleClass('success', !!secret_state[SECRET_KEYS.COMFY_RUNPOD]);
@@ -2574,17 +2429,11 @@ async function loadSchedulers() {
         case sources.extras:
             schedulers = ['N/A'];
             break;
-        case sources.horde:
-            schedulers = ['N/A'];
-            break;
         case sources.auto:
             schedulers = await getAutoRemoteSchedulers();
             break;
         case sources.sdcpp:
             schedulers = await loadSdcppSchedulers();
-            break;
-        case sources.novel:
-            schedulers = loadNovelSchedulers();
             break;
         case sources.vlad:
             schedulers = ['N/A'];
@@ -2697,16 +2546,10 @@ async function loadVaes() {
         case sources.extras:
             vaes = ['N/A'];
             break;
-        case sources.horde:
-            vaes = ['N/A'];
-            break;
         case sources.auto:
             vaes = await loadAutoVaes();
             break;
         case sources.sdcpp:
-            vaes = ['N/A'];
-            break;
-        case sources.novel:
             vaes = ['N/A'];
             break;
         case sources.vlad:
@@ -3340,9 +3183,6 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
             case sources.extras:
                 result = await generateExtrasImage(prefixedPrompt, negativePrompt, signal);
                 break;
-            case sources.horde:
-                result = await generateHordeImage(prefixedPrompt, negativePrompt, signal);
-                break;
             case sources.vlad:
                 result = await generateAutoImage(prefixedPrompt, negativePrompt, signal);
                 break;
@@ -3354,9 +3194,6 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
                 break;
             case sources.sdcpp:
                 result = await generateSdcppImage(prefixedPrompt, negativePrompt, signal);
-                break;
-            case sources.novel:
-                result = await generateNovelImage(prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.openai:
                 result = await generateOpenAiImage(prefixedPrompt, signal);
@@ -3747,46 +3584,6 @@ async function generateStabilityImage(prompt, negativePrompt, signal) {
 }
 
 /**
- * Generates a "horde" image using the provided prompt and configuration settings.
- *
- * @param {string} prompt - The main instruction used to guide the image generation.
- * @param {string} negativePrompt - The instruction used to restrict the image generation.
- * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
- * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
- */
-async function generateHordeImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/horde/generate-image', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        signal: signal,
-        body: JSON.stringify({
-            prompt: prompt,
-            sampler: extension_settings.sd.sampler,
-            steps: extension_settings.sd.steps,
-            scale: extension_settings.sd.scale,
-            width: extension_settings.sd.width,
-            height: extension_settings.sd.height,
-            negative_prompt: negativePrompt,
-            model: extension_settings.sd.model,
-            nsfw: extension_settings.sd.horde_nsfw,
-            restore_faces: !!extension_settings.sd.restore_faces,
-            enable_hr: !!extension_settings.sd.enable_hr,
-            sanitize: !!extension_settings.sd.horde_sanitize,
-            clip_skip: extension_settings.sd.clip_skip,
-            seed: extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : undefined,
-        }),
-    });
-
-    if (result.ok) {
-        const data = await result.text();
-        return { format: 'webp', data: data };
-    } else {
-        const text = await result.text();
-        throw new Error(text);
-    }
-}
-
-/**
  * Generates an image in SD WebUI API using the provided prompt and configuration settings.
  *
  * @param {string} prompt - The main instruction used to guide the image generation.
@@ -3950,118 +3747,6 @@ async function generateDrawthingsImage(prompt, negativePrompt, signal) {
         const text = await result.text();
         throw new Error(text);
     }
-}
-
-/**
- * Generates an image in NovelAI API using the provided prompt and configuration settings.
- *
- * @param {string} prompt - The main instruction used to guide the image generation.
- * @param {string} negativePrompt - The instruction used to restrict the image generation.
- * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
- * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
- */
-async function generateNovelImage(prompt, negativePrompt, signal) {
-    const { steps, width, height, sm, sm_dyn } = getNovelParams();
-
-    const result = await fetch('/api/novelai/generate-image', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        signal: signal,
-        body: JSON.stringify({
-            prompt: prompt,
-            model: extension_settings.sd.model,
-            sampler: extension_settings.sd.sampler,
-            scheduler: extension_settings.sd.scheduler,
-            steps: steps,
-            scale: extension_settings.sd.scale,
-            width: width,
-            height: height,
-            negative_prompt: negativePrompt,
-            upscale_ratio: extension_settings.sd.hr_scale,
-            decrisper: extension_settings.sd.novel_decrisper,
-            variety_boost: extension_settings.sd.novel_variety_boost,
-            sm: sm,
-            sm_dyn: sm_dyn,
-            seed: extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : undefined,
-        }),
-    });
-
-    if (result.ok) {
-        const data = await result.text();
-        return { format: 'png', data: data };
-    } else {
-        const text = await result.text();
-        throw new Error(text);
-    }
-}
-
-/**
- * Adjusts extension parameters for NovelAI. Applies Anlas guard if needed.
- * @returns {{steps: number, width: number, height: number, sm: boolean, sm_dyn: boolean}} - A tuple of parameters for NovelAI API.
- */
-function getNovelParams() {
-    let steps = Math.min(extension_settings.sd.steps, 50);
-    let width = extension_settings.sd.width;
-    let height = extension_settings.sd.height;
-    let sm = extension_settings.sd.novel_sm;
-    let sm_dyn = extension_settings.sd.novel_sm_dyn;
-
-    // If a source was never changed after the scheduler setting was added, we need to set it to 'karras' for compatibility.
-    const schedulers = loadNovelSchedulers();
-    if (!schedulers.includes(extension_settings.sd.scheduler)) {
-        extension_settings.sd.scheduler = 'karras';
-    }
-
-    if (extension_settings.sd.sampler === 'ddim' ||
-        ['nai-diffusion-4-curated-preview', 'nai-diffusion-4-full'].includes(extension_settings.sd.model)) {
-        sm = false;
-        sm_dyn = false;
-    }
-
-    // Don't apply Anlas guard if it's disabled.
-    if (!extension_settings.sd.novel_anlas_guard) {
-        return { steps, width, height, sm, sm_dyn };
-    }
-
-    const MAX_STEPS = 28;
-    const MAX_PIXELS = 1024 * 1024;
-
-    if (width * height > MAX_PIXELS) {
-        const ratio = Math.sqrt(MAX_PIXELS / (width * height));
-
-        // Calculate new width and height while maintaining aspect ratio.
-        let newWidth = Math.round(width * ratio);
-        let newHeight = Math.round(height * ratio);
-
-        // Ensure new dimensions are multiples of 64. If not, reduce accordingly.
-        if (newWidth % 64 !== 0) {
-            newWidth = newWidth - newWidth % 64;
-        }
-
-        if (newHeight % 64 !== 0) {
-            newHeight = newHeight - newHeight % 64;
-        }
-
-        // If total pixel count after rounding still exceeds MAX_PIXELS, decrease dimension size by 64 accordingly.
-        while (newWidth * newHeight > MAX_PIXELS) {
-            if (newWidth > newHeight) {
-                newWidth -= 64;
-            } else {
-                newHeight -= 64;
-            }
-        }
-
-        console.log(`Anlas Guard: Image size (${width}x${height}) > ${MAX_PIXELS}, reducing size to ${newWidth}x${newHeight}`);
-        width = newWidth;
-        height = newHeight;
-    }
-
-    if (steps > MAX_STEPS) {
-        console.log(`Anlas Guard: Steps (${steps}) > ${MAX_STEPS}, reducing steps to ${MAX_STEPS}`);
-        steps = MAX_STEPS;
-    }
-
-    return { steps, width, height, sm, sm_dyn };
 }
 
 /**
@@ -5077,8 +4762,6 @@ function isValidState() {
     switch (extension_settings.sd.source) {
         case sources.extras:
             return modules.includes('sd');
-        case sources.horde:
-            return true;
         case sources.auto:
             return !!extension_settings.sd.auto_url;
         case sources.sdcpp:
@@ -5087,8 +4770,6 @@ function isValidState() {
             return !!extension_settings.sd.drawthings_url;
         case sources.vlad:
             return !!extension_settings.sd.vlad_url;
-        case sources.novel:
-            return secret_state[SECRET_KEYS.NOVEL];
         case sources.openai:
             return secret_state[SECRET_KEYS.OPENAI];
         case sources.aimlapi:
@@ -5814,9 +5495,6 @@ export async function init() {
     $('#sd_negative_prompt').on('input', onNegativePromptInput);
     $('#sd_width').on('input', onWidthInput);
     $('#sd_height').on('input', onHeightInput);
-    $('#sd_horde_nsfw').on('input', onHordeNsfwInput);
-    $('#sd_horde_karras').on('input', onHordeKarrasInput);
-    $('#sd_horde_sanitize').on('input', onHordeSanitizeInput);
     $('#sd_restore_faces').on('input', onRestoreFacesInput);
     $('#sd_enable_hr').on('input', onHighResFixInput);
     $('#sd_adetailer_face').on('change', onADetailerFaceChange);
@@ -5838,12 +5516,6 @@ export async function init() {
     $('#sd_hr_scale').on('input', onHrScaleInput);
     $('#sd_denoising_strength').on('input', onDenoisingStrengthInput);
     $('#sd_hr_second_pass_steps').on('input', onHrSecondPassStepsInput);
-    $('#sd_novel_anlas_guard').on('input', onNovelAnlasGuardInput);
-    $('#sd_novel_view_anlas').on('click', onViewAnlasClick);
-    $('#sd_novel_sm').on('input', onNovelSmInput);
-    $('#sd_novel_sm_dyn').on('input', onNovelSmDynInput);
-    $('#sd_novel_decrisper').on('input', onNovelDecrisperInput);
-    $('#sd_novel_variety_boost').on('input', onNovelVarietyBoostInput);
     $('#sd_pollinations_enhance').on('input', onPollinationsEnhanceInput);
     $('#sd_comfy_type').on('change', onComfyTypeChange);
     $('#sd_comfy_validate').on('click', validateComfyUrl);

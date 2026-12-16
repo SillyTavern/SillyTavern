@@ -28,8 +28,6 @@ export const USER_DIRECTORY_TEMPLATE = Object.freeze({
     chats: 'chats',
     characters: 'characters',
     backgrounds: 'backgrounds',
-    novelAI_Settings: 'NovelAI Settings',
-    koboldAI_Settings: 'KoboldAI Settings',
     openAI_Settings: 'OpenAI Settings',
     textGen_Settings: 'TextGen Settings',
     themes: 'themes',

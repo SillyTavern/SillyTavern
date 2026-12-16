@@ -45,6 +45,11 @@ function migrateSettings() {
         extension_settings.caption.multimodal_model = 'gpt-5.6-luna';
     }
 
+    // AI Horde is no longer supported
+    if (extension_settings.caption.source === 'horde') {
+        extension_settings.caption.source = 'local';
+    }
+
     if (['google', 'vertexai'].includes(extension_settings.caption.multimodal_api)) {
         extension_settings.caption.multimodal_model = GOOGLE_MODEL_MIGRATIONS.get(extension_settings.caption.multimodal_model)
             ?? extension_settings.caption.multimodal_model;
@@ -236,8 +241,6 @@ async function doCaptionRequest(base64Img, fileData, externalPrompt) {
             return await captionLocal(base64Img);
         case 'extras':
             return await captionExtras(base64Img);
-        case 'horde':
-            return await captionHorde(base64Img);
         case 'multimodal':
             return await captionMultimodal(fileData, externalPrompt);
         default:
@@ -289,26 +292,6 @@ async function captionLocal(base64Img) {
 
     if (!apiResult.ok) {
         throw new Error('Failed to caption image via local pipeline.');
-    }
-
-    const data = await apiResult.json();
-    return data;
-}
-
-/**
- * Generates a caption for an image using a Horde model.
- * @param {string} base64Img Base64 encoded image without the data:image/...;base64, prefix
- * @returns {Promise<{caption: string}>} Generated caption
- */
-async function captionHorde(base64Img) {
-    const apiResult = await fetch('/api/horde/caption-image', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ image: base64Img }),
-    });
-
-    if (!apiResult.ok) {
-        throw new Error('Failed to caption image via Horde.');
     }
 
     const data = await apiResult.json();
@@ -482,7 +465,7 @@ export async function init() {
 
                 // Handle non-multimodal sources
                 if (settings.source === 'extras' && modules.includes('caption')) return true;
-                if (settings.source === 'local' || settings.source === 'horde') return true;
+                if (settings.source === 'local') return true;
 
                 // Handle multimodal sources
                 if (settings.source === 'multimodal') {

@@ -225,13 +225,6 @@ router.post('/get', (request, response) => {
         return response.sendStatus(500);
     }
 
-    // NovelAI Settings
-    const { fileContents: novelai_settings, fileNames: novelai_setting_names }
-        = readPresetsFromDirectory(request.user.directories.novelAI_Settings, {
-            sortFunction: sortByName(request.user.directories.novelAI_Settings),
-            removeFileExtension: true,
-        });
-
     // OpenAI Settings
     const { fileContents: openai_settings, fileNames: openai_setting_names }
         = readPresetsFromDirectory(request.user.directories.openAI_Settings, {
@@ -242,12 +235,6 @@ router.post('/get', (request, response) => {
     const { fileContents: textgenerationwebui_presets, fileNames: textgenerationwebui_preset_names }
         = readPresetsFromDirectory(request.user.directories.textGen_Settings, {
             sortFunction: sortByName(request.user.directories.textGen_Settings), removeFileExtension: true,
-        });
-
-    //Kobold
-    const { fileContents: koboldai_settings, fileNames: koboldai_setting_names }
-        = readPresetsFromDirectory(request.user.directories.koboldAI_Settings, {
-            sortFunction: sortByName(request.user.directories.koboldAI_Settings), removeFileExtension: true,
         });
 
     const worldFiles = fs
@@ -267,11 +254,7 @@ router.post('/get', (request, response) => {
 
     response.send({
         settings,
-        koboldai_settings,
-        koboldai_setting_names,
         world_names,
-        novelai_settings,
-        novelai_setting_names,
         openai_settings,
         openai_setting_names,
         textgenerationwebui_presets,

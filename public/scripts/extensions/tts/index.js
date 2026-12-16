@@ -9,7 +9,6 @@ import { GptSovitsV2Provider } from './gpt-sovits-v2.js';
 import { GptSoVITSAdapterProvider } from './gpt-sovits-adapter.js';
 import { CoquiTtsProvider } from './coqui.js';
 import { SystemTtsProvider } from './system.js';
-import { NovelTtsProvider } from './novel.js';
 import { power_user } from '../../power-user.js';
 import { OpenAITtsProvider } from './openai.js';
 import { OpenAICompatibleTtsProvider } from './openai-compatible.js';
@@ -138,7 +137,6 @@ const ttsProviders = {
     'GPT-SoVITS-V2 (Unofficial)': GptSovitsV2Provider,
     Kokoro: KokoroTtsProvider,
     MiniMax: MiniMaxTtsProvider,
-    Novel: NovelTtsProvider,
     OpenAI: OpenAITtsProvider,
     'OpenAI Compatible': OpenAICompatibleTtsProvider,
     Pollinations: PollinationsTtsProvider,
@@ -864,6 +862,26 @@ globalThis.playFullConversation = playFullConversation;
 //  Extension UI and Settings  //
 //#############################//
 
+/**
+ * Moves settings off TTS providers that are no longer supported, to the browser's own voices.
+ */
+function migrateRemovedProviders() {
+    const removedProviders = ['Novel'];
+    if (removedProviders.includes(extension_settings.tts.currentProvider)) {
+        console.info(`TTS provider ${extension_settings.tts.currentProvider} is no longer supported, switching to System`);
+        extension_settings.tts.currentProvider = 'System';
+        saveSettingsDebounced();
+    }
+
+    // The settings and voice maps of removed providers can no longer be used.
+    for (const provider of removedProviders) {
+        if (Object.hasOwn(extension_settings.tts, provider)) {
+            delete extension_settings.tts[provider];
+            saveSettingsDebounced();
+        }
+    }
+}
+
 function loadSettings() {
     if (Object.keys(extension_settings.tts).length === 0) {
         Object.assign(extension_settings.tts, defaultSettings);
@@ -873,6 +891,7 @@ function loadSettings() {
             extension_settings.tts[key] = defaultSettings[key];
         }
     }
+    migrateRemovedProviders();
     $('#tts_provider').val(extension_settings.tts.currentProvider);
     $('#tts_enabled').prop(
         'checked',
@@ -1049,6 +1068,12 @@ async function loadTtsProvider(provider) {
     $('#tts_provider_settings').html('');
 
     if (!provider) {
+        return;
+    }
+
+    // A third-party provider may register later; registerTtsProvider loads it then.
+    if (!Object.hasOwn(ttsProviders, provider)) {
+        console.warn(`TTS provider ${provider} is not registered yet`);
         return;
     }
 

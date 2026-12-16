@@ -42,7 +42,6 @@ import { debounce_timeout, SWIPE_SOURCE } from './constants.js';
 import { Popup } from './popup.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { getCurrentUserHandle } from './user.js';
-import { kai_settings } from './kai-settings.js';
 
 var RPanelPin = document.getElementById('rm_button_panel_pin');
 var LPanelPin = document.getElementById('lm_button_panel_pin');
@@ -350,7 +349,7 @@ function RA_checkOnlineStatus() {
         }
     }
 }
-//Auto-connect to API (when set to kobold, API URL exists, and auto_connect is true)
+//Auto-connect to API (when the API has a URL or key, and auto_connect is true)
 
 function RA_autoconnect(PrevApi) {
     // secrets.js or script.js not loaded
@@ -360,16 +359,6 @@ function RA_autoconnect(PrevApi) {
     }
     if (online_status === 'no_connection' && power_user.auto_connect) {
         switch (main_api) {
-            case 'kobold':
-                if (kai_settings.api_server && isValidUrl(kai_settings.api_server)) {
-                    $('#api_button').trigger('click');
-                }
-                break;
-            case 'novel':
-                if (secret_state[SECRET_KEYS.NOVEL]) {
-                    $('#api_button_novel').trigger('click');
-                }
-                break;
             case 'textgenerationwebui':
                 if ((textgen_settings.type === textgen_types.MANCER && secret_state[SECRET_KEYS.MANCER])
                     || (textgen_settings.type === textgen_types.TOGETHERAI && secret_state[SECRET_KEYS.TOGETHERAI])
@@ -706,8 +695,6 @@ export function initRossMods() {
         var PrevAPI = main_api;
         setTimeout(() => RA_autoconnect(PrevAPI), 100);
     });
-
-    $('#api_button').on('click', () => checkStatusDebounced());
 
     //toggle pin class when lock toggle clicked
     $(RPanelPin).on('click', function () {

@@ -248,7 +248,7 @@ class EdgeTtsProvider {
             throw new Error(message);
         }
 
-        if (this.settings.provider === EDGE_TTS_PROVIDER.plugin && !this.isPluginAvailable()) {
+        if (this.settings.provider === EDGE_TTS_PROVIDER.plugin && !(await this.isPluginAvailable())) {
             const message = 'Edge TTS Server plugin not loaded. Install it from https://github.com/SillyTavern/SillyTavern-EdgeTTS-Plugin and restart the SillyTavern server.';
             // toastr.error(message)
             throw new Error(message);

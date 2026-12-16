@@ -3151,10 +3151,6 @@ select option[disabled]:not(:checked) {
     display: none !important;
 }
 
-#api_url_text {
-    display: block;
-}
-
 /* Fix font size difference in API Connections dropdowns - Issue #4599 */
 #custom_model_id {
     font-size: calc(var(--mainFontSize) * 0.95);
@@ -3968,25 +3964,6 @@ grammarly-extension {
 .online_status_text {
     margin-left: 4px;
     display: inline-block;
-}
-
-#horde_model {
-    height: 150px;
-}
-
-.horde_model_title {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    column-gap: 20px;
-}
-
-.horde-model-description {
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-    font-size: 0.9em;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 .drag-handle {
