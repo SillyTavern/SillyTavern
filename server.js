@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Must stay first, so that an unsupported Node version exits before anything else loads.
+import './src/node-version.js';
 import { CommandLineParser } from './src/command-line.js';
 import { serverDirectory } from './src/server-directory.js';
 

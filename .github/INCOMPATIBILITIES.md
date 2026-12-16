@@ -27,6 +27,14 @@ A plugin that imports any of these fails to load.
 | `readSecretState(directories)` in `src/endpoints/secrets.js` | `new SecretManager(directories).getSecretState()`, which returns, for each key, a list of masked secrets or `null` rather than `true`/`false`. |
 | `convertClaudePrompt` in `src/prompt-converters.js` | None. Claude uses the Messages API. |
 
+These npm packages are no longer dependencies of OniTavern. A plugin that imports one from OniTavern's `node_modules` must use the replacement, or declare the package in its own `package.json` and install it.
+
+| Removed package | Use instead |
+|---|---|
+| `crc` | `crc32` from `node:zlib` |
+| `form-data` | The built-in `FormData`, with `new Blob([buffer])` for data in memory or `await fs.openAsBlob(path)` for a file. Pass the file name as the third argument of `append`, and do not set the multipart headers yourself. Another dependency may still install `form-data`, but do not rely on that. |
+| `ws` | The built-in `WebSocket` for a client. For a WebSocket server, install `ws` in your plugin. |
+
 ## Slash commands
 
 | Removed | Use instead |
@@ -40,3 +48,6 @@ A plugin that imports any of these fails to load.
 ## Hosting
 
 - Docker Compose builds the image from this repository as `onitavern:latest` instead of pulling SillyTavern's image, and the service and container are named `onitavern` instead of `sillytavern`. If you are switching from SillyTavern's Compose setup, stop and remove the old container first (`docker rm -f sillytavern`) so the new one can use port 8000, and use `onitavern` in your `docker compose` commands.
+- Node.js 24 or newer is required; SillyTavern needs Node.js 20. On an older version the server prints an error and exits at startup, so install a newer Node.js. The Docker image already ships a new enough version.
+- Bun and Deno are no longer supported, and the `start:bun` and `start:deno` scripts in `package.json` are gone. Run the server on Node.js with `npm start` or `node server.js`.
+- The Electron desktop wrapper is gone: the `src/electron/` folder with its `start.sh` and `Start.bat`, the `start:electron` script in `package.json`, and the wrapper's `--width` and `--height` options. Run `npm run start:global` instead, which reads the same configuration and data as the wrapper did, and open the address it prints in a browser. If you ran the wrapper before, you can delete the leftover `src/electron/node_modules/` folder.

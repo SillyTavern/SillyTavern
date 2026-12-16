@@ -5,12 +5,24 @@ A streamlined, modernised fork of [SillyTavern](https://github.com/SillyTavern/S
 > [!NOTE]
 > OniTavern works today, but it is still a work in progress. It is based on SillyTavern 1.19.1, and more legacy features will be removed over time. Check the incompatibilities below before you switch from SillyTavern or install an extension written for it.
 
+## Requirements
+
+- [Node.js](https://nodejs.org/) 24 or newer, which includes npm. Bun and Deno are not supported.
+- [Git](https://git-scm.com/), to install and update extensions and server plugins.
+
+Then run `./start.sh` on Linux or macOS, or `Start.bat` on Windows.
+
+With Docker you need neither: run `docker compose up` in the `docker` folder.
+
 ## Incompatibilities with SillyTavern
 
 - Some deprecated functions that extensions and server plugins could use are gone, so a few older extensions and plugins may not work.
 - The deprecated `/qrset` slash command is gone.
 - Settings saved by SillyTavern before 1.9 are no longer upgraded.
 - The Docker Compose service and container are named `onitavern`, and the image is built from this repository.
+- Node.js 24 or newer is required, and the Bun and Deno start scripts are gone.
+- The Electron desktop wrapper is gone.
+- A few npm packages that server plugins could import from OniTavern's dependencies are no longer installed.
 
 See [the full list](.github/INCOMPATIBILITIES.md) for every removed item and what to use instead.
 
