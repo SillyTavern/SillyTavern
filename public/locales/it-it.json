@@ -1131,7 +1131,6 @@
     "ext_sum_force_text": "Riassumi ora",
     "Disable automatic summary updates. While paused, the summary remains as-is. You can still force an update by pressing the Summarize now button (which is only available with the Main API).": "Disattiva gli aggiornamenti di riepilogo automatici. Durante la pausa, il riepilogo rimane così com'è. Puoi comunque forzare un aggiornamento premendo il pulsante Riepiloga ora (disponibile solo con l'API principale).",
     "ext_sum_pause": "Pausa",
-    "Omit World Info and Author's Note from text to be summarized. Only has an effect when using the Main API. The Extras API always omits WI/AN.": "Ometti World Info e Author's Note dal testo da riassumere. Ha effetto solo quando si usa l'API principale. L'API Extras omette sempre WI/AN.",
     "ext_sum_no_wi_an": "Nessuna connessione WI/AN",
     "ext_sum_settings_tip": "Modifica la richiesta di riepilogo, la posizione di inserimento, ecc.",
     "ext_sum_settings": "Impostazioni di riepilogo",

@@ -1131,7 +1131,6 @@
     "ext_sum_force_text": "Jetzt zusammenfassen",
     "Disable automatic summary updates. While paused, the summary remains as-is. You can still force an update by pressing the Summarize now button (which is only available with the Main API).": "Deaktivieren Sie automatische Zusammenfassungsaktualisierungen. Während der Pause bleibt die Zusammenfassung unverändert. Sie können dennoch eine Aktualisierung erzwingen, indem Sie auf die Schaltfläche „Jetzt zusammenfassen“ klicken (nur mit der Haupt-API verfügbar).",
     "ext_sum_pause": "Pause",
-    "Omit World Info and Author's Note from text to be summarized. Only has an effect when using the Main API. The Extras API always omits WI/AN.": "Weltinfo und Anmerkung des Autors aus dem zusammenzufassenden Text weglassen. Hat nur Auswirkungen bei Verwendung der Haupt-API. Die Extras-API lässt WI/AN immer weg.",
     "ext_sum_no_wi_an": "Kein WI/AN",
     "ext_sum_settings_tip": "Bearbeiten Sie die Zusammenfassungsaufforderung, die Einfügeposition usw.",
     "ext_sum_settings": "Zusammenfassungseinstellungen",

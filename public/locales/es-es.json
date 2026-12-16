@@ -1131,7 +1131,6 @@
     "ext_sum_force_text": "Resumir ahora",
     "Disable automatic summary updates. While paused, the summary remains as-is. You can still force an update by pressing the Summarize now button (which is only available with the Main API).": "Deshabilite las actualizaciones resumidas automáticas. Mientras está en pausa, el resumen permanece tal como está. Aún puedes forzar una actualización presionando el botón Resumir ahora (que solo está disponible con la API principal).",
     "ext_sum_pause": "Pausa",
-    "Omit World Info and Author's Note from text to be summarized. Only has an effect when using the Main API. The Extras API always omits WI/AN.": "Omita la información mundial y la nota del autor del texto que se va a resumir. Solo tiene efecto cuando se utiliza la API principal. La API de Extras siempre omite WI/AN.",
     "ext_sum_no_wi_an": "Sin conexión Wi/AN",
     "ext_sum_settings_tip": "Editar mensaje de resumen, posición de inserción, etc.",
     "ext_sum_settings": "Configuración de resumen",

@@ -869,7 +869,6 @@
     "ext_sum_force_text": "Пересказать сейчас",
     "Disable automatic summary updates. While paused, the summary remains as-is. You can still force an update by pressing the Summarize now button (which is only available with the Main API).": "Отключить авто-обновление пересказа. Пересказ всё время будет фиксированным. Однако останется возможность принудительно обновить пересказ через кнопку \"Пересказать сейчас\" (доступно только через Основное API)",
     "ext_sum_pause": "Приостановить",
-    "Omit World Info and Author's Note from text to be summarized. Only has an effect when using the Main API. The Extras API always omits WI/AN.": "Исключать из пересказа Информацию о мире и Авторские заметки. Работает только для Основного API. Extras API всегда их исключает.",
     "ext_sum_no_wi_an": "Без мира и заметок",
     "ext_sum_settings_tip": "Изменить промпт пересказа, место для инжекта и т.д.",
     "ext_sum_settings": "Настройки пересказа",

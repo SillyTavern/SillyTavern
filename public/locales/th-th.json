@@ -1141,7 +1141,6 @@
   "ext_sum_force_text": "สรุปทันที",
   "Disable automatic summary updates. While paused, the summary remains as-is. You can still force an update by pressing the Summarize now button (which is only available with the Main API).": "ปิดการอัปเดตบทสรุปอัตโนมัติ ขณะหยุดชั่วคราว บทสรุปจะยังคงเดิม คุณยังสามารถบังคับให้อัปเดตได้โดยกดปุ่ม [สรุปทันที] (ใช้ได้เฉพาะกับ API หลักเท่านั้น)",
   "ext_sum_pause": "หยุดชั่วคราว",
-  "Omit World Info and Author's Note from text to be summarized. Only has an effect when using the Main API. The Extras API always omits WI/AN.": "ละเว้น World Info และ Author's Note จากข้อความที่จะสรุป มีผลเฉพาะเมื่อใช้ API หลัก Extras API จะละเว้น WI/AN เสมอ",
   "ext_sum_no_wi_an": "ไม่มี WI/AN",
   "ext_sum_settings_tip": "แก้ไขพรอมต์สรุป ตำแหน่งแทรก และอื่นๆ",
   "ext_sum_settings": "การตั้งค่าบทสรุป",

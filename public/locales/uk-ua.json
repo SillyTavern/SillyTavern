@@ -1129,7 +1129,6 @@
     "ext_sum_force_text": "Підведіть підсумки зараз",
     "Disable automatic summary updates. While paused, the summary remains as-is. You can still force an update by pressing the Summarize now button (which is only available with the Main API).": "Вимкніть автоматичне оновлення підсумків. Під час паузи підсумок залишається таким, як є. Ви все ще можете примусово оновити, натиснувши кнопку «Підсумувати зараз» (яка доступна лише в основному API).",
     "ext_sum_pause": "Пауза",
-    "Omit World Info and Author's Note from text to be summarized. Only has an effect when using the Main API. The Extras API always omits WI/AN.": "Пропустіть інформацію про світ і примітку автора з тексту, який потрібно підсумувати. Діє лише під час використання основного API. Extras API завжди пропускає WI/AN.",
     "ext_sum_no_wi_an": "Немає WI/AN",
     "ext_sum_settings_tip": "Редагувати підказку підсумовування, позицію вставки тощо.",
     "ext_sum_settings": "Підсумкові налаштування",

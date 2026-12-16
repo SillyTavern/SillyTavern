@@ -1129,7 +1129,6 @@
     "ext_sum_force_text": "Tóm tắt ngay bây giờ",
     "Disable automatic summary updates. While paused, the summary remains as-is. You can still force an update by pressing the Summarize now button (which is only available with the Main API).": "Tắt cập nhật tóm tắt tự động. Trong khi tạm dừng, tóm tắt vẫn giữ nguyên. Bạn vẫn có thể buộc cập nhật bằng cách nhấn nút Tóm tắt ngay (chỉ khả dụng với API chính).",
     "ext_sum_pause": "Tạm ngừng",
-    "Omit World Info and Author's Note from text to be summarized. Only has an effect when using the Main API. The Extras API always omits WI/AN.": "Bỏ qua World Info và Ghi chú của tác giả khỏi văn bản cần tóm tắt. Chỉ có tác dụng khi sử dụng API chính. API bổ sung luôn bỏ qua WI/AN.",
     "ext_sum_no_wi_an": "Không có WI/AN",
     "ext_sum_settings_tip": "Chỉnh sửa Prompt tóm tắt, vị trí chèn, v.v.",
     "ext_sum_settings": "Cài đặt tóm tắt",

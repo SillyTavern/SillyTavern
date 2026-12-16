@@ -16,7 +16,7 @@ Everything listed here works in SillyTavern 1.19.1 but not in OniTavern. Each en
 | The `koboldhorde` main API. `changeMainAPI('koboldhorde')` now switches to Chat Completion, `generateRaw({ api: 'koboldhorde' })` and `getGenerateUrl('koboldhorde')` throw, `extractMessageFromData(data, 'koboldhorde')` returns an empty string, and `getPresetManager('koboldhorde')` returns `null` | `openai` (Chat Completion) or `textgenerationwebui` (Text Completion) |
 | `CONNECT_API_MAP.horde` (also in `SillyTavern.getContext()`), so `/api horde` fails and connection profiles saved for AI Horde can no longer be applied | Any other API in `CONNECT_API_MAP` |
 | `SECRET_KEYS.HORDE` in `scripts/secrets.js`, and the `horde` source of `resolveSecretKey()` | Nothing; AI Horde keys are no longer used. |
-| The `horde` source of the Image Generation extension (`extension_settings.sd.source`), with the `sd_horde_nsfw`, `sd_horde_sanitize` and `sd_horde_karras` controls | Another image source, such as `auto` (Stable Diffusion Web UI). `extension_settings.sd.horde_karras` is kept, because the Extras source reads it. |
+| The `horde` source of the Image Generation extension (`extension_settings.sd.source`), with the `sd_horde_nsfw`, `sd_horde_sanitize` and `sd_horde_karras` controls | Another image source, such as `auto` (Stable Diffusion Web UI) |
 | The `horde` source of the Image Captioning extension (`extension_settings.caption.source`) | `local` or `multimodal` |
 | The AI Horde elements of the page: the API connection block (`#kobold_horde`, `#kobold_horde_block`, `#horde_api_key`, `#horde_api_key_button`, `#horde_kudos`, `#horde_model`, `#horde_refresh`, `#horde_trusted_workers_only`, `#horde_auto_adjust_context_length`, `#horde_auto_adjust_response_length`, `#adjustedHordeParams`) | The Text Completion or Chat Completion elements |
 | `scripts/kai-settings.js` (`kai_settings`, `kai_flags`, `koboldai_settings`, `koboldai_setting_names`, `formatKoboldUrl`, `loadKoboldSettings`, `getKoboldGenerationData`, `generateKoboldWithStreaming`, `setKoboldFlags`, `getStatusKobold`, `initKoboldSettings`), because KoboldAI Classic is no longer supported | Text Completion with the KoboldCpp type: `textgenerationwebui_settings` and `getTextGenServer()` in `scripts/textgen-settings.js`. To generate text, use `generateRaw` or `generateQuietPrompt` from `script.js`. |
@@ -36,6 +36,14 @@ Everything listed here works in SillyTavern 1.19.1 but not in OniTavern. Each en
 | `NovelTtsProvider` in `scripts/extensions/tts/novel.js`, and the `Novel` provider of the TTS extension | Another TTS provider, such as `System` |
 | The `novel` source of the Image Generation extension (`extension_settings.sd.source`), with the `sd_novel_anlas_guard`, `sd_novel_view_anlas`, `sd_novel_sm`, `sd_novel_sm_dyn`, `sd_novel_decrisper` and `sd_novel_variety_boost` controls | Another image source, such as `auto` (Stable Diffusion Web UI) |
 | The NovelAI elements of the page: the API connection block (`#novel_api`, `#api_key_novel`, `#model_novel_select`, `#api_button_novel`), the presets block (`#novel_api-presets`, `#settings_preset_novel`), the streaming checkbox (`#streaming_novel_block`, `#streaming_novel`), the AI module block (`#ai_module_block_novel`, `#nai_prefix`), the samplers block (`#range_block_novel`, with the `*_novel` sliders and their `*_counter_novel` inputs, `#phrase_rep_pen_novel`, `#nai_preamble_textarea`, `#nai_preamble_restore`, `#nai_banned_tokens`, `#logit_bias_novel` and `#novelai_logit_bias_new_entry`), the sampler order block (`#novel_api-settings`, `#novel_order`) and the NerdStash options of `#tokenizer` | The Text Completion or Chat Completion elements |
+| The `extras` source of the Image Captioning extension (`extension_settings.caption.source`), because the SillyTavern Extras API is no longer supported | `local` or `multimodal` |
+| The Extras classifier API of the Character Expressions extension (`extension_settings.expressions.api` value `1`), with the offline mode hint (`.offline_mode`) shown while the Extras API was not connected. Passing `1` as the API to `getExpressionLabel` in `scripts/extensions/expressions/index.js` now shows "Invalid API selected" and returns an empty string. | `0` (local), `2` (Main API), `3` (WebLLM) or `99` (none) |
+| The `extras` source of the Summarize extension (`extension_settings.memory.source`), which used the Extras `summarize` module and counted tokens with the GPT-2 tokenizer against a fixed 960-token budget | `main` or `webllm` |
+| The `extras` source of the Image Generation extension (`extension_settings.sd.source`), and `extension_settings.sd.horde_karras`, which only that source still read | Another image source, such as `auto` (Stable Diffusion Web UI) |
+| The `extras` source and the `extras` summary source of the Vector Storage extension (`extension_settings.vectors.source` and `extension_settings.vectors.summary_source`) | Another vectorization source, such as `transformers`; the `main` or `webllm` summary source |
+| `CoquiTtsProvider` in `scripts/extensions/tts/coqui.js`, the `Coqui` provider of the TTS extension, and its model lists `coqui_api_models_settings.json` and `coqui_api_models_settings_full.json` | Another TTS provider, such as `System`, or `XTTSv2` or `AllTalk` for Coqui XTTS voices |
+| The `extras` provider of the Edge TTS provider (`extension_settings.tts.Edge.provider`) and its "Provider" select (`#edge_tts_provider`) | The Edge TTS server plugin (`plugin`), now the only provider |
+| The Silero and XTTSv2 TTS providers no longer switch their endpoint to the Extras API's `/api/tts` when the Extras API is connected, and Silero, XTTSv2 and AllTalk no longer send the Extras API key as a bearer token | Enter the URL of your Silero, XTTS or AllTalk server in the provider settings. |
 | The "Smart Context" prompt slot for `setExtensionPrompt('chromadb', …)` | Nothing, in most cases. In Chat Completion the text is now handled like any other extension prompt: its position (before the prompt, in the prompt, or injected at a chat depth), role and filter all apply, and it no longer has its own slot or its own line in the prompt itemization. |
 
 ## Server plugins
@@ -59,6 +67,7 @@ A plugin that imports any of these fails to load.
 | `USER_DIRECTORY_TEMPLATE.novelAI_Settings` in `src/constants.js`, so the user directory lists from `src/users.js` (such as `request.user.directories`) no longer have `novelAI_Settings`, and the `NovelAI Settings` folder is no longer created | Nothing; NovelAI presets are no longer used. |
 | `CONTENT_TYPES.NOVEL_PRESET` (`novel_preset`) in `src/endpoints/content-manager.js` | `CONTENT_TYPES.TEXTGEN_PRESET` or `CONTENT_TYPES.OPENAI_PRESET` |
 | The `nerdstash` and `nerdstash_v2` entries of `sentencepieceTokenizers` in `src/endpoints/tokenizers.js`, so `getSentencepiceTokenizer('nerdstash')` and `getSentencepiceTokenizer('nerdstash_v2')` return `null`, and the model files `src/tokenizers/nerdstash.model` and `src/tokenizers/nerdstash_v2.model` | Another tokenizer in `sentencepieceTokenizers` or `webTokenizers`, or ship the model file with your plugin |
+| `src/vectors/extras-vectors.js` (`getExtrasVector`, `getExtrasBatchVector`), because the SillyTavern Extras API is no longer supported | Another embedding source in `src/vectors/`, such as `getTransformersVector` and `getTransformersBatchVector` in `src/vectors/embedding.js` |
 
 These npm packages are no longer dependencies of OniTavern. A plugin that imports one from OniTavern's `node_modules` must use the replacement, or declare the package in its own `package.json` and install it.
 
@@ -82,6 +91,7 @@ These npm packages are no longer dependencies of OniTavern. A plugin that import
 | `POST /api/tokenizers/nerdstash/encode`, `/api/tokenizers/nerdstash/decode`, `/api/tokenizers/nerdstash_v2/encode` and `/api/tokenizers/nerdstash_v2/decode` | Another tokenizer endpoint, such as `POST /api/tokenizers/llama3/encode` |
 | The `novelai_settings` and `novelai_setting_names` fields of the `POST /api/settings/get` response | Nothing; NovelAI presets are no longer loaded. |
 | `apiId: "novel"` in `POST /api/presets/save`, `POST /api/presets/delete` and `POST /api/presets/restore`, which now answer 400 or find no preset | `apiId: "textgenerationwebui"` or `apiId: "openai"` |
+| `source: "extras"` in `POST /api/vector/query`, `/api/vector/query-multi`, `/api/vector/insert`, `/api/vector/list` and `/api/vector/delete`, which now answer 400, and the `extrasUrl` and `extrasKey` fields of those requests. `POST /api/vector/purge` and `POST /api/vector/purge-all` still delete vectors stored for the `extras` source. | Another `source`, such as `transformers` |
 
 ## Slash commands
 
@@ -95,6 +105,9 @@ These npm packages are no longer dependencies of OniTavern. A plugin that import
 | `/api novel` | `/api` with any other API, such as `/api openrouter` |
 | `/imagine-source novel` (also `/sd-source` and `/img-source`) | `/imagine-source` with another source, such as `auto` |
 | `/tokenizer nerd` and `/tokenizer nerd2` (NerdStash and NerdStash v2) | `/tokenizer` with another tokenizer, such as `llama3` or `best_match` |
+| `/summarize source=extras`, which now warns that the source is invalid when it is given text to summarize | `/summarize source=main` or `/summarize source=webllm` |
+| `/expression-classify api=extras` (also `/classify`), which now fails with "Invalid API provided" | `api=local`, `api=llm` or `api=webllm` |
+| `/imagine-source extras` (also `/sd-source` and `/img-source`) | `/imagine-source` with another source, such as `auto` |
 
 ## Data and settings
 
@@ -119,6 +132,13 @@ These npm packages are no longer dependencies of OniTavern. A plugin that import
 - Saved AI Horde and NovelAI API keys (`api_key_horde` and `api_key_novel` in `secrets.json`) are deleted at startup, and the server logs which keys it deleted.
 - The Image Generation extension switches the `novel` source to `auto` (Stable Diffusion Web UI) the same way as the `horde` source, and deletes the `novel_anlas_guard`, `novel_sm`, `novel_sm_dyn`, `novel_decrisper` and `novel_variety_boost` keys from `extension_settings.sd`.
 - The TTS extension switches the `Novel` provider to `System` (the browser's own voices) and deletes `extension_settings.tts.Novel`, with its voice map and custom voices.
+- The SillyTavern Extras API is not supported, so the built-in extensions change saved settings that use it when they load:
+  - Image Captioning switches the `extras` source to `local`. The old `caption.local` flag, from before captioning had sources, now always becomes the `local` source (`false` used to mean Extras), and settings with no source get `local` instead of `extras`.
+  - Character Expressions switches the Extras classifier API (`api: 1`, saved as a number or a string) to local.
+  - Summarize switches the `extras` source to `main` (the Main API). New users start on `main` instead of `extras`.
+  - Image Generation switches the `extras` source to `auto` (Stable Diffusion Web UI) the same way as the `horde` source, and deletes `extension_settings.sd.horde_karras`. New users no longer get `horde_karras` in their settings.
+  - Vector Storage switches the `extras` vectorization source to `transformers` (local) and shows a notice, because vectors made by the Extras API cannot be reused: vectorize your chats, files and World Info again. Vectors already stored for the Extras source stay in `data/<user>/vectors/extras/` until you purge them. The `extras` summary source switches to `main`.
+  - TTS switches the `Coqui` provider to `System` and deletes `extension_settings.tts.Coqui`, the same way as the `Novel` provider. The Edge provider's `provider: "extras"` switches to `"plugin"` (the Edge TTS server plugin), which is now also the default.
 
 ## Hosting
 
