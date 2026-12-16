@@ -14,19 +14,6 @@ class ElectronHubTtsProvider {
     defaultSettings = {
         voiceMap: {},
         model: 'tts-1',
-        speed: 1,
-        temperature: 1,
-        top_p: 1,
-        // GPT-4o Mini TTS
-        instructions: '',
-        // Dia
-        speaker_transcript: '',
-        cfg_filter_top_k: 25,
-        cfg_scale: 3,
-        // Microsoft TTS
-        speech_rate: 0,
-        pitch_adjustment: 0,
-        emotional_style: '',
     };
 
     get settingsHtml() {
@@ -39,58 +26,10 @@ class ElectronHubTtsProvider {
                 <span>API Key</span>
             </div>
         </div>
-        <div class="flex-container flexGap10 wrap">
-            <div class="flex1">
-                <label for="electronhub_tts_model">Model</label>
-                <select id="electronhub_tts_model" class="text_pole"></select>
-            </div>
-            <div>
-                <label for="electronhub_tts_speed">Speed <span id="electronhub_tts_speed_output"></span></label>
-                <input type="range" id="electronhub_tts_speed" value="1" min="0.25" max="4" step="0.05">
-            </div>
-            <div>
-                <label for="electronhub_tts_temperature">Temperature</label>
-                <input id="electronhub_tts_temperature" class="text_pole" type="number" min="0" max="2" step="0.1" value="1" />
-            </div>
-            <div id="electronhub_block_top_p" style="display:none;">
-                <label for="electronhub_tts_top_p">Top-p</label>
-                <input id="electronhub_tts_top_p" class="text_pole" type="number" min="0" max="1" step="0.01" value="1" />
-            </div>
+        <div>
+            <label for="electronhub_tts_model">Model</label>
+            <select id="electronhub_tts_model" class="text_pole"></select>
         </div>
-
-        <div id="electronhub_block_instructions" style="display:none;">
-            <label for="electronhub_tts_instructions">Instructions (GPT-4o Mini TTS):</label>
-            <textarea id="electronhub_tts_instructions" class="textarea_compact autoSetHeight" placeholder="e.g., 'Speak cheerfully and energetically'"></textarea>
-        </div>
-
-        <div id="electronhub_block_dia" style="display:none;">
-            <label for="electronhub_tts_speaker_transcript">Speaker transcript (Dia):</label>
-            <textarea id="electronhub_tts_speaker_transcript" class="textarea_compact autoSetHeight" maxlength="1000"></textarea>
-            <label for="electronhub_tts_cfg_scale">CFG scale (1-5):</label>
-            <input id="electronhub_tts_cfg_scale" type="number" min="1" max="5" step="1" />
-            <label for="electronhub_tts_cfg_topk">CFG filter top_k (15-50):</label>
-            <input id="electronhub_tts_cfg_topk" type="number" min="15" max="50" step="1" />
-        </div>
-
-        <div id="electronhub_block_msft" style="display:none;">
-            <div class="flex-container flexGap10 wrap">
-                <div>
-                    <label for="electronhub_tts_speech_rate">Speech rate (-100..100)</label>
-                    <input id="electronhub_tts_speech_rate" class="text_pole" type="number" min="-100" max="100" step="1" style="width:120px;" />
-                </div>
-                <div>
-                    <label for="electronhub_tts_pitch_adjustment">Pitch adjustment (-100..100)</label>
-                    <input id="electronhub_tts_pitch_adjustment" class="text_pole" type="number" min="-100" max="100" step="1" style="width:120px;" />
-                </div>
-            </div>
-            <div class="flex-container flexGap10">
-                <div class="flex1">
-                    <label for="electronhub_tts_emotional_style">Emotional style</label>
-                    <input id="electronhub_tts_emotional_style" class="text_pole" type="text" placeholder="cheerful, sad, angry, gentle..." />
-                </div>
-            </div>
-        </div>
-
         <div id="electronhub_dynamic_params" class="flex-container flexGap10 wrap" style="display:none;"></div>`;
         return html;
     }
@@ -122,40 +61,12 @@ class ElectronHubTtsProvider {
         $('#electronhub_tts_model').val(this.settings.model);
         $('#electronhub_tts_model').on('change', () => { this.onSettingsChange(); });
 
-        $('#electronhub_tts_speed').val(this.settings.speed);
-        $('#electronhub_tts_speed_output').text(this.settings.speed);
-        $('#electronhub_tts_speed').on('input', () => { this.onSettingsChange(); });
-
-        $('#electronhub_tts_temperature').val(this.settings.temperature);
-        $('#electronhub_tts_temperature').on('input', () => { this.onSettingsChange(); });
-
-        $('#electronhub_tts_top_p').val(this.settings.top_p);
-        $('#electronhub_tts_top_p').on('input', () => { this.onSettingsChange(); });
-
-        $('#electronhub_tts_instructions').val(this.settings.instructions);
-        $('#electronhub_tts_instructions').on('input', () => { this.onSettingsChange(); });
-
-        $('#electronhub_tts_speaker_transcript').val(this.settings.speaker_transcript);
-        $('#electronhub_tts_speaker_transcript').on('input', () => { this.onSettingsChange(); });
-        $('#electronhub_tts_cfg_scale').val(this.settings.cfg_scale);
-        $('#electronhub_tts_cfg_scale').on('input', () => { this.onSettingsChange(); });
-        $('#electronhub_tts_cfg_topk').val(this.settings.cfg_filter_top_k);
-        $('#electronhub_tts_cfg_topk').on('input', () => { this.onSettingsChange(); });
-
-        $('#electronhub_tts_speech_rate').val(this.settings.speech_rate);
-        $('#electronhub_tts_speech_rate').on('input', () => { this.onSettingsChange(); });
-        $('#electronhub_tts_pitch_adjustment').val(this.settings.pitch_adjustment);
-        $('#electronhub_tts_pitch_adjustment').on('input', () => { this.onSettingsChange(); });
-        $('#electronhub_tts_emotional_style').val(this.settings.emotional_style);
-        $('#electronhub_tts_emotional_style').on('input', () => { this.onSettingsChange(); });
-
         $('#electronhub_tts_key').toggleClass('success', !!secret_state[SECRET_KEYS.ELECTRONHUB]);
         [event_types.SECRET_WRITTEN, event_types.SECRET_DELETED, event_types.SECRET_ROTATED].forEach(event => {
             eventSource.on(event, this.handler);
         });
 
         await this.checkReady();
-        this.updateConditionalBlocks();
         this.renderDynamicParams();
         console.debug('Electron Hub TTS: Settings loaded');
     }
@@ -163,18 +74,6 @@ class ElectronHubTtsProvider {
     async onSettingsChange() {
         const previousModel = this.settings.model;
         this.settings.model = String($('#electronhub_tts_model').find(':selected').val() || this.settings.model);
-        this.settings.speed = Number($('#electronhub_tts_speed').val());
-        $('#electronhub_tts_speed_output').text(this.settings.speed);
-        this.settings.temperature = Number($('#electronhub_tts_temperature').val());
-        this.settings.top_p = Number($('#electronhub_tts_top_p').val());
-        this.settings.instructions = String($('#electronhub_tts_instructions').val() || '');
-        this.settings.speaker_transcript = String($('#electronhub_tts_speaker_transcript').val() || '');
-        this.settings.cfg_scale = Number($('#electronhub_tts_cfg_scale').val());
-        this.settings.cfg_filter_top_k = Number($('#electronhub_tts_cfg_topk').val());
-        this.settings.speech_rate = Number($('#electronhub_tts_speech_rate').val());
-        this.settings.pitch_adjustment = Number($('#electronhub_tts_pitch_adjustment').val());
-        this.settings.emotional_style = String($('#electronhub_tts_emotional_style').val() || '');
-        this.updateConditionalBlocks();
         this.renderDynamicParams();
         saveTtsProviderSettings();
         if (previousModel !== this.settings.model) {
@@ -251,24 +150,6 @@ class ElectronHubTtsProvider {
         }, new Map());
     }
 
-    updateConditionalBlocks() {
-        const modelId = this.settings.model;
-        const model = this.models.find(m => m.id === modelId);
-        const params = model?.parameters || {};
-        const vendorName = String(model?.name || '').split(':')[0].trim().toLowerCase();
-
-        const hasInstructions = 'instructions' in params || modelId === 'gpt-4o-mini-tts';
-        const hasDia = 'speaker_transcript' in params || 'cfg_scale' in params || 'cfg_filter_top_k' in params || modelId.includes('dia');
-
-        const hasMsft = 'speech_rate' in params || 'pitch_adjustment' in params || 'emotional_style' in params || vendorName === 'microsoft' || modelId === 'microsoft-tts';
-        const hasTopP = 'top_p' in params;
-
-        $('#electronhub_block_instructions').toggle(!!hasInstructions);
-        $('#electronhub_block_dia').toggle(!!hasDia);
-        $('#electronhub_block_msft').toggle(!!hasMsft);
-        $('#electronhub_block_top_p').toggle(!!hasTopP);
-    }
-
     /**
      * Build UI for additional model parameters dynamically
      */
@@ -278,7 +159,7 @@ class ElectronHubTtsProvider {
         const model = this.models.find(m => m.id === this.settings.model);
         const params = model?.parameters || {};
         const modelHasVoices = Array.isArray(model?.voices) && model.voices.length > 0;
-        const exclude = new Set(['input', 'response_format', 'model', 'speed', 'temperature', 'top_p', 'instructions', 'speaker_transcript', 'cfg_scale', 'cfg_filter_top_k', 'speech_rate', 'pitch_adjustment', 'emotional_style']);
+        const exclude = new Set(['input', 'model', 'response_format']);
         if (modelHasVoices) exclude.add('voice');
 
         const entries = Object.entries(params).filter(([k]) => !exclude.has(k));
@@ -352,7 +233,6 @@ class ElectronHubTtsProvider {
         await this.loadModels();
         this.populateModelSelect();
         this.voices = await this.fetchTtsVoiceObjects();
-        this.updateConditionalBlocks();
         this.renderDynamicParams();
         saveTtsProviderSettings();
     }
@@ -404,35 +284,12 @@ class ElectronHubTtsProvider {
         const body = {
             input: inputText,
             voice: voiceId,
-            speed: this.settings.speed,
-            temperature: this.settings.temperature,
             model: this.settings.model,
         };
 
-        const model = (this.settings.model || '').toLowerCase();
-        if (model === 'gpt-4o-mini-tts') {
-            if (this.settings.instructions?.trim()) body.instructions = this.settings.instructions.trim();
-        }
-        if (model.includes('dia')) {
-            if (this.settings.speaker_transcript?.trim()) body.speaker_transcript = this.settings.speaker_transcript.trim();
-            if (Number.isFinite(this.settings.cfg_scale)) body.cfg_scale = Number(this.settings.cfg_scale);
-            if (Number.isFinite(this.settings.cfg_filter_top_k)) body.cfg_filter_top_k = Number(this.settings.cfg_filter_top_k);
-        }
-        if (model.includes('microsoft-tts')) {
-            if (Number.isFinite(this.settings.speech_rate)) body.speech_rate = Number(this.settings.speech_rate);
-            if (Number.isFinite(this.settings.pitch_adjustment)) body.pitch_adjustment = Number(this.settings.pitch_adjustment);
-            if ((this.settings.emotional_style || '').trim()) body.emotional_style = String(this.settings.emotional_style).trim();
-        }
-        if (Number.isFinite(this.settings.top_p)) {
-            body.top_p = Number(this.settings.top_p);
-        }
-
-        // add dynamic params based on schema
         const modelObj = this.models.find(m => m.id === this.settings.model);
         const params = modelObj?.parameters || {};
-        const modelHasVoices = Array.isArray(modelObj?.voices) && modelObj.voices.length > 0;
-        const exclude = new Set(['input', 'response_format', 'model', 'speed', 'temperature', 'top_p', 'instructions', 'speaker_transcript', 'cfg_scale', 'cfg_filter_top_k', 'speech_rate', 'pitch_adjustment', 'emotional_style']);
-        if (modelHasVoices) exclude.add('voice');
+        const exclude = new Set(['input', 'model', 'voice', 'response_format']);
         for (const key of Object.keys(params)) {
             if (exclude.has(key)) continue;
             const val = this.settings[key];
