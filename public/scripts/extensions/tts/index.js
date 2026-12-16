@@ -7,7 +7,6 @@ import { ElevenLabsTtsProvider } from './elevenlabs.js';
 import { SileroTtsProvider } from './silerotts.js';
 import { GptSovitsV2Provider } from './gpt-sovits-v2.js';
 import { GptSoVITSAdapterProvider } from './gpt-sovits-adapter.js';
-import { CoquiTtsProvider } from './coqui.js';
 import { SystemTtsProvider } from './system.js';
 import { power_user } from '../../power-user.js';
 import { OpenAITtsProvider } from './openai.js';
@@ -125,7 +124,6 @@ const ttsProviders = {
     Azure: AzureTtsProvider,
     Chatterbox: ChatterboxTtsProvider,
     Chutes: ChutesTtsProvider,
-    Coqui: CoquiTtsProvider,
     'CosyVoice (Unofficial)': CosyVoiceProvider,
     Edge: EdgeTtsProvider,
     ElevenLabs: ElevenLabsTtsProvider,
@@ -866,7 +864,7 @@ globalThis.playFullConversation = playFullConversation;
  * Moves settings off TTS providers that are no longer supported, to the browser's own voices.
  */
 function migrateRemovedProviders() {
-    const removedProviders = ['Novel'];
+    const removedProviders = ['Novel', 'Coqui'];
     if (removedProviders.includes(extension_settings.tts.currentProvider)) {
         console.info(`TTS provider ${extension_settings.tts.currentProvider} is no longer supported, switching to System`);
         extension_settings.tts.currentProvider = 'System';
@@ -879,6 +877,12 @@ function migrateRemovedProviders() {
             delete extension_settings.tts[provider];
             saveSettingsDebounced();
         }
+    }
+
+    // Edge TTS no longer runs through the Extras API, only through its server plugin
+    if (extension_settings.tts.Edge?.provider === 'extras') {
+        extension_settings.tts.Edge.provider = 'plugin';
+        saveSettingsDebounced();
     }
 }
 
@@ -1081,6 +1085,8 @@ async function loadTtsProvider(provider) {
     extension_settings.tts.currentProvider = provider;
     ttsProviderName = provider;
     ttsProvider = new ttsProviders[provider];
+    const loadingProvider = ttsProvider;
+    setTtsStatus('', true);
 
     // Init provider settings
     $('#tts_provider_settings').append(ttsProvider.settingsHtml);
@@ -1088,8 +1094,17 @@ async function loadTtsProvider(provider) {
         console.warn(`Provider ${ttsProviderName} not in Extension Settings, initiatilizing provider in settings`);
         extension_settings.tts[ttsProviderName] = {};
     }
-    await ttsProvider.loadSettings(extension_settings.tts[ttsProviderName]);
-    await initVoiceMap();
+    try {
+        await ttsProvider.loadSettings(extension_settings.tts[ttsProviderName]);
+        await initVoiceMap();
+    } catch (error) {
+        // For example, Edge TTS without its server plugin
+        console.error(`TTS provider ${provider} failed to load`, error);
+        // Ignore failures of a provider the user has already switched away from
+        if (ttsProvider === loadingProvider) {
+            setTtsStatus(String(error?.message ?? error), false);
+        }
+    }
 }
 
 function onTtsProviderChange() {

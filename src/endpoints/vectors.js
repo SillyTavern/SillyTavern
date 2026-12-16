@@ -10,7 +10,6 @@ import { getConfigValue } from '../util.js';
 import { getNomicAIBatchVector, getNomicAIVector } from '../vectors/nomicai-vectors.js';
 import { getOpenAIVector, getOpenAIBatchVector } from '../vectors/openai-vectors.js';
 import { getTransformersVector, getTransformersBatchVector } from '../vectors/embedding.js';
-import { getExtrasVector, getExtrasBatchVector } from '../vectors/extras-vectors.js';
 import { getMakerSuiteVector, getMakerSuiteBatchVector } from '../vectors/google-vectors.js';
 import { getVertexVector, getVertexBatchVector } from '../vectors/google-vectors.js';
 import { getCohereVector, getCohereBatchVector } from '../vectors/cohere-vectors.js';
@@ -23,7 +22,6 @@ const SOURCES = [
     'transformers',
     'mistral',
     'openai',
-    'extras',
     'palm',
     'togetherai',
     'nomicai',
@@ -41,6 +39,27 @@ const SOURCES = [
     'siliconflow',
     'workers_ai',
 ];
+
+// Sources that are no longer supported. Requests that use them are rejected, but /purge and /purge-all
+// still delete their stored vectors.
+const REMOVED_SOURCES = [
+    'extras',
+];
+
+/**
+ * Sends a 400 response if the request uses a vector source that is no longer supported.
+ * @param {string} source - The source of the vector
+ * @param {import('express').Response} res - Express response object
+ * @returns {boolean} True if the request was rejected
+ */
+function rejectRemovedSource(source, res) {
+    if (!REMOVED_SOURCES.includes(source)) {
+        return false;
+    }
+
+    res.status(400).send(`Vector source "${source}" is no longer supported`);
+    return true;
+}
 
 /**
  * Gets the vector for the given text from the given source.
@@ -65,8 +84,6 @@ async function getVector(source, sourceSettings, text, isQuery, directories) {
             return getOpenAIVector(text, source, directories, sourceSettings.model);
         case 'transformers':
             return getTransformersVector(text);
-        case 'extras':
-            return getExtrasVector(text, sourceSettings.extrasUrl, sourceSettings.extrasKey);
         case 'palm':
             return getMakerSuiteVector(text, sourceSettings.model, sourceSettings.request);
         case 'vertexai':
@@ -128,9 +145,6 @@ async function getBatchVector(source, sourceSettings, texts, isQuery, directorie
                 break;
             case 'transformers':
                 results.push(...await getTransformersBatchVector(batch));
-                break;
-            case 'extras':
-                results.push(...await getExtrasBatchVector(batch, sourceSettings.extrasUrl, sourceSettings.extrasKey));
                 break;
             case 'palm':
                 results.push(...await getMakerSuiteBatchVector(batch, sourceSettings.model, sourceSettings.request));
@@ -218,11 +232,6 @@ function getSourceSettings(source, request) {
                 apiUrl: String(request.body.apiUrl),
                 model: String(request.body.model),
                 keep: Boolean(request.body.keep),
-            };
-        case 'extras':
-            return {
-                extrasUrl: String(request.body.extrasUrl),
-                extrasKey: String(request.body.extrasKey),
             };
         case 'transformers':
             return {
@@ -480,6 +489,9 @@ router.post('/query', async (req, res) => {
         const topK = Number(req.body.topK) || 10;
         const threshold = Number(req.body.threshold) || 0.0;
         const source = String(req.body.source) || 'transformers';
+        if (rejectRemovedSource(source, res)) {
+            return;
+        }
         const sourceSettings = getSourceSettings(source, req);
 
         const results = await queryCollection(req.user.directories, collectionId, source, sourceSettings, searchText, topK, threshold);
@@ -500,6 +512,9 @@ router.post('/query-multi', async (req, res) => {
         const topK = Number(req.body.topK) || 10;
         const threshold = Number(req.body.threshold) || 0.0;
         const source = String(req.body.source) || 'transformers';
+        if (rejectRemovedSource(source, res)) {
+            return;
+        }
         const sourceSettings = getSourceSettings(source, req);
 
         const results = await multiQueryCollection(req.user.directories, collectionIds, source, sourceSettings, searchText, topK, threshold);
@@ -518,6 +533,9 @@ router.post('/insert', async (req, res) => {
         const collectionId = String(req.body.collectionId);
         const items = req.body.items.map(x => ({ hash: x.hash, text: x.text, index: x.index }));
         const source = String(req.body.source) || 'transformers';
+        if (rejectRemovedSource(source, res)) {
+            return;
+        }
         const sourceSettings = getSourceSettings(source, req);
 
         await insertVectorItems(req.user.directories, collectionId, source, sourceSettings, items);
@@ -535,6 +553,9 @@ router.post('/list', async (req, res) => {
 
         const collectionId = String(req.body.collectionId);
         const source = String(req.body.source) || 'transformers';
+        if (rejectRemovedSource(source, res)) {
+            return;
+        }
         const sourceSettings = getSourceSettings(source, req);
 
         const hashes = await getSavedHashes(req.user.directories, collectionId, source, sourceSettings);
@@ -553,6 +574,9 @@ router.post('/delete', async (req, res) => {
         const collectionId = String(req.body.collectionId);
         const hashes = req.body.hashes.map(x => Number(x));
         const source = String(req.body.source) || 'transformers';
+        if (rejectRemovedSource(source, res)) {
+            return;
+        }
         const sourceSettings = getSourceSettings(source, req);
 
         await deleteVectorItems(req.user.directories, collectionId, source, sourceSettings, hashes);
@@ -564,7 +588,7 @@ router.post('/delete', async (req, res) => {
 
 router.post('/purge-all', async (req, res) => {
     try {
-        for (const source of SOURCES) {
+        for (const source of [...SOURCES, ...REMOVED_SOURCES]) {
             const sourcePath = path.join(req.user.directories.vectors, sanitize(source));
             if (!fs.existsSync(sourcePath)) {
                 continue;
@@ -588,7 +612,7 @@ router.post('/purge', async (req, res) => {
 
         const collectionId = String(req.body.collectionId);
 
-        for (const source of SOURCES) {
+        for (const source of [...SOURCES, ...REMOVED_SOURCES]) {
             const sourcePath = path.join(req.user.directories.vectors, sanitize(source), sanitize(collectionId));
             if (!fs.existsSync(sourcePath)) {
                 continue;

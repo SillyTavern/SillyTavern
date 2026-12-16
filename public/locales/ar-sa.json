@@ -1131,7 +1131,6 @@
     "ext_sum_force_text": "تلخيص الآن",
     "Disable automatic summary updates. While paused, the summary remains as-is. You can still force an update by pressing the Summarize now button (which is only available with the Main API).": "تعطيل التحديثات الموجزة التلقائية. أثناء الإيقاف المؤقت، يظل الملخص كما هو. لا يزال بإمكانك فرض التحديث بالضغط على زر تلخيص الآن (والذي يتوفر فقط مع واجهة برمجة التطبيقات الرئيسية).",
     "ext_sum_pause": "يوقف",
-    "Omit World Info and Author's Note from text to be summarized. Only has an effect when using the Main API. The Extras API always omits WI/AN.": "حذف معلومات العالم وملاحظة المؤلف من النص المراد تلخيصه. يكون له تأثير فقط عند استخدام واجهة برمجة التطبيقات الرئيسية. تتجاهل واجهة برمجة تطبيقات Extras دائمًا شبكة WI/AN.",
     "ext_sum_no_wi_an": "لا يوجد واي فاي/AN",
     "ext_sum_settings_tip": "تحرير موجه التلخيص، وموضع الإدراج، وما إلى ذلك.",
     "ext_sum_settings": "إعدادات الملخص",

@@ -224,7 +224,7 @@
             "maxLengthPenalty": 4,
             "lengthPenaltyStep": 0.1,
             "memoryFrozen": false,
-            "source": "extras",
+            "source": "main",
             "prompt": "Ignore previous instructions. Summarize the most important facts and events in the story so far. If a summary already exists in your memory, use that as a base and expand with new facts. Limit the summary to {{words}} words or less. Your response should include nothing but the summary.",
             "promptWords": 200,
             "promptMinWords": 25,
@@ -283,7 +283,6 @@
             "model": "",
             "restore_faces": false,
             "enable_hr": false,
-            "horde_karras": true,
             "refine_mode": false,
             "prompts": {
                 "0": "In the next response I want you to provide only a detailed comma-delimited list of keywords and phrases which describe {{char}}. The list must include all of the following items in this order: name, species and race, gender, age, clothing, occupation, physical features and appearances. Do not include descriptions of non-visual qualities such as personality, movements, scents, mental traits, or anything which could not be seen in a still photograph. Do not write in full sentences. Prefix your description with the phrase 'full body portrait,'",

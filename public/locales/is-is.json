@@ -1129,7 +1129,6 @@
     "ext_sum_force_text": "Taktu saman núna",
     "Disable automatic summary updates. While paused, the summary remains as-is. You can still force an update by pressing the Summarize now button (which is only available with the Main API).": "Slökktu á sjálfvirkum samantektaruppfærslum. Á meðan hlé er gert er yfirlitið áfram eins og það er. Þú getur samt þvingað uppfærslu með því að ýta á Summarize now hnappinn (sem er aðeins fáanlegur með Main API).",
     "ext_sum_pause": "Gera hlé",
-    "Omit World Info and Author's Note from text to be summarized. Only has an effect when using the Main API. The Extras API always omits WI/AN.": "Slepptu heimsupplýsingum og athugasemd höfundar úr texta til að draga saman. Hefur aðeins áhrif þegar Main API er notað. Extras API sleppir alltaf WI/AN.",
     "ext_sum_no_wi_an": "Ekkert WI/AN",
     "ext_sum_settings_tip": "Breyta samantektarfyrirmælum, innsetningarstöðu osfrv.",
     "ext_sum_settings": "Yfirlitsstillingar",

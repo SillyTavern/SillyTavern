@@ -1127,7 +1127,6 @@
     "ext_sum_force_text": "Vat nu samen",
     "Disable automatic summary updates. While paused, the summary remains as-is. You can still force an update by pressing the Summarize now button (which is only available with the Main API).": "Schakel automatische samenvattingsupdates uit. Tijdens de pauze blijft de samenvatting zoals ze is. Je kunt nog steeds een update forceren door op de knop Nu samenvatten te drukken (die alleen beschikbaar is met de hoofd-API).",
     "ext_sum_pause": "Pauze",
-    "Omit World Info and Author's Note from text to be summarized. Only has an effect when using the Main API. The Extras API always omits WI/AN.": "Laat wereldinformatie en de notitie van de auteur weg uit de samen te vatten tekst. Heeft alleen effect bij gebruik van de Main API. De Extras API laat WI/AN altijd weg.",
     "ext_sum_no_wi_an": "Geen WI/AN",
     "ext_sum_settings_tip": "Bewerk de samenvattingsprompt, invoegpositie, enz.",
     "ext_sum_settings": "Samenvattingsinstellingen",

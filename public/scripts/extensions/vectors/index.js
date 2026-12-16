@@ -16,9 +16,7 @@ import {
     ModuleWorkerWrapper,
     extension_settings,
     getContext,
-    modules,
     renderExtensionTemplateAsync,
-    doExtrasFetch, getApiUrl,
     openThirdPartyExtensionMenu,
 } from '../../extensions.js';
 import { collapseNewlines, registerDebugFunction } from '../../power-user.js';
@@ -28,6 +26,7 @@ import { debounce, getStringHash as calculateHash, waitUntilCondition, onlyUniqu
 import { debounce_timeout } from '../../constants.js';
 import { getSortedEntries } from '../../world-info.js';
 import { textgen_types, textgenerationwebui_settings } from '../../textgen-settings.js';
+import { t } from '../../i18n.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { SlashCommand } from '../../slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from '../../slash-commands/SlashCommandArgument.js';
@@ -135,7 +134,7 @@ const skippedHashes = new Set();
  * Error causes treated as fatal — abort Vectorize All rather than skip.
  * @type {Set<string>}
  */
-const FATAL_CAUSES = new Set(['account_id_missing', 'api_key_missing', 'api_url_missing', 'api_model_missing', 'extras_module_missing', 'webllm_not_supported', 'summary_endpoint_invalid']);
+const FATAL_CAUSES = new Set(['account_id_missing', 'api_key_missing', 'api_url_missing', 'api_model_missing', 'webllm_not_supported', 'summary_endpoint_invalid']);
 const vectorApiRequiresUrl = ['llamacpp', 'vllm', 'ollama', 'koboldcpp'];
 
 /**
@@ -314,40 +313,6 @@ function splitByChunks(items) {
 }
 
 /**
- * Summarizes messages using the Extras API method.
- * @param {HashedMessage} element hashed message
- * @returns {Promise<boolean>} Sucess
- */
-async function summarizeExtra(element) {
-    try {
-        const url = new URL(getApiUrl());
-        url.pathname = '/api/summarize';
-
-        const apiResult = await doExtrasFetch(url, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Bypass-Tunnel-Reminder': 'bypass',
-            },
-            body: JSON.stringify({
-                text: element.text,
-                params: {},
-            }),
-        });
-
-        if (apiResult.ok) {
-            const data = await apiResult.json();
-            element.text = removeReasoningFromString(data.summary);
-        }
-    } catch (error) {
-        console.log(error);
-        return false;
-    }
-
-    return true;
-}
-
-/**
  * Summarizes messages using the main API method.
  * @param {HashedMessage} element hashed message
  * @returns {Promise<boolean>} Success
@@ -384,8 +349,6 @@ async function summarizeOne(element, endpoint) {
     switch (endpoint) {
         case 'main':
             return await summarizeMain(element);
-        case 'extras':
-            return await summarizeExtra(element);
         case 'webllm':
             return await summarizeWebLLM(element);
         default:
@@ -518,8 +481,6 @@ async function synchronizeChat(batchSize = 5) {
                     return 'API URL missing. Save it in the "API Connections" panel.';
                 case 'api_model_missing':
                     return 'Vectorization Source Model is required, but not set.';
-                case 'extras_module_missing':
-                    return 'Extras API must provide an "embeddings" module.';
                 case 'webllm_not_supported':
                     return 'WebLLM extension is not installed or the model is not set.';
                 case 'account_id_missing':
@@ -931,10 +892,6 @@ async function getQueryText(chat, initiator) {
 function getVectorsRequestBody(args = {}) {
     const body = Object.assign({}, args);
     switch (settings.source) {
-        case 'extras':
-            body.extrasUrl = extension_settings.apiUrl;
-            body.extrasKey = extension_settings.apiKey;
-            break;
         case 'electronhub':
             body.model = extension_settings.vectors.electronhub_model;
             break;
@@ -1103,10 +1060,6 @@ function throwIfSourceInvalid() {
 
     if (settings.source === 'ollama' && !settings.ollama_model || settings.source === 'vllm' && !settings.vllm_model) {
         throw new Error('Vectors: API model missing', { cause: 'api_model_missing' });
-    }
-
-    if (settings.source === 'extras' && !modules.includes('embeddings')) {
-        throw new Error('Vectors: Embeddings module missing', { cause: 'extras_module_missing' });
     }
 
     if (settings.source === 'webllm' && (!isWebLlmSupported() || !settings.webllm_model)) {
@@ -1739,6 +1692,24 @@ export async function init() {
 
     // Migrate from TensorFlow to Transformers
     settings.source = settings.source !== 'local' ? settings.source : 'transformers';
+
+    // The Extras API is no longer supported
+    if (settings.source === 'extras') {
+        settings.source = 'transformers';
+        Object.assign(extension_settings.vectors, settings);
+        saveSettingsDebounced();
+        toastr.info(
+            t`The Extras API is no longer supported, so Vector Storage now uses Transformers (local). Vectorize your chats, files and World Info again.`,
+            t`Vector Storage`,
+            { timeOut: 15000, extendedTimeOut: 30000 },
+        );
+    }
+
+    if (settings.summary_source === 'extras') {
+        settings.summary_source = 'main';
+        Object.assign(extension_settings.vectors, settings);
+        saveSettingsDebounced();
+    }
     const template = await renderExtensionTemplateAsync(MODULE_NAME, 'settings');
     $('#vectors_container').append(template);
     $('#vectors_enabled_chats').prop('checked', settings.enabled_chats).on('input', () => {

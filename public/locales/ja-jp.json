@@ -1131,7 +1131,6 @@
     "ext_sum_force_text": "今すぐ要約",
     "Disable automatic summary updates. While paused, the summary remains as-is. You can still force an update by pressing the Summarize now button (which is only available with the Main API).": "自動サマリー更新を無効にします。一時停止中は、サマリーはそのまま残ります。[今すぐサマリーを作成] ボタン (メイン API でのみ使用可能) を押すと、強制的に更新できます。",
     "ext_sum_pause": "一時停止",
-    "Omit World Info and Author's Note from text to be summarized. Only has an effect when using the Main API. The Extras API always omits WI/AN.": "要約するテキストからワールド情報と著者のメモを省略します。メイン API を使用する場合にのみ効果があります。Extras API は常に WI/AN を省略します。",
     "ext_sum_no_wi_an": "WI/ANなし",
     "ext_sum_settings_tip": "要約プロンプト、挿入位置などを編集します。",
     "ext_sum_settings": "概要設定",
