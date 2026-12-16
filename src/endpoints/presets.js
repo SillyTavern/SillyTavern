@@ -15,11 +15,6 @@ import { getDefaultPresetFile, getDefaultPresets } from './content-manager.js';
  */
 function getPresetSettingsByAPI(apiId, directories) {
     switch (apiId) {
-        case 'kobold':
-        case 'koboldhorde':
-            return { folder: directories.koboldAI_Settings, extension: '.json' };
-        case 'novel':
-            return { folder: directories.novelAI_Settings, extension: '.json' };
         case 'textgenerationwebui':
             return { folder: directories.textGen_Settings, extension: '.json' };
         case 'openai':

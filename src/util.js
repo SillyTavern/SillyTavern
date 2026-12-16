@@ -119,7 +119,8 @@ export function getBasicAuthHeader(auth) {
 
 /**
  * Returns the version of the running instance. Get the version from the package.json file and the git revision.
- * Also returns the agent string for the Horde API.
+ * Also returns an agent string, `SillyTavern:<version>:Cohee#1207`, which the browser exposes as `CLIENT_VERSION`.
+ * Extensions read the version from it, so keep its format.
  * @returns {Promise<{agent: string, pkgVersion: string, gitRevision: string | null, gitBranch: string | null, commitDate: string | null, isLatest: boolean}>} Version info object
  */
 export async function getVersion() {

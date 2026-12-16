@@ -67,7 +67,7 @@ async function getSourceContextSize() {
         return overrideLength > 0 ? (maxContext - overrideLength) : Math.round(maxContext * 0.75);
     }
 
-    if (extension_settings.source === summary_sources.extras) {
+    if (extension_settings.memory.source === summary_sources.extras) {
         return 1024 - 64;
     }
 

@@ -12,6 +12,29 @@ Everything listed here works in SillyTavern 1.19.1 but not in OniTavern. Each en
 | `tag_filter_type.group_member` in `scripts/tags.js` | `tag_filter_type.group_candidates_list` |
 | `scripts/f-localStorage.js` (`SaveLocal`, `LoadLocal`, `LoadLocalBool`, `CheckLocal`, `ClearLocal`) | `localStorage`, or `accountStorage` from `scripts/util/AccountStorage.js` |
 | The jQuery Cookie plugin (`$.cookie`, `$.removeCookie`) is no longer loaded | `document.cookie`, or bundle the plugin with your extension. |
+| `scripts/horde.js` (`horde_settings`, `MIN_LENGTH`, `checkHordeStatus`, `getStatusHorde`, `adjustHordeGenerationParams`, `generateHorde`, `getHordeModels`, `loadHordeSettings`, `isHordeGenerationNotAllowed`, `initHorde`), because AI Horde is no longer supported | Nothing for AI Horde. To generate text, use `generateRaw` or `generateQuietPrompt` from `script.js`, which use the API the user has selected. |
+| The `koboldhorde` main API. `changeMainAPI('koboldhorde')` now switches to Chat Completion, `generateRaw({ api: 'koboldhorde' })` and `getGenerateUrl('koboldhorde')` throw, `extractMessageFromData(data, 'koboldhorde')` returns an empty string, and `getPresetManager('koboldhorde')` returns `null` | `openai` (Chat Completion) or `textgenerationwebui` (Text Completion) |
+| `CONNECT_API_MAP.horde` (also in `SillyTavern.getContext()`), so `/api horde` fails and connection profiles saved for AI Horde can no longer be applied | Any other API in `CONNECT_API_MAP` |
+| `SECRET_KEYS.HORDE` in `scripts/secrets.js`, and the `horde` source of `resolveSecretKey()` | Nothing; AI Horde keys are no longer used. |
+| The `horde` source of the Image Generation extension (`extension_settings.sd.source`), with the `sd_horde_nsfw`, `sd_horde_sanitize` and `sd_horde_karras` controls | Another image source, such as `auto` (Stable Diffusion Web UI). `extension_settings.sd.horde_karras` is kept, because the Extras source reads it. |
+| The `horde` source of the Image Captioning extension (`extension_settings.caption.source`) | `local` or `multimodal` |
+| `scripts/kai-settings.js` (`kai_settings`, `kai_flags`, `koboldai_settings`, `koboldai_setting_names`, `formatKoboldUrl`, `loadKoboldSettings`, `getKoboldGenerationData`, `generateKoboldWithStreaming`, `setKoboldFlags`, `getStatusKobold`, `initKoboldSettings`), because KoboldAI Classic is no longer supported | Text Completion with the KoboldCpp type: `textgenerationwebui_settings` and `getTextGenServer()` in `scripts/textgen-settings.js`. To generate text, use `generateRaw` or `generateQuietPrompt` from `script.js`. |
+| `koboldai_settings` and `koboldai_setting_names` exported from `script.js` | Nothing; KoboldAI Classic presets are no longer loaded. Text Completion presets are in `textgenerationwebui_presets` and `textgenerationwebui_preset_names` in `scripts/textgen-settings.js`. |
+| The `kobold` main API (KoboldAI Classic). `changeMainAPI('kobold')` now switches to Chat Completion, `generateRaw({ api: 'kobold' })` and `getGenerateUrl('kobold')` throw, `extractMessageFromData(data, 'kobold')` returns an empty string, and `getPresetManager('kobold')` returns `null` | `textgenerationwebui` (Text Completion) with the `koboldcpp` type |
+| `CONNECT_API_MAP.kobold` (also in `SillyTavern.getContext()`), so `/api kobold` fails and connection profiles saved for KoboldAI Classic can no longer be applied | `CONNECT_API_MAP.koboldcpp` (or its alias `kcpp`) |
+| `tokenizers.API_KOBOLD` (ID 10) in `scripts/tokenizers.js`. Passing 10 to `getTextTokens` or the other tokenizer functions now logs an unknown tokenizer. | `tokenizers.API_TEXTGENERATIONWEBUI` or `tokenizers.API_CURRENT`, which use the KoboldCpp tokenizer when Text Completion is set to KoboldCpp |
+| `power_user.relaxed_api_urls` and its "Relaxed API URLs" checkbox (`#relaxed_api_urls`). Only KoboldAI Classic URLs used it. | Nothing |
+| The KoboldAI Classic elements of the page: the API connection block (`#kobold_api`, `#api_url_text`, `#api_button`, `#koboldcpp_hint`), the presets block (`#kobold_api-presets`, `#settings_preset`), the streaming checkbox (`#streaming_kobold_block`, `#streaming_kobold`) and the samplers block (`#kobold_api-settings`, with `#temp`, `#top_k`, `#top_p`, `#typical_p`, `#min_p`, `#top_a`, `#tfs`, `#rep_pen`, `#rep_pen_range`, `#rep_pen_slope`, `#mirostat_*_kobold`, `#use_default_badwordsids`, `#seed_kobold`, `#grammar`, `#kobold_order`, `#samplers_order_recommended` and their `_counter` inputs) | The Text Completion elements, such as `#koboldcpp_api_url_text`, `#api_button_textgenerationwebui` and the `*_textgenerationwebui` samplers |
+| `scripts/nai-settings.js` (`nai_settings`, `novelai_settings`, `novelai_setting_names`, `setNovelData`, `getKayraMaxContextTokens`, `getNovelMaxResponseTokens`, `convertNovelPreset`, `getNovelTier`, `getNovelAnlas`, `getNovelUnlimitedImageGeneration`, `loadNovelSubscriptionData`, `loadNovelPreset`, `loadNovelSettings`, `getNovelGenerationData`, `adjustNovelInstructionPrompt`, `generateNovelWithStreaming`, `parseNovelAILogprobs`, `getStatusNovel`, `initNovelAISettings`), because NovelAI is no longer supported | Nothing for NovelAI. To generate text, use `generateRaw` or `generateQuietPrompt` from `script.js`, which use the API the user has selected. |
+| `nai_settings`, `novelai_settings` and `novelai_setting_names` exported from `script.js` | Nothing; NovelAI settings and presets are no longer loaded. |
+| The `novel` main API (NovelAI). `changeMainAPI('novel')` now switches to Chat Completion, `generateRaw({ api: 'novel' })` and `getGenerateUrl('novel')` throw, `extractMessageFromData(data, 'novel')` returns an empty string, `getPresetManager('novel')` returns `null`, and `getTokenizerBestMatch('novel')` no longer picks a NerdStash tokenizer | `openai` (Chat Completion) or `textgenerationwebui` (Text Completion) |
+| `CONNECT_API_MAP.novel` (also in `SillyTavern.getContext()`), so `/api novel` fails and connection profiles saved for NovelAI can no longer be applied | Any other API in `CONNECT_API_MAP` |
+| `SECRET_KEYS.NOVEL` in `scripts/secrets.js`, and the `novel` main API case of `resolveSecretKey()` | Nothing; NovelAI keys are no longer used. |
+| `tokenizers.NERD` (ID 4) and `tokenizers.NERD2` (ID 5) in `scripts/tokenizers.js`. Passing 4 or 5 to `getTextTokens` or the other tokenizer functions now logs an unknown tokenizer. | `tokenizers.LLAMA3`, which NovelAI's newest model used, or `tokenizers.BEST_MATCH` |
+| The `naiPreamble` field of the data passed to `GENERATE_BEFORE_COMBINE_PROMPTS` listeners | Nothing; the NovelAI preamble is no longer added to the prompt. |
+| `NovelTtsProvider` in `scripts/extensions/tts/novel.js`, and the `Novel` provider of the TTS extension | Another TTS provider, such as `System` |
+| The `novel` source of the Image Generation extension (`extension_settings.sd.source`), with the `sd_novel_anlas_guard`, `sd_novel_view_anlas`, `sd_novel_sm`, `sd_novel_sm_dyn`, `sd_novel_decrisper` and `sd_novel_variety_boost` controls | Another image source, such as `auto` (Stable Diffusion Web UI) |
+| The NovelAI elements of the page: the API connection block (`#novel_api`, `#api_key_novel`, `#model_novel_select`, `#api_button_novel`), the presets block (`#novel_api-presets`, `#settings_preset_novel`), the streaming checkbox (`#streaming_novel_block`, `#streaming_novel`), the AI module block (`#ai_module_block_novel`, `#nai_prefix`), the samplers block (`#range_block_novel`, with the `*_novel` sliders and their `*_counter_novel` inputs, `#phrase_rep_pen_novel`, `#nai_preamble_textarea`, `#nai_preamble_restore`, `#nai_banned_tokens`, `#logit_bias_novel` and `#novelai_logit_bias_new_entry`), the sampler order block (`#novel_api-settings`, `#novel_order`) and the NerdStash options of `#tokenizer` | The Text Completion or Chat Completion elements |
 | The "Smart Context" prompt slot for `setExtensionPrompt('chromadb', …)` | Nothing, in most cases. In Chat Completion the text is now handled like any other extension prompt: its position (before the prompt, in the prompt, or injected at a chat depth), role and filter all apply, and it no longer has its own slot or its own line in the prompt itemization. |
 
 ## Server plugins
@@ -26,6 +49,15 @@ A plugin that imports any of these fails to load.
 | `deleteSecret(directories, key)` in `src/endpoints/secrets.js` | `new SecretManager(directories).deleteSecret(key, null)` |
 | `readSecretState(directories)` in `src/endpoints/secrets.js` | `new SecretManager(directories).getSecretState()`, which returns, for each key, a list of masked secrets or `null` rather than `true`/`false`. |
 | `convertClaudePrompt` in `src/prompt-converters.js` | None. Claude uses the Messages API. |
+| `src/endpoints/horde.js` and its `router` | Nothing; AI Horde is no longer supported. |
+| `SECRET_KEYS.HORDE` in `src/endpoints/secrets.js` | Nothing. The `api_key_horde` secret is no longer read, and is deleted at startup. |
+| `USER_DIRECTORY_TEMPLATE.koboldAI_Settings` in `src/constants.js`, so the user directory lists from `src/users.js` (such as `request.user.directories`) no longer have `koboldAI_Settings`, and the `KoboldAI Settings` folder is no longer created | Nothing; KoboldAI Classic presets are no longer used. Text Completion presets are in `textGen_Settings`. |
+| `CONTENT_TYPES.KOBOLD_PRESET` (`kobold_preset`) in `src/endpoints/content-manager.js` | `CONTENT_TYPES.TEXTGEN_PRESET` |
+| `src/endpoints/novelai.js` and its `router` | Nothing; NovelAI is no longer supported. |
+| `SECRET_KEYS.NOVEL` in `src/endpoints/secrets.js` | Nothing. The `api_key_novel` secret is no longer read, and is deleted at startup. |
+| `USER_DIRECTORY_TEMPLATE.novelAI_Settings` in `src/constants.js`, so the user directory lists from `src/users.js` (such as `request.user.directories`) no longer have `novelAI_Settings`, and the `NovelAI Settings` folder is no longer created | Nothing; NovelAI presets are no longer used. |
+| `CONTENT_TYPES.NOVEL_PRESET` (`novel_preset`) in `src/endpoints/content-manager.js` | `CONTENT_TYPES.TEXTGEN_PRESET` or `CONTENT_TYPES.OPENAI_PRESET` |
+| The `nerdstash` and `nerdstash_v2` entries of `sentencepieceTokenizers` in `src/endpoints/tokenizers.js`, so `getSentencepiceTokenizer('nerdstash')` and `getSentencepiceTokenizer('nerdstash_v2')` return `null`, and the model files `src/tokenizers/nerdstash.model` and `src/tokenizers/nerdstash_v2.model` | Another tokenizer in `sentencepieceTokenizers` or `webTokenizers`, or ship the model file with your plugin |
 
 These npm packages are no longer dependencies of OniTavern. A plugin that imports one from OniTavern's `node_modules` must use the replacement, or declare the package in its own `package.json` and install it.
 
@@ -34,16 +66,58 @@ These npm packages are no longer dependencies of OniTavern. A plugin that import
 | `crc` | `crc32` from `node:zlib` |
 | `form-data` | The built-in `FormData`, with `new Blob([buffer])` for data in memory or `await fs.openAsBlob(path)` for a file. Pass the file name as the third argument of `append`, and do not set the multipart headers yourself. Another dependency may still install `form-data`, but do not rely on that. |
 | `ws` | The built-in `WebSocket` for a client. For a WebSocket server, install `ws` in your plugin. |
+| `@zeldafan0225/ai_horde` | Install it in your plugin, or call the AI Horde REST API with `fetch`. |
+
+## HTTP endpoints
+
+| Removed | Use instead |
+|---|---|
+| Everything under `/api/horde/`: `text-workers`, `text-models`, `status`, `cancel-task`, `task-status`, `generate-text`, `sd-samplers`, `sd-models`, `caption-image`, `user-info` and `generate-image` | Nothing; AI Horde is no longer supported. |
+| `POST /api/backends/kobold/generate` and `POST /api/backends/kobold/status` (KoboldAI Classic). `/api/backends/kobold/embed` and `/api/backends/kobold/transcribe-audio` are kept. | `POST /api/backends/text-completions/generate` and `POST /api/backends/text-completions/status` with `api_type: "koboldcpp"` and `api_server` set to the KoboldCpp URL without `/api` |
+| `POST /api/tokenizers/remote/kobold/count` | `POST /api/tokenizers/remote/textgenerationwebui/encode` with `api_type: "koboldcpp"` and `url` set to the KoboldCpp URL |
+| The `koboldai_settings` and `koboldai_setting_names` fields of the `POST /api/settings/get` response | Nothing; KoboldAI Classic presets are no longer loaded. |
+| `apiId: "kobold"` in `POST /api/presets/save`, `POST /api/presets/delete` and `POST /api/presets/restore`, which now answer 400 or find no preset | `apiId: "textgenerationwebui"` |
+| Everything under `/api/novelai/`: `status`, `generate`, `generate-image` and `generate-voice` | Nothing; NovelAI is no longer supported. |
+| `POST /api/tokenizers/nerdstash/encode`, `/api/tokenizers/nerdstash/decode`, `/api/tokenizers/nerdstash_v2/encode` and `/api/tokenizers/nerdstash_v2/decode` | Another tokenizer endpoint, such as `POST /api/tokenizers/llama3/encode` |
+| The `novelai_settings` and `novelai_setting_names` fields of the `POST /api/settings/get` response | Nothing; NovelAI presets are no longer loaded. |
+| `apiId: "novel"` in `POST /api/presets/save`, `POST /api/presets/delete` and `POST /api/presets/restore`, which now answer 400 or find no preset | `apiId: "textgenerationwebui"` or `apiId: "openai"` |
 
 ## Slash commands
 
 | Removed | Use instead |
 |---|---|
 | `/qrset` | `/qr-set`, `/qr-set-on` and `/qr-set-off` |
+| `/api horde` | `/api` with any other API, such as `/api openrouter` or `/api koboldcpp` |
+| `/imagine-source horde` (also `/sd-source` and `/img-source`) | `/imagine-source` with another source, such as `auto` |
+| `/api kobold` | `/api koboldcpp` (or `/api kcpp`) |
+| `/api-url api=kobold` (also `/server api=kobold`), which now warns that `kobold` is not a valid API | `/api-url api=koboldcpp`. Give the KoboldCpp URL without `/api`. |
+| `/api novel` | `/api` with any other API, such as `/api openrouter` |
+| `/imagine-source novel` (also `/sd-source` and `/img-source`) | `/imagine-source` with another source, such as `auto` |
+| `/tokenizer nerd` and `/tokenizer nerd2` (NerdStash and NerdStash v2) | `/tokenizer` with another tokenizer, such as `llama3` or `best_match` |
 
 ## Data and settings
 
 - Settings saved by SillyTavern before 1.9, which stored the selected World Info as a single `world_info` value, are no longer upgraded. If your global lorebooks are not selected after switching, select them again.
+- AI Horde, NovelAI and KoboldAI Classic are not supported, so saved settings that use them are changed when they load. A notice explains each switch of API.
+  - The `koboldhorde` and `novel` main APIs, and settings with no main API, switch to Chat Completion (`main_api: "openai"`) with the OpenRouter source. Add an OpenRouter key, or pick another source.
+  - The `kobold` main API (KoboldAI Classic) switches to Text Completion with the KoboldCpp type. The KoboldAI server URL is copied to the KoboldCpp URL, without its trailing `/api`, unless a KoboldCpp URL is already saved.
+  - The NerdStash, NerdStash v2 and KoboldAI API tokenizers (saved IDs 4, 5 and 10) switch to Best match (99). Other tokenizer IDs are unchanged.
+- New users start on Chat Completion with the OpenRouter source, not AI Horde.
+- The `horde_settings` block of `settings.json` is no longer read or saved.
+- The Image Generation extension switches the `horde` source to `auto` (Stable Diffusion Web UI) and clears the saved model, sampler, scheduler and VAE. Prompts and styles are kept. It deletes the `horde`, `horde_nsfw` and `horde_sanitize` keys from `extension_settings.sd`. Its default source for new users is now `auto` instead of `extras`.
+- The Image Captioning extension switches the `horde` source to `local`.
+- The `kai_settings` block of `settings.json` (the KoboldAI Classic URL, selected preset, samplers, sampler order and streaming setting) is no longer read or saved. Only its `api_server` is used, once, to fill in the KoboldCpp URL. The samplers are not copied to Text Completion, so pick a Text Completion preset after the switch.
+- Settings saved before `kai_settings` existed, which kept the KoboldAI Classic samplers, `api_server` and `preset_settings` at the top level of `settings.json`, are no longer read either. Only the top-level `api_server` is still used to fill in the KoboldCpp URL.
+- KoboldAI Classic presets in `data/<user>/KoboldAI Settings/` are no longer loaded, and the default ones (`Deterministic`, `Neutral`, `RecoveredRuins`, `Universal-Creative`, `Universal-Light` and `Universal-Super-Creative`) are no longer installed. The folder is left on disk, and new users do not get one. Text Completion ships presets with most of the same names.
+- The `public/KoboldAI Settings` folder of installs older than SillyTavern 1.12 is no longer moved into the user data folder at startup, because nothing reads those presets any more.
+- `power_user.relaxed_api_urls` is deleted from saved settings when they load.
+- The `nai_settings` block of `settings.json` (the NovelAI model, selected preset, samplers, preamble, AI module, banned tokens, logit bias and streaming setting) is no longer read or saved. Settings saved before `nai_settings` existed, which kept these at the top level of `settings.json`, and the old top-level `nai_preamble` value, which was moved into `nai_settings.preamble`, are no longer read either.
+- NovelAI presets in `data/<user>/NovelAI Settings/` are no longer loaded, and the 24 default ones (such as `Talker-Chat-Clio`, `Carefree-Kayra` and `Erato-Dragonfruit`) are no longer installed. The folder is left on disk, and new users do not get one.
+- The `public/NovelAI Settings` folder of installs older than SillyTavern 1.12 is no longer moved into the user data folder at startup, because nothing reads those presets any more.
+- The `NovelAI` context template is no longer installed for new users. Copies already in `data/<user>/context/` are kept and still work.
+- Saved AI Horde and NovelAI API keys (`api_key_horde` and `api_key_novel` in `secrets.json`) are deleted at startup, and the server logs which keys it deleted.
+- The Image Generation extension switches the `novel` source to `auto` (Stable Diffusion Web UI) the same way as the `horde` source, and deletes the `novel_anlas_guard`, `novel_sm`, `novel_sm_dyn`, `novel_decrisper` and `novel_variety_boost` keys from `extension_settings.sd`.
+- The TTS extension switches the `Novel` provider to `System` (the browser's own voices) and deletes `extension_settings.tts.Novel`, with its voice map and custom voices.
 
 ## Hosting
 

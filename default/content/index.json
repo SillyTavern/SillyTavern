@@ -140,126 +140,6 @@
         "type": "workflow"
     },
     {
-        "filename": "presets/kobold/Deterministic.json",
-        "type": "kobold_preset"
-    },
-    {
-        "filename": "presets/kobold/Neutral.json",
-        "type": "kobold_preset"
-    },
-    {
-        "filename": "presets/kobold/RecoveredRuins.json",
-        "type": "kobold_preset"
-    },
-    {
-        "filename": "presets/kobold/Universal-Creative.json",
-        "type": "kobold_preset"
-    },
-    {
-        "filename": "presets/kobold/Universal-Light.json",
-        "type": "kobold_preset"
-    },
-    {
-        "filename": "presets/kobold/Universal-Super-Creative.json",
-        "type": "kobold_preset"
-    },
-    {
-        "filename": "presets/novel/Asper-Kayra.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Blended-Coffee-Kayra.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Blook-Kayra.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Carefree-Kayra.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/CosmicCube-Kayra.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Edgewise-Clio.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Fresh-Coffee-Clio.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Fresh-Coffee-Kayra.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Green-Active-Writer-Kayra.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Keelback-Clio.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Long-Press-Clio.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Pilotfish-Kayra.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Pro_Writer-Kayra.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Stelenes-Kayra.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Talker-Chat-Clio.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Tea_Time-Kayra.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Tesseract-Kayra.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Vingt-Un-Clio.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Writers-Daemon-Kayra.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Erato-Dragonfruit.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Erato-Golden Arrow.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Erato-Shosetsu.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Erato-Wilder.json",
-        "type": "novel_preset"
-    },
-    {
-        "filename": "presets/novel/Erato-Zany Scribe.json",
-        "type": "novel_preset"
-    },
-    {
         "filename": "presets/textgen/Default.json",
         "type": "textgen_preset"
     },
@@ -321,10 +201,6 @@
     },
     {
         "filename": "presets/context/Minimalist.json",
-        "type": "context"
-    },
-    {
-        "filename": "presets/context/NovelAI.json",
         "type": "context"
     },
     {

@@ -581,8 +581,9 @@ export class ConnectionManagerRequestService {
             return false;
         }
 
+        // A profile saved for an API that no longer exists has no entry in the map.
         const apiMap = CONNECT_API_MAP[profile.api];
-        if (!Object.hasOwn(this.getAllowedTypes(), apiMap.selected)) {
+        if (!apiMap || !Object.hasOwn(this.getAllowedTypes(), apiMap.selected)) {
             return false;
         }
 

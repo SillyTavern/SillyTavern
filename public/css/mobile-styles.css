@@ -497,10 +497,6 @@
         max-height: calc(100dvh - 90px);
     }
 
-    .horde_multiple_hint {
-        display: none;
-    }
-
     select[multiple] {
         max-height: 50px;
         overflow-y: auto;
@@ -648,9 +644,5 @@
     .scrollableInner {
         overflow-y: auto;
         overflow-x: hidden;
-    }
-
-    #horde_model {
-        height: unset;
     }
 }

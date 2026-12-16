@@ -1,10 +1,9 @@
 import { localforage } from '../lib.js';
-import { characters, event_types, eventSource, main_api, nai_settings, online_status, this_chid } from '../script.js';
+import { characters, event_types, eventSource, main_api, online_status, this_chid } from '../script.js';
 import { power_user, registerDebugFunction } from './power-user.js';
 import { chat_completion_sources, model_list, oai_settings } from './openai.js';
 import { groups, selected_group } from './group-chats.js';
 import { getStringHash } from './utils.js';
-import { kai_flags, kai_settings } from './kai-settings.js';
 import { textgen_types, textgenerationwebui_settings as textgen_settings, getTextGenServer, getTextGenModel } from './textgen-settings.js';
 import { getCurrentDreamGenModelTokenizer, getCurrentOpenRouterModelTokenizer, openRouterModels } from './textgen-models.js';
 export { BYTES_PER_TOKEN as CHARACTERS_PER_TOKEN_RATIO };
@@ -18,13 +17,12 @@ export const tokenizers = {
     GPT2: 1,
     OPENAI: 2,
     LLAMA: 3,
-    NERD: 4,
-    NERD2: 5,
+    // 4 and 5 were NERD and NERD2 (NovelAI NerdStash), which were removed. Saved settings that use them switch to BEST_MATCH.
     API_CURRENT: 6,
     MISTRAL: 7,
     YI: 8,
     API_TEXTGENERATIONWEBUI: 9,
-    API_KOBOLD: 10,
+    // 10 was API_KOBOLD (KoboldAI Classic), which was removed. Saved settings that use it switch to BEST_MATCH.
     CLAUDE: 11,
     LLAMA3: 12,
     GEMMA: 13,
@@ -50,9 +48,6 @@ export const ENCODE_TOKENIZERS = [
     tokenizers.COMMAND_A,
     tokenizers.NEMO,
     tokenizers.DEEPSEEK,
-    // uncomment when NovelAI releases Kayra and Clio weights, lol
-    //tokenizers.NERD,
-    //tokenizers.NERD2,
 ];
 
 /**
@@ -77,20 +72,6 @@ const TOKENIZER_URLS = {
         encode: '/api/tokenizers/llama/encode',
         decode: '/api/tokenizers/llama/decode',
         count: '/api/tokenizers/llama/encode',
-    },
-    [tokenizers.NERD]: {
-        encode: '/api/tokenizers/nerdstash/encode',
-        decode: '/api/tokenizers/nerdstash/decode',
-        count: '/api/tokenizers/nerdstash/encode',
-    },
-    [tokenizers.NERD2]: {
-        encode: '/api/tokenizers/nerdstash_v2/encode',
-        decode: '/api/tokenizers/nerdstash_v2/decode',
-        count: '/api/tokenizers/nerdstash_v2/encode',
-    },
-    [tokenizers.API_KOBOLD]: {
-        count: '/api/tokenizers/remote/kobold/count',
-        encode: '/api/tokenizers/remote/kobold/count',
     },
     [tokenizers.MISTRAL]: {
         encode: '/api/tokenizers/mistral/encode',
@@ -252,9 +233,6 @@ export function getFriendlyTokenizerName(forApi) {
         tokenizerId = getTokenizerBestMatch(forApi);
 
         switch (tokenizerId) {
-            case tokenizers.API_KOBOLD:
-                tokenizerName = 'API (KoboldAI Classic)';
-                break;
             case tokenizers.API_TEXTGENERATIONWEBUI:
                 tokenizerName = 'API (Text Completion)';
                 break;
@@ -287,21 +265,9 @@ export function getTokenizerBestMatch(forApi) {
         forApi = main_api;
     }
 
-    if (forApi === 'novel') {
-        if (nai_settings.model_novel.includes('clio')) {
-            return tokenizers.NERD;
-        }
-        if (nai_settings.model_novel.includes('kayra')) {
-            return tokenizers.NERD2;
-        }
-        if (nai_settings.model_novel.includes('erato')) {
-            return tokenizers.LLAMA3;
-        }
-    }
-    if (forApi === 'kobold' || forApi === 'textgenerationwebui' || forApi === 'koboldhorde') {
+    if (forApi === 'textgenerationwebui') {
         // Try to use the API tokenizer if possible:
         // - API must be connected
-        // - Kobold must pass a version check
         // - Tokenizer haven't reported an error previously
         const hasTokenizerError = sessionStorage.getItem(TOKENIZER_WARNING_KEY);
         const hasValidEndpoint = sessionStorage.getItem(TOKENIZER_SUPPORTED_KEY);
@@ -309,10 +275,6 @@ export function getTokenizerBestMatch(forApi) {
         const isTokenizerSupported = TEXTGEN_TOKENIZERS.includes(textgen_settings.type) && (textgen_settings.type !== textgen_types.OOBA || hasValidEndpoint);
 
         if (!hasTokenizerError && isConnected) {
-            if (forApi === 'kobold' && kai_flags.can_use_tokenization) {
-                return tokenizers.API_KOBOLD;
-            }
-
             if (forApi === 'textgenerationwebui' && isTokenizerSupported) {
                 return tokenizers.API_TEXTGENERATIONWEBUI;
             }
@@ -367,8 +329,6 @@ export function getTokenizerBestMatch(forApi) {
 // Get the current remote tokenizer API based on the current text generation API.
 function currentRemoteTokenizerAPI() {
     switch (main_api) {
-        case 'kobold':
-            return tokenizers.API_KOBOLD;
         case 'textgenerationwebui':
             return tokenizers.API_TEXTGENERATIONWEBUI;
         default:
@@ -388,8 +348,6 @@ function callTokenizer(type, str) {
     switch (type) {
         case tokenizers.API_CURRENT:
             return callTokenizer(currentRemoteTokenizerAPI(), str);
-        case tokenizers.API_KOBOLD:
-            return countTokensFromKoboldAPI(str);
         case tokenizers.API_TEXTGENERATIONWEBUI:
             return countTokensFromTextgenAPI(str);
         default: {
@@ -418,8 +376,6 @@ function callTokenizerAsync(type, str) {
         switch (type) {
             case tokenizers.API_CURRENT:
                 return callTokenizerAsync(currentRemoteTokenizerAPI(), str).then(resolve);
-            case tokenizers.API_KOBOLD:
-                return countTokensFromKoboldAPI(str, resolve);
             case tokenizers.API_TEXTGENERATIONWEBUI:
                 return countTokensFromTextgenAPI(str, resolve);
             default: {
@@ -942,40 +898,6 @@ function countTokensFromServer(endpoint, str, resolve) {
     return tokenCount;
 }
 
-/**
- * Count tokens using the AI provider's API.
- * @param {string} str String to tokenize.
- * @param {function} [resolve] Promise resolve function.
- * @returns {number} Token count.
- */
-function countTokensFromKoboldAPI(str, resolve) {
-    const isAsync = typeof resolve === 'function';
-    let tokenCount = 0;
-
-    jQuery.ajax({
-        async: isAsync,
-        type: 'POST',
-        url: TOKENIZER_URLS[tokenizers.API_KOBOLD].count,
-        data: JSON.stringify({
-            text: str,
-            url: kai_settings.api_server,
-        }),
-        dataType: 'json',
-        contentType: 'application/json',
-        success: function (data) {
-            if (typeof data.count === 'number') {
-                tokenCount = data.count;
-            } else {
-                tokenCount = apiFailureTokenCount(str);
-            }
-
-            isAsync && resolve(tokenCount);
-        },
-    });
-
-    return tokenCount;
-}
-
 function getTextgenAPITokenizationParams(str) {
     return {
         text: str,
@@ -1024,7 +946,7 @@ function apiFailureTokenCount(str) {
         const bestMatchBefore = getTokenizerBestMatch(main_api);
         sessionStorage.setItem(TOKENIZER_WARNING_KEY, String(true));
         const bestMatchAfter = getTokenizerBestMatch(main_api);
-        if ([tokenizers.API_TEXTGENERATIONWEBUI, tokenizers.API_KOBOLD].includes(bestMatchBefore) && bestMatchBefore !== bestMatchAfter) {
+        if (bestMatchBefore === tokenizers.API_TEXTGENERATIONWEBUI && bestMatchBefore !== bestMatchAfter) {
             shouldTryAgain = true;
         }
     }
@@ -1093,35 +1015,6 @@ function getTextTokensFromTextgenAPI(str, resolve) {
 }
 
 /**
- * Calls the AI provider's tokenize API to encode a string to tokens.
- * @param {string} str String to tokenize.
- * @param {function} [resolve] Promise resolve function.
- * @returns {number[]} Array of token ids.
- */
-function getTextTokensFromKoboldAPI(str, resolve) {
-    const isAsync = typeof resolve === 'function';
-    let ids = [];
-
-    jQuery.ajax({
-        async: isAsync,
-        type: 'POST',
-        url: TOKENIZER_URLS[tokenizers.API_KOBOLD].encode,
-        data: JSON.stringify({
-            text: str,
-            url: kai_settings.api_server,
-        }),
-        dataType: 'json',
-        contentType: 'application/json',
-        success: function (data) {
-            ids = data.ids;
-            isAsync && resolve(ids);
-        },
-    });
-
-    return ids;
-}
-
-/**
  * Calls the underlying tokenizer model to decode token ids to text.
  * @param {string} endpoint API endpoint.
  * @param {number[]} ids Array of token ids
@@ -1160,8 +1053,6 @@ export function getTextTokens(tokenizerType, str) {
             return getTextTokens(currentRemoteTokenizerAPI(), str);
         case tokenizers.API_TEXTGENERATIONWEBUI:
             return getTextTokensFromTextgenAPI(str);
-        case tokenizers.API_KOBOLD:
-            return getTextTokensFromKoboldAPI(str);
         default: {
             const tokenizerEndpoints = TOKENIZER_URLS[tokenizerType];
             if (!tokenizerEndpoints) {

@@ -14,17 +14,6 @@ import {
 import { humanizedDateTime, favsToHotswap, getMessageTimeStamp, dragElement, isMobile, initRossMods } from './scripts/RossAscends-mods.js';
 import { userStatsHandler, statMesProcess, initStats } from './scripts/stats.js';
 import {
-    generateKoboldWithStreaming,
-    kai_settings,
-    loadKoboldSettings,
-    getKoboldGenerationData,
-    kai_flags,
-    koboldai_settings,
-    koboldai_setting_names,
-    initKoboldSettings,
-} from './scripts/kai-settings.js';
-
-import {
     textgenerationwebui_settings as textgen_settings,
     loadTextGenSettings,
     generateTextGenWithStreaming,
@@ -114,35 +103,10 @@ import {
 } from './scripts/openai.js';
 
 import {
-    generateNovelWithStreaming,
-    getNovelGenerationData,
-    getKayraMaxContextTokens,
-    loadNovelSettings,
-    nai_settings,
-    adjustNovelInstructionPrompt,
-    parseNovelAILogprobs,
-    novelai_settings,
-    novelai_setting_names,
-    initNovelAISettings,
-} from './scripts/nai-settings.js';
-
-import {
     initBookmarks,
     showBookmarksButtons,
     updateBookmarkDisplay,
 } from './scripts/bookmarks.js';
-
-import {
-    horde_settings,
-    loadHordeSettings,
-    generateHorde,
-    getStatusHorde,
-    getHordeModels,
-    adjustHordeGenerationParams,
-    isHordeGenerationNotAllowed,
-    MIN_LENGTH,
-    initHorde,
-} from './scripts/horde.js';
 
 import {
     debounce,
@@ -230,7 +194,8 @@ import {
     formatInstructModeStoryString,
     getInstructStoppingSequences,
 } from './scripts/instruct-mode.js';
-import { initLocales, t } from './scripts/i18n.js';
+import { initLocales, t, translate } from './scripts/i18n.js';
+import { migrateRemovedApis } from './scripts/removed-apis.js';
 import { getFriendlyTokenizerName, getTokenCount, getTokenCountAsync, initTokenizers, saveTokenCache } from './scripts/tokenizers.js';
 import {
     user_avatar,
@@ -300,7 +265,6 @@ export {
     setUserAvatar,
     getUserAvatars,
     getUserAvatar,
-    nai_settings,
     isOdd,
     countOccurrences,
     renderTemplate,
@@ -313,10 +277,6 @@ export {
     replaceItemizedPromptText,
     deleteItemizedPrompts,
     findItemizedPromptSet,
-    koboldai_settings,
-    koboldai_setting_names,
-    novelai_settings,
-    novelai_setting_names,
     UNIQUE_APIS,
     CONNECT_API_MAP,
     system_messages,
@@ -429,7 +389,7 @@ export const default_avatar = 'img/ai4.png';
 export const system_avatar = 'img/five.png';
 export const comment_avatar = 'img/quill.png';
 export const default_user_avatar = 'img/user-default.png';
-export let CLIENT_VERSION = 'SillyTavern:UNKNOWN:Cohee#1207'; // For Horde header
+export let CLIENT_VERSION = 'SillyTavern:UNKNOWN:Cohee#1207'; // Extensions read the version from this agent string
 let optionsPopper = Popper.createPopper(document.getElementById('options_button'), document.getElementById('options'), {
     placement: 'top-start',
 });
@@ -620,13 +580,11 @@ export let recentSwipes = 0;
 
 export let extension_prompts = {};
 
-export let main_api;// = "kobold";
+export let main_api;
 let abortController = new AbortController();
 
 //css
 var css_send_form_display = $('<div id=send_form></div>').css('display');
-
-var kobold_horde_model = '';
 
 export let token;
 
@@ -735,8 +693,6 @@ async function firstLoadInit() {
     initTextGenModels();
     initOpenAI();
     initTextGenSettings();
-    initKoboldSettings();
-    initNovelAISettings();
     initSystemPrompts();
     await initExtensions();
     initExtensionSlashCommands();
@@ -759,7 +715,6 @@ async function firstLoadInit() {
     await initSlashCommandAutoComplete();
     initMacroAutoComplete();
     initWorldInfo();
-    initHorde();
     initRossMods();
     initStats();
     initCfg();
@@ -3514,8 +3469,6 @@ export function isStreamingEnabled() {
             oai_settings.stream_openai &&
             !(oai_settings.chat_completion_source == chat_completion_sources.OPENAI && ['o1-2024-12-17', 'o1'].includes(oai_settings.openai_model))
         )
-        || (main_api == 'kobold' && kai_settings.streaming_kobold && kai_flags.can_use_streaming)
-        || (main_api == 'novel' && nai_settings.streaming_novel)
         || (main_api == 'textgenerationwebui' && textgen_settings.streaming));
 }
 
@@ -3916,7 +3869,7 @@ class StreamingProcessor {
  * @returns {string | object[]} Prompt ready for use in generation. If using TC, this will be a string. If using CC, this will be an array of chat-style messages.
  */
 export function createRawPrompt(prompt, api, instructOverride, quietToLoud, systemPrompt, prefill) {
-    const isInstruct = power_user.instruct.enabled && api !== 'openai' && api !== 'novel' && !instructOverride;
+    const isInstruct = power_user.instruct.enabled && api !== 'openai' && !instructOverride;
 
     // If the prompt was given as a string, convert to a message-style object assuming user role
     if (typeof prompt === 'string') {
@@ -3965,7 +3918,6 @@ export function createRawPrompt(prompt, api, instructOverride, quietToLoud, syst
     if (api !== 'openai') {
         const joiner = isInstruct ? '' : '\n';
         prompt = prompt.map(message => message.content).join(joiner);
-        prompt = api === 'novel' ? adjustNovelInstructionPrompt(prompt) : prompt;
         prompt = prompt + (isInstruct ? formatInstructModePrompt(name2, false, prefill, name1, name2, true, quietToLoud) : `\n${prefill}`);  // add last line
     }
 
@@ -4036,23 +3988,6 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
         eventAbortController.signal.throwIfAborted();
 
         switch (api) {
-            case 'kobold':
-            case 'koboldhorde':
-                if (kai_settings.preset_settings === 'gui') {
-                    generateData = { prompt: prompt, gui_settings: true, max_length: amount_gen, max_context_length: max_context, api_server: kai_settings.api_server };
-                } else {
-                    const isHorde = api === 'koboldhorde';
-                    const koboldSettings = koboldai_settings[koboldai_setting_names[kai_settings.preset_settings]];
-                    generateData = getKoboldGenerationData(prompt.toString(), koboldSettings, amount_gen, max_context, isHorde, 'quiet');
-                }
-                TempResponseLength.restore(api);
-                break;
-            case 'novel': {
-                const novelSettings = novelai_settings[novelai_setting_names[nai_settings.preset_settings_novel]];
-                generateData = getNovelGenerationData(prompt, novelSettings, amount_gen, false, false, null, 'quiet');
-                TempResponseLength.restore(api);
-                break;
-            }
             case 'textgenerationwebui':
                 generateData = await getTextGenGenerationData(prompt, amount_gen, false, false, null, 'quiet');
                 TempResponseLength.restore(api);
@@ -4065,9 +4000,7 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
 
         let data = {};
 
-        if (api === 'koboldhorde') {
-            data = await generateHorde(prompt.toString(), generateData, abortController.signal, false);
-        } else if (api === 'openai') {
+        if (api === 'openai') {
             data = await sendOpenAIRequest('quiet', generateData, abortController.signal, { jsonSchema });
         } else {
             const generateUrl = getGenerateUrl(api);
@@ -4314,17 +4247,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     // Occurs only if the generation is not aborted due to slash commands execution
     await eventSource.emit(event_types.GENERATION_AFTER_COMMANDS, type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage }, dryRun);
 
-    if (main_api == 'kobold' && kai_settings.streaming_kobold && !kai_flags.can_use_streaming) {
-        toastr.error(t`Streaming is enabled, but the version of Kobold used does not support token streaming.`, undefined, { timeOut: 10000, preventDuplicates: true });
-        unblockGeneration(type);
-        return Promise.resolve();
-    }
-
-    if (isHordeGenerationNotAllowed()) {
-        unblockGeneration(type);
-        return Promise.resolve();
-    }
-
     if (!dryRun) {
         // Ping server to make sure it is still alive
         const pingResult = await pingServer();
@@ -4371,11 +4293,8 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         }
     }
 
-    //#########QUIET PROMPT STUFF##############
-    //this function just gives special care to novel quiet instruction prompts
     if (quiet_prompt) {
         quiet_prompt = substituteParams(quiet_prompt);
-        quiet_prompt = main_api == 'novel' && !quietToLoud ? adjustNovelInstructionPrompt(quiet_prompt) : quiet_prompt;
     }
 
     const hasBackendConnection = online_status !== 'no_connection';
@@ -4566,20 +4485,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         console.debug('Skipping extension interceptors for dry run');
     }
 
-    // Adjust token limit for Horde
-    let adjustedParams;
-    if (main_api == 'koboldhorde' && (horde_settings.auto_adjust_context_length || horde_settings.auto_adjust_response_length)) {
-        try {
-            adjustedParams = await adjustHordeGenerationParams(max_context, amount_gen);
-        } catch {
-            unblockGeneration(type);
-            return Promise.resolve();
-        }
-        if (horde_settings.auto_adjust_context_length) {
-            this_max_context = (adjustedParams.maxContextLength - adjustedParams.maxLength);
-        }
-    }
-
     // Fetches the combined prompt for both negative and positive prompts
     const cfgGuidanceScale = getGuidanceScale();
     const useCfgPrompt = cfgGuidanceScale && cfgGuidanceScale.value !== 1;
@@ -4599,7 +4504,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
     console.log(`Core/all messages: ${coreChat.length}/${chat.length}`);
 
-    if ((promptBias && !isUserPromptBias) || power_user.always_force_name2 || main_api == 'novel') {
+    if ((promptBias && !isUserPromptBias) || power_user.always_force_name2) {
         force_name2 = true;
     }
 
@@ -4835,7 +4740,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     }
 
     let examplesString = '';
-    let chatString = addChatsPreamble(addChatsSeparator(''));
+    let chatString = addChatsSeparator('');
     let cyclePrompt = '';
 
     async function getMessagesTokenCount() {
@@ -5091,7 +4996,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         const prompt = [
             combinedStoryString,
             mesExmString,
-            addChatsPreamble(addChatsSeparator(jointMessages)),
+            addChatsSeparator(jointMessages),
             '\n',
             modifyLastPromptLine(''),
             generatedPromptCache,
@@ -5180,9 +5085,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             // add a custom dingus (if defined)
             mesSendString = addChatsSeparator(mesSendString);
 
-            // add chat preamble
-            mesSendString = addChatsPreamble(mesSendString);
-
             let combinedPrompt = [
                 combinedStoryString,
                 mesExmString,
@@ -5221,7 +5123,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             generatedPromptCache,
             main: system,
             jailbreak,
-            naiPreamble: nai_settings.preamble,
         };
 
         // Before returning the combined prompt, give available context related information to all subscribers.
@@ -5242,37 +5143,9 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
     let generate_data;
     switch (main_api) {
-        case 'koboldhorde':
-        case 'kobold':
-            if (main_api == 'koboldhorde' && horde_settings.auto_adjust_response_length) {
-                maxLength = Math.min(maxLength, adjustedParams.maxLength);
-                maxLength = Math.max(maxLength, MIN_LENGTH); // prevent validation errors
-            }
-
-            generate_data = {
-                prompt: finalPrompt,
-                gui_settings: true,
-                max_length: maxLength,
-                max_context_length: max_context,
-                api_server: kai_settings.api_server,
-            };
-
-            if (kai_settings.preset_settings != 'gui') {
-                const isHorde = main_api == 'koboldhorde';
-                const presetSettings = koboldai_settings[koboldai_setting_names[kai_settings.preset_settings]];
-                const maxContext = (adjustedParams && horde_settings.auto_adjust_context_length) ? adjustedParams.maxContextLength : max_context;
-                generate_data = getKoboldGenerationData(finalPrompt, presetSettings, maxLength, maxContext, isHorde, type);
-            }
-            break;
         case 'textgenerationwebui': {
             const cfgValues = useCfgPrompt ? { guidanceScale: cfgGuidanceScale, negativePrompt: await getCombinedPrompt(true) } : null;
             generate_data = await getTextGenGenerationData(finalPrompt, maxLength, isImpersonate, isContinue, cfgValues, type);
-            break;
-        }
-        case 'novel': {
-            const cfgValues = useCfgPrompt ? { guidanceScale: cfgGuidanceScale } : null;
-            const presetSettings = novelai_settings[novelai_setting_names[nai_settings.preset_settings_novel]];
-            generate_data = getNovelGenerationData(finalPrompt, presetSettings, maxLength, isImpersonate, isContinue, cfgValues, type);
             break;
         }
         case 'openai': {
@@ -5318,7 +5191,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     /**
      * Saves itemized prompt bits and calls streaming or non-streaming generation API.
      * @returns {Promise<void|*|Awaited<*>|String|{fromStream}|string|undefined|Object>}
-     * @throws {Error|object} Error with message text, or Error with response JSON (OAI/Horde), or the actual response JSON (novel|textgenerationwebui|kobold)
+     * @throws {Error|object} Error with message text, or Error with response JSON (OAI), or the actual response JSON (textgenerationwebui)
      */
     async function finishGenerating() {
         if (power_user.console_log_prompts) {
@@ -5477,11 +5350,9 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
         //const getData = await response.json();
         let getMessage = extractMessageFromData(data);
-        let title = extractTitleFromData(data);
         let reasoning = extractReasoningFromData(data);
         let imageUrls = extractImagesFromData(data);
         const reasoningSignature = extractReasoningSignatureFromData(data);
-        kobold_horde_model = title;
 
         const swipes = extractMultiSwipes(data, type);
 
@@ -5522,9 +5393,9 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         } else {
             // Without streaming we'll be having a full message on continuation. Treat it as a last chunk.
             if (originalType !== 'continue') {
-                ({ type, getMessage } = await saveReply({ type, getMessage, title, swipes, reasoning, imageUrls, reasoningSignature }));
+                ({ type, getMessage } = await saveReply({ type, getMessage, swipes, reasoning, imageUrls, reasoningSignature }));
             } else {
-                ({ type, getMessage } = await saveReply({ type: 'appendFinal', getMessage, title, swipes, reasoning, imageUrls, reasoningSignature }));
+                ({ type, getMessage } = await saveReply({ type: 'appendFinal', getMessage, swipes, reasoning, imageUrls, reasoningSignature }));
             }
 
             // This relies on `saveReply` having been called to add the message to the chat, so it must be last.
@@ -5581,7 +5452,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
      * @throws {Error|object} Re-throws the exception
      */
     function onError(exception) {
-        // if the response JSON was thrown (novel|textgenerationwebui|kobold), show the error message
+        // if the response JSON was thrown (textgenerationwebui), show the error message
         if (typeof exception?.error?.message === 'string') {
             toastr.error(exception.error.message, t`Text generation error`, { timeOut: 10000, extendedTimeOut: 20000 });
         }
@@ -5920,31 +5791,8 @@ export async function sendMessageAsUser(messageText, messageBias, insertAt = nul
  * @returns {number} The maximum context token limit for the current API.
  */
 export function getMaxContextTokens() {
-    if (main_api == 'kobold' || main_api == 'koboldhorde' || main_api == 'textgenerationwebui') {
+    if (main_api == 'textgenerationwebui') {
         return max_context;
-    }
-    if (main_api == 'novel') {
-        let this_max_context = Number(max_context);
-        if (nai_settings.model_novel.includes('clio')) {
-            this_max_context = Math.min(max_context, 8192);
-        }
-        if (nai_settings.model_novel.includes('kayra')) {
-            this_max_context = Math.min(max_context, 8192);
-
-            const subscriptionLimit = getKayraMaxContextTokens();
-            if (typeof subscriptionLimit === 'number' && this_max_context > subscriptionLimit) {
-                this_max_context = subscriptionLimit;
-                console.log(`NovelAI subscription limit reached. Max context size is now ${this_max_context}`);
-            }
-        }
-        if (nai_settings.model_novel.includes('erato')) {
-            // subscriber limits coming soon
-            this_max_context = Math.min(max_context, 8192);
-
-            // Added special tokens and whatnot
-            this_max_context -= 10;
-        }
-        return this_max_context;
     }
     if (main_api == 'openai') {
         return oai_settings.openai_max_context;
@@ -5957,7 +5805,7 @@ export function getMaxContextTokens() {
  * @returns {number} The maximum response token limit for the current API.
  */
 export function getMaxResponseTokens() {
-    if (main_api == 'kobold' || main_api == 'koboldhorde' || main_api == 'textgenerationwebui' || main_api == 'novel') {
+    if (main_api == 'textgenerationwebui') {
         return amount_gen;
     }
     if (main_api == 'openai') {
@@ -6001,12 +5849,6 @@ function parseTokenCounts(counts, thisPromptBits) {
         oaiMainTokens: counts?.main || 0,
         oaiTotalTokens: total,
     });
-}
-
-function addChatsPreamble(mesSendString) {
-    return main_api === 'novel'
-        ? substituteParams(nai_settings.preamble) + '\n' + mesSendString
-        : mesSendString;
 }
 
 function addChatsSeparator(mesSendString) {
@@ -6111,10 +5953,6 @@ export async function sendGenerationRequest(type, data, options = {}) {
         return await sendOpenAIRequest(type, data.prompt, abortController.signal, options);
     }
 
-    if (main_api === 'koboldhorde') {
-        return await generateHorde(data.prompt, data, abortController.signal, true);
-    }
-
     const response = await fetch(getGenerateUrl(main_api), {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -6147,10 +5985,6 @@ export async function sendStreamingRequest(type, data, options = {}) {
             return await sendOpenAIRequest(type, data.prompt, streamingProcessor.abortController.signal, options);
         case 'textgenerationwebui':
             return await generateTextGenWithStreaming(data, streamingProcessor.abortController.signal);
-        case 'novel':
-            return await generateNovelWithStreaming(data, streamingProcessor.abortController.signal);
-        case 'kobold':
-            return await generateKoboldWithStreaming(data, streamingProcessor.abortController.signal);
         default:
             throw new Error('Streaming is enabled, but the current API does not support streaming.');
     }
@@ -6164,25 +5998,11 @@ export async function sendStreamingRequest(type, data, options = {}) {
  */
 export function getGenerateUrl(api) {
     switch (api) {
-        case 'kobold':
-            return '/api/backends/kobold/generate';
-        case 'koboldhorde':
-            return '/api/backends/koboldhorde/generate';
         case 'textgenerationwebui':
             return '/api/backends/text-completions/generate';
-        case 'novel':
-            return '/api/novelai/generate';
         default:
             throw new Error(`Unknown API: ${api}`);
     }
-}
-
-function extractTitleFromData(data) {
-    if (main_api == 'koboldhorde') {
-        return data.workerName;
-    }
-
-    return undefined;
 }
 
 /**
@@ -6230,10 +6050,6 @@ function parseAndSaveLogprobs(data, continueFrom) {
     let logprobs = null;
 
     switch (main_api) {
-        case 'novel':
-            // parser only handles one token/logprob pair at a time
-            logprobs = data.logprobs?.map(parseNovelAILogprobs) || null;
-            break;
         case 'openai':
             // OAI and other chat completion APIs must handle this earlier in
             // `sendOpenAIRequest`. `data` for these APIs is just a string with
@@ -6273,14 +6089,8 @@ export function extractMessageFromData(data, activeApi = null) {
         }
 
         switch (activeApi ?? main_api) {
-            case 'kobold':
-                return data.results[0].text;
-            case 'koboldhorde':
-                return data.text;
             case 'textgenerationwebui':
                 return data.choices?.[0]?.text ?? data.choices?.[0]?.message?.content ?? data.content ?? data.response ?? data[0]?.content ?? '';
-            case 'novel':
-                return data.output;
             case 'openai':
                 return data?.content?.filter(p => p.type === 'text')?.map(p => p.text)?.join('\n\n') ?? data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text ?? data?.text ?? data?.message?.content?.[0]?.text ?? data?.message?.tool_plan ?? '';
             default:
@@ -7043,20 +6853,11 @@ export function getGeneratingApi() {
 export function getGeneratingModel(mes) {
     let model = '';
     switch (main_api) {
-        case 'kobold':
-            model = online_status;
-            break;
-        case 'novel':
-            model = nai_settings.model_novel;
-            break;
         case 'openai':
             model = getChatCompletionModel();
             break;
         case 'textgenerationwebui':
             model = online_status;
-            break;
-        case 'koboldhorde':
-            model = kobold_horde_model;
             break;
     }
     return model;
@@ -7747,42 +7548,15 @@ export async function openCharacterChat(file_name) {
 ////////// OPTIMZED MAIN API CHANGE FUNCTION ////////////
 
 export function changeMainAPI(api = null) {
-    const selectedVal = api ?? $('#main_api').val();
+    let selectedVal = api ?? $('#main_api').val();
     //console.log(selectedVal);
     const apiElements = {
-        'koboldhorde': {
-            apiStreaming: $('#NULL_SELECTOR'),
-            apiSettings: $('#kobold_api-settings'),
-            apiConnector: $('#kobold_horde'),
-            apiPresets: $('#kobold_api-presets'),
-            apiRanges: $('#range_block'),
-            maxContextElem: $('#max_context_block'),
-            amountGenElem: $('#amount_gen_block'),
-        },
-        'kobold': {
-            apiStreaming: $('#streaming_kobold_block'),
-            apiSettings: $('#kobold_api-settings'),
-            apiConnector: $('#kobold_api'),
-            apiPresets: $('#kobold_api-presets'),
-            apiRanges: $('#range_block'),
-            maxContextElem: $('#max_context_block'),
-            amountGenElem: $('#amount_gen_block'),
-        },
         'textgenerationwebui': {
             apiStreaming: $('#streaming_textgenerationwebui_block'),
             apiSettings: $('#textgenerationwebui_api-settings'),
             apiConnector: $('#textgenerationwebui_api'),
             apiPresets: $('#textgenerationwebui_api-presets'),
             apiRanges: $('#range_block_textgenerationwebui'),
-            maxContextElem: $('#max_context_block'),
-            amountGenElem: $('#amount_gen_block'),
-        },
-        'novel': {
-            apiStreaming: $('#streaming_novel_block'),
-            apiSettings: $('#novel_api-settings'),
-            apiConnector: $('#novel_api'),
-            apiPresets: $('#novel_api-presets'),
-            apiRanges: $('#range_block_novel'),
             maxContextElem: $('#max_context_block'),
             amountGenElem: $('#amount_gen_block'),
         },
@@ -7796,8 +7570,13 @@ export function changeMainAPI(api = null) {
             amountGenElem: $('#amount_gen_block'),
         },
     };
-    //console.log('--- apiElements--- ');
-    //console.log(apiElements);
+
+    // An API that is no longer supported, or an unknown value, falls back to Chat Completion.
+    if (!Object.hasOwn(apiElements, selectedVal)) {
+        console.warn(`Unknown main API "${selectedVal}", switching to Chat Completion`);
+        selectedVal = 'openai';
+        $('#main_api').val(selectedVal);
+    }
 
     //first, disable everything so the old elements stop showing
     for (const apiName in apiElements) {
@@ -7827,17 +7606,10 @@ export function changeMainAPI(api = null) {
         activeItem.apiPresets.css('display', 'flex');
     }
 
-    if (selectedVal === 'textgenerationwebui' || selectedVal === 'novel') {
-        console.debug('enabling amount_gen for ooba/novel');
+    if (selectedVal === 'textgenerationwebui') {
+        console.debug('enabling amount_gen for ooba');
         activeItem.amountGenElem.find('input').prop('disabled', false);
         activeItem.amountGenElem.css('opacity', 1.0);
-    }
-
-    //custom because streaming has been moved up under response tokens, which exists inside common settings block
-    if (selectedVal === 'novel') {
-        $('#ai_module_block_novel').css('display', 'block');
-    } else {
-        $('#ai_module_block_novel').css('display', 'none');
     }
 
     $('#prompt_cost_block').toggle(selectedVal === 'textgenerationwebui' && textgen_settings.type === textgen_types.OPENROUTER);
@@ -7853,11 +7625,6 @@ export function changeMainAPI(api = null) {
 
     main_api = selectedVal;
     setOnlineStatus('no_connection');
-
-    if (main_api == 'koboldhorde') {
-        getStatusHorde();
-        getHordeModels(true);
-    }
     validateDisabledSamplers();
     setupChatCompletionPromptManager(oai_settings);
     forceCharacterEditorTokenize();
@@ -7929,6 +7696,9 @@ export async function getSettings(initLoaderHandle = null) {
         await setUserControls(data.enable_accounts);
         setRequestCompressionConfig(data.request_compression);
 
+        // Move settings off APIs that are no longer supported
+        const removedApiMigration = migrateRemovedApis(settings);
+
         // Allow subscribers to mutate settings
         await eventSource.emit(event_types.SETTINGS_LOADED_BEFORE, settings);
 
@@ -7941,20 +7711,11 @@ export async function getSettings(initLoaderHandle = null) {
         $('#swipes-checkbox').prop('checked', swipes); /// swipecode
         refreshSwipeButtons();
 
-        // Kobold
-        loadKoboldSettings(data, settings.kai_settings ?? settings, settings);
-
-        // Novel
-        loadNovelSettings(data, settings.nai_settings ?? settings);
-
         // TextGen
         await loadTextGenSettings(data, settings);
 
         // OpenAI
         loadOpenAISettings(data, settings.oai_settings ?? settings);
-
-        // Horde
-        loadHordeSettings(settings);
 
         // Load power user settings
         await loadPowerUserSettings(settings, data);
@@ -7982,10 +7743,6 @@ export async function getSettings(initLoaderHandle = null) {
         $('#amount_gen_counter').val(amount_gen);
 
         //Load which API we are using
-        if (settings.main_api == undefined) {
-            settings.main_api = 'kobold';
-        }
-
         if (settings.main_api == 'poe') {
             settings.main_api = 'openai';
         }
@@ -7994,6 +7751,13 @@ export async function getSettings(initLoaderHandle = null) {
         $('#main_api').val(main_api);
         $(`#main_api option[value=${main_api}]`).attr('selected', 'true');
         changeMainAPI();
+
+        if (removedApiMigration.changed) {
+            for (const notice of removedApiMigration.notices) {
+                toastr.info(translate(notice), t`API switched`, { timeOut: 15000, extendedTimeOut: 30000 });
+            }
+            saveSettingsDebounced();
+        }
 
         //Load User's Name and Avatar
         initUserAvatar(settings.user_avatar);
@@ -8073,13 +7837,10 @@ export async function saveSettings(loopCounter = 0) {
         world_info_settings: getWorldInfoSettings(),
         textgenerationwebui_settings: textgen_settings,
         swipes: swipes,
-        horde_settings: horde_settings,
         power_user: power_user,
         extension_settings: extension_settings,
         tags: tags,
         tag_map: tag_map,
-        nai_settings: nai_settings,
-        kai_settings: kai_settings,
         oai_settings: oai_settings,
         background: background_settings,
         proxies: proxies,
@@ -10321,10 +10082,6 @@ export async function swipe(event, direction, { source, repeated, message = chat
     }
     if (isStreamingEnabled() && streamingProcessor) {
         streamingProcessor.onStopStreaming();
-    }
-
-    if (isHordeGenerationNotAllowed()) {
-        return unblockGeneration();
     }
 
     //If the swipe is not being deleted.

@@ -17,13 +17,11 @@ import { copyText, isTrueBoolean, uuidv4 } from './utils.js';
 import { accountStorage } from './util/AccountStorage.js';
 
 export const SECRET_KEYS = {
-    HORDE: 'api_key_horde',
     MANCER: 'api_key_mancer',
     VLLM: 'api_key_vllm',
     APHRODITE: 'api_key_aphrodite',
     TABBY: 'api_key_tabby',
     OPENAI: 'api_key_openai',
-    NOVEL: 'api_key_novel',
     CLAUDE: 'api_key_claude',
     DEEPL: 'deepl',
     LIBRE: 'libre',
@@ -82,10 +80,8 @@ export const SECRET_KEYS = {
 };
 
 const FRIENDLY_NAMES = {
-    [SECRET_KEYS.HORDE]: 'AI Horde',
     [SECRET_KEYS.MANCER]: 'Mancer',
     [SECRET_KEYS.OPENAI]: 'OpenAI',
-    [SECRET_KEYS.NOVEL]: 'NovelAI',
     [SECRET_KEYS.CLAUDE]: 'Claude',
     [SECRET_KEYS.OPENROUTER]: 'OpenRouter',
     [SECRET_KEYS.AI21]: 'AI21',
@@ -147,10 +143,8 @@ const FRIENDLY_NAMES = {
 };
 
 const INPUT_MAP = {
-    [SECRET_KEYS.HORDE]: '#horde_api_key',
     [SECRET_KEYS.MANCER]: '#api_key_mancer',
     [SECRET_KEYS.OPENAI]: '#api_key_openai',
-    [SECRET_KEYS.NOVEL]: '#api_key_novel',
     [SECRET_KEYS.CLAUDE]: '#api_key_claude',
     [SECRET_KEYS.OPENROUTER]: '.api_key_openrouter',
     [SECRET_KEYS.AI21]: '#api_key_ai21',
@@ -201,14 +195,6 @@ export function resolveSecretKey() {
     const { mainApi, chatCompletionSettings, textCompletionSettings } = SillyTavern.getContext();
     const chatCompletionSource = chatCompletionSettings.chat_completion_source;
     const textCompletionType = textCompletionSettings.type;
-
-    if (mainApi === 'koboldhorde') {
-        return SECRET_KEYS.HORDE;
-    }
-
-    if (mainApi === 'novel') {
-        return SECRET_KEYS.NOVEL;
-    }
 
     if (mainApi === 'textgenerationwebui') {
         const [key] = Object.entries(textgen_types).find(([, value]) => value === textCompletionType) ?? [null];

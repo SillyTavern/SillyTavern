@@ -72,7 +72,7 @@ import { checkForNewContent } from './endpoints/content-manager.js';
 import { init as settingsInit } from './endpoints/settings.js';
 import { redirectDeprecatedEndpoints, ServerStartup, setupPrivateEndpoints } from './server-startup.js';
 import { diskCache } from './endpoints/characters.js';
-import { migrateFlatSecrets } from './endpoints/secrets.js';
+import { deleteRemovedSecrets, migrateFlatSecrets } from './endpoints/secrets.js';
 import { migrateGroupChatsMetadataFormat } from './endpoints/groups.js';
 
 // Unrestrict console logs display limit
@@ -295,6 +295,7 @@ async function preSetupTasks() {
     await checkForNewContent(directories);
     await diskCache.verify(directories);
     migrateFlatSecrets(directories);
+    deleteRemovedSecrets(directories);
     cleanUploads();
     migrateAccessLog();
 

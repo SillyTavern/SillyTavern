@@ -1,12 +1,10 @@
 {
     "firstRun": true,
     "username": "User",
-    "api_server": "http://127.0.0.1:5000/api",
-    "preset_settings": "RecoveredRuins",
     "user_avatar": "user-default.png",
     "amount_gen": 350,
     "max_context": 8192,
-    "main_api": "koboldhorde",
+    "main_api": "openai",
     "world_info_settings": {
         "world_info": {
             "globalSelect": []
@@ -78,12 +76,6 @@
         "rep_pen_size": 0
     },
     "swipes": true,
-    "horde_settings": {
-        "models": [],
-        "auto_adjust_response_length": true,
-        "auto_adjust_context_length": false,
-        "trusted_workers_only": false
-    },
     "power_user": {
         "tokenizer": 99,
         "token_padding": 64,
@@ -148,7 +140,6 @@
         "quick_continue": false,
         "continue_on_send": false,
         "trim_spaces": true,
-        "relaxed_api_urls": false,
         "instruct": {
             "enabled": false,
             "preset": "Alpaca",
@@ -292,8 +283,6 @@
             "model": "",
             "restore_faces": false,
             "enable_hr": false,
-            "horde": true,
-            "horde_nsfw": false,
             "horde_karras": true,
             "refine_mode": false,
             "prompts": {
@@ -398,61 +387,6 @@
         "default_Seraphina.png": [
             "1345561466591"
         ]
-    },
-    "nai_settings": {
-        "temperature": 1.5,
-        "repetition_penalty": 2.25,
-        "repetition_penalty_range": 2048,
-        "repetition_penalty_slope": 0.09,
-        "repetition_penalty_frequency": 0,
-        "repetition_penalty_presence": 0.005,
-        "tail_free_sampling": 0.975,
-        "top_k": 10,
-        "top_p": 0.75,
-        "top_a": 0.08,
-        "typical_p": 0.975,
-        "min_length": 1,
-        "model_novel": "clio-v1",
-        "preset_settings_novel": "Talker-Chat-Clio",
-        "streaming_novel": true,
-        "preamble": "[ Style: chat, complex, sensory, visceral ]",
-        "banned_tokens": "",
-        "order": [
-            1,
-            5,
-            0,
-            2,
-            3,
-            4
-        ],
-        "logit_bias": []
-    },
-    "kai_settings": {
-        "temp": 1,
-        "rep_pen": 1.1,
-        "rep_pen_range": 600,
-        "top_p": 0.95,
-        "min_p": 0.01,
-        "top_a": 0,
-        "top_k": 0,
-        "typical": 1,
-        "tfs": 1,
-        "rep_pen_slope": 0,
-        "streaming_kobold": false,
-        "sampler_order": [
-            6,
-            0,
-            1,
-            2,
-            3,
-            4,
-            5
-        ],
-        "mirostat": 0,
-        "mirostat_tau": 5,
-        "mirostat_eta": 0.1,
-        "use_default_badwordsids": false,
-        "grammar": ""
     },
     "oai_settings": {
         "preset_settings_openai": "Default",
@@ -626,7 +560,7 @@
         "ai21_model": "jamba-large",
         "openrouter_model": "OR_Website",
         "reverse_proxy": "",
-        "chat_completion_source": "openai",
+        "chat_completion_source": "openrouter",
         "max_context_unlocked": false,
         "api_url_scale": "",
         "show_external_models": false,

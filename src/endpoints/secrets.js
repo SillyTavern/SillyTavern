@@ -6,15 +6,19 @@ import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { color, getConfigValue, uuidv4 } from '../util.js';
 
 export const SECRETS_FILE = 'secrets.json';
+
+/**
+ * Secret keys of APIs that are no longer supported: AI Horde and NovelAI.
+ * Saved values are deleted at startup.
+ */
+const REMOVED_SECRET_KEYS = ['api_key_horde', 'api_key_novel'];
 export const SECRET_KEYS = {
     _MIGRATED: '_migrated',
-    HORDE: 'api_key_horde',
     MANCER: 'api_key_mancer',
     VLLM: 'api_key_vllm',
     APHRODITE: 'api_key_aphrodite',
     TABBY: 'api_key_tabby',
     OPENAI: 'api_key_openai',
-    NOVEL: 'api_key_novel',
     CLAUDE: 'api_key_claude',
     DEEPL: 'deepl',
     LIBRE: 'libre',
@@ -416,6 +420,30 @@ export class SecretManager {
         this._writeSecretsFile(migratedSecrets);
         console.info(color.green('Secrets migrated successfully, old secrets backed up to:'), backupFilePath);
     }
+
+    /**
+     * Deletes the saved secrets of APIs that are no longer supported.
+     * Does nothing when none are saved, so it only changes the file once.
+     */
+    deleteRemovedSecrets() {
+        if (!fs.existsSync(this.filePath)) {
+            return;
+        }
+
+        const secrets = this._readSecretsFile();
+        const removedKeys = REMOVED_SECRET_KEYS.filter(key => Object.hasOwn(secrets, key));
+
+        if (removedKeys.length === 0) {
+            return;
+        }
+
+        for (const key of removedKeys) {
+            delete secrets[key];
+        }
+
+        this._writeSecretsFile(secrets);
+        console.info(`Deleted saved secrets of APIs that are no longer supported (${removedKeys.join(', ')}) from ${this.filePath}`);
+    }
 }
 
 //#region Backwards compatibility
@@ -463,6 +491,22 @@ export function getAllSecrets(directories) {
     return result;
 }
 //#endregion
+
+/**
+ * Deletes the saved secrets of APIs that are no longer supported (AI Horde and NovelAI) for all user directories.
+ * Run it after {@link migrateFlatSecrets}.
+ * @param {import('../users.js').UserDirectoryList[]} directoriesList User directories
+ */
+export function deleteRemovedSecrets(directoriesList) {
+    for (const directories of directoriesList) {
+        try {
+            const manager = new SecretManager(directories);
+            manager.deleteRemovedSecrets();
+        } catch (error) {
+            console.warn(color.red(`Failed to delete removed secrets for ${directories.root}:`), error);
+        }
+    }
+}
 
 /**
  * Migrates legacy flat secrets format to the new format for all user directories
