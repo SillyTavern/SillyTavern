@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import { Buffer } from 'node:buffer';
 
 import fetch from 'node-fetch';
-import FormData from 'form-data';
 import express from 'express';
 
 import { getConfigValue, mergeObjectWithYaml, excludeKeysByYaml, trimV1, delay } from '../util.js';
@@ -820,7 +819,7 @@ function createTranscribeHandler({ secretKey, apiUrl, providerName }) {
 
             console.info(`Processing audio file with ${providerName}`, request.file.path);
             const formData = new FormData();
-            formData.append('file', fs.createReadStream(request.file.path), { filename: 'audio.wav', contentType: 'audio/wav' });
+            formData.append('file', await fs.openAsBlob(request.file.path, { type: 'audio/wav' }), 'audio.wav');
             formData.append('model', request.body.model);
 
             if (request.body.language) {
@@ -831,7 +830,6 @@ function createTranscribeHandler({ secretKey, apiUrl, providerName }) {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${key}`,
-                    ...formData.getHeaders(),
                 },
                 body: formData,
             });

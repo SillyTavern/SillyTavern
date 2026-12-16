@@ -1,4 +1,4 @@
-import { crc32 } from 'crc';
+import { crc32 } from 'node:zlib';
 
 /**
  * Encodes PNG chunks into a PNG file format buffer.

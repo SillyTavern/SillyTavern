@@ -6,14 +6,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
 
 import { default as git, CheckRepoActions } from 'simple-git';
 import { createGitClient } from './src/git/client.js';
 import { color } from './src/util.js';
 
-const __dirname = import.meta.dirname ?? path.dirname(fileURLToPath(import.meta.url));
-process.chdir(__dirname);
+process.chdir(import.meta.dirname);
 const pluginsPath = './plugins';
 const gitBackend = process.env.SILLYTAVERN_GIT_BACKEND || 'auto';
 
