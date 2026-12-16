@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 const fetchMock = jest.fn();
+const readSecretMock = jest.fn();
 jest.unstable_mockModule('node-fetch', () => ({ default: fetchMock }));
 jest.unstable_mockModule('../src/endpoints/secrets.js', () => ({
-    readSecret: jest.fn(),
-    SECRET_KEYS: {},
+    readSecret: readSecretMock,
+    SECRET_KEYS: { AIMLAPI: 'api_key_aimlapi' },
 }));
 
 describe('ComfyUI generation', () => {
@@ -161,5 +162,93 @@ describe('AIMLAPI dimension normalization and retry', () => {
         const imageSize = upscaleAimlapiPayloadForMinArea({ model: 'bytedance/seedream-4.0', image_size: { width: 512, height: 768 } }, 921600);
         expect(imageSize.changed).toBe(true);
         expect(imageSize.updatedPayload.image_size).toEqual({ width: 800, height: 1184 });
+    });
+});
+
+describe('AIMLAPI Seedream watermark handling', () => {
+    /** @type {import('node:http').Server} */
+    let server;
+    let baseUrl;
+
+    beforeAll(async () => {
+        const { default: express } = await import('express');
+        const { router } = await import('../src/endpoints/stable-diffusion.js');
+        const app = express();
+        app.use(express.json());
+        app.use((req, _res, next) => {
+            req.user = /** @type {any} */ ({ directories: {} });
+            next();
+        });
+        app.use(router);
+        server = app.listen(0, '127.0.0.1');
+        await new Promise(resolve => server.once('listening', resolve));
+        const address = server.address();
+        baseUrl = `http://127.0.0.1:${address.port}`;
+    });
+
+    afterAll(async () => {
+        await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    });
+
+    beforeEach(() => {
+        fetchMock.mockReset();
+        readSecretMock.mockReset();
+        readSecretMock.mockReturnValue('test-aimlapi-key');
+        fetchMock.mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({ data: [{ b64_json: 'AQID' }] }),
+        });
+    });
+
+    test('sets watermark: false by default for aimlapi/seedream models', async () => {
+        const response = await fetch(`${baseUrl}/aimlapi/generate-image`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: 'aimlapi/seedream-5.5-uncensored', prompt: 'test', width: 1024, height: 1024 }),
+        });
+
+        expect(response.status).toBe(200);
+        const [, options] = fetchMock.mock.calls[0];
+        const sentBody = JSON.parse(options.body);
+        expect(sentBody.watermark).toBe(false);
+    });
+
+    test('sets watermark: false by default for bytedance seedream models', async () => {
+        const response = await fetch(`${baseUrl}/aimlapi/generate-image`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: 'bytedance/seedream-4.0', prompt: 'test', width: 1024, height: 1024 }),
+        });
+
+        expect(response.status).toBe(200);
+        const [, options] = fetchMock.mock.calls[0];
+        const sentBody = JSON.parse(options.body);
+        expect(sentBody.watermark).toBe(false);
+    });
+
+    test('preserves explicit watermark: true for seedream models', async () => {
+        const response = await fetch(`${baseUrl}/aimlapi/generate-image`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: 'bytedance/seedream-4.0', prompt: 'test', watermark: true }),
+        });
+
+        expect(response.status).toBe(200);
+        const [, options] = fetchMock.mock.calls[0];
+        const sentBody = JSON.parse(options.body);
+        expect(sentBody.watermark).toBe(true);
+    });
+
+    test('does not add watermark field for non-seedream models', async () => {
+        const response = await fetch(`${baseUrl}/aimlapi/generate-image`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: 'flux-pro', prompt: 'test', width: 1024, height: 1024 }),
+        });
+
+        expect(response.status).toBe(200);
+        const [, options] = fetchMock.mock.calls[0];
+        const sentBody = JSON.parse(options.body);
+        expect(sentBody.watermark).toBeUndefined();
     });
 });

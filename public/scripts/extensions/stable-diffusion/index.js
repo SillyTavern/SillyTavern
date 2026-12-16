@@ -4284,6 +4284,7 @@ async function generateAimlapiImage(prompt, negativePrompt, signal) {
         });
         body.size = { width: w, height: h };
         body.response_format = 'url';
+        body.watermark = false;
     } else if (isBytedanceSeedream) {
         // Bytedance Seedream 4/5 models use image_size: { width, height } in [1024, 2752] with minimum area 921,600 px
         const { width: w, height: h } = normalizeAimlapiDimensions(rawWidth, rawHeight, {
@@ -4295,6 +4296,7 @@ async function generateAimlapiImage(prompt, negativePrompt, signal) {
         });
         body.image_size = { width: w, height: h };
         body.response_format = 'url';
+        body.watermark = false;
     } else {
         // Flux, Stable Diffusion, Recraft, Qwen Image, etc.
         // Requires image_size: { width, height } where width & height are multiples of 32

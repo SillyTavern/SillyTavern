@@ -1987,6 +1987,7 @@ aimlapi.post('/generate-image', async (req, res) => {
             for (const keyToDelete of ['image_size', 'width', 'height', 'steps', 'num_inference_steps', 'guidance', 'guidance_scale', 'negative_prompt', 'seed']) {
                 delete payload[keyToDelete];
             }
+            if (payload.watermark === undefined) payload.watermark = false;
         } else if (isBytedanceSeedream) {
             const bytedanceOpts = { minDim: 1024, maxDim: 2752, step: 32, minArea: 921600, fallback: 1024 };
             if (payload.image_size && typeof payload.image_size === 'object') {
@@ -1994,6 +1995,7 @@ aimlapi.post('/generate-image', async (req, res) => {
             } else if (!payload.image_size) {
                 payload.image_size = normalizeAimlapiDimensions(payload.width, payload.height, bytedanceOpts);
             }
+            if (payload.watermark === undefined) payload.watermark = false;
         } else if (!isGoogleLike && !isXaiLike && !isOpenAiLike) {
             // For SD/Flux/Recraft/Qwen models, ensure image_size is an object with multiples of 32
             if (!payload.image_size && (payload.width || payload.height)) {
