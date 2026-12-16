@@ -11,6 +11,7 @@ import { SlashCommandDebugController } from '../../slash-commands/SlashCommandDe
 import { enumTypes, SlashCommandEnumValue } from '../../slash-commands/SlashCommandEnumValue.js';
 import { SlashCommandClosure } from '../../slash-commands/SlashCommandClosure.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
+import { CONNECT_API_MAP } from '../../slash-commands.js';
 import { SlashCommandScope } from '../../slash-commands/SlashCommandScope.js';
 import { collapseSpaces, getUniqueName, isFalseBoolean, isTrueBoolean, uuidv4, waitUntilCondition } from '../../utils.js';
 import { t } from '../../i18n.js';
@@ -385,13 +386,34 @@ function makeFancyProfile(profile) {
 }
 
 /**
+ * Checks that the profile's API still exists. Profiles saved for a removed API (AI Horde, NovelAI,
+ * KoboldAI Classic) would otherwise apply their URL and model to the current API.
+ * Shows a warning when it doesn't.
+ * @param {ConnectionProfile} profile Connection profile
+ * @returns {boolean} Whether the profile can be applied
+ */
+function isProfileApiAvailable(profile) {
+    if (!profile.api || Object.hasOwn(CONNECT_API_MAP, String(profile.api).toLowerCase())) {
+        return true;
+    }
+
+    toastr.warning(t`This connection profile uses an API that OniTavern no longer supports. Create a new profile for a supported API instead.`);
+    console.warn(`Connection profile "${profile.name}" uses an unsupported API: ${profile.api}`);
+    return false;
+}
+
+/**
  * Applies the connection profile.
  * @param {ConnectionProfile} profile Connection profile
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} Whether the profile was applied
  */
 async function applyConnectionProfile(profile) {
     if (!profile) {
-        return;
+        return false;
+    }
+
+    if (!isProfileApiAvailable(profile)) {
+        return false;
     }
 
     // Abort any ongoing profile application
@@ -421,6 +443,7 @@ async function applyConnectionProfile(profile) {
     }
 
     spinner.stop();
+    return true;
 }
 
 /**
@@ -748,8 +771,9 @@ export async function init() {
             return;
         }
 
-        await applyConnectionProfile(profile);
-        await eventSource.emit(event_types.CONNECTION_PROFILE_LOADED, profile.name);
+        if (await applyConnectionProfile(profile)) {
+            await eventSource.emit(event_types.CONNECTION_PROFILE_LOADED, profile.name);
+        }
     });
 
     const reloadButton = document.getElementById('reload_connection_profile');
@@ -760,7 +784,9 @@ export async function init() {
             console.log('No profile selected');
             return;
         }
-        await applyConnectionProfile(profile);
+        if (!await applyConnectionProfile(profile)) {
+            return;
+        }
         await renderDetailsContent(detailsContent);
         await eventSource.emit(event_types.CONNECTION_PROFILE_LOADED, profile.name);
         toastr.success('Connection profile reloaded', '', { timeOut: 1500 });
@@ -936,7 +962,7 @@ export async function init() {
 
             const profile = findProfileByName(value);
 
-            if (!profile) {
+            if (!profile || !isProfileApiAvailable(profile)) {
                 return '';
             }
 

@@ -1071,12 +1071,10 @@ async function loadTtsProvider(provider) {
         return;
     }
 
-    // A provider that no longer exists falls back to the browser's own voices.
+    // A third-party provider may register later; registerTtsProvider loads it then.
     if (!Object.hasOwn(ttsProviders, provider)) {
-        console.warn(`TTS provider ${provider} is not available, switching to System`);
-        provider = 'System';
-        $('#tts_provider').val(provider);
-        $('#playback_rate_block').hide();
+        console.warn(`TTS provider ${provider} is not registered yet`);
+        return;
     }
 
     // Init provider references
