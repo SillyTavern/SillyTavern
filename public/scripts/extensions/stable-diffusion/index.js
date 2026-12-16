@@ -1448,9 +1448,7 @@ async function onModelChange() {
     }
 
     toastr.info('Updating remote model...', 'Please wait');
-    if (extension_settings.sd.source === sources.auto || extension_settings.sd.source === sources.vlad) {
-        await updateAutoRemoteModel();
-    }
+    await updateAutoRemoteModel();
     toastr.success('Model successfully loaded!', 'Image Generation');
 }
 

@@ -1092,8 +1092,14 @@ async function loadTtsProvider(provider) {
         console.warn(`Provider ${ttsProviderName} not in Extension Settings, initiatilizing provider in settings`);
         extension_settings.tts[ttsProviderName] = {};
     }
-    await ttsProvider.loadSettings(extension_settings.tts[ttsProviderName]);
-    await initVoiceMap();
+    try {
+        await ttsProvider.loadSettings(extension_settings.tts[ttsProviderName]);
+        await initVoiceMap();
+    } catch (error) {
+        // For example, Edge TTS without its server plugin
+        console.error(`TTS provider ${provider} failed to load`, error);
+        setTtsStatus(String(error?.message ?? error), false);
+    }
 }
 
 function onTtsProviderChange() {
