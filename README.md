@@ -33,6 +33,17 @@ Most of SillyTavern's documentation still applies to OniTavern. Its support chan
 - Discord: <https://discord.gg/sillytavern>
 - Reddit: <https://reddit.com/r/SillyTavernAI>
 
-## License
+## License and credits
 
 AGPL-3.0, the same as SillyTavern. See [LICENSE](LICENSE).
+
+* [SillyTavern](https://github.com/SillyTavern/SillyTavern) by [its contributors](https://github.com/SillyTavern/SillyTavern/graphs/contributors): AGPL-3.0 License
+* [TavernAI](https://github.com/TavernAI/TavernAI-v1) 1.2.8 by Humi: MIT License
+* Portions of CncAnon's TavernAITurbo mod used with permission
+* Visual Novel Mode inspired by the work of PepperTaco (<https://github.com/peppertaco/Tavern/>)
+* Noto Sans font by Google (OFL license)
+* Lexer/Parser by Chevrotain (Apache-2.0 license) <https://github.com/chevrotain/chevrotain>
+* Icon theme by Font Awesome <https://fontawesome.com> (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License)
+* Default content by @OtisAlejandro (Seraphina character and lorebook) and @kallmeflocc (10K Discord Users Celebratory Background)
+* Docker guide by [@mrguymiah](https://github.com/mrguymiah) and [@Bronya-Rand](https://github.com/Bronya-Rand)
+* kokoro-js library by [@hexgrad](https://github.com/hexgrad) (Apache-2.0 License)
