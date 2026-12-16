@@ -1,9 +1,10 @@
 services:
-  sillytavern:
+  onitavern:
     build: ..
-    container_name: sillytavern
-    hostname: sillytavern
-    image: ghcr.io/sillytavern/sillytavern:latest
+    pull_policy: build
+    container_name: onitavern
+    hostname: onitavern
+    image: onitavern:latest
     environment:
       - NODE_ENV=production
       - FORCE_COLOR=1

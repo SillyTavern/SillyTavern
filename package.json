@@ -108,12 +108,12 @@
             "whatwg-url": "^14.0.0"
         }
     },
-    "name": "sillytavern",
+    "name": "onitavern",
     "type": "module",
     "license": "AGPL-3.0",
     "repository": {
         "type": "git",
-        "url": "https://github.com/SillyTavern/SillyTavern.git"
+        "url": "https://github.com/kyaralabs/OniTavern.git"
     },
     "version": "1.19.1",
     "scripts": {
