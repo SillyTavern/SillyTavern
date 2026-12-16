@@ -6,7 +6,7 @@ import sanitize from 'sanitize-filename';
 import { CheckRepoActions, default as simpleGit } from 'simple-git';
 
 import { PUBLIC_DIRECTORIES } from '../constants.js';
-import { color, getConfigValue, isValidUrl } from '../util.js';
+import { color, getConfigValue, isValidUrl, resolveFileInDirectory } from '../util.js';
 import { createGitClient } from '../git/client.js';
 
 const gitBackend = getConfigValue('git.backend', 'auto');
@@ -24,12 +24,13 @@ const OPTIONS = Object.freeze({ timeout: { block: 5 * 60 * 1000 } });
 async function getManifest(extensionPath) {
     const manifestPath = path.join(extensionPath, 'manifest.json');
 
-    // Check if manifest.json exists
-    if (!fs.existsSync(manifestPath)) {
+    // Check if manifest.json exists as a file of the extension
+    const resolved = resolveFileInDirectory(extensionPath, 'manifest.json');
+    if (!resolved) {
         throw new Error(`Manifest file not found at ${manifestPath}`);
     }
 
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    const manifest = JSON.parse(fs.readFileSync(path.join(resolved.root, resolved.file), 'utf8'));
     return manifest;
 }
 

@@ -1429,6 +1429,23 @@ export function isPathUnderParent(parentPath, childPath) {
 }
 
 /**
+ * Resolves a file inside a directory to its real location on disk, following links.
+ * @param {string} directoryPath Directory the file belongs to. May be a link itself.
+ * @param {string} relativePath Path of the file, relative to the directory
+ * @returns {{root: string, file: string}?} The real directory and the file path relative to it.
+ * Null if the file does not exist, or if its real location is not inside the directory.
+ */
+export function resolveFileInDirectory(directoryPath, relativePath) {
+    try {
+        const root = fs.realpathSync(directoryPath);
+        const file = fs.realpathSync(path.join(directoryPath, relativePath));
+        return isPathUnderParent(root, file) ? { root, file: path.relative(root, file) } : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
  * Checks if the given request is a file URL.
  * @param {string | URL | Request} request The request to check
  * @return {boolean} Returns true if the request is a file URL, false otherwise
