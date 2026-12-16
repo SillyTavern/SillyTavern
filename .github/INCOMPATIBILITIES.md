@@ -12,7 +12,7 @@ Everything listed here works in SillyTavern 1.19.1 but not in OniTavern. Each en
 | `tag_filter_type.group_member` in `scripts/tags.js` | `tag_filter_type.group_candidates_list` |
 | `scripts/f-localStorage.js` (`SaveLocal`, `LoadLocal`, `LoadLocalBool`, `CheckLocal`, `ClearLocal`) | `localStorage`, or `accountStorage` from `scripts/util/AccountStorage.js` |
 | The jQuery Cookie plugin (`$.cookie`, `$.removeCookie`) is no longer loaded | `document.cookie`, or bundle the plugin with your extension. |
-| The "Smart Context" prompt slot for `setExtensionPrompt('chromadb', …)` | Nothing, in most cases. In Chat Completion the text is now handled like any other extension prompt: it is sent only for the before-prompt and in-prompt positions, its role and filter apply, and it no longer has its own slot or its own line in the prompt itemization. |
+| The "Smart Context" prompt slot for `setExtensionPrompt('chromadb', …)` | Nothing, in most cases. In Chat Completion the text is now handled like any other extension prompt: its position (before the prompt, in the prompt, or injected at a chat depth), role and filter all apply, and it no longer has its own slot or its own line in the prompt itemization. |
 
 ## Server plugins
 
