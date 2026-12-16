@@ -1,6 +1,5 @@
 # --- Git & CI ---
 .git
-.github
 .gitignore
 
 # --- Docker ---
@@ -22,7 +21,6 @@
 # --- The Folders ---
 /backups
 /cache
-/colab
 /data
 /dist
 /node_modules
@@ -46,15 +44,11 @@ Update-Instructions.txt
 start.sh
 
 # --- Dev Config ---
-.editorconfig
 .eslintrc.cjs
 .eslintrc*
 .vscode
 **/jsconfig.json
 .npmignore
-.gemini
-replit.nix
-.replit
 .nomedia
 
 # -- Logs & Temp ---

@@ -24,7 +24,7 @@ function findZipStart(buffer) {
     const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
     const index = buf.indexOf(ZIP_SIGNATURE);
     if (index > 0) {
-        return buf.slice(index);
+        return buf.subarray(index);
     }
     return buf;
 }

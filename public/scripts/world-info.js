@@ -951,17 +951,6 @@ export function setWorldInfoSettings(settings, data) {
         world_info_use_group_scoring = false;
     }
 
-    // Reset selected world from old string and delete old keys
-    // TODO: Remove next release
-    const existingWorldInfo = settings.world_info;
-    if (typeof existingWorldInfo === 'string') {
-        delete settings.world_info;
-        selected_world_info = [existingWorldInfo];
-    } else if (Array.isArray(existingWorldInfo)) {
-        delete settings.world_info;
-        selected_world_info = existingWorldInfo;
-    }
-
     world_info = settings.world_info ?? {};
 
     $('#world_info_depth_counter').val(world_info_depth);
@@ -5893,7 +5882,7 @@ export async function importWorldInfo(file) {
         return;
     }
 
-    const worldName = file.name.substr(0, file.name.lastIndexOf('.'));
+    const worldName = file.name.substring(0, file.name.lastIndexOf('.'));
     const sanitizedWorldName = await getSanitizedFilename(worldName);
     const allowed = await checkOverwriteExistingData('World Info', world_names, sanitizedWorldName, { interactive: true, actionName: 'Import', deleteAction: (existingName) => deleteWorldInfo(existingName) });
     if (!allowed) {
