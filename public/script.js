@@ -12410,6 +12410,15 @@ jQuery(async function () {
                     }
                 }
 
+                let pickerOpened = false;
+                function openReplacementPicker() {
+                    pickerOpened = true;
+                    $('#character_replace_file')
+                        .off('change')
+                        .on('change', uploadReplacementCard)
+                        .trigger('click');
+                }
+
                 const result = await Popup.show.confirm(t`Replace Character`,
                     `<p>${t`Choose a new character card to replace this character with.`}</p>` +
                     `<p>${t`You can also replace this character with the one from the online source.`}${onlineUrl ? `<br />This character was downloaded from: <var>${onlineUrl}</var>` : ''}</p>` +
@@ -12424,23 +12433,22 @@ jQuery(async function () {
                             text: t`Replace with File`,
                             result: POPUP_RESULT_FILE,
                             classes: ['popup-button-ok'],
-                            action: () => {
-                                // Open the picker from the button's own click. Once
-                                // the popup promise resolves the browser no longer
-                                // treats it as a user gesture, and iOS silently
-                                // ignores a file input click without one.
-                                $('#character_replace_file')
-                                    .off('change')
-                                    .on('change', uploadReplacementCard)
-                                    .trigger('click');
-                            },
+                            // Open the picker from the button's own click. Once
+                            // the popup promise resolves the browser no longer
+                            // treats it as a user gesture, and iOS silently
+                            // ignores a file input click without one.
+                            action: openReplacementPicker,
                         }],
                         defaultResult: onlineUrl ? POPUP_RESULT_URL : POPUP_RESULT_FILE,
                     });
 
                 switch (result) {
                     case POPUP_RESULT_FILE: {
-                        // The file picker was opened by the custom button action.
+                        // A click on the button has opened the picker already.
+                        // Confirming with the keyboard does not click it.
+                        if (!pickerOpened) {
+                            openReplacementPicker();
+                        }
                         break;
                     }
                     case POPUP_RESULT_URL: {
