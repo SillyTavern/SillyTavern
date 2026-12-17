@@ -512,10 +512,6 @@ label[for="trim_spaces"]:not(:has(input:checked)) small {
     display: none;
 }
 
-#banned_tokens_block_ooba:not(:has(#send_banned_tokens_textgenerationwebui:checked)) #banned_tokens_controls_ooba {
-    filter: brightness(0.5);
-}
-
 #bind_preset_to_connection:checked~.toggleOff {
     display: none;
 }
@@ -569,11 +565,6 @@ label[for="bind_preset_to_connection"]:has(input:checked) {
     display: none;
 }
 
-#adaptive_p_block:has([data-tg-samplers="adaptive_target"][style*="display: none"]):has([data-tg-samplers="adaptive_decay"][style*="display: none"]) {
-    display: none;
-}
-
-#openrouter_provider_warning_text,
 #openrouter_provider_warning_chat {
     color: var(--warning);
     margin-left: 5px;

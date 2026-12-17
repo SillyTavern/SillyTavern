@@ -4,20 +4,48 @@ import path from 'node:path';
 import express from 'express';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { color, getConfigValue, uuidv4 } from '../util.js';
+import { SETTINGS_FILE } from '../constants.js';
 
 export const SECRETS_FILE = 'secrets.json';
 
 /**
- * Secret keys of APIs that are no longer supported: AI Horde and NovelAI.
- * Saved values are deleted at startup.
+ * Secret keys of APIs that are no longer supported: AI Horde, NovelAI, and the Text Completion
+ * types whose servers nothing else calls. Saved values are deleted at startup.
  */
-const REMOVED_SECRET_KEYS = ['api_key_horde', 'api_key_novel'];
+const REMOVED_SECRET_KEYS = [
+    'api_key_horde',
+    'api_key_novel',
+    'api_key_mancer',
+    'api_key_aphrodite',
+    'api_key_tabby',
+    'api_key_infermaticai',
+    'api_key_dreamgen',
+    'api_key_featherless',
+    'api_key_generic',
+];
+
+/**
+ * Secret key of each Text Completion type. Users of Text Completion move to the Custom
+ * Chat Completion source, which uses `api_key_custom`.
+ */
+const TEXT_COMPLETION_SECRET_KEYS = {
+    ooba: 'api_key_ooba',
+    vllm: 'api_key_vllm',
+    aphrodite: 'api_key_aphrodite',
+    tabby: 'api_key_tabby',
+    koboldcpp: 'api_key_koboldcpp',
+    llamacpp: 'api_key_llamacpp',
+    mancer: 'api_key_mancer',
+    togetherai: 'api_key_togetherai',
+    infermaticai: 'api_key_infermaticai',
+    dreamgen: 'api_key_dreamgen',
+    featherless: 'api_key_featherless',
+    huggingface: 'api_key_huggingface',
+    generic: 'api_key_generic',
+};
 export const SECRET_KEYS = {
     _MIGRATED: '_migrated',
-    MANCER: 'api_key_mancer',
     VLLM: 'api_key_vllm',
-    APHRODITE: 'api_key_aphrodite',
-    TABBY: 'api_key_tabby',
     OPENAI: 'api_key_openai',
     CLAUDE: 'api_key_claude',
     DEEPL: 'deepl',
@@ -35,8 +63,6 @@ export const SECRET_KEYS = {
     MISTRALAI: 'api_key_mistralai',
     CUSTOM: 'api_key_custom',
     OOBA: 'api_key_ooba',
-    INFERMATICAI: 'api_key_infermaticai',
-    DREAMGEN: 'api_key_dreamgen',
     NOMICAI: 'api_key_nomicai',
     KOBOLDCPP: 'api_key_koboldcpp',
     LLAMACPP: 'api_key_llamacpp',
@@ -44,7 +70,6 @@ export const SECRET_KEYS = {
     PERPLEXITY: 'api_key_perplexity',
     GROQ: 'api_key_groq',
     AZURE_TTS: 'api_key_azure_tts',
-    FEATHERLESS: 'api_key_featherless',
     HUGGINGFACE: 'api_key_huggingface',
     STABILITY: 'api_key_stability',
     CUSTOM_OPENAI_TTS: 'api_key_custom_openai_tts',
@@ -55,7 +80,6 @@ export const SECRET_KEYS = {
     BFL: 'api_key_bfl',
     COMFY_RUNPOD: 'api_key_comfy_runpod',
     FALAI: 'api_key_falai',
-    GENERIC: 'api_key_generic',
     DEEPSEEK: 'api_key_deepseek',
     SERPER: 'api_key_serper',
     AIMLAPI: 'api_key_aimlapi',
@@ -423,7 +447,9 @@ export class SecretManager {
 
     /**
      * Deletes the saved secrets of APIs that are no longer supported.
-     * Does nothing when none are saved, so it only changes the file once.
+     * If the user's settings still select Text Completion, its key is first copied to the Custom
+     * Chat Completion source that replaces it, unless a Custom key is already saved.
+     * Does nothing when there is nothing to change, so it only changes the file once.
      */
     deleteRemovedSecrets() {
         if (!fs.existsSync(this.filePath)) {
@@ -431,9 +457,10 @@ export class SecretManager {
         }
 
         const secrets = this._readSecretsFile();
+        const copiedKey = this._copyTextCompletionKeyToCustom(secrets);
         const removedKeys = REMOVED_SECRET_KEYS.filter(key => Object.hasOwn(secrets, key));
 
-        if (removedKeys.length === 0) {
+        if (!copiedKey && removedKeys.length === 0) {
             return;
         }
 
@@ -442,7 +469,49 @@ export class SecretManager {
         }
 
         this._writeSecretsFile(secrets);
-        console.info(`Deleted saved secrets of APIs that are no longer supported (${removedKeys.join(', ')}) from ${this.filePath}`);
+
+        if (copiedKey) {
+            console.info(`Copied ${copiedKey} to ${SECRET_KEYS.CUSTOM} in ${this.filePath}, because Text Completion now uses the Custom Chat Completion source`);
+        }
+
+        if (removedKeys.length > 0) {
+            console.info(`Deleted saved secrets of APIs that are no longer supported (${removedKeys.join(', ')}) from ${this.filePath}`);
+        }
+    }
+
+    /**
+     * Copies the key of the selected Text Completion type to the Custom source.
+     * @param {object} secrets Secrets read from the file. Changed in place.
+     * @returns {string|null} The copied key, or null if nothing was copied.
+     */
+    _copyTextCompletionKeyToCustom(secrets) {
+        if (Array.isArray(secrets[SECRET_KEYS.CUSTOM]) && secrets[SECRET_KEYS.CUSTOM].length > 0) {
+            return null;
+        }
+
+        const settingsPath = path.join(this.directories.root, SETTINGS_FILE);
+        if (!fs.existsSync(settingsPath)) {
+            return null;
+        }
+
+        let settings;
+        try {
+            settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+        } catch {
+            return null;
+        }
+
+        if (settings?.main_api !== 'textgenerationwebui') {
+            return null;
+        }
+
+        const key = TEXT_COMPLETION_SECRET_KEYS[settings.textgenerationwebui_settings?.type];
+        if (!key || !Array.isArray(secrets[key]) || secrets[key].length === 0) {
+            return null;
+        }
+
+        secrets[SECRET_KEYS.CUSTOM] = structuredClone(secrets[key]);
+        return key;
     }
 }
 

@@ -47,7 +47,6 @@ import {
 
 import { getTagsList, tag_import_setting, tag_map, tag_sort_mode, tags } from './tags.js';
 import { tokenizers } from './tokenizers.js';
-import { BIAS_CACHE } from './logit-bias.js';
 import { renderTemplateAsync } from './templates.js';
 
 import { countOccurrences, debounce, delay, download, getFileText, getSanitizedFilename, getStringHash, isOdd, isTrueBoolean, onlyUnique, resetScrollHeight, shuffle, sortMoments, stringToRange, timestampToMoment } from './utils.js';
@@ -81,11 +80,6 @@ export const toastPositionClasses = [
 
 export const MAX_CONTEXT_DEFAULT = 8192;
 export const MAX_RESPONSE_DEFAULT = 2048;
-const MAX_CONTEXT_UNLOCKED = 512 * 1024;
-const MAX_RESPONSE_UNLOCKED = 64 * 1024;
-const unlockedMaxContextStep = 512;
-const maxContextMin = 512;
-const maxContextStep = 64;
 
 const defaultStoryString = '{{#if system}}{{system}}\n{{/if}}{{#if description}}{{description}}\n{{/if}}{{#if personality}}{{char}}\'s personality: {{personality}}\n{{/if}}{{#if scenario}}Scenario: {{scenario}}\n{{/if}}{{#if persona}}{{persona}}\n{{/if}}';
 const defaultExampleSeparator = '***';
@@ -195,10 +189,8 @@ export const power_user = {
     timestamp_model_icon: false,
     mesIDDisplay_enabled: false,
     hideChatAvatars_enabled: false,
-    max_context_unlocked: false,
     message_token_count_enabled: false,
     expand_message_actions: false,
-    enableZenSliders: false,
     enableLabMode: false,
     prefer_character_prompt: true,
     prefer_character_jailbreak: true,
@@ -538,12 +530,6 @@ function switchSwipeNumAllMessages() {
 var originalSliderValues = [];
 
 async function switchLabMode({ noReset = false } = {}) {
-    /*     if (power_user.enableZenSliders && power_user.enableLabMode) {
-            toastr.warning("Can't start Lab Mode while Zen Sliders are active")
-            return
-            //$("#enableZenSliders").trigger('click')
-        }
-     */
     await delay(100);
     $('body').toggleClass('enableLabMode', power_user.enableLabMode);
     $('#enableLabMode').prop('checked', power_user.enableLabMode);
@@ -565,13 +551,6 @@ async function switchLabMode({ noReset = false } = {}) {
             .attr('step', '0.001');
         $('#labModeWarning').removeClass('displayNone');
         //$("#advanced-ai-config-block input[type='range']").hide()
-
-        $('#amount_gen_counter').attr('min', '1')
-            .attr('max', '99999')
-            .attr('step', '1');
-        $('#amount_gen').attr('min', '1')
-            .attr('max', '99999')
-            .attr('step', '1');
     } else if (!noReset) {
         //re apply the original sliders values to each input
         originalSliderValues.forEach(function (slider) {
@@ -583,356 +562,9 @@ async function switchLabMode({ noReset = false } = {}) {
         });
         $('#advanced-ai-config-block input[type=\'range\']').show();
         $('#labModeWarning').addClass('displayNone');
-
-        // To set the correct amount_gen back, we just call the function calculating it correctly
-        switchMaxContextSize();
     }
 }
 
-async function switchZenSliders() {
-    await delay(100);
-    $('body').toggleClass('enableZenSliders', power_user.enableZenSliders);
-    $('#enableZenSliders').prop('checked', power_user.enableZenSliders);
-
-    if (power_user.enableZenSliders) {
-        $('#clickSlidersTips').hide();
-        $('#pro-settings-block input[type=\'number\']').hide();
-        //hide number inputs that are not 'seed' inputs
-        $('#textgenerationwebui_api-settings :input[type=\'number\']:not([id^=\'seed\']):not([id^=\'n_\'])').hide();
-        //hide original sliders
-        $(`#textgenerationwebui_api-settings input[type='range'],
-            #pro-settings-block input[type='range']:not(#max_context)`) //exclude max context because its creation is handled by switchMaxContext()
-            .hide()
-            .each(function () {
-                //make a zen slider for each original slider
-                CreateZenSliders($(this));
-            });
-        //this is for when zensliders is toggled after pageload
-        switchMaxContextSize();
-    } else {
-        $('#clickSlidersTips').show();
-        revertOriginalSliders();
-    }
-
-    function revertOriginalSliders() {
-        $('#pro-settings-block input[type=\'number\']').show();
-        $('#textgenerationwebui_api-settings input[type=\'number\']').show();
-        $(`#textgenerationwebui_api-settings input[type='range'],
-            #pro-settings-block input[type='range']`).each(function () {
-            $(this).show();
-        });
-        $('div[id$="_zenslider"]').remove();
-    }
-}
-async function CreateZenSliders(elmnt) {
-    var originalSlider = elmnt;
-    var sliderID = originalSlider.attr('id');
-    var sliderMin = Number(originalSlider.attr('min'));
-    var sliderMax = Number(originalSlider.attr('max'));
-    var sliderValue = originalSlider.val();
-    var sliderRange = sliderMax - sliderMin;
-    var numSteps = 20;
-    var decimals = 2;
-    var offVal, allVal;
-    var stepScale;
-    var steps;
-    if (sliderID == 'amount_gen') {
-        decimals = 0;
-        steps = [16, 50, 100, 150, 200, 256, 300, 400, 512, 1024];
-        sliderMin = 0;
-        sliderMax = steps.length - 1;
-        stepScale = 1;
-        numSteps = 10;
-        sliderValue = steps.indexOf(Number(sliderValue));
-        if (sliderValue === -1) { sliderValue = 4; } // default to '200' if origSlider has value we can't use
-    }
-    if (sliderID == 'rep_pen_range_textgenerationwebui') {
-        if (power_user.max_context_unlocked) {
-            steps = [0, 256, 512, 768, 1024, 2048, 4096, 8192, 16355, 24576, 32768, 49152, 65536, -1];
-            numSteps = 13;
-            allVal = 13;
-        } else {
-            steps = [0, 256, 512, 768, 1024, 2048, 4096, 8192, -1];
-            numSteps = 8;
-            allVal = 8;
-        }
-        decimals = 0;
-        offVal = 0;
-        sliderMin = 0;
-        sliderMax = steps.length - 1;
-        stepScale = 1;
-        sliderValue = steps.indexOf(Number(sliderValue));
-        if (sliderValue === -1) { sliderValue = allVal; } // default to allValue if origSlider has value we can't use
-    }
-    //customize decimals
-    if (sliderID == 'max_context' ||
-        sliderID == 'mirostat_mode_textgenerationwebui' ||
-        sliderID == 'mirostat_tau_textgenerationwebui' ||
-        sliderID == 'top_k_textgenerationwebui' ||
-        sliderID == 'num_beams_textgenerationwebui' ||
-        sliderID == 'no_repeat_ngram_size_textgenerationwebui' ||
-        sliderID == 'min_length_textgenerationwebui' ||
-        sliderID == 'dry_allowed_length_textgenerationwebui' ||
-        sliderID == 'rep_pen_decay_textgenerationwebui' ||
-        sliderID == 'dry_penalty_last_n_textgenerationwebui' ||
-        sliderID == 'max_tokens_second_textgenerationwebui') {
-        decimals = 0;
-    }
-    if (sliderID == 'min_temp_textgenerationwebui' ||
-        sliderID == 'max_temp_textgenerationwebui' ||
-        sliderID == 'smoothing_curve_textgenerationwebui' ||
-        sliderID == 'smoothing_factor_textgenerationwebui' ||
-        sliderID == 'dry_multiplier_textgenerationwebui' ||
-        sliderID == 'dry_base_textgenerationwebui') {
-        decimals = 2;
-    }
-    if (sliderID == 'eta_cutoff_textgenerationwebui' ||
-        sliderID == 'epsilon_cutoff_textgenerationwebui') {
-        numSteps = 50;
-        decimals = 1;
-    }
-    if (sliderID == 'nsigma') {
-        numSteps = 50;
-        decimals = 1;
-    }
-    //customize steps
-    if (sliderID == 'mirostat_mode_textgenerationwebui') {
-        numSteps = 2;
-    }
-    if (sliderID == 'encoder_rep_pen_textgenerationwebui') {
-        numSteps = 14;
-    }
-    if (sliderID == 'max_context') {
-        numSteps = 15;
-    }
-    if (sliderID == 'mirostat_tau_textgenerationwebui' ||
-        sliderID == 'top_k_textgenerationwebui' ||
-        sliderID == 'num_beams_textgenerationwebui' ||
-        sliderID == 'no_repeat_ngram_size_textgenerationwebui' ||
-        sliderID == 'epsilon_cutoff_textgenerationwebui' ||
-        sliderID == 'tfs_textgenerationwebui' ||
-        sliderID == 'min_p_textgenerationwebui' ||
-        sliderID == 'temp_textgenerationwebui') {
-        numSteps = 20;
-    }
-    if (sliderID == 'mirostat_eta_textgenerationwebui' ||
-        sliderID == 'penalty_alpha_textgenerationwebui' ||
-        sliderID == 'length_penalty_textgenerationwebui' ||
-        sliderID == 'min_temp_textgenerationwebui' ||
-        sliderID == 'max_temp_textgenerationwebui') {
-        numSteps = 50;
-    }
-    //customize off values
-    if (sliderID == 'presence_pen_textgenerationwebui' ||
-        sliderID == 'freq_pen_textgenerationwebui' ||
-        sliderID == 'mirostat_mode_textgenerationwebui' ||
-        sliderID == 'mirostat_tau_textgenerationwebui' ||
-        sliderID == 'mirostat_eta_textgenerationwebui' ||
-        sliderID == 'min_p_textgenerationwebui' ||
-        sliderID == 'no_repeat_ngram_size_textgenerationwebui' ||
-        sliderID == 'penalty_alpha_textgenerationwebui' ||
-        sliderID == 'length_penalty_textgenerationwebui' ||
-        sliderID == 'epsilon_cutoff_textgenerationwebui' ||
-        sliderID == 'nsigma' ||
-        sliderID == 'eta_cutoff_textgenerationwebui' ||
-        sliderID == 'top_a_textgenerationwebui' ||
-        sliderID == 'top_k_textgenerationwebui' ||
-        sliderID == 'smoothing_factor_textgenerationwebui' ||
-        sliderID == 'smoothing_curve_textgenerationwebui' ||
-        sliderID == 'skew_textgenerationwebui' ||
-        sliderID == 'dry_multiplier_textgenerationwebui' ||
-        sliderID == 'min_length_textgenerationwebui') {
-        offVal = 0;
-    }
-    if (sliderID == 'rep_pen_textgenerationwebui' ||
-        sliderID == 'tfs_textgenerationwebui' ||
-        sliderID == 'top_p_textgenerationwebui' ||
-        sliderID == 'typical_p_textgenerationwebui' ||
-        sliderID == 'encoder_rep_pen_textgenerationwebui' ||
-        sliderID == 'temp_textgenerationwebui' ||
-        sliderID == 'min_temp_textgenerationwebui' ||
-        sliderID == 'max_temp_textgenerationwebui' ||
-        sliderID == 'dynatemp_exponent_textgenerationwebui' ||
-        sliderID == 'guidance_scale_textgenerationwebui' ||
-        sliderID == 'rep_pen_slope_textgenerationwebui' ||
-        sliderID == 'guidance_scale') {
-        offVal = 1;
-    }
-    if (sliderID == 'guidance_scale_textgenerationwebui') {
-        numSteps = 78;
-    }
-    if (sliderID == 'top_k_textgenerationwebui') {
-        sliderMin = 0;
-    }
-    //customize amt gen steps
-    if (sliderID !== 'amount_gen' && sliderID !== 'rep_pen_range_textgenerationwebui') {
-        stepScale = sliderRange / numSteps;
-    }
-    var newSlider = $('<div>')
-        .attr('id', `${sliderID}_zenslider`)
-        .css('width', '100%')
-        .insertBefore(originalSlider);
-    newSlider.slider({
-        value: sliderValue,
-        step: stepScale,
-        min: sliderMin,
-        max: sliderMax,
-        create: async function () {
-            await delay(100);
-            var handle = $(this).find('.ui-slider-handle');
-            var handleText, stepNumber, leftMargin;
-
-            //handling creation of amt_gen
-            if (newSlider.attr('id') == 'amount_gen_zenslider') {
-                handleText = steps[sliderValue];
-                stepNumber = sliderValue;
-                leftMargin = ((stepNumber) / numSteps) * 50 * -1;
-                handle.text(handleText)
-                    .css('margin-left', `${leftMargin}px`);
-                //console.log(`${newSlider.attr('id')} initial value:${handleText}, stepNum:${stepNumber}, numSteps:${numSteps}, left-margin:${leftMargin}`)
-            } else if (newSlider.attr('id') == 'rep_pen_range_textgenerationwebui_zenslider') {
-                //handling creation of rep_pen_range for ooba
-                if ($('#rep_pen_range_textgenerationwebui_zensliders').length !== 0) {
-                    $('#rep_pen_range_textgenerationwebui_zensliders').remove();
-                }
-                handleText = steps[sliderValue];
-                stepNumber = sliderValue;
-                leftMargin = ((stepNumber) / numSteps) * 50 * -1;
-                if (sliderValue === offVal) {
-                    handleText = 'Off';
-                    handle.css('color', 'rgba(128,128,128,0.5)');
-                } else if (sliderValue === allVal) { handleText = 'All'; } else { handle.css('color', ''); }
-                handle.text(handleText)
-                    .css('margin-left', `${leftMargin}px`);
-                //console.log(sliderValue, handleText, offVal, allVal)
-                //console.log(`${newSlider.attr('id')} sliderValue = ${sliderValue}, handleText:${handleText}, stepNum:${stepNumber}, numSteps:${numSteps}, left-margin:${leftMargin}`)
-                originalSlider.val(steps[sliderValue]);
-            } else {
-                //create all other sliders
-                var numVal = Number(sliderValue).toFixed(decimals);
-                offVal = Number(offVal).toFixed(decimals);
-                if (numVal === offVal) {
-                    handle.text('Off').css('color', 'rgba(128,128,128,0.5)');
-                } else {
-                    handle.text(numVal).css('color', '');
-                }
-                stepNumber = ((sliderValue - sliderMin) / stepScale);
-                leftMargin = (stepNumber / numSteps) * 50 * -1;
-                originalSlider.val(numVal)
-                    .data('newSlider', newSlider);
-                //console.log(`${newSlider.attr('id')} sliderValue = ${sliderValue}, handleText:${handleText, numVal}, stepNum:${stepNumber}, numSteps:${numSteps}, left-margin:${leftMargin}`)
-                var isManualInput = false;
-                var valueBeforeManualInput;
-                handle.css('margin-left', `${leftMargin}px`)
-
-                    .attr('contenteditable', 'true')
-                    //these sliders need listeners for manual inputs
-                    .on('click', function () {
-                        //this just selects all the text in the handle so user can overwrite easily
-                        //needed because JQUery UI uses left/right arrow keys as well as home/end to move the slider..
-                        valueBeforeManualInput = newSlider.val();
-                        console.log(valueBeforeManualInput);
-                        let handleElement = handle.get(0);
-                        let range = document.createRange();
-                        range.selectNodeContents(handleElement);
-                        let selection = window.getSelection();
-                        selection.removeAllRanges();
-                        selection.addRange(range);
-                    })
-                    .on('keyup', function (e) {
-                        valueBeforeManualInput = numVal;
-                        //console.log(valueBeforeManualInput, numVal, handleText);
-                        isManualInput = true;
-                        //allow enter to trigger slider update
-                        if (e.key === 'Enter') {
-                            e.preventDefault();
-                            handle.trigger('blur');
-                        }
-                    })
-                    //trigger slider changes when user clicks away
-                    .on('mouseup blur', function () {
-                        let manualInput = parseFloat(parseFloat(handle.text()).toFixed(decimals));
-                        if (isManualInput) {
-                            //disallow manual inputs outside acceptable range
-                            if (manualInput >= sliderMin && manualInput <= sliderMax) {
-                                //if value is ok, assign to slider and update handle text and position
-                                newSlider.val(manualInput);
-                                handleSlideEvent.call(newSlider, null, { value: manualInput }, 'manual');
-                                valueBeforeManualInput = manualInput;
-                            } else {
-                                //if value not ok, warn and reset to last known valid value
-                                toastr.warning(`Invalid value. Must be between ${sliderMin} and ${sliderMax}`);
-                                console.log(valueBeforeManualInput);
-                                newSlider.val(valueBeforeManualInput);
-                                handle.text(valueBeforeManualInput);
-                                handleSlideEvent.call(newSlider, null, { value: parseFloat(valueBeforeManualInput) }, 'manual');
-                            }
-                        }
-                        isManualInput = false;
-                    });
-            }
-            //zenSlider creation done, hide the original
-            originalSlider.hide();
-        },
-        slide: handleSlideEvent,
-    });
-
-    function handleSlideEvent(event, ui, type) {
-        var handle = $(this).find('.ui-slider-handle');
-        var numVal = parseFloat(Number(ui.value).toFixed(decimals));
-        offVal = parseFloat(Number(offVal).toFixed(decimals));
-        allVal = parseFloat(Number(allVal).toFixed(decimals));
-        console.log(numVal, sliderMin, sliderMax, numVal > sliderMax, numVal < sliderMin);
-        if (numVal > sliderMax) { numVal = sliderMax; }
-        if (numVal < sliderMin) { numVal = sliderMin; }
-        var stepNumber = parseFloat(((ui.value - sliderMin) / stepScale).toFixed(0));
-        var handleText = (ui.value);
-        var leftMargin = (stepNumber / numSteps) * 50 * -1;
-        var perStepPercent = 1 / numSteps; //how far in % each step should be on the slider
-        var leftPos = newSlider.width() * (stepNumber * perStepPercent); //how big of a left margin to give the slider for manual inputs
-        /*         console.log(`
-                numVal: ${numVal},
-                sliderMax: ${sliderMax}
-                sliderMin: ${sliderMin}
-                sliderValRange: ${sliderValRange}
-                stepScale: ${stepScale}
-                Step: ${stepNumber} of ${numSteps}
-                offVal: ${offVal}
-                allVal = ${allVal}
-                initial value: ${handleText}
-                left-margin: ${leftMargin}
-                width: ${newSlider.width()}
-                percent of max: ${percentOfMax}
-                left: ${leftPos}`) */
-        if (newSlider.attr('id') == 'amount_gen_zenslider') {
-            //special handling for response length slider, pulls text aliases for step values from an array
-            handleText = steps[stepNumber];
-            handle.text(handleText);
-            newSlider.val(stepNumber);
-            numVal = steps[stepNumber];
-        } else if (newSlider.attr('id') == 'rep_pen_range_textgenerationwebui_zenslider') {
-            //special handling for TextCompletion rep pen range slider, pulls text aliases for step values from an array
-            handleText = steps[stepNumber];
-            handle.text(handleText);
-            newSlider.val(stepNumber);
-            if (numVal === offVal) { handle.text('Off').css('color', 'rgba(128,128,128,0.5)'); } else if (numVal === allVal) { handle.text('All'); } else { handle.css('color', ''); }
-            numVal = steps[stepNumber];
-        } else {
-            //everything else uses the flat slider value
-            //also note: the above sliders are not custom inputtable due to the array aliasing
-            //show 'off' if disabled value is set
-            if (numVal === offVal) { handle.text('Off').css('color', 'rgba(128,128,128,0.5)'); } else { handle.text(ui.value.toFixed(decimals)).css('color', ''); }
-            newSlider.val(handleText);
-        }
-        //for manually typed-in values we must adjust left position because JQUI doesn't do it for us
-        handle.css('left', leftPos);
-        //adjust a negative left margin to avoid overflowing right side of slider body
-        handle.css('margin-left', `${leftMargin}px`);
-        originalSlider.val(numVal);
-        originalSlider.trigger('input');
-        originalSlider.trigger('change');
-    }
-}
 function switchUiMode() {
     $('body').toggleClass('no-blur', power_user.fast_ui_mode);
     $('#fast_ui_mode').prop('checked', power_user.fast_ui_mode);
@@ -1332,12 +964,6 @@ function applyTheme(name) {
             },
         },
         {
-            key: 'enableZenSliders',
-            action: () => {
-                switchMessageActions();
-            },
-        },
-        {
             key: 'enableLabMode',
             action: () => {
                 switchMessageActions();
@@ -1693,7 +1319,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#hideChatAvatarsEnabled').prop('checked', power_user.hideChatAvatars_enabled);
     $('#prefer_character_prompt').prop('checked', power_user.prefer_character_prompt);
     $('#prefer_character_jailbreak').prop('checked', power_user.prefer_character_jailbreak);
-    $('#enableZenSliders').prop('checked', power_user.enableZenSliders).trigger('input');
     $('#enableLabMode').prop('checked', power_user.enableLabMode).trigger('input', { fromInit: true });
     $(`input[name="avatar_style"][value="${power_user.avatar_style}"]`).prop('checked', true);
     $(`#chat_display option[value=${power_user.chat_display}]`).prop('selected', true).trigger('change');
@@ -1787,7 +1412,6 @@ export async function loadPowerUserSettings(settings, data) {
     await loadContextSettings();
     await loadSystemPrompts(data);
     await loadReasoningTemplates(data);
-    loadMaxContextUnlocked();
     switchWaifuMode();
     switchSpoilerMode();
     loadMovingUIState();
@@ -1832,68 +1456,6 @@ export function loadMovingUIState() {
     } else {
         console.debug('skipping movingUI state load');
         return;
-    }
-}
-
-function loadMaxContextUnlocked() {
-    $('#max_context_unlocked').prop('checked', power_user.max_context_unlocked);
-    $('#max_context_unlocked').on('change', function () {
-        power_user.max_context_unlocked = !!$(this).prop('checked');
-        switchMaxContextSize();
-        saveSettingsDebounced();
-    });
-    switchMaxContextSize();
-}
-
-function switchMaxContextSize() {
-    const elements = [
-        $('#max_context'),
-        $('#max_context_counter'),
-        $('#rep_pen_range_textgenerationwebui'),
-        $('#rep_pen_range_counter_textgenerationwebui'),
-        $('#dry_penalty_last_n_textgenerationwebui'),
-        $('#dry_penalty_last_n_counter_textgenerationwebui'),
-        $('#rep_pen_decay_textgenerationwebui'),
-        $('#rep_pen_decay_counter_textgenerationwebui'),
-    ];
-    const maxValue = power_user.max_context_unlocked ? MAX_CONTEXT_UNLOCKED : MAX_CONTEXT_DEFAULT;
-    const minValue = power_user.max_context_unlocked ? maxContextMin : maxContextMin;
-    const steps = power_user.max_context_unlocked ? unlockedMaxContextStep : maxContextStep;
-    $('#rep_pen_range_textgenerationwebui_zenslider').remove(); //unsure why, but this is necessary.
-    $('#dry_penalty_last_n_textgenerationwebui_zenslider').remove();
-    $('#rep_pen_decay_textgenerationwebui_zenslider').remove();
-    for (const element of elements) {
-        const id = element.attr('id');
-        element.attr('max', maxValue);
-
-        if (typeof id === 'string' && id?.indexOf('max_context') !== -1) {
-            element.attr('min', minValue);
-            element.attr('step', steps); //only change setps for max context, because rep pen range needs step of 1 due to important values of -1 and 0
-        }
-        const value = Number(element.val());
-
-        if (value >= maxValue) {
-            element.val(maxValue).trigger('input');
-        }
-    }
-
-    const maxAmountGen = power_user.max_context_unlocked ? MAX_RESPONSE_UNLOCKED : MAX_RESPONSE_DEFAULT;
-    $('#amount_gen').attr('max', maxAmountGen);
-    $('#amount_gen_counter').attr('max', maxAmountGen);
-
-    if (Number($('#amount_gen').val()) >= maxAmountGen) {
-        $('#amount_gen').val(maxAmountGen).trigger('input');
-    }
-
-    if (power_user.enableZenSliders) {
-        $('#max_context_zenslider').remove();
-        CreateZenSliders($('#max_context'));
-        $('#rep_pen_range_textgenerationwebui_zenslider').remove();
-        CreateZenSliders($('#rep_pen_range_textgenerationwebui'));
-        $('#dry_penalty_last_n_textgenerationwebui_zenslider').remove();
-        CreateZenSliders($('#dry_penalty_last_n_textgenerationwebui'));
-        $('#rep_pen_decay_textgenerationwebui_zenslider').remove();
-        CreateZenSliders($('#rep_pen_decay_textgenerationwebui'));
     }
 }
 
@@ -2539,7 +2101,6 @@ export function getThemeObject(name) {
         hideChatAvatars_enabled: power_user.hideChatAvatars_enabled,
         message_token_count_enabled: power_user.message_token_count_enabled,
         expand_message_actions: power_user.expand_message_actions,
-        enableZenSliders: power_user.enableZenSliders,
         enableLabMode: power_user.enableLabMode,
         hotswap_enabled: power_user.hotswap_enabled,
         custom_css: power_user.custom_css,
@@ -3609,7 +3170,6 @@ jQuery(() => {
     $('#tokenizer').on('change', function () {
         const value = $(this).find(':selected').val();
         power_user.tokenizer = Number(value);
-        BIAS_CACHE.clear();
         saveSettingsDebounced();
 
         // Trigger character editor re-tokenize
@@ -3688,28 +3248,8 @@ jQuery(() => {
         saveSettingsDebounced();
     });
 
-    $('#enableZenSliders').on('input', function () {
-        const value = !!$(this).prop('checked');
-        if (power_user.enableLabMode === true && value === true) {
-            //disallow zenSliders while Lab Mode is active
-            toastr.warning('Disable Mad Lab Mode before enabling Zen Sliders');
-            $(this).prop('checked', false).trigger('input');
-            return;
-        }
-        power_user.enableZenSliders = value;
-        switchZenSliders();
-        saveSettingsDebounced();
-    });
-
     $('#enableLabMode').on('input', function (event, { fromInit = false } = {}) {
         const value = !!$(this).prop('checked');
-        if (power_user.enableZenSliders === true && value === true) {
-            //disallow Lab Mode if ZenSliders are active
-            toastr.warning('Disable Zen Sliders before enabling Mad Lab Mode');
-            $(this).prop('checked', false).trigger('input');
-            return;
-        }
-
         power_user.enableLabMode = value;
         switchLabMode({ noReset: fromInit });
         saveSettingsDebounced();

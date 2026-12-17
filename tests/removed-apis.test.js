@@ -30,33 +30,22 @@ describe('migrateRemovedApis', () => {
         expect(result.notices).toHaveLength(0);
     });
 
-    test('moves KoboldAI Classic to KoboldCpp and copies the server URL without /api', () => {
-        const settings = { main_api: 'kobold', kai_settings: { api_server: 'http://127.0.0.1:5001/api/' } };
+    test('moves KoboldAI Classic to the Custom source, with its server URL ending in /v1 instead of /api', () => {
+        const settings = { main_api: 'kobold', kai_settings: { api_server: 'http://127.0.0.1:5001/api/' }, oai_settings: {} };
         const result = migrateRemovedApis(settings);
-        expect(settings.main_api).toBe('textgenerationwebui');
-        expect(settings.textgenerationwebui_settings.type).toBe('koboldcpp');
-        expect(settings.textgenerationwebui_settings.server_urls.koboldcpp).toBe('http://127.0.0.1:5001');
+        expect(settings.main_api).toBe('openai');
+        expect(settings.oai_settings).toEqual({ chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:5001/v1' });
         expect(result.notices).toHaveLength(1);
     });
 
     test('falls back to the legacy flat api_server for KoboldAI Classic', () => {
         const settings = { main_api: 'kobold', api_server: 'http://example.test/api' };
         migrateRemovedApis(settings);
-        expect(settings.textgenerationwebui_settings.server_urls.koboldcpp).toBe('http://example.test');
-    });
-
-    test('keeps a KoboldCpp URL that is already set', () => {
-        const settings = {
-            main_api: 'kobold',
-            kai_settings: { api_server: 'http://old.test/api' },
-            textgenerationwebui_settings: { type: 'ooba', server_urls: { koboldcpp: 'http://kept.test' } },
-        };
-        migrateRemovedApis(settings);
-        expect(settings.textgenerationwebui_settings.server_urls.koboldcpp).toBe('http://kept.test');
+        expect(settings.custom_url).toBe('http://example.test/v1');
     });
 
     test('replaces removed tokenizers with Best match', () => {
-        for (const id of [4, 5, 10]) {
+        for (const id of [4, 5, 6, 9, 10]) {
             const settings = { main_api: 'openai', power_user: { tokenizer: id } };
             const result = migrateRemovedApis(settings);
             expect(settings.power_user.tokenizer).toBe(99);
@@ -85,8 +74,7 @@ describe('migrateRemovedApis', () => {
 
     test('leaves supported settings alone', () => {
         const settings = {
-            main_api: 'textgenerationwebui',
-            textgenerationwebui_settings: { type: 'koboldcpp' },
+            main_api: 'openai',
             oai_settings: { chat_completion_source: 'claude' },
             power_user: { tokenizer: 12 },
             extension_settings: { notifyUpdates: false, tts: {} },
@@ -95,6 +83,80 @@ describe('migrateRemovedApis', () => {
         const result = migrateRemovedApis(settings);
         expect(settings).toEqual(copy);
         expect(result).toEqual({ changed: false, notices: [] });
+    });
+});
+
+describe('Text Completion', () => {
+    /**
+     * @param {object} textgenerationwebui_settings Text Completion settings
+     * @returns {{ settings: object, result: { changed: boolean, notices: string[] } }}
+     */
+    function migrate(textgenerationwebui_settings) {
+        const settings = {
+            main_api: 'textgenerationwebui',
+            max_context: 16384,
+            amount_gen: 512,
+            textgenerationwebui_settings,
+            oai_settings: { chat_completion_source: 'openai', openai_max_context: 4095, openai_max_tokens: 300, stream_openai: false },
+        };
+        return { settings, result: migrateRemovedApis(settings) };
+    }
+
+    test('moves a local server to the Custom source, at its /v1 URL, with the same model and limits', () => {
+        const { settings, result } = migrate({ type: 'koboldcpp', streaming: true, server_urls: { koboldcpp: 'http://127.0.0.1:5001/' }, koboldcpp_model: 'kobold-model', llamacpp_model: 'other-model' });
+        expect(settings.main_api).toBe('openai');
+        expect(settings.oai_settings).toEqual({
+            chat_completion_source: 'custom',
+            custom_url: 'http://127.0.0.1:5001/v1',
+            custom_model: 'kobold-model',
+            openai_max_context: 16384,
+            openai_max_tokens: 512,
+            stream_openai: true,
+        });
+        expect(result).toMatchObject({ changed: true, notices: [expect.stringContaining('Custom')] });
+    });
+
+    test('does not add a second /v1, and uses the custom model for Text Generation WebUI', () => {
+        const { settings } = migrate({ type: 'ooba', server_urls: { ooba: 'http://127.0.0.1:5000/v1' }, custom_model: 'my-model' });
+        expect(settings.oai_settings).toMatchObject({ custom_url: 'http://127.0.0.1:5000/v1', custom_model: 'my-model' });
+    });
+
+    test('points hosted services at their OpenAI-compatible URLs', () => {
+        expect(migrate({ type: 'togetherai', togetherai_model: 'm' }).settings.oai_settings).toMatchObject({ custom_url: 'https://api.together.xyz/v1', custom_model: 'm' });
+        expect(migrate({ type: 'dreamgen' }).settings.oai_settings).toMatchObject({ custom_url: 'https://dreamgen.com/api/openai/v1', custom_model: '' });
+    });
+
+    test('moves OpenRouter to the OpenRouter source with the same model', () => {
+        const { settings } = migrate({ type: 'openrouter', openrouter_model: 'meta-llama/llama-3-70b' });
+        expect(settings.oai_settings).toMatchObject({ chat_completion_source: 'openrouter', openrouter_model: 'meta-llama/llama-3-70b' });
+    });
+
+    test('falls back to OpenRouter for an unknown type', () => {
+        const { settings, result } = migrate({ type: 'something-else' });
+        expect(settings.oai_settings.chat_completion_source).toBe('openrouter');
+        expect(result.notices[0]).toContain('OpenRouter');
+    });
+
+    test('runs once', () => {
+        const { settings } = migrate({ type: 'vllm', server_urls: { vllm: 'http://127.0.0.1:8000' } });
+        expect(migrateRemovedApis(settings)).toEqual({ changed: false, notices: [] });
+    });
+
+    test('changes Text Completion connection profiles to Chat Completion and drops what Chat Completion lacks', () => {
+        const profiles = [
+            { id: '1', mode: 'tc', api: 'kcpp', 'api-url': 'http://127.0.0.1:5001', model: 'm', preset: 'Universal-Light', instruct: 'ChatML', 'instruct-state': 'true', context: 'ChatML', tokenizer: 'Best match', 'secret-id': 'abc', 'stop-strings': '[]' },
+            { id: '2', mode: 'tc', api: 'openrouter-text', 'api-url': '', model: 'meta-llama/llama-3-70b' },
+            { id: '3', mode: 'tc', api: 'mancer' },
+            { id: '4', mode: 'cc', api: 'claude', preset: 'Default' },
+        ];
+        const settings = { main_api: 'openai', extension_settings: { connectionManager: { profiles } } };
+        expect(migrateRemovedApis(settings).changed).toBe(true);
+        expect(profiles).toEqual([
+            { id: '1', mode: 'cc', api: 'custom', 'api-url': 'http://127.0.0.1:5001/v1', model: 'm', 'stop-strings': '[]' },
+            { id: '2', mode: 'cc', api: 'openrouter', model: 'meta-llama/llama-3-70b' },
+            { id: '3', mode: 'cc', api: 'custom', 'api-url': 'https://neuro.mancer.tech/oai/v1' },
+            { id: '4', mode: 'cc', api: 'claude', preset: 'Default' },
+        ]);
     });
 });
 
@@ -149,14 +211,11 @@ describe('local server URLs of captioning and vector storage', () => {
 });
 
 describe('main API selector', () => {
-    test('has no options for AI Horde, NovelAI or KoboldAI Classic', () => {
+    test('only offers Chat Completion', () => {
         const indexHtml = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
         const select = indexHtml.match(/<select id="main_api">([\s\S]*?)<\/select>/);
         expect(select).not.toBeNull();
         const values = [...select[1].matchAll(/<option\b[^>]*\bvalue="([^"]*)"/g)].map(m => m[1]);
-        expect(values).toEqual(expect.arrayContaining(['textgenerationwebui', 'openai']));
-        expect(values).not.toContain('kobold');
-        expect(values).not.toContain('koboldhorde');
-        expect(values).not.toContain('novel');
+        expect(values).toEqual(['openai']);
     });
 });

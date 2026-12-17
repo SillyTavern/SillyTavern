@@ -281,7 +281,7 @@ whitelistImportDomains:
   - cdn.discordapp.com
   - files.catbox.moe
   - raw.githubusercontent.com
-# API request overrides (for Text Completion APIs)
+# API request overrides (for the local servers that captioning, Vector Storage, KoboldCpp transcription and web search call)
 ## Note: host includes the port number if it's not the default (80 or 443)
 ## Format is an array of objects:
 ## - hosts:
@@ -338,17 +338,6 @@ mistral:
   # Enables prefilling of the reply with the last assistant message in the prompt
   # CAUTION: The prefix is echoed into the completion. You may want to use regex to trim it out.
   enablePrefix: false
-# -- OLLAMA API CONFIGURATION --
-ollama:
-  # Controls how long the model will stay loaded into memory following the request
-  # * -1: Keep the model loaded indefinitely
-  # * 0: Unload the model immediately after the request
-  # * N (any positive number): Keep the model loaded for N seconds after the request.
-  keepAlive: -1
-  # Controls the "num_batch" (batch size) parameter of the generation request
-  # * -1: Use the default value of the model
-  # * N (positive number): Use the specified value. Must be a power of 2, e.g. 128, 256, 512, etc.
-  batchSize: -1
 # -- ANTHROPIC CLAUDE API CONFIGURATION --
 claude:
   # Enables caching of the system prompt (if supported).

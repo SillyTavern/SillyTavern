@@ -5820,15 +5820,6 @@ body:not(.movingUI) .drawer-content.maximized {
     display: none;
 }
 
-.max_context_unlocked_block .checkbox_label {
-    flex-wrap: wrap;
-}
-
-
-#max_context_unlocked:not(:checked)+div {
-    display: none;
-}
-
 #rm_group_add_members a,
 #rm_group_members a {
     color: var(--SmartThemeBodyColor);

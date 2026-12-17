@@ -34,7 +34,7 @@ export async function downloadOllamaModel(serverUrl, model = '') {
 
     try {
         toastr.info(t`Download may take a while, please wait...`, t`Working on it`);
-        const response = await fetch('/api/backends/text-completions/ollama/download', {
+        const response = await fetch('/api/ollama/download', {
             method: 'POST',
             headers: getRequestHeaders(),
             // The URL may end in /v1 for the OpenAI-compatible routes; downloads use the native API.
@@ -156,7 +156,7 @@ export async function getMultimodalCaption(base64Img, prompt) {
             case 'anthropic':
                 return '/api/anthropic/caption-image';
             case 'ollama':
-                return '/api/backends/text-completions/ollama/caption-image';
+                return '/api/ollama/caption-image';
             default:
                 return '/api/openai/caption-image';
         }
@@ -390,7 +390,6 @@ export class ConnectionManagerRequestService {
     static getAllowedTypes() {
         return {
             openai: t`Chat Completion`,
-            textgenerationwebui: t`Text Completion`,
         };
     }
 
@@ -403,13 +402,13 @@ export class ConnectionManagerRequestService {
      * @param {AbortSignal?} [custom.signal]
      * @param {boolean?} [custom.extractData=true]
      * @param {boolean?} [custom.includePreset=true]
-     * @param {boolean?} [custom.includeInstruct=true]
-     * @param {Partial<InstructSettings>?} [custom.instructSettings] Override instruct settings
+     * @param {boolean?} [custom.includeInstruct=true] Ignored. Instruct templates only applied to Text Completion, which was removed.
+     * @param {Partial<InstructSettings>?} [custom.instructSettings] Ignored, like includeInstruct.
      * @param {Record<string, any>} [overridePayload] - Override payload for the request
      * @returns {Promise<import('../custom-request.js').ExtractedData | (() => AsyncGenerator<import('../custom-request.js').StreamResponse>)>} If not streaming, returns extracted data; if streaming, returns a function that creates an AsyncGenerator
      */
     static async sendRequest(profileId, prompt, maxTokens, custom = this.defaultSendRequestParams, overridePayload = {}) {
-        const { stream, signal, extractData, includePreset, includeInstruct, instructSettings } = { ...this.defaultSendRequestParams, ...custom };
+        const { stream, signal, extractData, includePreset } = { ...this.defaultSendRequestParams, ...custom };
 
         const context = SillyTavern.getContext();
         if (context.extensionSettings.disabledExtensions.includes('connection-manager')) {
@@ -450,26 +449,6 @@ export class ConnectionManagerRequestService {
                         presetName: includePreset ? profile.preset : undefined,
                     }, extractData, signal);
                 }
-                case 'textgenerationwebui': {
-                    if (!selectedApiMap.type) {
-                        throw new Error(`API type ${selectedApiMap.selected} does not support text completions`);
-                    }
-
-                    return await context.TextCompletionService.processRequest({
-                        stream,
-                        prompt,
-                        max_tokens: maxTokens,
-                        model: profile.model,
-                        api_type: selectedApiMap.type,
-                        api_server: profile['api-url'],
-                        secret_id: profile['secret-id'],
-                        ...overridePayload,
-                    }, {
-                        instructName: includeInstruct ? profile.instruct : undefined,
-                        presetName: includePreset ? profile.preset : undefined,
-                        instructSettings: includeInstruct ? instructSettings : undefined,
-                    }, extractData, signal);
-                }
                 default: {
                     throw new Error(`Unknown API type ${selectedApiMap.selected}`);
                 }
@@ -480,35 +459,21 @@ export class ConnectionManagerRequestService {
     }
 
     /**
-    * If using text completion, return a formatted prompt string given an array of messages, a given profile ID, and optional instruct settings.
-    * If using chat completion, simply return the given prompt as-is.
+    * Returns the prompt as-is, after checking the profile. Chat Completion sends the messages
+    * without formatting them into a single string.
     * @param {ChatCompletionMessage[]} prompt An array of prompt messages.
-    * @param {string} profileId ID of a given connection profile (from which to infer a completion preset).
-    * @param {InstructSettings} instructSettings optional instruct settings
+    * @param {string} profileId ID of a given connection profile.
+    * @param {InstructSettings} [_instructSettings] Ignored. Instruct templates only applied to Text Completion, which was removed.
     */
-    static constructPrompt(prompt, profileId, instructSettings = null) {
-        const context = SillyTavern.getContext();
+    static constructPrompt(prompt, profileId, _instructSettings = null) {
         const profile = this.getProfile(profileId);
         const selectedApiMap = this.validateProfile(profile);
-        const instructName = profile.instruct;
 
-        switch (selectedApiMap.selected) {
-            case 'openai': {
-                if (!selectedApiMap.source) {
-                    throw new Error(`API type ${selectedApiMap.selected} does not support chat completions`);
-                }
-                return prompt;
-            }
-            case 'textgenerationwebui': {
-                if (!selectedApiMap.type) {
-                    throw new Error(`API type ${selectedApiMap.selected} does not support text completions`);
-                }
-                return context.TextCompletionService.constructPrompt(prompt, instructName, instructSettings);
-            }
-            default: {
-                throw new Error(`Unknown API type ${selectedApiMap.selected}`);
-            }
+        if (!selectedApiMap.source) {
+            throw new Error(`API type ${selectedApiMap.selected} does not support chat completions`);
         }
+
+        return prompt;
     }
 
     /**
@@ -575,15 +540,7 @@ export class ConnectionManagerRequestService {
             return false;
         }
 
-        // Some providers not need model, like koboldcpp. But I don't want to check by provider.
-        switch (apiMap.selected) {
-            case 'openai':
-                return !!apiMap.source;
-            case 'textgenerationwebui':
-                return !!apiMap.type;
-        }
-
-        return false;
+        return !!apiMap.source;
     }
 
     /**

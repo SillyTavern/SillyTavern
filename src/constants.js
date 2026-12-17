@@ -29,7 +29,6 @@ export const USER_DIRECTORY_TEMPLATE = Object.freeze({
     characters: 'characters',
     backgrounds: 'backgrounds',
     openAI_Settings: 'OpenAI Settings',
-    textGen_Settings: 'TextGen Settings',
     themes: 'themes',
     movingUI: 'movingUI',
     extensions: 'extensions',
@@ -235,124 +234,6 @@ export const TEXTGEN_TYPES = {
     GENERIC: 'generic',
 };
 
-export const INFERMATICAI_KEYS = [
-    'model',
-    'prompt',
-    'max_tokens',
-    'temperature',
-    'top_p',
-    'top_k',
-    'repetition_penalty',
-    'stream',
-    'stop',
-    'presence_penalty',
-    'frequency_penalty',
-    'min_p',
-    'seed',
-    'ignore_eos',
-    'n',
-    'best_of',
-    'min_tokens',
-    'spaces_between_special_tokens',
-    'skip_special_tokens',
-    'logprobs',
-];
-
-export const FEATHERLESS_KEYS = [
-    'model',
-    'prompt',
-    'best_of',
-    'echo',
-    'frequency_penalty',
-    'logit_bias',
-    'logprobs',
-    'max_tokens',
-    'n',
-    'presence_penalty',
-    'seed',
-    'stop',
-    'stream',
-    'suffix',
-    'temperature',
-    'top_p',
-    'user',
-
-    'use_beam_search',
-    'top_k',
-    'min_p',
-    'repetition_penalty',
-    'length_penalty',
-    'early_stopping',
-    'stop_token_ids',
-    'ignore_eos',
-    'min_tokens',
-    'skip_special_tokens',
-    'spaces_between_special_tokens',
-    'truncate_prompt_tokens',
-
-    'include_stop_str_in_output',
-    'response_format',
-    'guided_json',
-    'guided_regex',
-    'guided_choice',
-    'guided_grammar',
-    'guided_decoding_backend',
-    'guided_whitespace_pattern',
-];
-
-// https://docs.together.ai/reference/completions
-export const TOGETHERAI_KEYS = [
-    'model',
-    'prompt',
-    'max_tokens',
-    'temperature',
-    'top_p',
-    'top_k',
-    'repetition_penalty',
-    'min_p',
-    'presence_penalty',
-    'frequency_penalty',
-    'stream',
-    'stop',
-];
-
-// https://github.com/ollama/ollama/blob/main/docs/api.md#request-8
-export const OLLAMA_KEYS = [
-    'num_predict',
-    'num_ctx',
-    'num_batch',
-    'stop',
-    'temperature',
-    'repeat_penalty',
-    'presence_penalty',
-    'frequency_penalty',
-    'top_k',
-    'top_p',
-    'tfs_z',
-    'typical_p',
-    'seed',
-    'repeat_last_n',
-    'min_p',
-];
-
-// https://platform.openai.com/docs/api-reference/completions
-export const OPENAI_KEYS = [
-    'model',
-    'prompt',
-    'stream',
-    'temperature',
-    'top_p',
-    'frequency_penalty',
-    'presence_penalty',
-    'stop',
-    'seed',
-    'logit_bias',
-    'logprobs',
-    'max_tokens',
-    'n',
-    'best_of',
-];
-
 export const AVATAR_WIDTH = 512;
 export const AVATAR_HEIGHT = 768;
 export const DEFAULT_AVATAR_PATH = './public/img/ai4.png';
@@ -366,74 +247,6 @@ export const AIMLAPI_HEADERS = {
     'HTTP-Referer': 'https://sillytavern.app',
     'X-Title': 'SillyTavern',
 };
-
-export const FEATHERLESS_HEADERS = {
-    'HTTP-Referer': 'https://sillytavern.app',
-    'X-Title': 'SillyTavern',
-};
-
-export const OPENROUTER_KEYS = [
-    'max_tokens',
-    'temperature',
-    'top_k',
-    'top_p',
-    'presence_penalty',
-    'frequency_penalty',
-    'repetition_penalty',
-    'min_p',
-    'top_a',
-    'seed',
-    'logit_bias',
-    'model',
-    'stream',
-    'prompt',
-    'stop',
-    'provider',
-    'include_reasoning',
-];
-
-// https://github.com/vllm-project/vllm/blob/0f8a91401c89ac0a8018def3756829611b57727f/vllm/entrypoints/openai/protocol.py#L220
-export const VLLM_KEYS = [
-    'model',
-    'prompt',
-    'best_of',
-    'echo',
-    'frequency_penalty',
-    'logit_bias',
-    'logprobs',
-    'max_tokens',
-    'n',
-    'presence_penalty',
-    'seed',
-    'stop',
-    'stream',
-    'suffix',
-    'temperature',
-    'top_p',
-    'user',
-
-    'use_beam_search',
-    'top_k',
-    'min_p',
-    'repetition_penalty',
-    'length_penalty',
-    'early_stopping',
-    'stop_token_ids',
-    'ignore_eos',
-    'min_tokens',
-    'skip_special_tokens',
-    'spaces_between_special_tokens',
-    'truncate_prompt_tokens',
-
-    'include_stop_str_in_output',
-    'response_format',
-    'guided_json',
-    'guided_regex',
-    'guided_choice',
-    'guided_grammar',
-    'guided_decoding_backend',
-    'guided_whitespace_pattern',
-];
 
 export const AZURE_OPENAI_KEYS = [
     'messages',

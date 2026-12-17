@@ -1,13 +1,11 @@
 import { Fuse, lodash } from '../lib.js';
 
 import {
-    amount_gen,
     characters,
     eventSource,
     event_types,
     getRequestHeaders,
     main_api,
-    max_context,
     online_status,
     saveSettings,
     saveSettingsDebounced,
@@ -27,11 +25,6 @@ import { SlashCommandEnumValue, enumTypes } from './slash-commands/SlashCommandE
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { checkForSystemPromptInInstructTemplate, system_prompts } from './sysprompt.js';
 import { renderTemplateAsync } from './templates.js';
-import {
-    textgenerationwebui_settings as textgen_settings,
-    textgenerationwebui_preset_names,
-    textgenerationwebui_presets,
-} from './textgen-settings.js';
 import { download, ensurePlainObject, equalsIgnoreCaseAndAccents, getSanitizedFilename, parseJsonFile, waitUntilCondition } from './utils.js';
 
 const presetManagers = {};
@@ -147,22 +140,6 @@ class PresetManager {
             },
             isValid: (data) => PresetManager.isPossiblySystemPromptData(data),
         },
-        'preset': {
-            name: 'Text Completion Preset',
-            getData: () => {
-                const manager = getPresetManager('textgenerationwebui');
-                const name = manager.getSelectedPresetName();
-                const data = manager.getPresetSettings(name);
-                data.name = name;
-                return data;
-            },
-            setData: (data) => {
-                const manager = getPresetManager('textgenerationwebui');
-                const name = data.name;
-                return manager.savePreset(name, data);
-            },
-            isValid: (data) => PresetManager.isPossiblyTextCompletionData(data),
-        },
         'reasoning': {
             name: 'Reasoning Formatting',
             getData: () => {
@@ -211,11 +188,6 @@ class PresetManager {
         return data && sysPromptProps.every(prop => Object.keys(data).includes(prop));
     }
 
-    static isPossiblyTextCompletionData(data) {
-        const textCompletionProps = ['temp', 'top_k', 'top_p', 'rep_pen'];
-        return data && textCompletionProps.every(prop => Object.keys(data).includes(prop));
-    }
-
     static isPossiblyReasoningData(data) {
         const reasoningProps = ['name', 'prefix', 'suffix', 'separator'];
         return data && reasoningProps.every(prop => Object.keys(data).includes(prop));
@@ -256,13 +228,7 @@ class PresetManager {
             return await getPresetManager('sysprompt').savePreset(data.name, data);
         }
 
-        // 4. Text Completion settings
-        if (this.isPossiblyTextCompletionData(data)) {
-            toastr.info(t`Importing as settings preset...`, t`Text Completion settings detected`);
-            return await getPresetManager('textgenerationwebui').savePreset(fileName, data);
-        }
-
-        // 5. Reasoning Template
+        // 4. Reasoning Template
         if (this.isPossiblyReasoningData(data)) {
             toastr.info(t`Importing as reasoning template...`, t`Reasoning template detected`);
             return await getPresetManager('reasoning').savePreset(data.name, data);
@@ -525,11 +491,6 @@ class PresetManager {
         }
 
         switch (api) {
-            case 'textgenerationwebui':
-                presets = textgenerationwebui_presets;
-                preset_names = textgenerationwebui_preset_names;
-                settings = textgen_settings;
-                break;
             case 'openai':
                 presets = openai_settings;
                 preset_names = openai_setting_names;
@@ -566,7 +527,7 @@ class PresetManager {
      * Returns true if the API is keyed, meaning it uses a name to identify presets.
      */
     isKeyedApi() {
-        return this.apiId == 'textgenerationwebui' || this.isAdvancedFormatting();
+        return this.isAdvancedFormatting();
     }
 
     /**
@@ -622,8 +583,6 @@ class PresetManager {
     getPresetSettings(name) {
         function getSettingsByApiId(apiId) {
             switch (apiId) {
-                case 'textgenerationwebui':
-                    return textgen_settings;
                 case 'context': {
                     const context_preset = getContextSettings();
                     context_preset.name = name || power_user.context.preset;
@@ -651,44 +610,10 @@ class PresetManager {
         }
 
         const filteredKeys = [
-            'api_server',
             'preset',
-            'streaming',
-            'truncation_length',
-            'n',
-            'streaming_url',
-            'stopping_strings',
-            'can_use_tokenization',
-            'can_use_streaming',
-            'preset_settings',
             'enabled',
             'bind_to_context',
-            'seed',
-            'legacy_api',
-            'mancer_model',
-            'togetherai_model',
-            'ollama_model',
-            'vllm_model',
-            'aphrodite_model',
-            'llamacpp_model',
-            'server_urls',
-            'type',
-            'custom_model',
-            'bypass_status_check',
-            'infermaticai_model',
-            'dreamgen_model',
-            'openrouter_model',
-            'featherless_model',
-            'max_tokens_second',
-            'openrouter_providers',
-            'openrouter_quantizations',
-            'openrouter_allow_fallbacks',
-            'tabby_model',
             'derived',
-            'generic_model',
-            'include_reasoning',
-            'global_banned_tokens',
-            'send_banned_tokens',
 
             // Reasoning exclusions
             'auto_parse',
@@ -704,11 +629,6 @@ class PresetManager {
             if (Object.hasOwn(settings, key)) {
                 delete settings[key];
             }
-        }
-
-        if (!this.isAdvancedFormatting() && this.apiId !== 'openai') {
-            settings.genamt = amount_gen;
-            settings.max_length = max_context;
         }
 
         return settings;
