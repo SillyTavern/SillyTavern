@@ -275,49 +275,47 @@ export function getTokenizerBestMatch(forApi) {
         const isTokenizerSupported = TEXTGEN_TOKENIZERS.includes(textgen_settings.type) && (textgen_settings.type !== textgen_types.OOBA || hasValidEndpoint);
 
         if (!hasTokenizerError && isConnected) {
-            if (forApi === 'textgenerationwebui' && isTokenizerSupported) {
+            if (isTokenizerSupported) {
                 return tokenizers.API_TEXTGENERATIONWEBUI;
             }
-            if (forApi === 'textgenerationwebui' && textgen_settings.type === textgen_types.OPENROUTER) {
+            if (textgen_settings.type === textgen_types.OPENROUTER) {
                 return getCurrentOpenRouterModelTokenizer();
             }
-            if (forApi === 'textgenerationwebui' && textgen_settings.type === textgen_types.DREAMGEN) {
+            if (textgen_settings.type === textgen_types.DREAMGEN) {
                 return getCurrentDreamGenModelTokenizer();
             }
         }
 
-        if (forApi === 'textgenerationwebui') {
-            const model = String(getTextGenModel() || online_status).toLowerCase();
-            if (model.includes('llama3') || model.includes('llama-3')) {
-                return tokenizers.LLAMA3;
-            }
-            if (model.includes('mistral') || model.includes('mixtral')) {
-                return tokenizers.MISTRAL;
-            }
-            if (model.includes('gemma')) {
-                return tokenizers.GEMMA;
-            }
-            if (model.includes('nemo') || model.includes('pixtral')) {
-                return tokenizers.NEMO;
-            }
-            if (model.includes('deepseek')) {
-                return tokenizers.DEEPSEEK;
-            }
-            if (model.includes('yi')) {
-                return tokenizers.YI;
-            }
-            if (model.includes('jamba')) {
-                return tokenizers.JAMBA;
-            }
-            if (model.includes('command-r')) {
-                return tokenizers.COMMAND_R;
-            }
-            if (model.includes('command-a')) {
-                return tokenizers.COMMAND_A;
-            }
-            if (model.includes('qwen2')) {
-                return tokenizers.QWEN2;
-            }
+        const model = String(getTextGenModel() || online_status).toLowerCase();
+        if (model.includes('llama3') || model.includes('llama-3')) {
+            return tokenizers.LLAMA3;
+        }
+        if (model.includes('mistral') || model.includes('mixtral')) {
+            return tokenizers.MISTRAL;
+        }
+        if (model.includes('gemma')) {
+            return tokenizers.GEMMA;
+        }
+        if (model.includes('nemo') || model.includes('pixtral')) {
+            return tokenizers.NEMO;
+        }
+        if (model.includes('deepseek')) {
+            return tokenizers.DEEPSEEK;
+        }
+        if (model.includes('yi')) {
+            return tokenizers.YI;
+        }
+        if (model.includes('jamba')) {
+            return tokenizers.JAMBA;
+        }
+        if (model.includes('command-r')) {
+            return tokenizers.COMMAND_R;
+        }
+        if (model.includes('command-a')) {
+            return tokenizers.COMMAND_A;
+        }
+        if (model.includes('qwen2')) {
+            return tokenizers.QWEN2;
         }
 
         return tokenizers.LLAMA;

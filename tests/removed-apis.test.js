@@ -1,4 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
+import fs from 'node:fs';
 import { migrateRemovedApis } from '../public/scripts/removed-apis.js';
 
 describe('migrateRemovedApis', () => {
@@ -94,5 +95,18 @@ describe('migrateRemovedApis', () => {
         const result = migrateRemovedApis(settings);
         expect(settings).toEqual(copy);
         expect(result).toEqual({ changed: false, notices: [] });
+    });
+});
+
+describe('main API selector', () => {
+    test('has no options for AI Horde, NovelAI or KoboldAI Classic', () => {
+        const indexHtml = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+        const select = indexHtml.match(/<select id="main_api">([\s\S]*?)<\/select>/);
+        expect(select).not.toBeNull();
+        const values = [...select[1].matchAll(/<option\b[^>]*\bvalue="([^"]*)"/g)].map(m => m[1]);
+        expect(values).toEqual(expect.arrayContaining(['textgenerationwebui', 'openai']));
+        expect(values).not.toContain('kobold');
+        expect(values).not.toContain('koboldhorde');
+        expect(values).not.toContain('novel');
     });
 });
