@@ -8,7 +8,7 @@ import fetch from 'node-fetch';
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 
-import { getConfigValue, color, setPermissionsSync, isValidUrl } from '../util.js';
+import { getConfigValue, color, setPermissionsSync, isValidUrl, sanitizeFileName } from '../util.js';
 import { getUntrustedRequestAgent } from '../private-request-filter.js';
 import { write } from '../character-card-parser.js';
 import { serverDirectory } from '../server-directory.js';
@@ -838,7 +838,7 @@ async function downloadPerchanceCharacter(slug) {
                 'data': charData,
             }));
 
-            const fileName = `${charData.name}.png`;
+            const fileName = `${sanitizeFileName(charData.name) || sanitizeFileName(slug) || 'character'}.png`;
             const fileType = 'image/png';
 
             return { buffer, fileName, fileType };
@@ -1174,7 +1174,7 @@ router.post('/importUUID', async (request, response) => {
         }
 
         if (result.fileType) response.set('Content-Type', result.fileType);
-        response.set('Content-Disposition', `attachment; filename="${result.fileName}"`);
+        response.set('Content-Disposition', `attachment; filename="${encodeURI(result.fileName)}"`);
         response.set('X-Custom-Content-Type', uuidType);
         return response.send(result.buffer);
     } catch (error) {
