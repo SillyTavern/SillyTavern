@@ -3,10 +3,9 @@ import fs from 'node:fs';
 import process from 'node:process';
 import dns from 'node:dns';
 import Handlebars from 'handlebars';
-import ipMatching from 'ip-matching';
 import isDocker from 'is-docker';
 
-import { filterValidIpPatterns, getIpFromRequest, getRealOrForwardedIp } from '../express-common.js';
+import { filterValidIpPatterns, getClaimedForwardedIp, getIpFromRequest, ipMatchesAny } from '../express-common.js';
 import { color, getConfigValue, safeReadFileSync } from '../util.js';
 
 const whitelistPath = path.join(process.cwd(), './whitelist.txt');
@@ -67,22 +66,13 @@ export default async function getWhitelistMiddleware() {
 
     return function (req, res, next) {
         const clientIp = getIpFromRequest(req);
-        const forwardedIp = enableForwardedWhitelist && getRealOrForwardedIp(req);
+        // A request has to pass with its own address and with the address its headers name, whoever wrote them
+        const forwardedIp = enableForwardedWhitelist && getClaimedForwardedIp(req);
         const userAgent = req.headers['user-agent'];
 
-        /**
-         * Checks if an IP address matches any entry in the whitelist.
-         * @param {string[]} whitelist - The list of whitelisted IPs/CIDRs
-         * @param {string} ip - The IP address to check
-         * @returns {boolean} True if the IP matches any whitelist entry
-         */
-        function isIPInWhitelist(whitelist, ip) {
-            return whitelist.some(x => ipMatching.matches(ip, ipMatching.getMatch(x)));
-        }
-
         //clientIp = req.connection.remoteAddress.split(':').pop();
-        if (!isIPInWhitelist(whitelist, clientIp)
-            || (forwardedIp && !isIPInWhitelist(whitelist, forwardedIp))
+        if (!ipMatchesAny(clientIp, whitelist)
+            || (forwardedIp && !ipMatchesAny(forwardedIp, whitelist))
         ) {
             // Log the connection attempt with real IP address
             const ipDetails = forwardedIp
