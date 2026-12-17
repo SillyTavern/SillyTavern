@@ -88,7 +88,13 @@ describe('normalizeZipEntryPath', () => {
         expect(normalizeZipEntryPath('/absolute/path.txt')).toBe('absolute/path.txt');
     });
 
+    test('should preserve file and directory names starting with two dots', () => {
+        expect(normalizeZipEntryPath('..icon.png')).toBe('..icon.png');
+        expect(normalizeZipEntryPath('..assets/icon.png')).toBe('..assets/icon.png');
+    });
+
     test('should reject path traversal', () => {
+        expect(normalizeZipEntryPath('..')).toBeNull();
         expect(normalizeZipEntryPath('../etc/passwd')).toBeNull();
     });
 
