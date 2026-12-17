@@ -5,11 +5,10 @@ import { finished } from 'node:stream/promises';
 import mime from 'mime-types';
 import express from 'express';
 import sanitize from 'sanitize-filename';
-import fetch from 'node-fetch';
 
 import { UNSAFE_EXTENSIONS } from '../constants.js';
 import { clientRelativePath, clientRelativeUrl, isValidUrl } from '../util.js';
-import { getHostFromUrl, isHostWhitelisted } from './content-manager.js';
+import { fetchFromWhitelistedHost, getHostFromUrl, isHostWhitelisted } from './content-manager.js';
 
 const VALID_CATEGORIES = ['bgm', 'ambient', 'blip', 'live2d', 'vrm', 'character', 'temp'];
 
@@ -232,7 +231,7 @@ router.post('/download', async (request, response) => {
         console.info('Request received to download', url, 'to', file_path);
 
         // Download to temp
-        const res = await fetch(url);
+        const res = await fetchFromWhitelistedHost(url);
         if (!res.ok || res.body === null) {
             throw new Error(`Unexpected response ${res.statusText}`);
         }
