@@ -1,6 +1,8 @@
 /**
  * Upgrades saved settings that refer to APIs OniTavern no longer supports:
- * AI Horde, NovelAI, KoboldAI Classic and the SillyTavern Extras API.
+ * AI Horde, NovelAI, KoboldAI Classic and the SillyTavern Extras API. Also gives the
+ * captioning and vector storage extensions their own local server URLs, which they used
+ * to read from the Text Completion settings.
  *
  * This module has no imports, so it can run before any other module reads the settings
  * and can be tested on its own.
@@ -21,6 +23,35 @@ const BEST_MATCH_TOKENIZER_ID = 99;
  * Extras-only RVC and ChromaDB extensions.
  */
 const REMOVED_EXTENSION_SETTINGS_KEYS = ['apiUrl', 'apiKey', 'autoConnect', 'rvc', 'chromadb'];
+
+/** Captioning APIs that run on a local server. */
+const LOCAL_CAPTION_APIS = ['ollama', 'llamacpp', 'ooba', 'koboldcpp', 'vllm'];
+
+/** Vector Storage sources that run on a local server. */
+const LOCAL_VECTOR_SOURCES = ['ollama', 'llamacpp', 'vllm', 'koboldcpp'];
+
+/**
+ * Gives an extension that used a Text Completion server URL its own copy of it.
+ * Captioning and Vector Storage used the URL saved in the Text Completion settings unless their
+ * "secondary URL" checkbox was on. Now they always use their own URL.
+ * @param {object} target Extension settings with `alt_endpoint_url`. Changed in place.
+ * @param {string} enabledKey Key of the old checkbox, which is deleted.
+ * @param {string|undefined} serverUrl Text Completion server URL for the extension's API, if any.
+ * @returns {boolean} Whether anything changed.
+ */
+function migrateLocalServerUrl(target, enabledKey, serverUrl) {
+    const hadCheckbox = Object.hasOwn(target, enabledKey);
+    const usedOwnUrl = target[enabledKey] === true;
+    delete target[enabledKey];
+
+    // Without the checkbox key, only fill an empty URL, so that the copy happens once.
+    if (usedOwnUrl || typeof serverUrl !== 'string' || !serverUrl || (!hadCheckbox && target.alt_endpoint_url)) {
+        return hadCheckbox;
+    }
+
+    target.alt_endpoint_url = serverUrl;
+    return true;
+}
 
 /** Chat Completion source used in place of a removed API. */
 export const FALLBACK_CHAT_COMPLETION_SOURCE = 'openrouter';
@@ -84,6 +115,34 @@ export function migrateRemovedApis(settings) {
                 delete extensionSettings[key];
                 changed = true;
             }
+        }
+
+        const textgenSettings = settings.textgenerationwebui_settings;
+        const serverUrls = textgenSettings?.server_urls ?? {};
+
+        const caption = extensionSettings.caption;
+        if (caption && typeof caption === 'object') {
+            const api = LOCAL_CAPTION_APIS.includes(caption.multimodal_api) ? caption.multimodal_api : null;
+            changed = migrateLocalServerUrl(caption, 'alt_endpoint_enabled', api ? serverUrls[api] : undefined) || changed;
+
+            // "Currently selected" used the model chosen in the Text Completion settings.
+            if (caption.multimodal_model === 'ollama_current') {
+                caption.multimodal_model = 'ollama_custom';
+                caption.ollama_custom_model = textgenSettings?.ollama_model || caption.ollama_custom_model || '';
+                changed = true;
+            }
+
+            if (caption.multimodal_model === 'vllm_current') {
+                caption.multimodal_model = 'vllm_custom';
+                caption.vllm_model = textgenSettings?.vllm_model || caption.vllm_model || '';
+                changed = true;
+            }
+        }
+
+        const vectors = extensionSettings.vectors;
+        if (vectors && typeof vectors === 'object') {
+            const source = LOCAL_VECTOR_SOURCES.includes(vectors.source) ? vectors.source : null;
+            changed = migrateLocalServerUrl(vectors, 'use_alt_endpoint', source ? serverUrls[source] : undefined) || changed;
         }
     }
 

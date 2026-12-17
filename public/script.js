@@ -196,6 +196,7 @@ import {
 } from './scripts/instruct-mode.js';
 import { initLocales, t, translate } from './scripts/i18n.js';
 import { migrateRemovedApis } from './scripts/removed-apis.js';
+import { initModelProviderSelects } from './scripts/model-providers.js';
 import { getFriendlyTokenizerName, getTokenCount, getTokenCountAsync, initTokenizers, saveTokenCache } from './scripts/tokenizers.js';
 import {
     user_avatar,
@@ -690,6 +691,7 @@ async function firstLoadInit() {
     await initLocales();
     initChatUtilities();
     initDefaultSlashCommands();
+    initModelProviderSelects();
     initTextGenModels();
     initOpenAI();
     initTextGenSettings();

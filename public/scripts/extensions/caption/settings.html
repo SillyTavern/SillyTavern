@@ -153,7 +153,6 @@
                         <option data-type="vertexai" value="gemini-2.0-flash-lite-001">gemini-2.0-flash-lite-001 (deprecated)</option>
                         <option data-type="groq" value="meta-llama/llama-4-scout-17b-16e-instruct">meta-llama/llama-4-scout-17b-16e-instruct</option>
                         <option data-type="groq" value="meta-llama/llama-4-maverick-17b-128e-instruct">meta-llama/llama-4-maverick-17b-128e-instruct</option>
-                        <option data-type="ollama" value="ollama_current" data-i18n="currently_selected">[Currently selected]</option>
                         <option data-type="ollama" value="ollama_custom" data-i18n="[Custom model]">[Custom model]</option>
                         <option data-type="ollama" value="bakllava">bakllava</option>
                         <option data-type="ollama" value="llava">llava</option>
@@ -177,7 +176,7 @@
                         <option data-type="llamacpp" value="llamacpp_current" data-i18n="currently_loaded">[Currently loaded]</option>
                         <option data-type="ooba" value="ooba_current" data-i18n="currently_loaded">[Currently loaded]</option>
                         <option data-type="koboldcpp" value="koboldcpp_current" data-i18n="currently_loaded">[Currently loaded]</option>
-                        <option data-type="vllm" value="vllm_current" data-i18n="currently_selected">[Currently selected]</option>
+                        <option data-type="vllm" value="vllm_custom" data-i18n="[Custom model]">[Custom model]</option>
                         <option data-type="custom" value="custom_current" data-i18n="currently_selected">[Currently selected]</option>
                         <option data-type="custom" value="custom_custom" data-i18n="[Custom model]">[Custom model]</option>
                     </select>
@@ -188,6 +187,10 @@
                         <small data-i18n="(for [Custom model] option)">(for [Custom model] option)</small>
                     </label>
                     <input id="caption_custom_model" class="text_pole" type="text" placeholder="e.g. gpt-4o" />
+                </div>
+                <div data-type="vllm">
+                    <label for="caption_vllm_model" data-i18n="Model Id">Model Id</label>
+                    <input id="caption_vllm_model" class="text_pole" type="text" placeholder="e.g. Qwen/Qwen2.5-VL-7B-Instruct" />
                 </div>
                 <div data-type="ollama">
                     <div>
@@ -209,14 +212,36 @@
                     <small><b data-i18n="Hint:">Hint:</b> <span data-i18n="Set your API keys and endpoints in the 'API Connections' tab first.">Set your API keys and endpoints in the 'API Connections' tab first.</span></small>
                 </div>
                 <div data-type="koboldcpp,ollama,vllm,llamacpp,ooba" class="flex-container flexFlowColumn wide100p">
-                    <label for="caption_altEndpoint_enabled" class="checkbox_label">
-                        <input id="caption_altEndpoint_enabled" type="checkbox">
-                        <span data-i18n="Use secondary URL">Use secondary URL</span>
-                    </label>
-                    <label for="caption_altEndpoint_url" data-i18n="Secondary captioning endpoint URL">
-                        Secondary captioning endpoint URL
-                    </label>
+                    <label for="caption_altEndpoint_url" data-i18n="Server URL">Server URL</label>
                     <input id="caption_altEndpoint_url" class="text_pole" type="text" placeholder="e.g. http://localhost:5001" />
+                    <div data-type="koboldcpp" class="flex-container flexnowrap alignItemsBaseline">
+                        <strong class="flex1" data-i18n="API Key (optional)">API Key (optional)</strong>
+                        <div class="menu_button menu_button_icon manage-api-keys" data-key="api_key_koboldcpp">
+                            <i class="fa-fw fa-solid fa-key"></i>
+                            <span data-i18n="Click to set">Click to set</span>
+                        </div>
+                    </div>
+                    <div data-type="vllm" class="flex-container flexnowrap alignItemsBaseline">
+                        <strong class="flex1" data-i18n="API Key (optional)">API Key (optional)</strong>
+                        <div class="menu_button menu_button_icon manage-api-keys" data-key="api_key_vllm">
+                            <i class="fa-fw fa-solid fa-key"></i>
+                            <span data-i18n="Click to set">Click to set</span>
+                        </div>
+                    </div>
+                    <div data-type="llamacpp" class="flex-container flexnowrap alignItemsBaseline">
+                        <strong class="flex1" data-i18n="API Key (optional)">API Key (optional)</strong>
+                        <div class="menu_button menu_button_icon manage-api-keys" data-key="api_key_llamacpp">
+                            <i class="fa-fw fa-solid fa-key"></i>
+                            <span data-i18n="Click to set">Click to set</span>
+                        </div>
+                    </div>
+                    <div data-type="ooba" class="flex-container flexnowrap alignItemsBaseline">
+                        <strong class="flex1" data-i18n="API Key (optional)">API Key (optional)</strong>
+                        <div class="menu_button menu_button_icon manage-api-keys" data-key="api_key_ooba">
+                            <i class="fa-fw fa-solid fa-key"></i>
+                            <span data-i18n="Click to set">Click to set</span>
+                        </div>
+                    </div>
                 </div>
             </div>
             <div id="caption_prompt_block">
