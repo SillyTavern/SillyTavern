@@ -1047,15 +1047,13 @@ class MacroCstWalker {
 
     /**
      * Checks if a token was inserted during Chevrotain's error recovery.
-     * Recovery tokens have `isInsertedInRecovery=true` or invalid offset values.
+     * Recovery tokens have `isInsertedInRecovery=true` or no offset (Chevrotain sets it to -1).
      *
      * @param {IToken|null|undefined} token
      * @returns {boolean}
      */
     #isRecoveryToken(token) {
-        return token?.isInsertedInRecovery === true
-            || typeof token?.startOffset !== 'number'
-            || Number.isNaN(token?.startOffset);
+        return token?.isInsertedInRecovery === true || !(token?.startOffset >= 0);
     }
 
     /**
@@ -1130,7 +1128,7 @@ class MacroCstWalker {
                 // Skip CST nodes (nested rules) — we only want leaf tokens
                 if (this.#isCstNode(element)) continue;
                 const token = /** @type {IToken} */ (element);
-                if (typeof token.startOffset !== 'number' || isNaN(token.startOffset)) continue;
+                if (!(token.startOffset >= 0)) continue;
                 if (first === null || token.startOffset < first.startOffset) {
                     first = token;
                 }

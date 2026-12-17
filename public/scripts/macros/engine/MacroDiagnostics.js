@@ -161,27 +161,17 @@ export function logMacroSyntaxWarning({ phase, input, errors }) {
 
     /** @type {{ message: string, line: number|null, column: number|null, length: number|null }[]} */
     const issues = errors.map((err) => {
-        const hasOwnLine = typeof err.line === 'number';
-        const hasOwnColumn = typeof err.column === 'number';
-
         const token = /** @type {{ startLine?: number, startColumn?: number, startOffset?: number, endOffset?: number }|undefined} */ (err.token);
-
-        const line = hasOwnLine ? err.line : (token && typeof token.startLine === 'number' ? token.startLine : null);
-        const column = hasOwnColumn ? err.column : (token && typeof token.startColumn === 'number' ? token.startColumn : null);
-
-        /** @type {number|null} */
-        let length = null;
-        if (typeof err.length === 'number') {
-            length = err.length;
-        } else if (token && typeof token.startOffset === 'number' && typeof token.endOffset === 'number') {
-            length = token.endOffset - token.startOffset + 1;
-        }
+        // Chevrotain uses -1 when a token has no location, such as the end of the input.
+        const known = (/** @type {number|undefined} */ value) => value >= 0 ? value : null;
+        const startOffset = known(token?.startOffset);
+        const endOffset = known(token?.endOffset);
 
         return {
             message: err.message,
-            line,
-            column,
-            length,
+            line: known(err.line) ?? known(token?.startLine),
+            column: known(err.column) ?? known(token?.startColumn),
+            length: known(err.length) ?? (startOffset !== null && endOffset !== null ? endOffset - startOffset + 1 : null),
         };
     });
 
