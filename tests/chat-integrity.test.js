@@ -219,11 +219,11 @@ describe('getChatData', () => {
         expect(() => chats.getChatData(file)).toThrow();
     });
 
-    test('throws instead of returning an empty chat when the path cannot be checked', () => {
-        // Any error other than a missing file, here a file where the folder should be
-        const notFolder = path.join(tmpDir, 'not-a-folder');
-        fs.writeFileSync(notFolder, '');
-        expect(() => chats.getChatData(path.join(notFolder, 'chat.jsonl'))).toThrow();
+    test('throws instead of returning an empty chat when the path cannot be read', () => {
+        // Any error other than a missing file, here a folder where the file should be (EISDIR on every platform)
+        const folder = path.join(tmpDir, 'chat.jsonl');
+        fs.mkdirSync(folder);
+        expect(() => chats.getChatData(folder)).toThrow();
     });
 
     test('returns a file that has only a header', () => {
