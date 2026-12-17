@@ -6,6 +6,10 @@ OniTavern is a fork of SillyTavern 1.19.1 (<https://github.com/SillyTavern/Silly
 - Browser: plain JavaScript and jQuery, in `public/`. `public/lib.js` bundles npm libraries with webpack; `public/lib/` holds vendored ones.
 - Lint with `npm run lint`. Run unit tests with `npm ci && npm run test:unit` inside `tests/`.
 
+## Simplify the code you touch
+
+When a change touches code, such as a dependency upgrade, also make the simplifications it allows in that code: drop helpers the new version makes unnecessary, merge duplicated logic, and remove dead options. Do it in the same change, not later.
+
 ## Keep the incompatibility list up to date
 
 `.github/INCOMPATIBILITIES.md` lists everything that works in SillyTavern but not in OniTavern. When a change removes or changes something that SillyTavern has and that code or data outside this repository can depend on, add it to that file in the same change. Say what was removed, where it lived and what to use instead.
