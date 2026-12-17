@@ -23,7 +23,8 @@ With Docker you need neither: run `docker compose up` in the `docker` folder.
 - The Docker Compose service and container are named `onitavern`, and the image is built from this repository.
 - Node.js 24 or newer is required, and the Bun and Deno start scripts are gone.
 - The Electron desktop wrapper is gone.
-- A few npm packages that server plugins could import from OniTavern's dependencies are no longer installed.
+- A few npm packages that server plugins could import from OniTavern's dependencies are no longer installed, or are installed at a new major version.
+- Git no longer sees `GIT_*` environment variables when it installs or updates extensions and plugins; set those options in your Git configuration.
 
 See [the full list](.github/INCOMPATIBILITIES.md) for every removed item and what to use instead.
 

@@ -86,6 +86,13 @@ These npm packages are no longer dependencies of OniTavern. A plugin that import
 | `form-data` | The built-in `FormData`, with `new Blob([buffer])` for data in memory or `await fs.openAsBlob(path)` for a file. Pass the file name as the third argument of `append`, and do not set the multipart headers yourself. Another dependency may still install `form-data`, but do not rely on that. |
 | `ws` | The built-in `WebSocket` for a client. For a WebSocket server, install `ws` in your plugin. |
 | `@zeldafan0225/ai_horde` | Install it in your plugin, or call the AI Horde REST API with `fetch`. |
+| `command-exists` | `isSystemGitAvailable()` from `src/git/client.js` to check for Git, or `spawnSync(command, ['--version'])` from `node:child_process` for another program. |
+
+These npm packages are still dependencies, but at a new major version with a different API. A plugin that imports one from OniTavern's `node_modules` gets the new version.
+
+| Package | What changed | Use instead |
+|---|---|---|
+| `simple-git` 3 → 4 | The default export is gone, so `import simpleGit from 'simple-git'` fails to load. Abbreviated options such as `--conf` throw, and Git no longer sees `GIT_*` environment variables set outside the call. | `import { simpleGit } from 'simple-git'`, full option names, and `simpleGit({ allowEnvironment: [...] })` for a variable Git must see. |
 
 ## HTTP endpoints
 
@@ -154,5 +161,6 @@ These npm packages are no longer dependencies of OniTavern. A plugin that import
 
 - Docker Compose builds the image from this repository as `onitavern:latest` instead of pulling SillyTavern's image, and the service and container are named `onitavern` instead of `sillytavern`. If you are switching from SillyTavern's Compose setup, stop and remove the old container first (`docker rm -f sillytavern`) so the new one can use port 8000, and use `onitavern` in your `docker compose` commands.
 - Node.js 24 or newer is required; SillyTavern needs Node.js 20. On an older version the server prints an error and exits at startup, so install a newer Node.js. The Docker image already ships a new enough version.
+- When the system Git installs or updates extensions and server plugins, it no longer sees environment variables that start with `GIT_` (such as `GIT_SSH_COMMAND`, `GIT_SSL_CAINFO` or `GIT_SSL_NO_VERIFY`), nor `EDITOR`, `VISUAL`, `PAGER` and `SSH_ASKPASS`. Set the matching option in your Git configuration instead, such as `core.sshCommand`, `http.sslCAInfo` or `http.sslVerify` in `~/.gitconfig`. Proxy variables such as `HTTPS_PROXY` still work.
 - Bun and Deno are no longer supported, and the `start:bun` and `start:deno` scripts in `package.json` are gone. Run the server on Node.js with `npm start` or `node server.js`.
 - The Electron desktop wrapper is gone: the `src/electron/` folder with its `start.sh` and `Start.bat`, the `start:electron` script in `package.json`, and the wrapper's `--width` and `--height` options. Run `npm run start:global` instead, which reads the same configuration and data as the wrapper did, and open the address it prints in a browser. If you ran the wrapper before, you can delete the leftover `src/electron/node_modules/` folder.

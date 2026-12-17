@@ -3,9 +3,8 @@ import path from 'node:path';
 import url from 'node:url';
 
 import express from 'express';
-import { default as git, CheckRepoActions } from 'simple-git';
-import { sync as commandExistsSync } from 'command-exists';
 import { getConfigValue, color } from './util.js';
+import { isSystemGitAvailable, pullIfBehind } from './git/client.js';
 
 const enableServerPlugins = !!getConfigValue('enableServerPlugins', false, 'boolean');
 const enableServerPluginsAutoUpdate = !!getConfigValue('enableServerPluginsAutoUpdate', true, 'boolean');
@@ -249,7 +248,7 @@ async function updatePlugins(pluginsPath) {
 
     console.log(color.blue('Auto-updating server plugins... Set'), color.yellow('enableServerPluginsAutoUpdate: false'), color.blue('in config.yaml to disable this feature.'));
 
-    if (!commandExistsSync('git')) {
+    if (!isSystemGitAvailable()) {
         console.error(color.red('Git is not installed. Please install Git to enable auto-updating of server plugins.'));
         return;
     }
@@ -258,30 +257,12 @@ async function updatePlugins(pluginsPath) {
 
     for (const directory of directories) {
         try {
-            const pluginPath = path.join(pluginsPath, directory);
-            const pluginRepo = git(pluginPath);
+            const { updated, commit } = await pullIfBehind(path.join(pluginsPath, directory));
 
-            const isRepo = await pluginRepo.checkIsRepo(CheckRepoActions.IS_REPO_ROOT);
-            if (!isRepo) {
-                continue;
+            if (updated) {
+                pluginsToUpdate++;
+                console.log(`Plugin ${color.green(directory)} updated to commit ${color.cyan(commit)}`);
             }
-
-            await pluginRepo.fetch();
-            const commitHash = await pluginRepo.revparse(['HEAD']);
-            const trackingBranch = await pluginRepo.revparse(['--abbrev-ref', '@{u}']);
-            const log = await pluginRepo.log({
-                from: commitHash,
-                to: trackingBranch,
-            });
-
-            if (log.total === 0) {
-                continue;
-            }
-
-            pluginsToUpdate++;
-            await pluginRepo.pull();
-            const latestCommit = await pluginRepo.revparse(['HEAD']);
-            console.log(`Plugin ${color.green(directory)} updated to commit ${color.cyan(latestCommit)}`);
         } catch (error) {
             console.error(color.red(`Failed to update plugin ${directory}: ${error.message}`));
         }
