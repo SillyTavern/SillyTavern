@@ -2137,12 +2137,6 @@
                         </div>
                     </div>
                 </div>
-                <div id="advanced-formatting-cc-notice" class="info-block warning">
-                    <i class="fa-solid fa-triangle-exclamation"></i>
-                    <span data-i18n="Grayed-out options have no effect when Chat Completion API is used.">
-                        Grayed-out options have no effect when Chat Completion API is used.
-                    </span>
-                </div>
                 <div class="flex-container spaceEvenly">
                     <div id="ContextSettings" class="flex-container flexNoGap flexFlowColumn flex1">
                         <div>
@@ -2152,18 +2146,6 @@
                                 </span>
                             </h4>
 
-                            <label class="checkbox_label" for="always-force-name2-checkbox" data-cc-null>
-                                <input id="always-force-name2-checkbox" type="checkbox" />
-                                <small data-i18n="Always add character's name to prompt">
-                                    Always add character's name to prompt
-                                </small>
-                            </label>
-                            <label class="checkbox_label" for="single_line" data-cc-null>
-                                <input id="single_line" type="checkbox" />
-                                <small data-i18n="Generate only one line per request">
-                                    Generate only one line per request
-                                </small>
-                            </label>
                             <label class="checkbox_label" for="collapse-newlines-checkbox">
                                 <input id="collapse-newlines-checkbox" type="checkbox" />
                                 <small data-i18n="Collapse Consecutive Newlines">
@@ -2208,33 +2190,8 @@
                             </label>
                         </div>
 
-                        <div name="tokenizerSettingsBlock" data-cc-null>
-                            <div name="tokenizerSelectorBlock">
-                                <h4 class="standoutHeader"><span data-i18n="Tokenizer">Tokenizer</span>
-                                    <a href="https://docs.sillytavern.app/usage/prompts/tokenizer/" class="notes-link" target="_blank">
-                                        <span class="fa-solid fa-circle-question note-link-span"></span>
-                                    </a>
-                                </h4>
-                                <select id="tokenizer">
-                                    <option value="99">Best match (recommended)</option>
-                                    <option value="0">None / Estimated</option>
-                                    <option value="1">GPT-2</option>
-                                    <!-- Option #2 was a legacy GPT-2/3 tokenizer -->
-                                    <option value="3">Llama 1/2</option>
-                                    <option value="12">Llama 3</option>
-                                    <option value="13">Gemma / Gemini</option>
-                                    <option value="14">Jamba</option>
-                                    <option value="15">Qwen2</option>
-                                    <option value="16">Command-R</option>
-                                    <option value="19">Command-A</option>
-                                    <!-- Options #4 and #5 were the NovelAI NerdStash tokenizers -->
-                                    <option value="7">Mistral V1</option>
-                                    <option value="17">Mistral Nemo</option>
-                                    <option value="8">Yi</option>
-                                    <option value="11">Claude 1/2</option>
-                                    <option value="18">DeepSeek V3</option>
-                                </select>
-                            </div>
+                        <!-- Token padding still matters: getTokenCountAsync() in scripts/tokenizers.js estimates any count asked with this padding. -->
+                        <div name="tokenizerSettingsBlock">
                             <div class="range-block flex-container flexnowrap" name="tokenPaddingBlock">
                                 <div class="range-block-title justifyLeft">
                                     <small data-i18n="Token Padding">

@@ -539,24 +539,6 @@ label[for="bind_preset_to_connection"]:has(input:checked) {
     color: var(--golden);
 }
 
-#advanced-formatting-cc-notice {
-    display: none;
-    gap: 5px;
-    align-items: baseline;
-    margin: 5px 0;
-    padding: 5px 10px;
-}
-
-#top-settings-holder:has(#main_api option[value="openai"]:checked) #advanced-formatting-cc-notice {
-    display: flex;
-}
-
-#top-settings-holder:has(#main_api option[value="openai"]:checked) #AdvancedFormatting [data-cc-null] {
-    opacity: 0.5;
-    filter: grayscale(0.5);
-    cursor: not-allowed;
-}
-
 #request_images_block:has(#openai_request_images:not(:checked)) #request_images_settings {
     display: none;
 }

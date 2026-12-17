@@ -1,5 +1,5 @@
 import { localforage } from '../lib.js';
-import { characters, main_api, this_chid } from '../script.js';
+import { characters, this_chid } from '../script.js';
 import { power_user, registerDebugFunction } from './power-user.js';
 import { chat_completion_sources, model_list, oai_settings } from './openai.js';
 import { groups, selected_group } from './group-chats.js';
@@ -50,72 +50,58 @@ const TOKENIZER_URLS = {
     [tokenizers.GPT2]: {
         encode: '/api/tokenizers/gpt2/encode',
         decode: '/api/tokenizers/gpt2/decode',
-        count: '/api/tokenizers/gpt2/encode',
     },
     [tokenizers.OPENAI]: {
         encode: '/api/tokenizers/openai/encode',
         decode: '/api/tokenizers/openai/decode',
-        count: '/api/tokenizers/openai/encode',
     },
     [tokenizers.LLAMA]: {
         encode: '/api/tokenizers/llama/encode',
         decode: '/api/tokenizers/llama/decode',
-        count: '/api/tokenizers/llama/encode',
     },
     [tokenizers.MISTRAL]: {
         encode: '/api/tokenizers/mistral/encode',
         decode: '/api/tokenizers/mistral/decode',
-        count: '/api/tokenizers/mistral/encode',
     },
     [tokenizers.YI]: {
         encode: '/api/tokenizers/yi/encode',
         decode: '/api/tokenizers/yi/decode',
-        count: '/api/tokenizers/yi/encode',
     },
     [tokenizers.CLAUDE]: {
         encode: '/api/tokenizers/claude/encode',
         decode: '/api/tokenizers/claude/decode',
-        count: '/api/tokenizers/claude/encode',
     },
     [tokenizers.LLAMA3]: {
         encode: '/api/tokenizers/llama3/encode',
         decode: '/api/tokenizers/llama3/decode',
-        count: '/api/tokenizers/llama3/encode',
     },
     [tokenizers.GEMMA]: {
         encode: '/api/tokenizers/gemma/encode',
         decode: '/api/tokenizers/gemma/decode',
-        count: '/api/tokenizers/gemma/encode',
     },
     [tokenizers.JAMBA]: {
         encode: '/api/tokenizers/jamba/encode',
         decode: '/api/tokenizers/jamba/decode',
-        count: '/api/tokenizers/jamba/encode',
     },
     [tokenizers.QWEN2]: {
         encode: '/api/tokenizers/qwen2/encode',
         decode: '/api/tokenizers/qwen2/decode',
-        count: '/api/tokenizers/qwen2/encode',
     },
     [tokenizers.COMMAND_R]: {
         encode: '/api/tokenizers/command-r/encode',
         decode: '/api/tokenizers/command-r/decode',
-        count: '/api/tokenizers/command-r/encode',
     },
     [tokenizers.COMMAND_A]: {
         encode: '/api/tokenizers/command-a/encode',
         decode: '/api/tokenizers/command-a/decode',
-        count: '/api/tokenizers/command-a/encode',
     },
     [tokenizers.NEMO]: {
         encode: '/api/tokenizers/nemo/encode',
         decode: '/api/tokenizers/nemo/decode',
-        count: '/api/tokenizers/nemo/encode',
     },
     [tokenizers.DEEPSEEK]: {
         encode: '/api/tokenizers/deepseek/encode',
         decode: '/api/tokenizers/deepseek/decode',
-        count: '/api/tokenizers/deepseek/encode',
     },
 };
 
@@ -168,166 +154,97 @@ async function resetTokenCache() {
  * @typedef {object} Tokenizer
  * @property {number} tokenizerId - The id of the tokenizer option
  * @property {string} tokenizerKey - Internal name/key of the tokenizer
- * @property {string} tokenizerName - Human-readable detailed name of the tokenizer (as displayed in the UI)
+ * @property {string} tokenizerName - Human-readable detailed name of the tokenizer
  */
 
 /**
- * Gets all tokenizers available to the user.
+ * The tokenizers that the removed tokenizer selector offered, for getAvailableTokenizers().
+ * @type {[number, string][]}
+ */
+const AVAILABLE_TOKENIZERS = [
+    [tokenizers.BEST_MATCH, 'Best match (recommended)'],
+    [tokenizers.NONE, 'None / Estimated'],
+    [tokenizers.GPT2, 'GPT-2'],
+    [tokenizers.LLAMA, 'Llama 1/2'],
+    [tokenizers.LLAMA3, 'Llama 3'],
+    [tokenizers.GEMMA, 'Gemma / Gemini'],
+    [tokenizers.JAMBA, 'Jamba'],
+    [tokenizers.QWEN2, 'Qwen2'],
+    [tokenizers.COMMAND_R, 'Command-R'],
+    [tokenizers.COMMAND_A, 'Command-A'],
+    [tokenizers.MISTRAL, 'Mistral V1'],
+    [tokenizers.NEMO, 'Mistral Nemo'],
+    [tokenizers.YI, 'Yi'],
+    [tokenizers.CLAUDE, 'Claude 1/2'],
+    [tokenizers.DEEPSEEK, 'DeepSeek V3'],
+];
+
+/**
+ * Gets the key of a tokenizer, such as 'llama3' for tokenizers.LLAMA3.
+ * @param {number} tokenizerId Tokenizer ID
+ * @returns {string} Tokenizer key
+ */
+function getTokenizerKey(tokenizerId) {
+    return Object.entries(tokenizers).find(([_, value]) => value === tokenizerId)[0].toLocaleLowerCase();
+}
+
+/**
+ * Gets the tokenizers the removed tokenizer selector listed, including Best match and None.
+ * Best match and None cannot encode or decode tokens.
+ * Chat Completion does not use them to count tokens; it uses the tokenizer of the selected model.
  * @returns {Tokenizer[]} Tokenizer info.
  */
 export function getAvailableTokenizers() {
-    const tokenizerOptions = $('#tokenizer').find('option').toArray();
-    return tokenizerOptions.map(tokenizerOption => ({
-        tokenizerId: Number(tokenizerOption.value),
-        tokenizerKey: Object.entries(tokenizers).find(([_, value]) => value === Number(tokenizerOption.value))[0].toLocaleLowerCase(),
-        tokenizerName: tokenizerOption.text,
+    return AVAILABLE_TOKENIZERS.map(([tokenizerId, tokenizerName]) => ({
+        tokenizerId,
+        tokenizerKey: getTokenizerKey(tokenizerId),
+        tokenizerName,
     }));
 }
 
 /**
- * Selects tokenizer if not already selected.
- * @param {number} tokenizerId Tokenizer ID.
+ * Does nothing. Chat Completion counts tokens with the tokenizer of the selected model, so there is no tokenizer to select.
+ * @param {number} _tokenizerId Ignored.
+ * @deprecated
  */
-export function selectTokenizer(tokenizerId) {
-    if (tokenizerId !== power_user.tokenizer) {
-        const tokenizer = getAvailableTokenizers().find(tokenizer => tokenizer.tokenizerId === tokenizerId);
-        if (!tokenizer) {
-            console.warn('Failed to find tokenizer with id', tokenizerId);
-            return;
-        }
-        $('#tokenizer').val(tokenizer.tokenizerId).trigger('change');
-        toastr.info(`Tokenizer: "${tokenizer.tokenizerName}" selected`);
-    }
+export function selectTokenizer(_tokenizerId) {
 }
 
 /**
- * Gets the friendly name of the current tokenizer.
- * @param {string} forApi API to get the tokenizer for. Defaults to the main API.
- * @returns {Tokenizer} Tokenizer info
+ * Gets the tokenizer that Chat Completion uses for the selected model.
+ * @param {string} [_forApi] Ignored. Chat Completion is the only API.
+ * @returns {Tokenizer} Tokenizer info: tokenizers.OPENAI, named after the tokenizer model (see getTokenizerModel()).
  */
-export function getFriendlyTokenizerName(forApi) {
-    if (!forApi) {
-        forApi = main_api;
-    }
-
-    const tokenizerOption = $('#tokenizer').find(':selected');
-    let tokenizerId = Number(tokenizerOption.val());
-    let tokenizerName = tokenizerOption.text();
-
-    if (forApi !== 'openai' && tokenizerId === tokenizers.BEST_MATCH) {
-        tokenizerId = getTokenizerBestMatch(forApi);
-        tokenizerName = $(`#tokenizer option[value="${tokenizerId}"]`).text();
-    }
-
-    tokenizerName = forApi == 'openai'
-        ? getTokenizerModel()
-        : tokenizerName;
-
-    tokenizerId = forApi == 'openai'
-        ? tokenizers.OPENAI
-        : tokenizerId;
-
-    const tokenizerKey = Object.entries(tokenizers).find(([_, value]) => value === tokenizerId)[0].toLocaleLowerCase();
-
-    return { tokenizerName, tokenizerKey, tokenizerId };
+export function getFriendlyTokenizerName(_forApi) {
+    return { tokenizerName: getTokenizerModel(), tokenizerKey: getTokenizerKey(tokenizers.OPENAI), tokenizerId: tokenizers.OPENAI };
 }
 
 /**
- * Gets the best tokenizer for the current API.
- * @param {string} forApi API to get the tokenizer for. Defaults to the main API.
- * @returns {number} Tokenizer type.
+ * Chat Completion counts tokens with the tokenizer of the selected model, so there is no other match to pick.
+ * @param {string} [_forApi] Ignored.
+ * @returns {number} Always tokenizers.NONE.
+ * @deprecated
  */
 export function getTokenizerBestMatch(_forApi) {
-    // Chat Completion counts tokens with the tokenizer of the selected model, so there is no other match to pick.
     return tokenizers.NONE;
 }
 
 /**
- * Calls the underlying tokenizer model to the token count for a string.
- * @param {number} type Tokenizer type.
+ * Estimates the token count for a string, with padding, and caches it for the current chat.
  * @param {string} str String to tokenize.
+ * @param {number} [padding] Padding tokens to add. Defaults to 0.
  * @returns {number} Token count.
  */
-function callTokenizer(type, str) {
-    if (type === tokenizers.NONE) return guesstimate(str);
-
-    switch (type) {
-        default: {
-            const endpointUrl = TOKENIZER_URLS[type]?.count;
-            if (!endpointUrl) {
-                console.warn('Unknown tokenizer type', type);
-                return apiFailureTokenCount(str);
-            }
-            return countTokensFromServer(endpointUrl, str);
-        }
-    }
-}
-
-/**
- * Calls the underlying tokenizer model to the token count for a string.
- * @param {number} type Tokenizer type.
- * @param {string} str String to tokenize.
- * @returns {Promise<number>} Token count.
- */
-function callTokenizerAsync(type, str) {
-    return new Promise(resolve => {
-        if (type === tokenizers.NONE) {
-            return resolve(guesstimate(str));
-        }
-
-        switch (type) {
-            default: {
-                const endpointUrl = TOKENIZER_URLS[type]?.count;
-                if (!endpointUrl) {
-                    console.warn('Unknown tokenizer type', type);
-                    return resolve(apiFailureTokenCount(str));
-                }
-                return countTokensFromServer(endpointUrl, str, resolve);
-            }
-        }
-    });
-}
-
-/**
- * Gets the token count for a string using the current model tokenizer.
- * @param {string} str String to tokenize
- * @param {number | undefined} padding Optional padding tokens. Defaults to 0.
- * @returns {Promise<number>} Token count.
- */
-export async function getTokenCountAsync(str, padding = undefined) {
-    if (typeof str !== 'string' || !str?.length) {
-        return 0;
-    }
-
-    let tokenizerType = power_user.tokenizer;
-
-    if (main_api === 'openai') {
-        if (padding === power_user.token_padding) {
-            // For main "shadow" prompt building
-            tokenizerType = tokenizers.NONE;
-        } else {
-            // For extensions and WI
-            return counterWrapperOpenAIAsync(str);
-        }
-    }
-
-    if (tokenizerType === tokenizers.BEST_MATCH) {
-        tokenizerType = getTokenizerBestMatch(main_api);
-    }
-
-    if (padding === undefined) {
-        padding = 0;
-    }
-
+function getEstimatedTokenCount(str, padding = 0) {
     const cacheObject = getTokenCacheObject();
     const hash = getStringHash(str);
-    const cacheKey = `${tokenizerType}-${hash}+${padding}`;
+    const cacheKey = `${tokenizers.NONE}-${hash}+${padding}`;
 
     if (typeof cacheObject[cacheKey] === 'number') {
         return cacheObject[cacheKey];
     }
 
-    const result = (await callTokenizerAsync(tokenizerType, str)) + padding;
+    const result = guesstimate(str) + padding;
 
     if (isNaN(result)) {
         console.warn('Token count calculation returned NaN');
@@ -341,7 +258,27 @@ export async function getTokenCountAsync(str, padding = undefined) {
 /**
  * Gets the token count for a string using the current model tokenizer.
  * @param {string} str String to tokenize
- * @param {number | undefined} padding Optional padding tokens. Defaults to 0.
+ * @param {number | undefined} padding Optional padding tokens. When it equals power_user.token_padding, the count
+ * is an estimate plus the padding; otherwise the padding is ignored and the model tokenizer counts the tokens.
+ * @returns {Promise<number>} Token count.
+ */
+export async function getTokenCountAsync(str, padding = undefined) {
+    if (typeof str !== 'string' || !str?.length) {
+        return 0;
+    }
+
+    // The prompt builder of the removed Text Completion APIs passed the token padding and only needed an estimate.
+    if (padding === power_user.token_padding) {
+        return getEstimatedTokenCount(str, padding);
+    }
+
+    return counterWrapperOpenAIAsync(str);
+}
+
+/**
+ * Gets the token count for a string using the current model tokenizer.
+ * @param {string} str String to tokenize
+ * @param {number | undefined} padding Optional padding tokens. See getTokenCountAsync().
  * @returns {number} Token count.
  * @deprecated Use getTokenCountAsync instead.
  */
@@ -350,43 +287,11 @@ export function getTokenCount(str, padding = undefined) {
         return 0;
     }
 
-    let tokenizerType = power_user.tokenizer;
-
-    if (main_api === 'openai') {
-        if (padding === power_user.token_padding) {
-            // For main "shadow" prompt building
-            tokenizerType = tokenizers.NONE;
-        } else {
-            // For extensions and WI
-            return counterWrapperOpenAI(str);
-        }
+    if (padding === power_user.token_padding) {
+        return getEstimatedTokenCount(str, padding);
     }
 
-    if (tokenizerType === tokenizers.BEST_MATCH) {
-        tokenizerType = getTokenizerBestMatch(main_api);
-    }
-
-    if (padding === undefined) {
-        padding = 0;
-    }
-
-    const cacheObject = getTokenCacheObject();
-    const hash = getStringHash(str);
-    const cacheKey = `${tokenizerType}-${hash}+${padding}`;
-
-    if (typeof cacheObject[cacheKey] === 'number') {
-        return cacheObject[cacheKey];
-    }
-
-    const result = callTokenizer(tokenizerType, str) + padding;
-
-    if (isNaN(result)) {
-        console.warn('Token count calculation returned NaN');
-        return 0;
-    }
-
-    cacheObject[cacheKey] = result;
-    return result;
+    return counterWrapperOpenAI(str);
 }
 
 /**
@@ -749,38 +654,6 @@ function getTokenCacheObject() {
     }
 
     return tokenCache[String(chatId)];
-}
-
-/**
- * Count tokens using the server API.
- * @param {string} endpoint API endpoint.
- * @param {string} str String to tokenize.
- * @param {function} [resolve] Promise resolve function.s
- * @returns {number} Token count.
- */
-function countTokensFromServer(endpoint, str, resolve) {
-    const isAsync = typeof resolve === 'function';
-    let tokenCount = 0;
-
-    jQuery.ajax({
-        async: isAsync,
-        type: 'POST',
-        url: endpoint,
-        data: JSON.stringify({ text: str }),
-        dataType: 'json',
-        contentType: 'application/json',
-        success: function (data) {
-            if (typeof data.count === 'number') {
-                tokenCount = data.count;
-            } else {
-                tokenCount = apiFailureTokenCount(str);
-            }
-
-            isAsync && resolve(tokenCount);
-        },
-    });
-
-    return tokenCount;
 }
 
 function apiFailureTokenCount(str) {

@@ -31,7 +31,6 @@ import {
     getRequestHeaders,
     getThumbnailUrl,
     is_send_press,
-    main_api,
     name1,
     name2,
     neutralCharacterName,
@@ -74,7 +73,7 @@ import { findGroupMemberId, groups, is_group_generating, openGroupById, regenera
 import { chat_completion_sources, MINIMAX_ENDPOINT, oai_settings, POLLINATIONS_ENDPOINT, promptManager, SILICONFLOW_ENDPOINT, ZAI_ENDPOINT } from './openai.js';
 import { user_avatar } from './personas.js';
 import { addEphemeralStoppingString, chat_styles, flushEphemeralStoppingStrings, playMessageSound, power_user } from './power-user.js';
-import { decodeTextTokens, getAvailableTokenizers, getFriendlyTokenizerName, getTextTokens, getTokenCountAsync, selectTokenizer } from './tokenizers.js';
+import { decodeTextTokens, getFriendlyTokenizerName, getTextTokens, getTokenCountAsync } from './tokenizers.js';
 import { debounce, delay, equalsIgnoreCaseAndAccents, findChar, getCharIndex, isFalseBoolean, isTrueBoolean, onlyUnique, regexFromString, showFontAwesomePicker, stringToRange, trimToEndSentence, trimToStartSentence, waitUntilCondition } from './utils.js';
 import { registerVariableCommands, resolveVariable } from './variables.js';
 import { registerActionLoaderSlashCommands } from './action-loader-slashcommands.js';
@@ -185,8 +184,6 @@ export function initDefaultSlashCommands() {
         callback: async function (args, text) {
             if (!text?.toString()?.trim()) {
                 for (const [key, config] of Object.entries(CONNECT_API_MAP)) {
-                    if (config.selected !== main_api) continue;
-
                     if (config.source && oai_settings.chat_completion_source !== config.source) {
                         continue;
                     }
@@ -205,12 +202,6 @@ export function initDefaultSlashCommands() {
             }
 
             let connectionRequired = false;
-
-            if (main_api !== apiConfig.selected) {
-                $(`#main_api option[value='${apiConfig.selected || text}']`).prop('selected', true);
-                $('#main_api').trigger('change');
-                connectionRequired = true;
-            }
 
             if (apiConfig.source && oai_settings.chat_completion_source !== apiConfig.source) {
                 $(`#chat_completion_source option[value='${apiConfig.source}']`).prop('selected', true);
@@ -2967,28 +2958,6 @@ export function initDefaultSlashCommands() {
         `,
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'tokenizer',
-        callback: selectTokenizerCallback,
-        returns: t`current tokenizer`,
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: t`tokenizer name`,
-                typeList: [ARGUMENT_TYPE.STRING],
-                enumList: getAvailableTokenizers().map(tokenizer =>
-                    new SlashCommandEnumValue(tokenizer.tokenizerKey, tokenizer.tokenizerName, enumTypes.enum, enumIcons.default)),
-            }),
-        ],
-        helpString: `
-            <div>
-                ${t`Selects tokenizer by name. Gets the current tokenizer if no name is provided.`}
-            </div>
-            <div>
-                <strong>${t`Available tokenizers:`}</strong>
-                <pre><code>${getAvailableTokenizers().map(t => t.tokenizerKey).join(', ')}</code></pre>
-            </div>
-        `,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'upper',
         aliases: ['uppercase', 'to-upper'],
         callback: (_, text) => typeof text === 'string' ? text.toUpperCase() : '',
@@ -3770,7 +3739,7 @@ async function trimTokensCallback(arg, value) {
         return value;
     }
 
-    const { tokenizerName, tokenizerId } = getFriendlyTokenizerName(main_api);
+    const { tokenizerName, tokenizerId } = getFriendlyTokenizerName();
     console.debug('Requesting tokenization for /trimtokens command', tokenizerName);
 
     try {
@@ -6019,7 +5988,7 @@ function setBackgroundCallback(_, bg) {
 }
 
 /**
- * Retrieves the available model options based on the currently selected main API and its subtype
+ * Retrieves the available model options of the selected Chat Completion source
  * @param {boolean} quiet - Whether to suppress toasts
  *
  * @returns {{control: HTMLSelectElement|HTMLInputElement, options: HTMLOptionElement[]}?} An array of objects representing the available model options, or null if not supported
@@ -6027,35 +5996,35 @@ function setBackgroundCallback(_, bg) {
 function getModelOptions(quiet) {
     const nullResult = { control: null, options: null };
     const modelSelectMap = [
-        { id: 'model_openai_select', api: 'openai', type: chat_completion_sources.OPENAI },
-        { id: 'model_claude_select', api: 'openai', type: chat_completion_sources.CLAUDE },
-        { id: 'model_openrouter_select', api: 'openai', type: chat_completion_sources.OPENROUTER },
-        { id: 'model_ai21_select', api: 'openai', type: chat_completion_sources.AI21 },
-        { id: 'model_google_select', api: 'openai', type: chat_completion_sources.MAKERSUITE },
-        { id: 'model_vertexai_select', api: 'openai', type: chat_completion_sources.VERTEXAI },
-        { id: 'model_mistralai_select', api: 'openai', type: chat_completion_sources.MISTRALAI },
-        { id: 'custom_model_id', api: 'openai', type: chat_completion_sources.CUSTOM },
-        { id: 'model_cohere_select', api: 'openai', type: chat_completion_sources.COHERE },
-        { id: 'model_perplexity_select', api: 'openai', type: chat_completion_sources.PERPLEXITY },
-        { id: 'model_groq_select', api: 'openai', type: chat_completion_sources.GROQ },
-        { id: 'model_chutes_select', api: 'openai', type: chat_completion_sources.CHUTES },
-        { id: 'model_siliconflow_select', api: 'openai', type: chat_completion_sources.SILICONFLOW },
-        { id: 'model_minimax_select', api: 'openai', type: chat_completion_sources.MINIMAX },
-        { id: 'model_electronhub_select', api: 'openai', type: chat_completion_sources.ELECTRONHUB },
-        { id: 'model_nanogpt_select', api: 'openai', type: chat_completion_sources.NANOGPT },
-        { id: 'model_deepseek_select', api: 'openai', type: chat_completion_sources.DEEPSEEK },
-        { id: 'model_aimlapi_select', api: 'openai', type: chat_completion_sources.AIMLAPI },
-        { id: 'model_xai_select', api: 'openai', type: chat_completion_sources.XAI },
-        { id: 'model_pollinations_select', api: 'openai', type: chat_completion_sources.POLLINATIONS },
-        { id: 'model_moonshot_select', api: 'openai', type: chat_completion_sources.MOONSHOT },
-        { id: 'model_fireworks_select', api: 'openai', type: chat_completion_sources.FIREWORKS },
-        { id: 'model_cometapi_select', api: 'openai', type: chat_completion_sources.COMETAPI },
-        { id: 'model_zai_select', api: 'openai', type: chat_completion_sources.ZAI },
-        { id: 'model_workers_ai_select', api: 'openai', type: chat_completion_sources.WORKERS_AI },
+        { id: 'model_openai_select', type: chat_completion_sources.OPENAI },
+        { id: 'model_claude_select', type: chat_completion_sources.CLAUDE },
+        { id: 'model_openrouter_select', type: chat_completion_sources.OPENROUTER },
+        { id: 'model_ai21_select', type: chat_completion_sources.AI21 },
+        { id: 'model_google_select', type: chat_completion_sources.MAKERSUITE },
+        { id: 'model_vertexai_select', type: chat_completion_sources.VERTEXAI },
+        { id: 'model_mistralai_select', type: chat_completion_sources.MISTRALAI },
+        { id: 'custom_model_id', type: chat_completion_sources.CUSTOM },
+        { id: 'model_cohere_select', type: chat_completion_sources.COHERE },
+        { id: 'model_perplexity_select', type: chat_completion_sources.PERPLEXITY },
+        { id: 'model_groq_select', type: chat_completion_sources.GROQ },
+        { id: 'model_chutes_select', type: chat_completion_sources.CHUTES },
+        { id: 'model_siliconflow_select', type: chat_completion_sources.SILICONFLOW },
+        { id: 'model_minimax_select', type: chat_completion_sources.MINIMAX },
+        { id: 'model_electronhub_select', type: chat_completion_sources.ELECTRONHUB },
+        { id: 'model_nanogpt_select', type: chat_completion_sources.NANOGPT },
+        { id: 'model_deepseek_select', type: chat_completion_sources.DEEPSEEK },
+        { id: 'model_aimlapi_select', type: chat_completion_sources.AIMLAPI },
+        { id: 'model_xai_select', type: chat_completion_sources.XAI },
+        { id: 'model_pollinations_select', type: chat_completion_sources.POLLINATIONS },
+        { id: 'model_moonshot_select', type: chat_completion_sources.MOONSHOT },
+        { id: 'model_fireworks_select', type: chat_completion_sources.FIREWORKS },
+        { id: 'model_cometapi_select', type: chat_completion_sources.COMETAPI },
+        { id: 'model_zai_select', type: chat_completion_sources.ZAI },
+        { id: 'model_workers_ai_select', type: chat_completion_sources.WORKERS_AI },
     ];
 
     const apiSubType = oai_settings.chat_completion_source;
-    const modelSelectItem = modelSelectMap.find(x => x.api == main_api && x.type == apiSubType)?.id;
+    const modelSelectItem = modelSelectMap.find(x => x.type == apiSubType)?.id;
 
     if (!modelSelectItem) {
         !quiet && toastr.info(t`Setting a model for your API is not supported or not implemented yet.`);
@@ -6065,7 +6034,7 @@ function getModelOptions(quiet) {
     const modelSelectControl = document.getElementById(modelSelectItem);
 
     if (!(modelSelectControl instanceof HTMLSelectElement) && !(modelSelectControl instanceof HTMLInputElement)) {
-        !quiet && toastr.error(t`Model select control not found: ${main_api}[${apiSubType}]`);
+        !quiet && toastr.error(t`Model select control not found: ${apiSubType}`);
         return nullResult;
     }
 
@@ -6323,7 +6292,7 @@ async function setApiUrlCallback({ api = null, connect = 'true', quiet = 'false'
     const autoConnect = isTrueBoolean(connect);
 
     // Special handling for Chat Completion Custom OpenAI compatible, that one can also support API url handling
-    const isCurrentlyCustomOpenai = main_api === 'openai' && oai_settings.chat_completion_source === chat_completion_sources.CUSTOM;
+    const isCurrentlyCustomOpenai = oai_settings.chat_completion_source === chat_completion_sources.CUSTOM;
     if (api === chat_completion_sources.CUSTOM || (!api && isCurrentlyCustomOpenai)) {
         if (!url) {
             return oai_settings.custom_url ?? '';
@@ -6343,7 +6312,7 @@ async function setApiUrlCallback({ api = null, connect = 'true', quiet = 'false'
         return url;
     }
 
-    const isCurrentlyZAI = main_api === 'openai' && oai_settings.chat_completion_source === chat_completion_sources.ZAI;
+    const isCurrentlyZAI = oai_settings.chat_completion_source === chat_completion_sources.ZAI;
     if (api === chat_completion_sources.ZAI || (!api && isCurrentlyZAI)) {
         if (!url) {
             return oai_settings.zai_endpoint || ZAI_ENDPOINT.COMMON;
@@ -6369,7 +6338,7 @@ async function setApiUrlCallback({ api = null, connect = 'true', quiet = 'false'
         return oai_settings.zai_endpoint || ZAI_ENDPOINT.COMMON;
     }
 
-    const isCurrentlySiliconFlow = main_api === 'openai' && oai_settings.chat_completion_source === chat_completion_sources.SILICONFLOW;
+    const isCurrentlySiliconFlow = oai_settings.chat_completion_source === chat_completion_sources.SILICONFLOW;
     if (api === chat_completion_sources.SILICONFLOW || (!api && isCurrentlySiliconFlow)) {
         if (!url) {
             return oai_settings.siliconflow_endpoint || SILICONFLOW_ENDPOINT.GLOBAL;
@@ -6395,7 +6364,7 @@ async function setApiUrlCallback({ api = null, connect = 'true', quiet = 'false'
         return oai_settings.siliconflow_endpoint || SILICONFLOW_ENDPOINT.GLOBAL;
     }
 
-    const isCurrentlyMinimax = main_api === 'openai' && oai_settings.chat_completion_source === chat_completion_sources.MINIMAX;
+    const isCurrentlyMinimax = oai_settings.chat_completion_source === chat_completion_sources.MINIMAX;
     if (api === chat_completion_sources.MINIMAX || (!api && isCurrentlyMinimax)) {
         if (!url) {
             return oai_settings.minimax_endpoint || MINIMAX_ENDPOINT.GLOBAL;
@@ -6421,7 +6390,7 @@ async function setApiUrlCallback({ api = null, connect = 'true', quiet = 'false'
         return oai_settings.minimax_endpoint || MINIMAX_ENDPOINT.GLOBAL;
     }
 
-    const isCurrentlyVertexAI = main_api === 'openai' && oai_settings.chat_completion_source === chat_completion_sources.VERTEXAI;
+    const isCurrentlyVertexAI = oai_settings.chat_completion_source === chat_completion_sources.VERTEXAI;
     if (api === chat_completion_sources.VERTEXAI || (!api && isCurrentlyVertexAI)) {
         const defaultRegion = 'us-central1';
         const permittedValues = Array
@@ -6451,7 +6420,7 @@ async function setApiUrlCallback({ api = null, connect = 'true', quiet = 'false'
         return oai_settings.vertexai_region || defaultRegion;
     }
 
-    const isCurrentlyPollinations = main_api === 'openai' && oai_settings.chat_completion_source === chat_completion_sources.POLLINATIONS;
+    const isCurrentlyPollinations = oai_settings.chat_completion_source === chat_completion_sources.POLLINATIONS;
     if (api === chat_completion_sources.POLLINATIONS || (!api && isCurrentlyPollinations)) {
         if (!url) {
             return oai_settings.pollinations_endpoint || POLLINATIONS_ENDPOINT.AUTHENTICATED;
@@ -6479,27 +6448,6 @@ async function setApiUrlCallback({ api = null, connect = 'true', quiet = 'false'
 
     !isQuiet && toastr.warning(t`API '${api || oai_settings.chat_completion_source}' does not support setting the server URL.`);
     return '';
-}
-
-async function selectTokenizerCallback(_, name) {
-    if (!name) {
-        return getAvailableTokenizers().find(tokenizer => tokenizer.tokenizerId === power_user.tokenizer)?.tokenizerKey ?? '';
-    }
-
-    const tokenizers = getAvailableTokenizers();
-    const fuse = new Fuse(tokenizers, { keys: ['tokenizerKey', 'tokenizerName'] });
-    const result = fuse.search(name);
-
-    if (result.length === 0) {
-        toastr.warning(t`Tokenizer "${name}" not found`);
-        return '';
-    }
-
-    /** @type {import('./tokenizers.js').Tokenizer} */
-    const foundTokenizer = result[0].item;
-    selectTokenizer(foundTokenizer.tokenizerId);
-
-    return foundTokenizer.tokenizerKey;
 }
 
 export let isExecutingCommandsFromChatInput = false;
