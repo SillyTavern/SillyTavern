@@ -58,6 +58,7 @@ const STORAGE_KEYS = {
  * @property {string} salt - Salt used for hashing the password
  * @property {boolean} enabled - Whether the user is enabled
  * @property {boolean} admin - Whether the user is an admin (can manage other users)
+ * @property {number} [sessionEpoch] - Incremented to end all sessions of the user, absent until first used
  */
 
 /**
@@ -640,6 +641,51 @@ export function getSessionCookieAge() {
 }
 
 /**
+ * Gets the session lifetime the server enforces, matching the cookie lifetime when sessionTimeout is positive.
+ * @returns {number} Milliseconds since the last session refresh after which a session ends, or 0 if not limited
+ */
+export function getSessionTimeoutMs() {
+    const configValue = getConfigValue('sessionTimeout', -1, 'number');
+    return configValue > 0 ? configValue * 1000 : 0;
+}
+
+/**
+ * Checks whether a session has outlived the session timeout.
+ * The timeout slides like the cookie lifetime: it counts from the last time the session was refreshed.
+ * @param {{ touch?: number }} session Session object
+ * @param {number} timeoutMs Session timeout in milliseconds, 0 if not limited
+ * @param {number} [now] Current timestamp
+ * @returns {boolean} Whether the session has expired
+ */
+export function isSessionExpired(session, timeoutMs, now = Date.now()) {
+    if (!timeoutMs) {
+        return false;
+    }
+
+    const touch = Number(session?.touch);
+    return !Number.isFinite(touch) || touch <= 0 || now - touch > timeoutMs;
+}
+
+/**
+ * Logs the user into the provided session.
+ * @param {object} session Session object
+ * @param {User} user User account object
+ */
+export function setSessionUser(session, user) {
+    session.handle = user.handle;
+    session.version = getAccountVersion(user);
+    session.touch = Date.now();
+}
+
+/**
+ * Ends all existing sessions of the user on every device. The caller saves the user record.
+ * @param {User} user User account object
+ */
+export function endAllUserSessions(user) {
+    user.sessionEpoch = (Number(user.sessionEpoch) || 0) + 1;
+}
+
+/**
  * Hashes a password using scrypt with the provided salt.
  * @param {string} password Password to hash
  * @param {string} salt Salt to use for hashing
@@ -792,8 +838,7 @@ async function singleUserLogin(request) {
     if (userHandles.length === 1) {
         const user = await storage.getItem(toKey(userHandles[0]));
         if (user && !user.password) {
-            request.session.handle = userHandles[0];
-            request.session.version = getAccountVersion(user);
+            setSessionUser(request.session, user);
             return true;
         }
     }
@@ -887,8 +932,7 @@ async function headerUserLogin(request, header = 'Remote-User') {
         if (remoteUser.toLowerCase() === userHandle) {
             const user = await storage.getItem(toKey(userHandle));
             if (user && user.enabled) {
-                request.session.handle = userHandle;
-                request.session.version = getAccountVersion(user);
+                setSessionUser(request.session, user);
                 return true;
             }
         }
@@ -929,8 +973,7 @@ async function basicUserLogin(request) {
             const user = await storage.getItem(toKey(userHandle));
             // Verify pass again here just to be sure
             if (user && user.enabled && user.password && user.password === getPasswordHash(password, user.salt)) {
-                request.session.handle = userHandle;
-                request.session.version = getAccountVersion(user);
+                setSessionUser(request.session, user);
                 return true;
             }
         }
@@ -945,8 +988,14 @@ async function basicUserLogin(request) {
  * @returns {string} Account version tag
  */
 export function getAccountVersion(user) {
+    const parts = [user.handle, user.password, user.salt];
+    // Leaving out an absent or zero counter keeps the version of sessions created before it existed
+    if (user.sessionEpoch) {
+        parts.push(user.sessionEpoch);
+    }
+
     return crypto.createHash('shake256', { outputLength: 8 })
-        .update(JSON.stringify([user.handle, user.password, user.salt]))
+        .update(JSON.stringify(parts))
         .digest('hex');
 }
 
@@ -1002,6 +1051,16 @@ export async function setUserDataMiddleware(request, response, next) {
         request.session.version = null;
         request.session = null;
         return response.sendStatus(403);
+    }
+
+    // The server enforces sessionTimeout itself instead of relying on the cookie expiry alone.
+    if (isSessionExpired(request.session, getSessionTimeoutMs())) {
+        console.info('Session expired for user:', handle);
+        request.session.handle = null;
+        request.session.csrfToken = null;
+        request.session.version = null;
+        request.session.touch = null;
+        return next();
     }
 
     const directories = getUserDirectories(handle);
