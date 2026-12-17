@@ -47,6 +47,7 @@ import basicAuthMiddleware from './middleware/basicAuth.js';
 import getWhitelistMiddleware from './middleware/whitelist.js';
 import accessLoggerMiddleware, { getAccessLogPath, migrateAccessLog } from './middleware/accessLogWriter.js';
 import multerMonkeyPatch from './middleware/multerMonkeyPatch.js';
+import { forwardRouteRejections, routeErrorMiddleware } from './middleware/routeErrors.js';
 import initRequestProxy from './request-proxy.js';
 import initPrivateRequestFilter from './private-request-filter.js';
 import cacheBuster from './middleware/cacheBuster.js';
@@ -100,6 +101,7 @@ if (!cliArgs.enableIPv6 && !cliArgs.enableIPv4) {
 http.globalAgent = new http.Agent({ keepAlive: cliArgs.enableKeepAlive });
 https.globalAgent = new https.Agent({ keepAlive: cliArgs.enableKeepAlive });
 
+forwardRouteRejections();
 const app = express();
 app.use(helmet({
     contentSecurityPolicy: false,
@@ -450,13 +452,15 @@ async function postSetupTasks(result) {
 }
 
 /**
- * Registers a not-found error response if a not-found error page exists. Should only be called after all other middlewares have been registered.
+ * Registers a not-found error response if a not-found error page exists, and the response for failed requests.
+ * Should only be called after all other middlewares have been registered.
  */
 function apply404Middleware() {
     const notFoundWebpage = safeReadFileSync(path.join(globalThis.DATA_ROOT, '_errors', 'url-not-found.html')) ?? '';
     app.use((req, res) => {
         res.status(404).send(notFoundWebpage);
     });
+    app.use(routeErrorMiddleware);
 }
 
 /**

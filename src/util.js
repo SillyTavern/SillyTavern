@@ -442,6 +442,8 @@ export async function getImageBuffers(zipFilePath) {
                                     imageBuffers.push([path.parse(entry.fileName).base, Buffer.concat(chunks)]);
                                     zipfile.readEntry(); // Continue to the next entry
                                 });
+
+                                readStream.on('error', reject);
                             }
                         });
                     } else {
@@ -786,6 +788,11 @@ export async function forwardFetchResponse(from, to, { transformErrorText } = {}
 
         from.body.on('end', function () {
             console.info('Streaming request finished');
+            to.end();
+        });
+
+        from.body.on('error', function (error) {
+            console.warn('Streaming request failed:', error?.message);
             to.end();
         });
     } else {
