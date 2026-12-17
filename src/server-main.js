@@ -184,9 +184,6 @@ if (!cliArgs.disableCsrf) {
             }
             req.session.csrfToken = token;
         },
-        skipCsrfProtection: (req) => {
-            return cliArgs.enableCorsProxy ? /^\/proxy\//.test(req.path) : false;
-        },
         size: 32,
     });
 
