@@ -6,8 +6,8 @@ import FormData from 'form-data';
 import express from 'express';
 import { CustomAuthError, redactCustomKey, resolveCustomAuth } from '../custom-auth.js';
 
-import { getConfigValue, mergeObjectWithYaml, excludeKeysByYaml, trimV1, delay } from '../util.js';
-import { setAdditionalHeaders } from '../additional-headers.js';
+import { getConfigValue, mergeObjectWithYaml, excludeKeysByYaml, trimV1, delay, isValidHostLabel } from '../util.js';
+import { setAdditionalHeadersByType } from '../additional-headers.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
 import { POLLINATIONS_ENDPOINT } from '../constants.js';
 import { AIMLAPI_HEADERS, OPENROUTER_HEADERS, SILICONFLOW_ENDPOINT, ZAI_ENDPOINT } from '../constants.js';
@@ -237,7 +237,8 @@ router.post('/caption-image', async (request, response) => {
             apiUrl = `${trimV1(request.body.server_url)}/v1/chat/completions`;
         }
 
-        setAdditionalHeaders(request, { headers }, apiUrl);
+        // The key for the selected API is set above; only add request overrides and client name headers here.
+        setAdditionalHeadersByType(headers, null, apiUrl, request.user.directories);
         console.debug('Multimodal captioning request', redactCustomKey(customAuth, body));
 
         const result = await fetch(apiUrl, {
@@ -892,6 +893,11 @@ router.post('/chutes/transcribe-audio', async (request, response) => {
 
         if (!request.file) {
             console.warn('No audio file found');
+            return response.sendStatus(400);
+        }
+
+        if (!isValidHostLabel(request.body.model)) {
+            console.warn('Chutes transcription model is not valid');
             return response.sendStatus(400);
         }
 

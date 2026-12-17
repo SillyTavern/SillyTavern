@@ -2,10 +2,9 @@ import fetch from 'node-fetch';
 import { Router } from 'express';
 
 import { readSecret, SECRET_KEYS } from './secrets.js';
+import { isValidHostLabel } from '../util.js';
 
 export const router = Router();
-
-const AZURE_REGION_PATTERN = /^[a-z0-9]+$/;
 
 /**
  * Escapes a string for use in XML text or attribute values.
@@ -30,15 +29,15 @@ router.post('/list', async (req, res) => {
             return res.sendStatus(403);
         }
 
-        const region = String(req.body.region ?? '').trim().toLowerCase();
+        const region = req.body.region;
 
         if (!region) {
             console.warn('Azure TTS region not set');
             return res.sendStatus(400);
         }
 
-        if (!AZURE_REGION_PATTERN.test(region)) {
-            console.warn('Invalid Azure TTS region');
+        if (!isValidHostLabel(region)) {
+            console.warn('Azure TTS region is not valid');
             return res.sendStatus(400);
         }
 
@@ -73,15 +72,14 @@ router.post('/generate', async (req, res) => {
             return res.sendStatus(403);
         }
 
-        const { text, voice } = req.body;
-        const region = String(req.body.region ?? '').trim().toLowerCase();
+        const { text, voice, region } = req.body;
         if (!text || !voice || !region) {
             console.warn('Missing required parameters');
             return res.sendStatus(400);
         }
 
-        if (!AZURE_REGION_PATTERN.test(region)) {
-            console.warn('Invalid Azure TTS region');
+        if (!isValidHostLabel(region)) {
+            console.warn('Azure TTS region is not valid');
             return res.sendStatus(400);
         }
 
