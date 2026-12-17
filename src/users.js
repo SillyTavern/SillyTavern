@@ -17,7 +17,7 @@ import sanitize from 'sanitize-filename';
 import ipMatching from 'ip-matching';
 
 import { USER_DIRECTORY_TEMPLATE, DEFAULT_USER, PUBLIC_DIRECTORIES, SETTINGS_FILE, UPLOADS_DIRECTORY } from './constants.js';
-import { getConfigValue, color, delay, generateTimestamp, invalidateFirefoxCache, isPathUnderParent, setPermissionsSync } from './util.js';
+import { getConfigValue, color, delay, generateTimestamp, invalidateFirefoxCache, isPathUnderParent, resolveFileInDirectory, setPermissionsSync, setUserFileHeaders } from './util.js';
 import { allowKeysExposure, readSecret, writeSecret, SECRETS_FILE } from './endpoints/secrets.js';
 import { getContentOfType } from './endpoints/content-manager.js';
 import { serverDirectory } from './server-directory.js';
@@ -462,7 +462,11 @@ export async function migrateSystemPrompts() {
                 if (path.extname(instruct) === '.json' && !fs.existsSync(sysPromptPath)) {
                     const instructData = JSON.parse(fs.readFileSync(instructPath, 'utf8'));
                     if ('system_prompt' in instructData && 'name' in instructData) {
-                        const backupPath = path.join(backupsPath, `${instructData.name}.json`);
+                        const backupName = sanitize(`${instructData.name}.json`);
+                        if (!backupName) {
+                            continue;
+                        }
+                        const backupPath = path.join(backupsPath, backupName);
                         fs.cpSync(instructPath, backupPath, { force: true });
                         const syspromptData = { name: instructData.name, content: instructData.system_prompt };
                         migratedPrompts.push(syspromptData);
@@ -477,7 +481,7 @@ export async function migrateSystemPrompts() {
             migratedPrompts = migratedPrompts.filter(x => !defaultPrompts.some(y => y.content === x.content));
             for (const sysPromptData of migratedPrompts) {
                 sysPromptData.name = `[Migrated] ${sysPromptData.name}`;
-                const syspromptPath = path.join(directory.sysprompt, `${sysPromptData.name}.json`);
+                const syspromptPath = path.join(directory.sysprompt, sanitize(`${sysPromptData.name}.json`));
                 writeFileAtomicSync(syspromptPath, JSON.stringify(sysPromptData, null, 4));
                 console.log(`Migrated system prompt ${sysPromptData.name} for ${directory.root.split(path.sep).pop()}`);
             }
@@ -990,18 +994,14 @@ export async function setUserDataMiddleware(request, response, next) {
         return next();
     }
 
-    if (Object.hasOwn(request.session, 'version')) {
-        if (request.session.version !== getAccountVersion(user)) {
-            console.warn('User data has changed since the session was created. Invalidating session for user:', handle);
-            request.session.handle = null;
-            request.session.csrfToken = null;
-            request.session.version = null;
-            request.session = null;
-            return response.sendStatus(403);
-        }
-    } else {
-        // If there is no version in the session, it means it's an old session. Upgrade it by adding the version.
-        request.session.version = getAccountVersion(user);
+    // A session belongs to the account version it was created for. Every login sets it.
+    if (request.session.version !== getAccountVersion(user)) {
+        console.warn('User data has changed since the session was created. Invalidating session for user:', handle);
+        request.session.handle = null;
+        request.session.csrfToken = null;
+        request.session.version = null;
+        request.session = null;
+        return response.sendStatus(403);
     }
 
     const directories = getUserDirectories(handle);
@@ -1077,6 +1077,7 @@ function createRouteHandler(directoryFn) {
             }
 
             invalidateFirefoxCache(filePath, req, res);
+            setUserFileHeaders(filePath, res);
             return res.sendFile(filePath, { root: directory });
         } catch (error) {
             return res.sendStatus(500);
@@ -1092,24 +1093,25 @@ function createRouteHandler(directoryFn) {
 function createExtensionsRouteHandler(directoryFn) {
     return async (req, res) => {
         try {
-            const directory = directoryFn(req);
             const filePath = decodeURIComponent(req.params[0]);
-            const localPath = path.join(directory, filePath);
-            if (!isPathUnderParent(directory, path.resolve(localPath))) {
-                return res.sendStatus(403);
-            }
-            const existsLocal = fs.existsSync(localPath);
-            if (existsLocal) {
-                return res.sendFile(filePath, { root: directory });
+            const [extensionFolder, ...fileParts] = path.normalize(filePath).split(path.sep).filter(part => part && part !== '.');
+            if (!extensionFolder) {
+                return res.sendStatus(404);
             }
 
-            const globalPath = path.join(PUBLIC_DIRECTORIES.globalExtensions, filePath);
-            if (!isPathUnderParent(PUBLIC_DIRECTORIES.globalExtensions, path.resolve(globalPath))) {
-                return res.sendStatus(403);
-            }
-            const existsGlobal = fs.existsSync(globalPath);
-            if (existsGlobal) {
-                return res.sendFile(filePath, { root: PUBLIC_DIRECTORIES.globalExtensions });
+            // User extensions take precedence over global ones
+            for (const directory of [directoryFn(req), PUBLIC_DIRECTORIES.globalExtensions]) {
+                if (!isPathUnderParent(directory, path.resolve(directory, filePath))) {
+                    return res.sendStatus(403);
+                }
+
+                // A file belongs to its extension folder. The folder itself may be linked from elsewhere.
+                const resolved = fileParts.length
+                    ? resolveFileInDirectory(path.join(directory, extensionFolder), path.join(...fileParts))
+                    : resolveFileInDirectory(directory, extensionFolder);
+                if (resolved) {
+                    return res.sendFile(resolved.file, { root: resolved.root });
+                }
             }
 
             return res.sendStatus(404);

@@ -1,5 +1,6 @@
 import { describe, test, expect, jest } from '@jest/globals';
 import {
+    isValidHostLabel,
     keyToEnv,
     getBasicAuthHeader,
     getHexString,
@@ -9,6 +10,7 @@ import {
     humanizedDateTime,
     tryParse,
     clientRelativePath,
+    clientRelativeUrl,
     getUniqueName,
     removeFileExtension,
     removeColorFormatting,
@@ -29,6 +31,7 @@ import {
     generateTimestamp,
     mergeObjectWithYaml,
     excludeKeysByYaml,
+    getArrayBufferSlice,
     Cache,
     MemoryLimitedMap,
 } from '../src/util';
@@ -176,6 +179,16 @@ describe('clientRelativePath', () => {
 
     test('should throw if path does not start with root', () => {
         expect(() => clientRelativePath('/data/user', '/other/path')).toThrow();
+    });
+});
+
+describe('clientRelativeUrl', () => {
+    test('should encode # and ?', () => {
+        expect(clientRelativeUrl('/data/user', '/data/user/images/Chatbot #T4LK1-e/pic?1.png')).toBe('/images/Chatbot %23T4LK1-e/pic%3F1.png');
+    });
+
+    test('should keep other characters unchanged', () => {
+        expect(clientRelativeUrl('/data/user', '/data/user/images/Café chat/pic 1.png')).toBe('/images/Café chat/pic 1.png');
     });
 });
 
@@ -519,6 +532,25 @@ describe('mergeObjectWithYaml', () => {
     });
 });
 
+describe('getArrayBufferSlice', () => {
+    test('returns an exact ArrayBuffer for Buffer views', () => {
+        const source = Buffer.alloc(16, 0);
+        source.write('abc', 4, 'utf8');
+        const view = source.subarray(4, 7);
+
+        expect(view.byteLength).toBe(3);
+        expect(view.buffer.byteLength).toBe(16);
+
+        const exact = getArrayBufferSlice(view);
+        expect(exact.byteLength).toBe(3);
+        expect(Buffer.from(exact).toString('utf8')).toBe('abc');
+    });
+
+    test('throws for non-Uint8Array input', () => {
+        expect(() => getArrayBufferSlice('abc')).toThrow(TypeError);
+    });
+});
+
 describe('excludeKeysByYaml', () => {
     test('should delete keys listed in a YAML array', () => {
         const obj = { a: 1, b: 2, c: 3 };
@@ -685,5 +717,23 @@ describe('MemoryLimitedMap', () => {
         expect(MemoryLimitedMap.estimateStringSize('hello')).toBe(10);
         expect(MemoryLimitedMap.estimateStringSize('')).toBe(0);
         expect(MemoryLimitedMap.estimateStringSize(null)).toBe(0);
+    });
+});
+
+describe('isValidHostLabel', () => {
+    test('accepts letters, digits and hyphens', () => {
+        expect(isValidHostLabel('eastus')).toBe(true);
+        expect(isValidHostLabel('us-central1')).toBe(true);
+        expect(isValidHostLabel('chutes-qwen-qwen3-embedding-8b')).toBe(true);
+    });
+
+    test('rejects anything that would change the host name', () => {
+        expect(isValidHostLabel('east.us')).toBe(false);
+        expect(isValidHostLabel('east/us')).toBe(false);
+        expect(isValidHostLabel('east us')).toBe(false);
+        expect(isValidHostLabel('-eastus')).toBe(false);
+        expect(isValidHostLabel('')).toBe(false);
+        expect(isValidHostLabel(undefined)).toBe(false);
+        expect(isValidHostLabel(42)).toBe(false);
     });
 });
