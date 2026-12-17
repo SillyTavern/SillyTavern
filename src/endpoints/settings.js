@@ -231,12 +231,6 @@ router.post('/get', (request, response) => {
             sortFunction: sortByName(request.user.directories.openAI_Settings), removeFileExtension: true,
         });
 
-    // TextGenerationWebUI Settings
-    const { fileContents: textgenerationwebui_presets, fileNames: textgenerationwebui_preset_names }
-        = readPresetsFromDirectory(request.user.directories.textGen_Settings, {
-            sortFunction: sortByName(request.user.directories.textGen_Settings), removeFileExtension: true,
-        });
-
     const worldFiles = fs
         .readdirSync(request.user.directories.worlds)
         .filter(file => path.extname(file).toLowerCase() === '.json')
@@ -257,8 +251,6 @@ router.post('/get', (request, response) => {
         world_names,
         openai_settings,
         openai_setting_names,
-        textgenerationwebui_presets,
-        textgenerationwebui_preset_names,
         themes,
         movingUIPresets,
         quickReplyPresets,

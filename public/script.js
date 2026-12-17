@@ -14,17 +14,6 @@ import {
 import { humanizedDateTime, favsToHotswap, getMessageTimeStamp, dragElement, isMobile, initRossMods } from './scripts/RossAscends-mods.js';
 import { userStatsHandler, statMesProcess, initStats } from './scripts/stats.js';
 import {
-    textgenerationwebui_settings as textgen_settings,
-    loadTextGenSettings,
-    generateTextGenWithStreaming,
-    getTextGenGenerationData,
-    textgen_types,
-    parseTextgenLogprobs,
-    parseTabbyLogprobs,
-    initTextGenSettings,
-} from './scripts/textgen-settings.js';
-
-import {
     world_info,
     getWorldInfoPrompt,
     getWorldInfoSettings,
@@ -72,8 +61,6 @@ import {
     persona_description_positions,
     loadMovingUIState,
     getCustomStoppingStrings,
-    MAX_CONTEXT_DEFAULT,
-    MAX_RESPONSE_DEFAULT,
     renderStoryString,
     sortEntitiesList,
     registerDebugFunction,
@@ -185,7 +172,6 @@ import { registerPromptManagerMigration } from './scripts/PromptManager.js';
 import { getRegexedString, regex_placement } from './scripts/extensions/regex/engine.js';
 import { initLogprobs, saveLogprobsForActiveMessage } from './scripts/logprobs.js';
 import { FILTER_STATES, FILTER_TYPES, FilterHelper, isFilterState } from './scripts/filters.js';
-import { getCfgPrompt, getGuidanceScale, initCfg } from './scripts/cfg-scale.js';
 import {
     force_output_sequence,
     formatInstructModeChat,
@@ -212,7 +198,6 @@ import {
 import { getBackgrounds, initBackgrounds, loadBackgroundSettings, background_settings } from './scripts/backgrounds.js';
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
-import { initTextGenModels } from './scripts/textgen-models.js';
 import { appendFileContent, hasPendingFileAttachment, populateFileAttachment, decodeStyleTags, encodeStyleTags, isExternalMediaAllowed, preserveNeutralChat, restoreNeutralChat, formatCreatorNotes, initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
 import { getPresetManager, initPresetManager } from './scripts/preset-manager.js';
 import { evaluateMacros, getLastMessageId, initMacros } from './scripts/macros.js';
@@ -220,7 +205,6 @@ import { currentUser, setUserControls } from './scripts/user.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup, fixToastrForDialogs } from './scripts/popup.js';
 import { renderTemplate, renderTemplateAsync } from './scripts/templates.js';
 import { initScrapers } from './scripts/scrapers.js';
-import { initCustomSelectedSamplers, validateDisabledSamplers } from './scripts/samplerSelect.js';
 import { DragAndDropHandler } from './scripts/dragdrop.js';
 import { INTERACTABLE_CONTROL_CLASS, initKeyboard } from './scripts/keyboard.js';
 import { initDynamicStyles } from './scripts/dynamic-styles.js';
@@ -692,9 +676,7 @@ async function firstLoadInit() {
     initChatUtilities();
     initDefaultSlashCommands();
     initModelProviderSelects();
-    initTextGenModels();
     initOpenAI();
-    initTextGenSettings();
     initSystemPrompts();
     await initExtensions();
     initExtensionSlashCommands();
@@ -719,7 +701,6 @@ async function firstLoadInit() {
     initWorldInfo();
     initRossMods();
     initStats();
-    initCfg();
     initLogprobs();
     initInputMarkdown();
     initServerHistory();
@@ -728,7 +709,6 @@ async function firstLoadInit() {
     initReasoning();
     initWelcomeScreen();
     await initScrapers();
-    initCustomSelectedSamplers();
     initDataMaid();
     initItemizedPrompts();
     initAccessibility();
@@ -3466,12 +3446,8 @@ export function parseMesExamples(examplesStr, isInstruct) {
 }
 
 export function isStreamingEnabled() {
-    return (
-        (main_api == 'openai' &&
-            oai_settings.stream_openai &&
-            !(oai_settings.chat_completion_source == chat_completion_sources.OPENAI && ['o1-2024-12-17', 'o1'].includes(oai_settings.openai_model))
-        )
-        || (main_api == 'textgenerationwebui' && textgen_settings.streaming));
+    return oai_settings.stream_openai &&
+        !(oai_settings.chat_completion_source == chat_completion_sources.OPENAI && ['o1-2024-12-17', 'o1'].includes(oai_settings.openai_model));
 }
 
 function showStopButton() {
@@ -3946,9 +3922,8 @@ export function createRawPrompt(prompt, api, instructOverride, quietToLoud, syst
  * @returns {Promise<object | string>} Raw API response data, or a JSON string extracted from the response when `jsonSchema` is provided.
  */
 export async function generateRawData({ prompt = '', api = null, instructOverride = false, quietToLoud = false, systemPrompt = '', responseLength = null, prefill = '', jsonSchema = null } = {}) {
-    if (!api) {
-        api = main_api;
-    }
+    // Chat Completion is the only API. The parameter is kept for callers that still pass one.
+    api = 'openai';
 
     const abortController = new AbortController();
     const responseLengthCustomized = typeof responseLength === 'number' && responseLength > 0;
@@ -3969,64 +3944,16 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
         if (responseLengthCustomized) {
             TempResponseLength.save(api, responseLength);
         }
-        /** @type {object|any[]} */
-        let generateData = {};
-
         // Allow extensions to modify the prompt before generation
-        // 1. for text completion
-        if (typeof prompt === 'string') {
-            const eventData = { prompt: prompt, dryRun: false };
-            await eventSource.emit(event_types.GENERATE_AFTER_COMBINE_PROMPTS, eventData);
-            prompt = eventData.prompt;
-        }
-        // 2. for chat completion
-        if (Array.isArray(prompt)) {
-            const eventData = { chat: prompt, dryRun: false };
-            await eventSource.emit(event_types.CHAT_COMPLETION_PROMPT_READY, eventData);
-            prompt = eventData.chat;
-        }
+        const eventData = { chat: prompt, dryRun: false };
+        await eventSource.emit(event_types.CHAT_COMPLETION_PROMPT_READY, eventData);
+        prompt = eventData.chat;
 
         // Check if the generation was aborted during the event
         eventAbortController.signal.throwIfAborted();
 
-        switch (api) {
-            case 'textgenerationwebui':
-                generateData = await getTextGenGenerationData(prompt, amount_gen, false, false, null, 'quiet');
-                TempResponseLength.restore(api);
-                break;
-            case 'openai': {
-                generateData = prompt;  // generateData is just the chat message object
-                eventHook = TempResponseLength.setupEventHook(api);
-            } break;
-        }
-
-        let data = {};
-
-        if (api === 'openai') {
-            data = await sendOpenAIRequest('quiet', generateData, abortController.signal, { jsonSchema });
-        } else {
-            const generateUrl = getGenerateUrl(api);
-            const response = await fetch(generateUrl, {
-                method: 'POST',
-                headers: getRequestHeaders(),
-                cache: 'no-cache',
-                body: JSON.stringify(generateData),
-                signal: abortController.signal,
-            });
-
-            if (!response.ok) {
-                throw await response.json();
-            }
-
-            data = await response.json();
-        }
-
-        // should only happen for text completions
-        // other frontend paths do not return data if calling the backend fails,
-        // they throw things instead
-        if (data.error) {
-            throw new Error(data.response);
-        }
+        eventHook = TempResponseLength.setupEventHook(api);
+        const data = await sendOpenAIRequest('quiet', prompt, abortController.signal, { jsonSchema });
 
         if (jsonSchema) {
             return extractJsonFromData(data, { mainApi: api, returnInvalidJson: jsonSchema.returnInvalid });
@@ -4485,23 +4412,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         }
     } else {
         console.debug('Skipping extension interceptors for dry run');
-    }
-
-    // Fetches the combined prompt for both negative and positive prompts
-    const cfgGuidanceScale = getGuidanceScale();
-    const useCfgPrompt = cfgGuidanceScale && cfgGuidanceScale.value !== 1;
-
-    // Adjust max context based on CFG prompt to prevent overfitting
-    if (useCfgPrompt) {
-        const negativePrompt = getCfgPrompt(cfgGuidanceScale, true, true)?.value || '';
-        const positivePrompt = getCfgPrompt(cfgGuidanceScale, false, true)?.value || '';
-        if (negativePrompt || positivePrompt) {
-            const previousMaxContext = this_max_context;
-            const [negativePromptTokenCount, positivePromptTokenCount] = await Promise.all([getTokenCountAsync(negativePrompt), getTokenCountAsync(positivePrompt)]);
-            const decrement = Math.max(negativePromptTokenCount, positivePromptTokenCount);
-            this_max_context -= decrement;
-            console.log(`Max context reduced by ${decrement} tokens of CFG prompt (${previousMaxContext} -> ${this_max_context})`);
-        }
     }
 
     console.log(`Core/all messages: ${coreChat.length}/${chat.length}`);
@@ -5029,13 +4939,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     // For prompt bit itemization
     let mesSendString = '';
 
-    async function getCombinedPrompt(isNegative) {
-        // Only return if the guidance scale doesn't exist or the value is 1
-        // Also don't return if constructing the neutral prompt
-        if (isNegative && !useCfgPrompt) {
-            return;
-        }
-
+    async function getCombinedPrompt() {
         // OAI has its own prompt manager. No need to do anything here
         if (main_api === 'openai') {
             return '';
@@ -5043,29 +4947,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
         // Deep clone
         let finalMesSend = structuredClone(mesSend);
-
-        if (useCfgPrompt) {
-            const cfgPrompt = getCfgPrompt(cfgGuidanceScale, isNegative);
-            if (cfgPrompt.value) {
-                if (cfgPrompt.depth === 0) {
-                    finalMesSend[finalMesSend.length - 1].message +=
-                        /\s/.test(finalMesSend[finalMesSend.length - 1].message.slice(-1))
-                            ? cfgPrompt.value
-                            : ` ${cfgPrompt.value}`;
-                } else {
-                    // TODO: Make all extension prompts use an array/splice method
-                    const lengthDiff = mesSend.length - cfgPrompt.depth;
-                    const cfgDepth = lengthDiff >= 0 ? lengthDiff : 0;
-                    const cfgMessage = finalMesSend[cfgDepth];
-                    if (cfgMessage) {
-                        if (!Array.isArray(finalMesSend[cfgDepth].extensionPrompts)) {
-                            finalMesSend[cfgDepth].extensionPrompts = [];
-                        }
-                        finalMesSend[cfgDepth].extensionPrompts.push(`${cfgPrompt.value}\n`);
-                    }
-                }
-            }
-        }
 
         // Add prompt bias after everything else
         // Always run with continue
@@ -5133,22 +5014,16 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         return !data.combinedPrompt ? combine() : data.combinedPrompt;
     }
 
-    let finalPrompt = await getCombinedPrompt(false);
+    let finalPrompt = await getCombinedPrompt();
 
     const eventData = { prompt: finalPrompt, dryRun: dryRun };
     await eventSource.emit(event_types.GENERATE_AFTER_COMBINE_PROMPTS, eventData);
     finalPrompt = eventData.prompt;
 
-    let maxLength = Number(amount_gen); // how many tokens the AI will be requested to generate
     let thisPromptBits = [];
 
     let generate_data;
     switch (main_api) {
-        case 'textgenerationwebui': {
-            const cfgValues = useCfgPrompt ? { guidanceScale: cfgGuidanceScale, negativePrompt: await getCombinedPrompt(true) } : null;
-            generate_data = await getTextGenGenerationData(finalPrompt, maxLength, isImpersonate, isContinue, cfgValues, type);
-            break;
-        }
         case 'openai': {
             let [prompt, counts] = await prepareOpenAIMessages({
                 name2: name2,
@@ -5398,9 +5273,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             } else {
                 ({ type, getMessage } = await saveReply({ type: 'appendFinal', getMessage, swipes, reasoning, imageUrls, reasoningSignature }));
             }
-
-            // This relies on `saveReply` having been called to add the message to the chat, so it must be last.
-            parseAndSaveLogprobs(data, continue_mag);
         }
 
         if (canPerformToolCalls) {
@@ -5792,13 +5664,7 @@ export async function sendMessageAsUser(messageText, messageBias, insertAt = nul
  * @returns {number} The maximum context token limit for the current API.
  */
 export function getMaxContextTokens() {
-    if (main_api == 'textgenerationwebui') {
-        return max_context;
-    }
-    if (main_api == 'openai') {
-        return oai_settings.openai_max_context;
-    }
-    return 1487;
+    return oai_settings.openai_max_context;
 }
 
 /**
@@ -5806,13 +5672,7 @@ export function getMaxContextTokens() {
  * @returns {number} The maximum response token limit for the current API.
  */
 export function getMaxResponseTokens() {
-    if (main_api == 'textgenerationwebui') {
-        return amount_gen;
-    }
-    if (main_api == 'openai') {
-        return oai_settings.openai_max_tokens;
-    }
-    return 0;
+    return oai_settings.openai_max_tokens;
 }
 
 /**
@@ -5950,23 +5810,7 @@ function setInContextMessages(msgInContextCount, type) {
  * @throws {Error|object}
  */
 export async function sendGenerationRequest(type, data, options = {}) {
-    if (main_api === 'openai') {
-        return await sendOpenAIRequest(type, data.prompt, abortController.signal, options);
-    }
-
-    const response = await fetch(getGenerateUrl(main_api), {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        cache: 'no-cache',
-        body: JSON.stringify(data),
-        signal: abortController.signal,
-    });
-
-    if (!response.ok) {
-        throw await response.json();
-    }
-
-    return await response.json();
+    return await sendOpenAIRequest(type, data.prompt, abortController.signal, options);
 }
 
 /**
@@ -5981,29 +5825,7 @@ export async function sendStreamingRequest(type, data, options = {}) {
         throw new Error('Generation was aborted.');
     }
 
-    switch (main_api) {
-        case 'openai':
-            return await sendOpenAIRequest(type, data.prompt, streamingProcessor.abortController.signal, options);
-        case 'textgenerationwebui':
-            return await generateTextGenWithStreaming(data, streamingProcessor.abortController.signal);
-        default:
-            throw new Error('Streaming is enabled, but the current API does not support streaming.');
-    }
-}
-
-/**
- * Gets the generation endpoint URL for the specified API.
- * @param {string} api API name
- * @returns {string} Generation URL
- * @throws {Error} If the API is unknown
- */
-export function getGenerateUrl(api) {
-    switch (api) {
-        case 'textgenerationwebui':
-            return '/api/backends/text-completions/generate';
-        default:
-            throw new Error(`Unknown API: ${api}`);
-    }
+    return await sendOpenAIRequest(type, data.prompt, streamingProcessor.abortController.signal, options);
 }
 
 /**
@@ -6040,63 +5862,18 @@ function extractImagesFromData(data, { mainApi = null, chatCompletionSource = nu
 }
 
 /**
- * parseAndSaveLogprobs receives the full data response for a non-streaming
- * generation, parses logprobs for all tokens in the message, and saves them
- * to the currently active message.
- * @param {object} data - response data containing all tokens/logprobs
- * @param {string} continueFrom - for 'continue' generations, the prompt
- *  */
-function parseAndSaveLogprobs(data, continueFrom) {
-    /** @type {import('./scripts/logprobs.js').TokenLogprobs[] | null} */
-    let logprobs = null;
-
-    switch (main_api) {
-        case 'openai':
-            // OAI and other chat completion APIs must handle this earlier in
-            // `sendOpenAIRequest`. `data` for these APIs is just a string with
-            // the text of the generated message, logprobs are not included.
-            return;
-        case 'textgenerationwebui':
-            switch (textgen_settings.type) {
-                case textgen_types.LLAMACPP: {
-                    logprobs = data?.completion_probabilities?.map(x => parseTextgenLogprobs(x.content, [x])) || null;
-                } break;
-                case textgen_types.KOBOLDCPP:
-                case textgen_types.VLLM:
-                case textgen_types.INFERMATICAI:
-                case textgen_types.APHRODITE:
-                case textgen_types.MANCER:
-                case textgen_types.TABBY: {
-                    logprobs = parseTabbyLogprobs(data) || null;
-                } break;
-            } break;
-        default:
-            return;
-    }
-
-    saveLogprobsForActiveMessage(logprobs, continueFrom);
-}
-
-/**
  * Extracts the message from the response data.
  * @param {object} data Response data
- * @param {string} activeApi If it's set, ignores active API
+ * @param {string} [_activeApi] Unused. Kept for callers that still pass it.
  * @returns {string} Extracted message
  */
-export function extractMessageFromData(data, activeApi = null) {
+export function extractMessageFromData(data, _activeApi = null) {
     function getResult() {
         if (typeof data === 'string') {
             return data;
         }
 
-        switch (activeApi ?? main_api) {
-            case 'textgenerationwebui':
-                return data.choices?.[0]?.text ?? data.choices?.[0]?.message?.content ?? data.content ?? data.response ?? data[0]?.content ?? '';
-            case 'openai':
-                return data?.content?.filter(p => p.type === 'text')?.map(p => p.text)?.join('\n\n') ?? data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text ?? data?.text ?? data?.message?.content?.[0]?.text ?? data?.message?.tool_plan ?? '';
-            default:
-                return '';
-        }
+        return data?.content?.filter(p => p.type === 'text')?.map(p => p.text)?.join('\n\n') ?? data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text ?? data?.text ?? data?.message?.content?.[0]?.text ?? data?.message?.tool_plan ?? '';
     }
 
     const result = getResult();
@@ -6186,37 +5963,13 @@ function extractMultiSwipes(data, type) {
         return swipes;
     }
 
-    if (main_api === 'textgenerationwebui' && textgen_settings.type === textgen_types.LLAMACPP) {
-        if (!Array.isArray(data)) {
-            return swipes;
-        }
-
-        const multiSwipeCount = data.length - 1;
-        if (multiSwipeCount <= 0) {
-            return swipes;
-        }
-
-        for (let i = 1; i < data.length; i++) {
-            const text = data?.[i]?.content ?? '';
-            swipes.push(text);
-        }
+    if (!Array.isArray(data.choices) || data.choices.length <= 1) {
+        return swipes;
     }
 
-    if (main_api === 'openai' || (main_api === 'textgenerationwebui' && [textgen_types.MANCER, textgen_types.VLLM, textgen_types.APHRODITE, textgen_types.TABBY, textgen_types.INFERMATICAI].includes(textgen_settings.type))) {
-        if (!Array.isArray(data.choices)) {
-            return swipes;
-        }
-
-        const multiSwipeCount = data.choices.length - 1;
-
-        if (multiSwipeCount <= 0) {
-            return swipes;
-        }
-
-        for (let i = 1; i < data.choices.length; i++) {
-            const text = data?.choices[i]?.message?.content ?? data?.choices[i]?.text ?? '';
-            swipes.push(text);
-        }
+    for (let i = 1; i < data.choices.length; i++) {
+        const text = data?.choices[i]?.message?.content ?? data?.choices[i]?.text ?? '';
+        swipes.push(text);
     }
 
     const cleanedSwipes = swipes.map(text => cleanUpMessage({
@@ -6841,27 +6594,11 @@ function saveImageToMessage(img, mes) {
 }
 
 export function getGeneratingApi() {
-    switch (main_api) {
-        case 'openai':
-            return oai_settings.chat_completion_source || 'openai';
-        case 'textgenerationwebui':
-            return textgen_settings.type === textgen_types.OOBA ? 'textgenerationwebui' : textgen_settings.type;
-        default:
-            return main_api;
-    }
+    return oai_settings.chat_completion_source || 'openai';
 }
 
-export function getGeneratingModel(mes) {
-    let model = '';
-    switch (main_api) {
-        case 'openai':
-            model = getChatCompletionModel();
-            break;
-        case 'textgenerationwebui':
-            model = online_status;
-            break;
-    }
-    return model;
+export function getGeneratingModel(_mes) {
+    return getChatCompletionModel();
 }
 
 /**
@@ -7549,84 +7286,19 @@ export async function openCharacterChat(file_name) {
 ////////// OPTIMZED MAIN API CHANGE FUNCTION ////////////
 
 export function changeMainAPI(api = null) {
-    let selectedVal = api ?? $('#main_api').val();
-    //console.log(selectedVal);
-    const apiElements = {
-        'textgenerationwebui': {
-            apiStreaming: $('#streaming_textgenerationwebui_block'),
-            apiSettings: $('#textgenerationwebui_api-settings'),
-            apiConnector: $('#textgenerationwebui_api'),
-            apiPresets: $('#textgenerationwebui_api-presets'),
-            apiRanges: $('#range_block_textgenerationwebui'),
-            maxContextElem: $('#max_context_block'),
-            amountGenElem: $('#amount_gen_block'),
-        },
-        'openai': {
-            apiStreaming: $('#NULL_SELECTOR'),
-            apiSettings: $('#openai_settings'),
-            apiConnector: $('#openai_api'),
-            apiPresets: $('#openai_api-presets'),
-            apiRanges: $('#range_block_openai'),
-            maxContextElem: $('#max_context_block'),
-            amountGenElem: $('#amount_gen_block'),
-        },
-    };
+    const selectedVal = api ?? $('#main_api').val();
 
-    // An API that is no longer supported, or an unknown value, falls back to Chat Completion.
-    if (!Object.hasOwn(apiElements, selectedVal)) {
+    // Chat Completion is the only API. Any other value is from an API that is no longer supported.
+    if (selectedVal !== 'openai') {
         console.warn(`Unknown main API "${selectedVal}", switching to Chat Completion`);
-        selectedVal = 'openai';
-        $('#main_api').val(selectedVal);
     }
 
-    //first, disable everything so the old elements stop showing
-    for (const apiName in apiElements) {
-        const apiObj = apiElements[apiName];
-        //do not hide items to then proceed to immediately show them.
-        if (selectedVal === apiName) {
-            continue;
-        }
-        apiObj.apiSettings.css('display', 'none');
-        apiObj.apiConnector.css('display', 'none');
-        apiObj.apiRanges.css('display', 'none');
-        apiObj.apiPresets.css('display', 'none');
-        apiObj.apiStreaming.css('display', 'none');
-    }
+    $('#main_api').val('openai');
+    $('#openai_settings, #openai_api, #range_block_openai').css('display', 'block');
+    $('#openai_api-presets').css('display', 'flex');
 
-    //then, find and enable the active item.
-    //This is split out of the loop so that different apis can share settings divs
-    let activeItem = apiElements[selectedVal];
-
-    activeItem.apiStreaming.css('display', 'block');
-    activeItem.apiSettings.css('display', 'block');
-    activeItem.apiConnector.css('display', 'block');
-    activeItem.apiRanges.css('display', 'block');
-    activeItem.apiPresets.css('display', 'block');
-
-    if (selectedVal === 'openai') {
-        activeItem.apiPresets.css('display', 'flex');
-    }
-
-    if (selectedVal === 'textgenerationwebui') {
-        console.debug('enabling amount_gen for ooba');
-        activeItem.amountGenElem.find('input').prop('disabled', false);
-        activeItem.amountGenElem.css('opacity', 1.0);
-    }
-
-    $('#prompt_cost_block').toggle(selectedVal === 'textgenerationwebui' && textgen_settings.type === textgen_types.OPENROUTER);
-
-    // Hide common settings for OpenAI
-    console.debug('value?', selectedVal);
-    if (selectedVal == 'openai') {
-        console.debug('hiding settings?');
-        $('#common-gen-settings-block').css('display', 'none');
-    } else {
-        $('#common-gen-settings-block').css('display', 'block');
-    }
-
-    main_api = selectedVal;
+    main_api = 'openai';
     setOnlineStatus('no_connection');
-    validateDisabledSamplers();
     setupChatCompletionPromptManager(oai_settings);
     forceCharacterEditorTokenize();
 }
@@ -7712,9 +7384,6 @@ export async function getSettings(initLoaderHandle = null) {
         $('#swipes-checkbox').prop('checked', swipes); /// swipecode
         refreshSwipeButtons();
 
-        // TextGen
-        await loadTextGenSettings(data, settings);
-
         // OpenAI
         loadOpenAISettings(data, settings.oai_settings ?? settings);
 
@@ -7735,13 +7404,6 @@ export async function getSettings(initLoaderHandle = null) {
 
         // Allow subscribers to mutate settings
         await eventSource.emit(event_types.SETTINGS_LOADED_AFTER, settings);
-
-        // Set context size after loading power user (may override the max value)
-        $('#max_context').val(max_context);
-        $('#max_context_counter').val(max_context);
-
-        $('#amount_gen').val(amount_gen);
-        $('#amount_gen_counter').val(amount_gen);
 
         //Load which API we are using
         if (settings.main_api == 'poe') {
@@ -7796,7 +7458,6 @@ export async function getSettings(initLoaderHandle = null) {
             firstRun = false;
         }
     }
-    await validateDisabledSamplers();
     settingsReady = true;
     await eventSource.emit(event_types.SETTINGS_LOADED);
 }
@@ -7832,7 +7493,6 @@ export async function saveSettings(loopCounter = 0) {
         max_context: max_context,
         main_api: main_api,
         world_info_settings: getWorldInfoSettings(),
-        textgenerationwebui_settings: textgen_settings,
         swipes: swipes,
         power_user: power_user,
         extension_settings: extension_settings,
@@ -7862,27 +7522,6 @@ export async function saveSettings(loopCounter = 0) {
     } catch (error) {
         console.error('Error saving settings:', error);
         toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Settings could not be saved`);
-    }
-}
-
-/**
- * Sets the generation parameters from a preset object.
- * @param {{ genamt?: number, max_length?: number }} preset Preset object
- */
-export function setGenerationParamsFromPreset(preset) {
-    const needsUnlock = (preset.max_length ?? max_context) > MAX_CONTEXT_DEFAULT || (preset.genamt ?? amount_gen) > MAX_RESPONSE_DEFAULT;
-    $('#max_context_unlocked').prop('checked', needsUnlock).trigger('change');
-
-    if (preset.genamt !== undefined) {
-        amount_gen = preset.genamt;
-        $('#amount_gen').val(amount_gen);
-        $('#amount_gen_counter').val(amount_gen);
-    }
-
-    if (preset.max_length !== undefined) {
-        max_context = preset.max_length;
-        $('#max_context').val(max_context);
-        $('#max_context_counter').val(max_context);
     }
 }
 
@@ -11519,33 +11158,6 @@ jQuery(async function () {
             event.preventDefault();
         }
     });
-
-    const sliders = [
-        {
-            sliderId: '#amount_gen',
-            counterId: '#amount_gen_counter',
-            format: (val) => `${val}`,
-            setValue: (val) => { amount_gen = Number(val); },
-        },
-        {
-            sliderId: '#max_context',
-            counterId: '#max_context_counter',
-            format: (val) => `${val}`,
-            setValue: (val) => { max_context = Number(val); },
-        },
-    ];
-
-    sliders.forEach(slider => {
-        $(document).on('input', slider.sliderId, function () {
-            const value = $(this).val();
-            const formattedValue = slider.format(value);
-            slider.setValue(value);
-            $(slider.counterId).val(formattedValue);
-            saveSettingsDebounced();
-        });
-    });
-
-    //////////////////////////////////////////////////////////////
 
     $('#select_chat_cross').on('click', function () {
         $('#shadow_select_chat_popup').transition({

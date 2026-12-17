@@ -2949,8 +2949,7 @@ input[type="file"] {
     display: contents;
 }
 
-#floatingPrompt,
-#cfgConfig {
+#floatingPrompt {
     overflow-y: auto;
     max-width: 90dvw;
     max-height: 90dvh;
@@ -5817,15 +5816,6 @@ body:not(.movingUI) .drawer-content.maximized {
 }
 
 .neutral_warning[data-for] {
-    display: none;
-}
-
-.max_context_unlocked_block .checkbox_label {
-    flex-wrap: wrap;
-}
-
-
-#max_context_unlocked:not(:checked)+div {
     display: none;
 }
 

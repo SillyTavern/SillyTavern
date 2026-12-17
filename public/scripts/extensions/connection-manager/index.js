@@ -1,6 +1,6 @@
 import { DOMPurify, Fuse } from '../../../lib.js';
 
-import { activateSendButtons, deactivateSendButtons, event_types, eventSource, main_api, online_status, saveSettingsDebounced } from '../../../script.js';
+import { activateSendButtons, deactivateSendButtons, event_types, eventSource, online_status, saveSettingsDebounced } from '../../../script.js';
 import { extension_settings, getContext, renderExtensionTemplateAsync } from '../../extensions.js';
 import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from '../../popup.js';
 import { SlashCommand } from '../../slash-commands/SlashCommand.js';
@@ -52,36 +52,12 @@ const CC_COMMANDS = [
     'regex-preset',
 ];
 
-const TC_COMMANDS = [
-    'api',
-    'preset',
-    'api-url',
-    'model',
-    'sysprompt',
-    'sysprompt-state',
-    'instruct',
-    'context',
-    'instruct-state',
-    'tokenizer',
-    'stop-strings',
-    'start-reply-with',
-    'reasoning-template',
-    'secret-id',
-    'regex-preset',
-];
-
 const FANCY_NAMES = {
     'api': 'API',
     'api-url': 'Server URL',
     'preset': 'Settings Preset',
     'model': 'Model',
     'proxy': 'Proxy Preset',
-    'sysprompt-state': 'Use System Prompt',
-    'sysprompt': 'System Prompt Name',
-    'instruct-state': 'Instruct Mode',
-    'instruct': 'Instruct Template',
-    'context': 'Context Template',
-    'tokenizer': 'Tokenizer',
     'stop-strings': 'Custom Stopping Strings',
     'start-reply-with': 'Start Reply With',
     'reasoning-template': 'Reasoning Template',
@@ -160,22 +136,16 @@ const profilesProvider = () => [
 /**
  * @typedef {Object} ConnectionProfile
  * @property {string} id Unique identifier
- * @property {string} mode Mode of the connection profile
+ * @property {string} mode Mode of the connection profile. Always "cc" (Chat Completion).
  * @property {string} [name] Name of the connection profile
  * @property {string} [api] API
  * @property {string} [preset] Settings Preset
  * @property {string} [model] Model
  * @property {string} [proxy] Proxy Preset
- * @property {string} [instruct] Instruct Template
- * @property {string} [context] Context Template
- * @property {string} [instruct-state] Instruct Mode
- * @property {string} [tokenizer] Tokenizer
  * @property {string} [stop-strings] Custom Stopping Strings
  * @property {string} [start-reply-with] Start Reply With
  * @property {string} [reasoning-template] Reasoning Template
  * @property {string} [prompt-post-processing] Prompt Post-Processing
- * @property {string} [sysprompt] System Prompt Name
- * @property {string} [sysprompt-state] Use System Prompt
  * @property {string} [api-url] Server URL
  * @property {string} [secret-id] Secret ID
  * @property {string} [regex-preset] Regex Preset ID
@@ -209,15 +179,11 @@ function findProfileByName(value) {
 
 /**
  * Reads the connection profile from the commands.
- * @param {string} mode Mode of the connection profile
  * @param {ConnectionProfile} profile Connection profile
- * @param {boolean} [cleanUp] Whether to clean up the profile
  */
-async function readProfileFromCommands(mode, profile, cleanUp = false) {
-    const commands = mode === 'cc' ? CC_COMMANDS : TC_COMMANDS;
-    const opposingCommands = mode === 'cc' ? TC_COMMANDS : CC_COMMANDS;
+async function readProfileFromCommands(profile) {
     const excludeList = Array.isArray(profile.exclude) ? profile.exclude : [];
-    for (const command of commands) {
+    for (const command of CC_COMMANDS) {
         try {
             if (excludeList.includes(command)) {
                 continue;
@@ -234,21 +200,6 @@ async function readProfileFromCommands(mode, profile, cleanUp = false) {
             console.error(`Failed to execute command: ${command}`, error);
         }
     }
-
-    if (cleanUp) {
-        for (const command of commands) {
-            if (command.endsWith('-state') && profile[command] === 'false') {
-                delete profile[command.replace('-state', '')];
-            }
-        }
-        for (const command of opposingCommands) {
-            if (commands.includes(command)) {
-                continue;
-            }
-
-            delete profile[command];
-        }
-    }
 }
 
 /**
@@ -257,16 +208,15 @@ async function readProfileFromCommands(mode, profile, cleanUp = false) {
  * @returns {Promise<ConnectionProfile>} Created connection profile
  */
 async function createConnectionProfile(forceName = null) {
-    const mode = main_api === 'openai' ? 'cc' : 'tc';
     const id = uuidv4();
     /** @type {ConnectionProfile} */
     const profile = {
         id,
-        mode,
+        mode: 'cc',
         exclude: [],
     };
 
-    await readProfileFromCommands(mode, profile);
+    await readProfileFromCommands(profile);
 
     const profileForDisplay = makeFancyProfile(profile);
     const template = $(await renderExtensionTemplateAsync(MODULE_NAME, 'profile', { profile: profileForDisplay }));
@@ -419,12 +369,10 @@ async function applyConnectionProfile(profile) {
     // Abort any ongoing profile application
     ConnectionManagerSpinner.abort();
 
-    const mode = profile.mode;
-    const commands = mode === 'cc' ? CC_COMMANDS : TC_COMMANDS;
     const spinner = new ConnectionManagerSpinner();
     spinner.start();
 
-    for (const command of commands) {
+    for (const command of CC_COMMANDS) {
         if (spinner.isAborted()) {
             throw new Error('Profile application aborted');
         }
@@ -452,8 +400,8 @@ async function applyConnectionProfile(profile) {
  * @returns {Promise<void>}
  */
 async function updateConnectionProfile(profile) {
-    profile.mode = main_api === 'openai' ? 'cc' : 'tc';
-    await readProfileFromCommands(profile.mode, profile, true);
+    profile.mode = 'cc';
+    await readProfileFromCommands(profile);
 }
 
 /**
@@ -846,8 +794,7 @@ export async function init() {
 
         let saveChanges = false;
         const sortByViewOrder = (a, b) => Object.keys(FANCY_NAMES).indexOf(a) - Object.keys(FANCY_NAMES).indexOf(b);
-        const commands = profile.mode === 'cc' ? CC_COMMANDS : TC_COMMANDS;
-        const settings = commands.slice().sort(sortByViewOrder).reduce((acc, command) => {
+        const settings = CC_COMMANDS.slice().sort(sortByViewOrder).reduce((acc, command) => {
             const fancyName = FANCY_NAMES[command];
             acc[fancyName] = !profile.exclude.includes(command);
             return acc;

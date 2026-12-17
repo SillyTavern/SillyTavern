@@ -17,6 +17,7 @@ With Docker you need neither: run `docker compose up` in the `docker` folder.
 ## Incompatibilities with SillyTavern
 
 - AI Horde, NovelAI, KoboldAI Classic and the SillyTavern Extras API are no longer supported. Saved settings that use them switch to a supported API when they load, and extensions that need Extras API modules do not load.
+- Text Completion is gone; OniTavern only uses Chat Completion. Saved Text Completion settings, keys and connection profiles switch to the Chat Completion source that reaches the same server, usually the Custom (OpenAI-compatible) source. Text Completion presets, samplers, CFG and banned tokens are no longer used.
 - Some deprecated functions that extensions and server plugins could use are gone, so a few older extensions and plugins may not work.
 - The deprecated `/qrset` slash command is gone.
 - Settings saved by SillyTavern before 1.9 are no longer upgraded.

@@ -12,9 +12,7 @@ import { Tokenizer } from '@agnai/web-tokenizers';
 import { SentencePieceProcessor } from '@agnai/sentencepiece-js';
 import tiktoken from 'tiktoken';
 
-import { TEXTGEN_TYPES } from '../constants.js';
-import { setAdditionalHeaders } from '../additional-headers.js';
-import { getConfigValue, isValidUrl, trimV1 } from '../util.js';
+import { getConfigValue, isValidUrl } from '../util.js';
 
 /**
  * @typedef { (req: import('express').Request, res: import('express').Response) => Promise<any> } TokenizationHandler
@@ -1015,72 +1013,5 @@ router.post('/openai/count', async function (req, res) {
         const jsonBody = JSON.stringify(req.body);
         const num_tokens = guesstimate(jsonBody);
         res.send({ 'token_count': num_tokens });
-    }
-});
-
-router.post('/remote/textgenerationwebui/encode', async function (request, response) {
-    if (!request.body) {
-        return response.sendStatus(400);
-    }
-    const text = String(request.body.text) || '';
-    const baseUrl = String(request.body.url);
-    const model = String(request.body.model) || '';
-
-    try {
-        const args = {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-        };
-
-        setAdditionalHeaders(request, args, baseUrl);
-
-        // Convert to string + remove trailing slash + /v1 suffix
-        let url = trimV1(baseUrl);
-
-        switch (request.body.api_type) {
-            case TEXTGEN_TYPES.TABBY:
-                url += '/v1/token/encode';
-                args.body = JSON.stringify({ 'text': text, 'add_bos_token': false, 'encode_special_tokens': false });
-                break;
-            case TEXTGEN_TYPES.KOBOLDCPP:
-                url += '/api/extra/tokencount';
-                args.body = JSON.stringify({ 'prompt': text, 'special': false });
-                break;
-            case TEXTGEN_TYPES.LLAMACPP:
-                url += '/tokenize';
-                args.body = JSON.stringify({ 'model': model, 'content': text });
-                break;
-            case TEXTGEN_TYPES.VLLM:
-                url += '/tokenize';
-                args.body = JSON.stringify({ 'model': model, 'prompt': text });
-                break;
-            case TEXTGEN_TYPES.APHRODITE:
-                url += '/v1/tokenize';
-                args.body = JSON.stringify({ 'model': model, 'prompt': text });
-                break;
-            case TEXTGEN_TYPES.OOBA:
-                url += '/v1/internal/encode';
-                args.body = JSON.stringify({ 'text': text });
-                break;
-            default:
-                return response.sendStatus(400);
-        }
-
-        const result = await fetch(url, args);
-
-        if (!result.ok) {
-            console.warn(`API returned error: ${result.status} ${result.statusText}`);
-            return response.send({ error: true });
-        }
-
-        /** @type {any} */
-        const data = await result.json();
-        const count = (data?.length ?? data?.count ?? data?.value ?? data?.tokens?.length);
-        const ids = (data?.tokens ?? data?.ids ?? []);
-
-        return response.send({ count, ids });
-    } catch (error) {
-        console.error(error);
-        return response.send({ error: true });
     }
 });

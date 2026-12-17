@@ -88,7 +88,6 @@ const STORAGE_KEYS = {
  * @property {string} characters - The directory where the characters are stored
  * @property {string} backgrounds - The directory where the backgrounds are stored
  * @property {string} openAI_Settings - The directory where the OpenAI settings are stored
- * @property {string} textGen_Settings - The directory where the TextGen settings are stored
  * @property {string} themes - The directory where the themes are stored
  * @property {string} movingUI - The directory where the moving UI data is stored
  * @property {string} extensions - The directory where the extensions are stored
@@ -307,11 +306,6 @@ export async function migrateUserData() {
         {
             old: path.join(publicDirectory, 'QuickReplies'),
             new: userDirectories.quickreplies,
-            file: false,
-        },
-        {
-            old: path.join(publicDirectory, 'TextGen Settings'),
-            new: userDirectories.textGen_Settings,
             file: false,
         },
         {

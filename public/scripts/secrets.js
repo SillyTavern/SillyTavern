@@ -11,16 +11,12 @@ import { SlashCommandExecutor } from './slash-commands/SlashCommandExecutor.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { SlashCommandScope } from './slash-commands/SlashCommandScope.js';
 import { renderTemplateAsync } from './templates.js';
-import { textgen_types } from './textgen-settings.js';
 import { getCurrentUserHandle } from './user.js';
 import { copyText, isTrueBoolean, uuidv4 } from './utils.js';
 import { accountStorage } from './util/AccountStorage.js';
 
 export const SECRET_KEYS = {
-    MANCER: 'api_key_mancer',
     VLLM: 'api_key_vllm',
-    APHRODITE: 'api_key_aphrodite',
-    TABBY: 'api_key_tabby',
     OPENAI: 'api_key_openai',
     CLAUDE: 'api_key_claude',
     DEEPL: 'deepl',
@@ -36,8 +32,6 @@ export const SECRET_KEYS = {
     SERPAPI: 'api_key_serpapi',
     MISTRALAI: 'api_key_mistralai',
     TOGETHERAI: 'api_key_togetherai',
-    INFERMATICAI: 'api_key_infermaticai',
-    DREAMGEN: 'api_key_dreamgen',
     CUSTOM: 'api_key_custom',
     OOBA: 'api_key_ooba',
     NOMICAI: 'api_key_nomicai',
@@ -48,7 +42,6 @@ export const SECRET_KEYS = {
     GROQ: 'api_key_groq',
     AZURE_TTS: 'api_key_azure_tts',
     AZURE_OPENAI: 'api_key_azure_openai',
-    FEATHERLESS: 'api_key_featherless',
     HUGGINGFACE: 'api_key_huggingface',
     STABILITY: 'api_key_stability',
     CUSTOM_OPENAI_TTS: 'api_key_custom_openai_tts',
@@ -58,7 +51,6 @@ export const SECRET_KEYS = {
     TAVILY: 'api_key_tavily',
     BFL: 'api_key_bfl',
     COMFY_RUNPOD: 'api_key_comfy_runpod',
-    GENERIC: 'api_key_generic',
     DEEPSEEK: 'api_key_deepseek',
     SERPER: 'api_key_serper',
     AIMLAPI: 'api_key_aimlapi',
@@ -80,7 +72,6 @@ export const SECRET_KEYS = {
 };
 
 const FRIENDLY_NAMES = {
-    [SECRET_KEYS.MANCER]: 'Mancer',
     [SECRET_KEYS.OPENAI]: 'OpenAI',
     [SECRET_KEYS.CLAUDE]: 'Claude',
     [SECRET_KEYS.OPENROUTER]: 'OpenRouter',
@@ -88,26 +79,20 @@ const FRIENDLY_NAMES = {
     [SECRET_KEYS.MAKERSUITE]: 'Google AI Studio',
     [SECRET_KEYS.VERTEXAI]: 'Google Vertex AI (Express Mode)',
     [SECRET_KEYS.VLLM]: 'vLLM',
-    [SECRET_KEYS.APHRODITE]: 'Aphrodite',
-    [SECRET_KEYS.TABBY]: 'TabbyAPI',
     [SECRET_KEYS.MISTRALAI]: 'MistralAI',
     [SECRET_KEYS.CUSTOM]: 'Custom (OpenAI-compatible)',
     [SECRET_KEYS.TOGETHERAI]: 'TogetherAI',
     [SECRET_KEYS.OOBA]: 'Text Generation WebUI',
-    [SECRET_KEYS.INFERMATICAI]: 'InfermaticAI',
-    [SECRET_KEYS.DREAMGEN]: 'DreamGen',
     [SECRET_KEYS.NOMICAI]: 'NomicAI',
     [SECRET_KEYS.KOBOLDCPP]: 'KoboldCpp',
     [SECRET_KEYS.LLAMACPP]: 'llama.cpp',
     [SECRET_KEYS.COHERE]: 'Cohere',
     [SECRET_KEYS.PERPLEXITY]: 'Perplexity',
     [SECRET_KEYS.GROQ]: 'Groq',
-    [SECRET_KEYS.FEATHERLESS]: 'Featherless',
     [SECRET_KEYS.HUGGINGFACE]: 'HuggingFace',
     [SECRET_KEYS.CHUTES]: 'Chutes',
     [SECRET_KEYS.ELECTRONHUB]: 'Electron Hub',
     [SECRET_KEYS.NANOGPT]: 'NanoGPT',
-    [SECRET_KEYS.GENERIC]: 'Generic (OpenAI-compatible)',
     [SECRET_KEYS.DEEPSEEK]: 'DeepSeek',
     [SECRET_KEYS.XAI]: 'xAI (Grok)',
     [SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT]: 'Google Vertex AI (Service Account)',
@@ -143,33 +128,20 @@ const FRIENDLY_NAMES = {
 };
 
 const INPUT_MAP = {
-    [SECRET_KEYS.MANCER]: '#api_key_mancer',
     [SECRET_KEYS.OPENAI]: '#api_key_openai',
     [SECRET_KEYS.CLAUDE]: '#api_key_claude',
     [SECRET_KEYS.OPENROUTER]: '.api_key_openrouter',
     [SECRET_KEYS.AI21]: '#api_key_ai21',
     [SECRET_KEYS.MAKERSUITE]: '#api_key_makersuite',
     [SECRET_KEYS.VERTEXAI]: '#api_key_vertexai',
-    [SECRET_KEYS.VLLM]: '#api_key_vllm',
-    [SECRET_KEYS.APHRODITE]: '#api_key_aphrodite',
-    [SECRET_KEYS.TABBY]: '#api_key_tabby',
     [SECRET_KEYS.MISTRALAI]: '#api_key_mistralai',
     [SECRET_KEYS.CUSTOM]: '#api_key_custom',
-    [SECRET_KEYS.TOGETHERAI]: '#api_key_togetherai',
-    [SECRET_KEYS.OOBA]: '#api_key_ooba',
-    [SECRET_KEYS.INFERMATICAI]: '#api_key_infermaticai',
-    [SECRET_KEYS.DREAMGEN]: '#api_key_dreamgen',
-    [SECRET_KEYS.KOBOLDCPP]: '#api_key_koboldcpp',
-    [SECRET_KEYS.LLAMACPP]: '#api_key_llamacpp',
     [SECRET_KEYS.COHERE]: '#api_key_cohere',
     [SECRET_KEYS.PERPLEXITY]: '#api_key_perplexity',
     [SECRET_KEYS.GROQ]: '#api_key_groq',
-    [SECRET_KEYS.FEATHERLESS]: '#api_key_featherless',
-    [SECRET_KEYS.HUGGINGFACE]: '#api_key_huggingface',
     [SECRET_KEYS.CHUTES]: '#api_key_chutes',
     [SECRET_KEYS.ELECTRONHUB]: '#api_key_electronhub',
     [SECRET_KEYS.NANOGPT]: '#api_key_nanogpt',
-    [SECRET_KEYS.GENERIC]: '#api_key_generic',
     [SECRET_KEYS.DEEPSEEK]: '#api_key_deepseek',
     [SECRET_KEYS.AIMLAPI]: '#api_key_aimlapi',
     [SECRET_KEYS.XAI]: '#api_key_xai',
@@ -188,20 +160,12 @@ const INPUT_MAP = {
 const getLabel = () => moment().format('L LT');
 
 /**
- * Resolves the secret key based on the selected API, chat completion source, and text completion type.
+ * Resolves the secret key based on the selected API and chat completion source.
  * @returns {string|null} The secret key corresponding to the selected API, or null if no key is found.
  */
 export function resolveSecretKey() {
-    const { mainApi, chatCompletionSettings, textCompletionSettings } = SillyTavern.getContext();
+    const { mainApi, chatCompletionSettings } = SillyTavern.getContext();
     const chatCompletionSource = chatCompletionSettings.chat_completion_source;
-    const textCompletionType = textCompletionSettings.type;
-
-    if (mainApi === 'textgenerationwebui') {
-        const [key] = Object.entries(textgen_types).find(([, value]) => value === textCompletionType) ?? [null];
-        if (key && SECRET_KEYS[key]) {
-            return SECRET_KEYS[key];
-        }
-    }
 
     if (mainApi === 'openai') {
         if (chatCompletionSource === chat_completion_sources.VERTEXAI) {

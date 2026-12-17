@@ -15,8 +15,6 @@ import { getDefaultPresetFile, getDefaultPresets } from './content-manager.js';
  */
 function getPresetSettingsByAPI(apiId, directories) {
     switch (apiId) {
-        case 'textgenerationwebui':
-            return { folder: directories.textGen_Settings, extension: '.json' };
         case 'openai':
             return { folder: directories.openAI_Settings, extension: '.json' };
         case 'instruct':

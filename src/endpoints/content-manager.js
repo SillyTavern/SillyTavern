@@ -44,7 +44,6 @@ export const CONTENT_TYPES = {
     THEME: 'theme',
     WORKFLOW: 'workflow',
     OPENAI_PRESET: 'openai_preset',
-    TEXTGEN_PRESET: 'textgen_preset',
     INSTRUCT: 'instruct',
     CONTEXT: 'context',
     MOVING_UI: 'moving_ui',
@@ -341,8 +340,6 @@ export function getUserTargetByType(type, directories) {
             return directories.comfyWorkflows;
         case CONTENT_TYPES.OPENAI_PRESET:
             return directories.openAI_Settings;
-        case CONTENT_TYPES.TEXTGEN_PRESET:
-            return directories.textGen_Settings;
         case CONTENT_TYPES.INSTRUCT:
             return directories.instruct;
         case CONTENT_TYPES.CONTEXT:
