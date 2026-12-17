@@ -1985,7 +1985,10 @@ export function messageFormatting(mes, ch_name, isSystem, isUser, messageId, san
 export function createModelIcon(apiName, modelName = '') {
     const image = new Image();
     image.classList.add('icon-svg');
-    image.src = `/img/${apiName}.svg`;
+    // Icons are files in /img/, named after the API. Other names have no icon.
+    if (/^[\w-]+$/.test(apiName)) {
+        image.src = `/img/${apiName}.svg`;
+    }
     image.title = modelName ? `${apiName} - ${modelName}` : apiName;
     return image;
 }
