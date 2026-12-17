@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, afterEach, describe, test, expect } from '@jest/globals';
+import { beforeAll, beforeEach, afterEach, describe, test, expect, jest } from '@jest/globals';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -69,6 +69,35 @@ describe('trySaveChat integrity check', () => {
         const chatData = makeChat(SLUG);
         await save(chatData);
         expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(chatData));
+    });
+
+    test.each(['replace', 'delete'])('rejects a save if another writer performs a %s during the header read', async action => {
+        fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG)));
+        const newer = toJsonl(makeChat(OTHER_SLUG));
+        const openStream = fs.createReadStream;
+        const spy = jest.spyOn(fs, 'createReadStream').mockImplementationOnce((file, options) => {
+            const stream = openStream(file, options);
+            // The reader now has a descriptor for the old file, even if its path changes.
+            stream.once('open', () => {
+                if (action === 'delete') {
+                    fs.unlinkSync(chatFile);
+                } else {
+                    fs.writeFileSync(chatFile + '.new', newer);
+                    fs.renameSync(chatFile + '.new', chatFile);
+                }
+            });
+            return stream;
+        });
+        try {
+            await expect(save(makeChat(SLUG))).rejects.toThrow(/integrity check failed/i);
+            if (action === 'delete') {
+                expect(fs.existsSync(chatFile)).toBe(false);
+            } else {
+                expect(fs.readFileSync(chatFile, 'utf8')).toBe(newer);
+            }
+        } finally {
+            spy.mockRestore();
+        }
     });
 
     test('overwrites when the integrity slug matches', async () => {
