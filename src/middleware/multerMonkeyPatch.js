@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { Buffer } from 'node:buffer';
 
 /**
@@ -27,4 +28,25 @@ export default function multerMonkeyPatch(req, _res, next) {
         console.error('Error in multerMonkeyPatch:', error);
         next();
     }
+}
+
+/**
+ * Middleware to remove the temporary file of an upload once the request is over.
+ * Most endpoints move or delete the file themselves. This covers the ones that do not expect a file, and failed requests.
+ * @param {import('express').Request} req Request
+ * @param {import('express').Response} res Response
+ * @param {import('express').NextFunction} next Next middleware
+ */
+export function removeUploadWhenDone(req, res, next) {
+    const uploadPath = req.file?.path;
+
+    if (uploadPath) {
+        res.once('close', () => {
+            fs.promises.rm(uploadPath, { force: true }).catch(error => {
+                console.warn('Could not remove the temporary upload file', uploadPath, error?.message);
+            });
+        });
+    }
+
+    next();
 }

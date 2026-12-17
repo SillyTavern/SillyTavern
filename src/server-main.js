@@ -46,7 +46,7 @@ import getWebpackServeMiddleware from './middleware/webpack-serve.js';
 import basicAuthMiddleware from './middleware/basicAuth.js';
 import getWhitelistMiddleware from './middleware/whitelist.js';
 import accessLoggerMiddleware, { getAccessLogPath, migrateAccessLog } from './middleware/accessLogWriter.js';
-import multerMonkeyPatch from './middleware/multerMonkeyPatch.js';
+import multerMonkeyPatch, { removeUploadWhenDone } from './middleware/multerMonkeyPatch.js';
 import { forwardRouteRejections, routeErrorMiddleware } from './middleware/routeErrors.js';
 import initRequestProxy from './request-proxy.js';
 import initPrivateRequestFilter from './private-request-filter.js';
@@ -270,6 +270,7 @@ if (cliArgs.enableCorsProxy) {
 const uploadsPath = path.join(cliArgs.dataRoot, UPLOADS_DIRECTORY);
 app.use(multer({ dest: uploadsPath, limits: { fieldSize: 500 * 1024 * 1024 } }).single('avatar'));
 app.use(multerMonkeyPatch);
+app.use(removeUploadWhenDone);
 
 app.get('/version', async function (_, response) {
     const data = await getVersion();
