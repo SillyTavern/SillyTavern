@@ -300,6 +300,35 @@ function flattenChubChat(userName, characterName, lines) {
 }
 
 /**
+ * Removes stored /inject filters from the metadata header of a JSONL chat file.
+ * The injections themselves are kept; an imported chat starts without filters
+ * until they are set again by running /inject in this installation.
+ * @param {string} data JSONL chat file contents
+ * @returns {string} Chat file contents without stored inject filters
+ */
+export function removeInjectFilters(data) {
+    const newlineIndex = data.indexOf('\n');
+    const headerLine = newlineIndex === -1 ? data : data.slice(0, newlineIndex);
+    const rest = newlineIndex === -1 ? '' : data.slice(newlineIndex);
+    const header = tryParse(headerLine);
+    const injects = header?.chat_metadata?.script_injects;
+
+    if (!_.isPlainObject(injects)) {
+        return data;
+    }
+
+    let changed = false;
+    for (const inject of Object.values(injects)) {
+        if (_.isPlainObject(inject) && Object.hasOwn(inject, 'filter')) {
+            delete inject.filter;
+            changed = true;
+        }
+    }
+
+    return changed ? JSON.stringify(header) + rest : data;
+}
+
+/**
  * Imports a chat from RisuAI format.
  * @param {string} userName User name
  * @param {string} characterName Character name
@@ -796,7 +825,13 @@ router.post('/group/import', function (request, response) {
         const chatname = humanizedDateTime();
         const pathToUpload = path.join(filedata.destination, filedata.filename);
         const pathToNewFile = path.join(request.user.directories.groupChats, `${chatname}.jsonl`);
-        fs.copyFileSync(pathToUpload, pathToNewFile);
+        const data = fs.readFileSync(pathToUpload, 'utf8');
+        const importedData = removeInjectFilters(data);
+        if (importedData !== data) {
+            writeFileAtomicSync(pathToNewFile, importedData, 'utf8');
+        } else {
+            fs.copyFileSync(pathToUpload, pathToNewFile);
+        }
         fs.unlinkSync(pathToUpload);
         return response.send({ res: chatname });
     } catch (error) {
@@ -868,7 +903,8 @@ router.post('/import', validateAvatarUrlMiddleware, function (request, response)
         }
 
         if (format === 'jsonl') {
-            let lines = data.split('\n');
+            const importedData = removeInjectFilters(data);
+            let lines = importedData.split('\n');
             const header = lines[0];
 
             const jsonData = JSON.parse(header);
@@ -880,7 +916,7 @@ router.post('/import', validateAvatarUrlMiddleware, function (request, response)
 
             // Do a tiny bit of work to import Chub Chat data
             // Processing the entire file is so fast that it's not worth checking if it's a Chub chat first
-            let flattenedChat = data;
+            let flattenedChat = importedData;
             try {
                 // flattening is unlikely to break, but it's not worth failing to
                 // import normal chats in an attempt to import a Chub chat
