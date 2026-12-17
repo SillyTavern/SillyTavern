@@ -427,6 +427,11 @@ export let chatLoadFailed = false;
  */
 export let isChatLoading = false;
 let chatLoadCount = 0;
+/**
+ * Set while another character is selected for a moment, as /ask does. The chat in memory still belongs to the
+ * character selected before, so a save in that time would write it into the other character's chat file.
+ */
+let areChatSavesPaused = false;
 let chatOpenCount = 0;
 let firstRun = false;
 export let settingsReady = false;
@@ -7488,6 +7493,11 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
         return;
     }
 
+    if (areChatSavesPaused) {
+        console.warn('saveChat skipped: another character is selected for a moment');
+        return;
+    }
+
     if (selected_group) {
         toastr.error(t`Operation was aborted to prevent data corruption.`, t`saveChat called for a group chat`);
         throw new Error('saveChat called for a group chat');
@@ -7853,6 +7863,14 @@ export function watchChatLoads() {
 export function startChatOpen() {
     const openNumber = ++chatOpenCount;
     return () => openNumber !== chatOpenCount;
+}
+
+/**
+ * Pauses or resumes chat saves while another character is selected for a moment. See {@link areChatSavesPaused}.
+ * @param {boolean} value
+ */
+export function setChatSavesPaused(value) {
+    areChatSavesPaused = value;
 }
 
 /**
