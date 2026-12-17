@@ -358,6 +358,7 @@ const defaultSettings = {
     bfl_upsampling: false,
 
     // MiniMax API settings
+    minimax_endpoint: 'global',
     minimax_optimizer: false,
     minimax_style_type: '漫画',
 
@@ -470,9 +471,6 @@ function toggleMinimaxModelControls() {
         const match = $(this).data('minimax-model').split(',');
         $(this).toggle(match.includes(currentModel));
     });
-    const isMinimax = extension_settings.sd.source === sources.minimax;
-    $('#sd_negative_prompt').closest('label, .flex-container, .marginTopBot5, div').first().toggle(!isMinimax);
-    $('#sd_character_negative_prompt').closest('label, .flex-container, .marginTopBot5, div').first().toggle(!isMinimax);
 }
 
 async function loadSettings() {
@@ -573,6 +571,7 @@ async function loadSettings() {
     $('#sd_huggingface_model_id').val(extension_settings.sd.huggingface_model_id);
     $('#sd_function_tool').prop('checked', extension_settings.sd.function_tool);
     $('#sd_bfl_upsampling').prop('checked', extension_settings.sd.bfl_upsampling);
+    $('#sd_minimax_endpoint').val(extension_settings.sd.minimax_endpoint);
     $('#sd_minimax_optimizer').prop('checked', !!extension_settings.sd.minimax_optimizer);
     $('#sd_minimax_style_type').val(extension_settings.sd.minimax_style_type);
     $('#sd_google_api').val(extension_settings.sd.google_api);
@@ -4547,6 +4546,7 @@ async function generateMinimaxImage(prompt, signal) {
         model: extension_settings.sd.model,
         aspect_ratio: getClosestAspectRatio(extension_settings.sd.width, extension_settings.sd.height, 'minimax'),
         prompt_optimizer: !!extension_settings.sd.minimax_optimizer,
+        minimax_endpoint: extension_settings.sd.minimax_endpoint,
     };
 
     if (Number.isInteger(extension_settings.sd.seed) && extension_settings.sd.seed >= 0) {
@@ -5967,6 +5967,11 @@ export async function init() {
     $('#sd_huggingface_model_id').on('input', onHFModelInput);
     $('#sd_function_tool').on('input', onFunctionToolInput);
     $('#sd_bfl_upsampling').on('input', onBflUpsamplingInput);
+
+    $('#sd_minimax_endpoint').on('change', function () {
+        extension_settings.sd.minimax_endpoint = String($(this).val() || 'global');
+        saveSettingsDebounced();
+    });
 
     $('#sd_minimax_optimizer').on('input', function () {
         extension_settings.sd.minimax_optimizer = !!$(this).prop('checked');

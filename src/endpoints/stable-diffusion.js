@@ -12,7 +12,7 @@ import mime from 'mime-types';
 import { delay, getBasicAuthHeader, isValidUrl, tryParse } from '../util.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
-import { AIMLAPI_HEADERS } from '../constants.js';
+import { AIMLAPI_HEADERS, MINIMAX_ENDPOINT } from '../constants.js';
 
 /**
  * Gets the comfy workflows.
@@ -2242,7 +2242,10 @@ minimax.post('/generate', async (request, response) => {
 
         console.debug('MiniMax request:', body);
 
-        const result = await fetch('https://api.minimaxi.com/v1/image_generation', {
+        const apiHost = request.body.minimax_endpoint === MINIMAX_ENDPOINT.CN
+            ? 'https://api.minimaxi.com' : 'https://api.minimax.io';
+
+        const result = await fetch(`${apiHost}/v1/image_generation`, {
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${key}`,
