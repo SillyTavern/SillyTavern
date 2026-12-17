@@ -38,7 +38,7 @@ export async function downloadOllamaModel(serverUrl, model = '') {
             method: 'POST',
             headers: getRequestHeaders(),
             // The URL may end in /v1 for the OpenAI-compatible routes; downloads use the native API.
-            body: JSON.stringify({ name: name, api_server: serverUrl.replace(/\/+$/, '').replace(/\/v1$/i, '') }),
+            body: JSON.stringify({ name: name, api_server: serverUrl.replace(/\/+$/, '').replace(/\/v1$/, '') }),
         });
 
         if (!response.ok) {
