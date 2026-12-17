@@ -5,7 +5,6 @@ import {
     eventSource,
     event_types,
     getRequestHeaders,
-    main_api,
     online_status,
     saveSettings,
     saveSettingsDebounced,
@@ -34,14 +33,14 @@ function autoSelectPreset() {
     const presetManager = getPresetManager();
 
     if (!presetManager) {
-        console.debug(`Preset Manager not found for API: ${main_api}`);
+        console.debug('Preset Manager not found for Chat Completion');
         return;
     }
 
     const name = selected_group ? groups.find(x => x.id == selected_group)?.name : characters[this_chid]?.name;
 
     if (!name) {
-        console.debug(`Preset candidate not found for API: ${main_api}`);
+        console.debug('Preset candidate not found for Chat Completion');
         return;
     }
 
@@ -49,24 +48,24 @@ function autoSelectPreset() {
     const selectedPreset = presetManager.getSelectedPreset();
 
     if (preset === selectedPreset) {
-        console.debug(`Preset already selected for API: ${main_api}, name: ${name}`);
+        console.debug(`Preset already selected for Chat Completion, name: ${name}`);
         return;
     }
 
     if (preset !== undefined && preset !== null) {
-        console.log(`Preset found for API: ${main_api}, name: ${name}`);
+        console.log(`Preset found for Chat Completion, name: ${name}`);
         presetManager.selectPreset(preset);
     }
 }
 
 /**
  * Gets a preset manager by API id.
- * @param {string} apiId API id
+ * @param {string} [apiId] API id: 'openai' (Chat Completion, the default) or 'reasoning'
  * @returns {PresetManager} Preset manager
  */
 export function getPresetManager(apiId = '') {
     if (!apiId) {
-        apiId = main_api;
+        apiId = 'openai';
     }
 
     if (!Object.keys(presetManagers).includes(apiId)) {
@@ -673,7 +672,7 @@ async function presetCommandCallback(_, name) {
     const currentPreset = presetManager.getSelectedPresetName();
 
     if (!presetManager) {
-        console.debug(`Preset Manager not found for API: ${main_api}`);
+        console.debug('Preset Manager not found for Chat Completion');
         return '';
     }
 
@@ -683,7 +682,7 @@ async function presetCommandCallback(_, name) {
     }
 
     if (!Array.isArray(allPresets) || allPresets.length === 0) {
-        console.log(`No presets found for API: ${main_api}`);
+        console.log('No Chat Completion presets found');
         return currentPreset;
     }
 

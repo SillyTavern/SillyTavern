@@ -2,8 +2,6 @@
     "firstRun": true,
     "username": "User",
     "user_avatar": "user-default.png",
-    "amount_gen": 350,
-    "max_context": 8192,
     "main_api": "openai",
     "world_info_settings": {
         "world_info": {
@@ -21,13 +19,11 @@
     },
     "swipes": true,
     "power_user": {
-        "tokenizer": 99,
         "token_padding": 64,
         "collapse_newlines": false,
         "pin_examples": false,
         "strip_examples": false,
         "trim_sentences": false,
-        "always_force_name2": true,
         "user_prompt_bias": "",
         "show_user_prompt_bias": true,
         "markdown_escape_strings": "",

@@ -160,27 +160,25 @@ const INPUT_MAP = {
 const getLabel = () => moment().format('L LT');
 
 /**
- * Resolves the secret key based on the selected API and chat completion source.
- * @returns {string|null} The secret key corresponding to the selected API, or null if no key is found.
+ * Resolves the secret key of the selected Chat Completion source.
+ * @returns {string|null} The secret key corresponding to the selected source, or null if no key is found.
  */
 export function resolveSecretKey() {
-    const { mainApi, chatCompletionSettings } = SillyTavern.getContext();
+    const { chatCompletionSettings } = SillyTavern.getContext();
     const chatCompletionSource = chatCompletionSettings.chat_completion_source;
 
-    if (mainApi === 'openai') {
-        if (chatCompletionSource === chat_completion_sources.VERTEXAI) {
-            switch (chatCompletionSettings.vertexai_auth_mode) {
-                case 'express':
-                    return SECRET_KEYS.VERTEXAI;
-                case 'full':
-                    return SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT;
-            }
+    if (chatCompletionSource === chat_completion_sources.VERTEXAI) {
+        switch (chatCompletionSettings.vertexai_auth_mode) {
+            case 'express':
+                return SECRET_KEYS.VERTEXAI;
+            case 'full':
+                return SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT;
         }
+    }
 
-        const [key] = Object.entries(chat_completion_sources).find(([, value]) => value === chatCompletionSource) ?? [null];
-        if (key && SECRET_KEYS[key]) {
-            return SECRET_KEYS[key];
-        }
+    const [key] = Object.entries(chat_completion_sources).find(([, value]) => value === chatCompletionSource) ?? [null];
+    if (key && SECRET_KEYS[key]) {
+        return SECRET_KEYS[key];
     }
 
     return null;

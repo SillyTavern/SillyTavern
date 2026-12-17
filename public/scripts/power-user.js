@@ -39,7 +39,6 @@ import {
 import { names_behavior_types } from './instruct-mode.js';
 
 import { getTagsList, tag_import_setting, tag_map, tag_sort_mode, tags } from './tags.js';
-import { tokenizers } from './tokenizers.js';
 import { renderTemplateAsync } from './templates.js';
 
 import { countOccurrences, debounce, delay, download, getFileText, getSanitizedFilename, isOdd, isTrueBoolean, onlyUnique, shuffle, sortMoments, stringToRange, timestampToMoment } from './utils.js';
@@ -99,13 +98,11 @@ export const persona_description_positions = _persona_description_positions;
 
 export const power_user = {
     charListGrid: false,
-    tokenizer: tokenizers.BEST_MATCH,
     token_padding: 64,
     collapse_newlines: false,
     pin_examples: false,
     strip_examples: false,
     trim_sentences: false,
-    always_force_name2: false,
     user_prompt_bias: '',
     show_user_prompt_bias: true,
     auto_continue: {
@@ -194,7 +191,6 @@ export const power_user = {
     tag_import_setting: tag_import_setting.ASK,
     tag_sort_mode: tag_sort_mode.MANUAL,
     disable_group_trimming: false,
-    single_line: false,
 
     // The instruct template, context template and system prompt only formatted Text Completion prompts,
     // which were removed. Their settings stay for extensions that read them, but nothing edits them.
@@ -1193,10 +1189,6 @@ export async function loadPowerUserSettings(settings, data) {
         power_user.chat_width = 50;
     }
 
-    if (typeof power_user.tokenizer !== 'number') {
-        power_user.tokenizer = tokenizers.BEST_MATCH;
-    }
-
     // Clean up old/legacy settings
     if (power_user.import_card_tags !== undefined) {
         power_user.tag_import_setting = power_user.import_card_tags ? tag_import_setting.ASK : tag_import_setting.NONE;
@@ -1207,7 +1199,6 @@ export async function loadPowerUserSettings(settings, data) {
     power_user.instruct.enabled = false;
     power_user.sysprompt.enabled = false;
 
-    $('#single_line').prop('checked', power_user.single_line);
     $('#world_import_dialog').prop('checked', power_user.world_import_dialog);
     $('#enable_auto_select_input').prop('checked', power_user.enable_auto_select_input);
     $('#enable_md_hotkeys').prop('checked', power_user.enable_md_hotkeys);
@@ -1240,12 +1231,10 @@ export async function loadPowerUserSettings(settings, data) {
     $('#auto_scroll_chat_to_bottom').prop('checked', power_user.auto_scroll_chat_to_bottom);
     $('#bogus_folders').prop('checked', power_user.bogus_folders);
     $('#zoomed_avatar_magnification').prop('checked', power_user.zoomed_avatar_magnification);
-    $(`#tokenizer option[value="${power_user.tokenizer}"]`).prop('selected', true);
     $(`#send_on_enter option[value=${power_user.send_on_enter}]`).prop('selected', true);
     $('#confirm_message_delete').prop('checked', power_user.confirm_message_delete !== undefined ? !!power_user.confirm_message_delete : true);
     $('#spoiler_free_mode').prop('checked', power_user.spoiler_free_mode);
     $('#collapse-newlines-checkbox').prop('checked', power_user.collapse_newlines);
-    $('#always-force-name2-checkbox').prop('checked', power_user.always_force_name2);
     $('#trim_sentences_checkbox').prop('checked', power_user.trim_sentences);
     $('#disable_group_trimming').prop('checked', power_user.disable_group_trimming);
     $('#markdown_escape_strings').val(power_user.markdown_escape_strings);
@@ -1413,6 +1402,7 @@ export function loadMovingUIState() {
 
 /**
  * Gets the context template settings, with the three global settings that context templates used to set.
+ * `always_force_name2` and `single_line` are no longer used or editable: they are their saved values, or `false`.
  * @deprecated Context templates only formatted Text Completion prompts, which were removed.
  * @returns {object} Context template settings
  */
@@ -2476,17 +2466,6 @@ jQuery(() => {
         saveSettingsDebounced();
     });
 
-    $('#single_line').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.single_line = value;
-        saveSettingsDebounced();
-    });
-
-    $('#always-force-name2-checkbox').on('change', function () {
-        power_user.always_force_name2 = !!$(this).prop('checked');
-        saveSettingsDebounced();
-    });
-
     $('#markdown_escape_strings').on('input', function () {
         power_user.markdown_escape_strings = String($(this).val());
         saveSettingsDebounced();
@@ -2836,15 +2815,6 @@ jQuery(() => {
     $('#auto_scroll_chat_to_bottom').on('input', function () {
         power_user.auto_scroll_chat_to_bottom = !!$(this).prop('checked');
         saveSettingsDebounced();
-    });
-
-    $('#tokenizer').on('change', function () {
-        const value = $(this).find(':selected').val();
-        power_user.tokenizer = Number(value);
-        saveSettingsDebounced();
-
-        // Trigger character editor re-tokenize
-        forceCharacterEditorTokenize();
     });
 
     $('#send_on_enter').on('change', function () {

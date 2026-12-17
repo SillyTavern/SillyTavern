@@ -540,7 +540,15 @@ let this_edit_mes_id = undefined;
 
 //settings
 export let settings;
-export let amount_gen = 80; //default max length of AI generated responses
+/**
+ * Maximum response length of the selected Chat Completion settings. Updated when settings load and when they are saved.
+ * @deprecated Use getMaxResponseTokens() or oai_settings.openai_max_tokens.
+ */
+export let amount_gen = 80;
+/**
+ * Context size of the selected Chat Completion settings. Updated when settings load and when they are saved.
+ * @deprecated Use getMaxContextTokens() or oai_settings.openai_max_context.
+ */
 export let max_context = 2048;
 
 /** User preference for swipeable messages */
@@ -553,7 +561,11 @@ export let recentSwipes = 0;
 
 export let extension_prompts = {};
 
-export let main_api;
+/**
+ * The main API. Chat Completion is the only API, so this is always 'openai'.
+ * @type {'openai'}
+ */
+export const main_api = 'openai';
 let abortController = new AbortController();
 
 //css
@@ -2973,8 +2985,8 @@ export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = fals
             jsonSchema: jsonSchema ?? null,
         };
         if (responseLengthCustomized) {
-            TempResponseLength.save(main_api, responseLength);
-            eventHook = TempResponseLength.setupEventHook(main_api);
+            TempResponseLength.save(responseLength);
+            eventHook = TempResponseLength.setupEventHook();
         }
         let result = await Generate('quiet', generateOptions);
         result = trimToSentence ? trimToEndSentence(result) : result;
@@ -2982,8 +2994,8 @@ export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = fals
         return result;
     } finally {
         if (responseLengthCustomized && TempResponseLength.isCustomized()) {
-            TempResponseLength.restore(main_api);
-            TempResponseLength.removeEventHook(main_api, eventHook);
+            TempResponseLength.restore();
+            TempResponseLength.removeEventHook(eventHook);
         }
     }
 }
@@ -3731,7 +3743,7 @@ class StreamingProcessor {
         // when streaming, we cache the result of getStoppingStrings instead of calling it once per token.
         const isImpersonate = this.type == 'impersonate';
         const isContinue = this.type == 'continue';
-        this.stoppingStrings = getStoppingStrings(isImpersonate, isContinue, main_api);
+        this.stoppingStrings = getStoppingStrings(isImpersonate, isContinue);
 
         try {
             const sw = new Stopwatch(1000 / power_user.streaming_fps);
@@ -3830,9 +3842,6 @@ export function createRawPrompt(prompt, _api, _instructOverride, _quietToLoud, s
  * @returns {Promise<object | string>} Raw API response data, or a JSON string extracted from the response when `jsonSchema` is provided.
  */
 export async function generateRawData({ prompt = '', api = null, instructOverride = false, quietToLoud = false, systemPrompt = '', responseLength = null, prefill = '', jsonSchema = null } = {}) {
-    // Chat Completion is the only API. The parameters are kept for callers that still pass them.
-    api = 'openai';
-
     const abortController = new AbortController();
     const responseLengthCustomized = typeof responseLength === 'number' && responseLength > 0;
     let eventHook = () => { };
@@ -3850,7 +3859,7 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
 
     try {
         if (responseLengthCustomized) {
-            TempResponseLength.save(api, responseLength);
+            TempResponseLength.save(responseLength);
         }
         // Allow extensions to modify the prompt before generation
         const eventData = { chat: prompt, dryRun: false };
@@ -3860,19 +3869,19 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
         // Check if the generation was aborted during the event
         eventAbortController.signal.throwIfAborted();
 
-        eventHook = TempResponseLength.setupEventHook(api);
+        eventHook = TempResponseLength.setupEventHook();
         const data = await sendOpenAIRequest('quiet', prompt, abortController.signal, { jsonSchema });
 
         if (jsonSchema) {
-            return extractJsonFromData(data, { mainApi: api, returnInvalidJson: jsonSchema.returnInvalid });
+            return extractJsonFromData(data, { returnInvalidJson: jsonSchema.returnInvalid });
         }
 
         return data;
     } finally {
         eventSource.removeListener(event_types.GENERATION_STOPPED, abortHook);
         if (responseLengthCustomized && TempResponseLength.isCustomized()) {
-            TempResponseLength.restore(api);
-            TempResponseLength.removeEventHook(api, eventHook);
+            TempResponseLength.restore();
+            TempResponseLength.removeEventHook(eventHook);
         }
     }
 }
@@ -3897,7 +3906,7 @@ export async function generateRaw({ prompt = '', api = null, instructOverride = 
 
     // format result, exclude user prompt bias
     const message = cleanUpMessage({
-        getMessage: extractMessageFromData(data, api),
+        getMessage: extractMessageFromData(data),
         isImpersonate: false,
         isContinue: false,
         displayIncompleteSentences: true,
@@ -3913,93 +3922,61 @@ export async function generateRaw({ prompt = '', api = null, instructOverride = 
     return message;
 }
 
+/**
+ * Temporarily overrides the Chat Completion response length (oai_settings.openai_max_tokens) for one generation.
+ */
 class TempResponseLength {
     static #originalResponseLength = -1;
-    static #lastApi = null;
 
     static isCustomized() {
         return this.#originalResponseLength > -1;
     }
 
     /**
-     * Save the current response length for the specified API.
-     * @param {string} api API identifier
+     * Saves the current response length and replaces it.
      * @param {number} responseLength New response length
      */
-    static save(api, responseLength) {
-        if (api === 'openai') {
-            this.#originalResponseLength = oai_settings.openai_max_tokens;
-            oai_settings.openai_max_tokens = responseLength;
-        } else {
-            this.#originalResponseLength = amount_gen;
-            amount_gen = responseLength;
-        }
-
-        this.#lastApi = api;
+    static save(responseLength) {
+        this.#originalResponseLength = oai_settings.openai_max_tokens;
+        oai_settings.openai_max_tokens = responseLength;
         console.log('[TempResponseLength] Saved original response length:', TempResponseLength.#originalResponseLength);
     }
 
     /**
-     * Restore the original response length for the specified API.
-     * @param {string|null} api API identifier
+     * Restores the original response length.
      * @returns {void}
      */
-    static restore(api) {
+    static restore() {
         if (this.#originalResponseLength === -1) {
             return;
         }
-        if (!api && this.#lastApi) {
-            api = this.#lastApi;
-        }
-        if (api === 'openai') {
-            oai_settings.openai_max_tokens = this.#originalResponseLength;
-        } else {
-            amount_gen = this.#originalResponseLength;
-        }
 
+        oai_settings.openai_max_tokens = this.#originalResponseLength;
         console.log('[TempResponseLength] Restored original response length:', this.#originalResponseLength);
         this.#originalResponseLength = -1;
-        this.#lastApi = null;
     }
 
     /**
-     * Sets up an event hook to restore the original response length when the event is emitted.
-     * @param {string} api API identifier
+     * Sets up an event hook to restore the original response length once the Chat Completion request settings are ready.
      * @returns {function(): void} Event hook function
      */
-    static setupEventHook(api) {
+    static setupEventHook() {
         const eventHook = () => {
             if (this.isCustomized()) {
-                this.restore(api);
+                this.restore();
             }
         };
 
-        switch (api) {
-            case 'openai':
-                eventSource.once(event_types.CHAT_COMPLETION_SETTINGS_READY, eventHook);
-                break;
-            default:
-                eventSource.once(event_types.GENERATE_AFTER_DATA, eventHook);
-                break;
-        }
-
+        eventSource.once(event_types.CHAT_COMPLETION_SETTINGS_READY, eventHook);
         return eventHook;
     }
 
     /**
-     * Removes the event hook for the specified API.
-     * @param {string} api API identifier
+     * Removes the event hook.
      * @param {function(): void} eventHook Previously set up event hook
      */
-    static removeEventHook(api, eventHook) {
-        switch (api) {
-            case 'openai':
-                eventSource.removeListener(event_types.CHAT_COMPLETION_SETTINGS_READY, eventHook);
-                break;
-            default:
-                eventSource.removeListener(event_types.GENERATE_AFTER_DATA, eventHook);
-                break;
-        }
+    static removeEventHook(eventHook) {
+        eventSource.removeListener(event_types.CHAT_COMPLETION_SETTINGS_READY, eventHook);
     }
 }
 
@@ -4199,7 +4176,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         } else {
             await sendMessageAsUser(textareaText, messageBias);
         }
-    } else if (textareaText == '' && !automatic_trigger && !dryRun && [undefined, 'normal'].includes(type) && main_api == 'openai' && oai_settings.send_if_empty.trim().length > 0 && !depth) {
+    } else if (textareaText == '' && !automatic_trigger && !dryRun && [undefined, 'normal'].includes(type) && oai_settings.send_if_empty.trim().length > 0 && !depth) {
         // Use send_if_empty if set and the user message is empty. Only when sending messages normally
         await sendMessageAsUser(oai_settings.send_if_empty.trim(), messageBias);
     }
@@ -4321,7 +4298,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
     console.log(`Core/all messages: ${coreChat.length}/${chat.length}`);
 
-    if ((promptBias && !isUserPromptBias) || power_user.always_force_name2) {
+    if (promptBias && !isUserPromptBias) {
         force_name2 = true;
     }
 
@@ -4512,7 +4489,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             main_api: main_api,
             instruction: '',
             userPersona: (power_user.persona_description_position == persona_description_positions.IN_PROMPT ? (persona || '') : ''),
-            tokenizer: getFriendlyTokenizerName(main_api).tokenizerName || '',
+            tokenizer: getFriendlyTokenizerName().tokenizerName || '',
             presetName: getPresetManager()?.getSelectedPresetName() || '',
             messagesCount: oaiMessages.length,
             examplesCount: oaiMessageExamples.length,
@@ -4830,7 +4807,7 @@ export function shouldAutoContinue(messageChunk, isImpersonate) {
         return false;
     }
 
-    if (main_api === 'openai' && !power_user.auto_continue.allow_chat_completions) {
+    if (!power_user.auto_continue.allow_chat_completions) {
         console.log('Auto-continue for OpenAI is disabled by user.');
         return false;
     }
@@ -5146,30 +5123,25 @@ export async function sendStreamingRequest(type, data, options = {}) {
  * Extracts the image from the response data.
  * @param {object} data Response data
  * @param {object} [options] Extraction options
- * @param {string} [options.mainApi] Main API to use
  * @param {string} [options.chatCompletionSource] Chat completion source
  * @returns {string[]} Extracted images or empty array
  */
-function extractImagesFromData(data, { mainApi = null, chatCompletionSource = null } = {}) {
-    switch (mainApi ?? main_api) {
-        case 'openai': {
-            switch (chatCompletionSource ?? oai_settings.chat_completion_source) {
-                case chat_completion_sources.VERTEXAI:
-                case chat_completion_sources.MAKERSUITE: {
-                    const inlineData = data?.responseContent?.parts?.filter(x => x.inlineData && !x.thought)?.map(x => x.inlineData);
-                    if (Array.isArray(inlineData) && inlineData.length > 0) {
-                        return inlineData.map(x => `data:${x.mimeType};base64,${x.data}`).filter(isDataURL);
-                    }
-                } break;
-                case chat_completion_sources.OPENROUTER: {
-                    const imageUrl = data?.choices[0]?.message?.images?.filter(x => x.type === 'image_url')?.map(x => x?.image_url?.url);
-                    if (Array.isArray(imageUrl) && imageUrl.length > 0) {
-                        return imageUrl.filter(isDataURL);
-                    }
-                    // TODO: Handle remote URLs
-                }
+function extractImagesFromData(data, { chatCompletionSource = null } = {}) {
+    switch (chatCompletionSource ?? oai_settings.chat_completion_source) {
+        case chat_completion_sources.VERTEXAI:
+        case chat_completion_sources.MAKERSUITE: {
+            const inlineData = data?.responseContent?.parts?.filter(x => x.inlineData && !x.thought)?.map(x => x.inlineData);
+            if (Array.isArray(inlineData) && inlineData.length > 0) {
+                return inlineData.map(x => `data:${x.mimeType};base64,${x.data}`).filter(isDataURL);
             }
         } break;
+        case chat_completion_sources.OPENROUTER: {
+            const imageUrl = data?.choices[0]?.message?.images?.filter(x => x.type === 'image_url')?.map(x => x?.image_url?.url);
+            if (Array.isArray(imageUrl) && imageUrl.length > 0) {
+                return imageUrl.filter(isDataURL);
+            }
+            // TODO: Handle remote URLs
+        }
     }
 
     return [];
@@ -5198,13 +5170,12 @@ export function extractMessageFromData(data, _activeApi = null) {
  * Extracts JSON from the response data.
  * @param {object} data Response data
  * @param {object} [options] Extraction options
- * @param {string} [options.mainApi] Main API to use
+ * @param {string} [options.mainApi] Ignored. Chat Completion is the only API.
  * @param {string} [options.chatCompletionSource] Chat completion source
  * @param {boolean} [options.returnInvalidJson=false] Whether to return the raw JSON string even if it fails to parse
  * @returns {string} Extracted JSON string from the response data
  */
-export function extractJsonFromData(data, { mainApi = null, chatCompletionSource = null, returnInvalidJson = false } = {}) {
-    mainApi = mainApi ?? main_api;
+export function extractJsonFromData(data, { chatCompletionSource = null, returnInvalidJson = false } = {}) {
     chatCompletionSource = chatCompletionSource ?? oai_settings.chat_completion_source;
 
     const tryParse = (/** @type {string} */ value) => {
@@ -5215,46 +5186,25 @@ export function extractJsonFromData(data, { mainApi = null, chatCompletionSource
         }
     };
 
-    let result = {};
+    const text = extractMessageFromData(data);
+    let result;
 
-    switch (mainApi) {
-        case 'openai': {
-            const text = extractMessageFromData(data, mainApi);
-            switch (chatCompletionSource) {
-                case chat_completion_sources.CLAUDE:
-                    result = data?.content?.find(x => x.type === 'tool_use')?.input;
-                    break;
-                case chat_completion_sources.PERPLEXITY:
-                    result = tryParse(removeReasoningFromString(text));
-                    if (!result && returnInvalidJson) {
-                        return text;
-                    }
-                    break;
-                case chat_completion_sources.VERTEXAI:
-                case chat_completion_sources.MAKERSUITE:
-                case chat_completion_sources.DEEPSEEK:
-                case chat_completion_sources.AI21:
-                case chat_completion_sources.GROQ:
-                case chat_completion_sources.POLLINATIONS:
-                case chat_completion_sources.AIMLAPI:
-                case chat_completion_sources.OPENAI:
-                case chat_completion_sources.OPENROUTER:
-                case chat_completion_sources.MISTRALAI:
-                case chat_completion_sources.CUSTOM:
-                case chat_completion_sources.COHERE:
-                case chat_completion_sources.XAI:
-                case chat_completion_sources.ELECTRONHUB:
-                case chat_completion_sources.CHUTES:
-                case chat_completion_sources.AZURE_OPENAI:
-                case chat_completion_sources.ZAI:
-                default:
-                    result = tryParse(text);
-                    if (!result && returnInvalidJson) {
-                        return text;
-                    }
-                    break;
+    switch (chatCompletionSource) {
+        case chat_completion_sources.CLAUDE:
+            result = data?.content?.find(x => x.type === 'tool_use')?.input;
+            break;
+        case chat_completion_sources.PERPLEXITY:
+            result = tryParse(removeReasoningFromString(text));
+            if (!result && returnInvalidJson) {
+                return text;
             }
-        } break;
+            break;
+        default:
+            result = tryParse(text);
+            if (!result && returnInvalidJson) {
+                return text;
+            }
+            break;
     }
 
     return JSON.stringify(result ?? {});
@@ -5334,7 +5284,7 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
     // Allow for caching of stopping strings. getStoppingStrings is an expensive function, especially with macros
     // enabled, so for streaming, we call it once and then pass it into each cleanUpMessage call.
     if (!stoppingStrings) {
-        stoppingStrings = getStoppingStrings(isImpersonate, isContinue, main_api);
+        stoppingStrings = getStoppingStrings(isImpersonate, isContinue);
     }
 
     for (const stoppingString of stoppingStrings) {
@@ -6572,19 +6522,22 @@ export async function openCharacterChat(file_name) {
 
 ////////// OPTIMZED MAIN API CHANGE FUNCTION ////////////
 
+/**
+ * Shows the Chat Completion settings and resets the connection status.
+ * @param {string} [api] Ignored, except for a warning: Chat Completion ('openai') is the only API.
+ */
 export function changeMainAPI(api = null) {
     const selectedVal = api ?? $('#main_api').val();
 
     // Chat Completion is the only API. Any other value is from an API that is no longer supported.
-    if (selectedVal !== 'openai') {
+    if (selectedVal !== main_api) {
         console.warn(`Unknown main API "${selectedVal}", switching to Chat Completion`);
     }
 
-    $('#main_api').val('openai');
+    $('#main_api').val(main_api);
     $('#openai_settings, #openai_api, #range_block_openai').css('display', 'block');
     $('#openai_api-presets').css('display', 'flex');
 
-    main_api = 'openai';
     setOnlineStatus('no_connection');
     setupChatCompletionPromptManager(oai_settings);
     forceCharacterEditorTokenize();
@@ -6662,17 +6615,13 @@ export async function getSettings(initLoaderHandle = null) {
         // Allow subscribers to mutate settings
         await eventSource.emit(event_types.SETTINGS_LOADED_BEFORE, settings);
 
-        //Load AI model config settings
-        amount_gen = settings.amount_gen;
-        if (settings.max_context !== undefined)
-            max_context = parseInt(settings.max_context);
-
         swipes = settings.swipes !== undefined ? !!settings.swipes : true;  // enable swipes by default
         $('#swipes-checkbox').prop('checked', swipes); /// swipecode
         refreshSwipeButtons();
 
         // OpenAI
         loadOpenAISettings(data, settings.oai_settings ?? settings);
+        syncDeprecatedLengthSettings();
 
         // Load power user settings
         await loadPowerUserSettings(settings, data);
@@ -6692,14 +6641,11 @@ export async function getSettings(initLoaderHandle = null) {
         // Allow subscribers to mutate settings
         await eventSource.emit(event_types.SETTINGS_LOADED_AFTER, settings);
 
-        //Load which API we are using
+        // Very old settings files named Chat Completion 'poe'.
         if (settings.main_api == 'poe') {
             settings.main_api = 'openai';
         }
 
-        main_api = settings.main_api;
-        $('#main_api').val(main_api);
-        $(`#main_api option[value=${main_api}]`).attr('selected', 'true');
         changeMainAPI();
 
         if (removedApiMigration.changed) {
@@ -6749,6 +6695,14 @@ export async function getSettings(initLoaderHandle = null) {
     await eventSource.emit(event_types.SETTINGS_LOADED);
 }
 
+/**
+ * Copies the Chat Completion response length and context size to the deprecated amount_gen and max_context exports.
+ */
+function syncDeprecatedLengthSettings() {
+    amount_gen = oai_settings.openai_max_tokens;
+    max_context = oai_settings.openai_max_context;
+}
+
 //MARK: saveSettings()
 export async function saveSettings(loopCounter = 0) {
     if (!settingsReady) {
@@ -6765,8 +6719,10 @@ export async function saveSettings(loopCounter = 0) {
             return;
         }
         console.error('Response length is currently being overridden, but the save loop has reached the maximum number of retries');
-        TempResponseLength.restore(null);
+        TempResponseLength.restore();
     }
+
+    syncDeprecatedLengthSettings();
 
     const payload = {
         firstRun: firstRun,
@@ -6776,8 +6732,7 @@ export async function saveSettings(loopCounter = 0) {
         active_character: active_character,
         active_group: active_group,
         user_avatar: user_avatar,
-        amount_gen: amount_gen,
-        max_context: max_context,
+        // Always 'openai'. Saved so that removed-apis.js and the server's secret clean-up see these settings as migrated.
         main_api: main_api,
         world_info_settings: getWorldInfoSettings(),
         swipes: swipes,
@@ -9710,21 +9665,13 @@ function addDebugFunctions() {
     });
 
     registerDebugFunction('copySetup', 'Copy ST setup to clipboard [WIP]', 'Useful data when reporting bugs', async () => {
-        const getContextContents = getContext();
-        const getSettingsContents = settings;
-        //console.log(getSettingsContents);
         const logMessage = `
 \`\`\`
-API: ${getSettingsContents.main_api}
-API Type: ${getSettingsContents[getSettingsContents.main_api + '_settings'].type}
-API server: ${getSettingsContents.api_server}
-Model: ${getContextContents.onlineStatus}
-API Settings: ${JSON.stringify(getSettingsContents[getSettingsContents.main_api + '_settings'], null, 2)}
+API: Chat Completion
+Source: ${oai_settings.chat_completion_source}
+Model: ${online_status}
 \`\`\`
     `;
-
-        //console.log(getSettingsContents)
-        //console.log(logMessage);
 
         try {
             await copyText(logMessage);

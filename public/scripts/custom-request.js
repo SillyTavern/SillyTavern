@@ -146,16 +146,15 @@ export class ChatCompletionService {
             }
 
             const result = {
-                content: extractMessageFromData(json, this.TYPE),
+                content: extractMessageFromData(json),
                 reasoning: extractReasoningFromData(json, {
-                    mainApi: this.TYPE,
                     chatCompletionSource: data.chat_completion_source,
                     ignoreShowThoughts: true,
                 }),
             };
             // Try parse JSON
             if (data.json_schema) {
-                result.content = JSON.parse(extractJsonFromData(json, { mainApi: this.TYPE, chatCompletionSource: data.chat_completion_source }));
+                result.content = JSON.parse(extractJsonFromData(json, { chatCompletionSource: data.chat_completion_source }));
             }
             return result;
         }

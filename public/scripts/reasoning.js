@@ -1,7 +1,7 @@
 import {
     moment,
 } from '../lib.js';
-import { chat, closeMessageEditor, event_types, eventSource, main_api, messageFormatting, saveChatConditional, saveChatDebounced, saveSettingsDebounced, substituteParams, syncMesToSwipe, updateMessageBlock } from '../script.js';
+import { chat, closeMessageEditor, event_types, eventSource, messageFormatting, saveChatConditional, saveChatDebounced, saveSettingsDebounced, substituteParams, syncMesToSwipe, updateMessageBlock } from '../script.js';
 import { getRegexedString, regex_placement } from './extensions/regex/engine.js';
 import { getCurrentLocale, t, translate } from './i18n.js';
 import { macros, MacroCategory } from './macros/macro-system.js';
@@ -106,51 +106,51 @@ function toggleReasoningAutoExpand() {
 /**
  * Extracts the reasoning from the response data.
  * @param {object} data Response data
+ * @param {object} [options] Extraction options
+ * @param {string|null} [options.mainApi] Ignored. Chat Completion is the only API.
+ * @param {boolean} [options.ignoreShowThoughts] Whether to extract the reasoning even when "Request model reasoning" is off
+ * @param {string|null} [options.chatCompletionSource] Override for chat completion source
  * @returns {string} Extracted reasoning
  */
 export function extractReasoningFromData(data, {
-    mainApi = null,
     ignoreShowThoughts = false,
     chatCompletionSource = null,
 } = {}) {
-    switch (mainApi ?? main_api) {
-        case 'openai':
-            if (!ignoreShowThoughts && !oai_settings.show_thoughts) break;
+    if (!ignoreShowThoughts && !oai_settings.show_thoughts) {
+        return '';
+    }
 
-            switch (chatCompletionSource ?? oai_settings.chat_completion_source) {
-                case chat_completion_sources.DEEPSEEK:
-                    return data?.choices?.[0]?.message?.reasoning_content ?? '';
-                case chat_completion_sources.XAI:
-                    return data?.choices?.[0]?.message?.reasoning_content ?? '';
-                case chat_completion_sources.OPENROUTER:
-                    return data?.choices?.[0]?.message?.reasoning
-                        ?? data?.choices?.[0]?.message?.reasoning_content
-                        ?? '';
-                case chat_completion_sources.MAKERSUITE:
-                case chat_completion_sources.VERTEXAI:
-                    return data?.responseContent?.parts?.filter(part => part.thought)?.map(part => part.text)?.join('\n\n') ?? '';
-                case chat_completion_sources.CLAUDE:
-                    return data?.content?.filter(part => part.type === 'thinking')?.map(part => part.thinking)?.join('\n\n') ?? '';
-                case chat_completion_sources.MISTRALAI:
-                    return data?.choices?.[0]?.message?.content?.[0]?.thinking?.map(part => part.text)?.filter(x => x)?.join('\n\n') ?? '';
-                case chat_completion_sources.AIMLAPI:
-                case chat_completion_sources.POLLINATIONS:
-                case chat_completion_sources.MOONSHOT:
-                case chat_completion_sources.COMETAPI:
-                case chat_completion_sources.CHUTES:
-                case chat_completion_sources.ELECTRONHUB:
-                case chat_completion_sources.NANOGPT:
-                case chat_completion_sources.SILICONFLOW:
-                case chat_completion_sources.ZAI:
-                case chat_completion_sources.WORKERS_AI:
-                case chat_completion_sources.FIREWORKS:
-                case chat_completion_sources.CUSTOM: {
-                    return data?.choices?.[0]?.message?.reasoning_content
-                        ?? data?.choices?.[0]?.message?.reasoning
-                        ?? '';
-                }
-            }
-            break;
+    switch (chatCompletionSource ?? oai_settings.chat_completion_source) {
+        case chat_completion_sources.DEEPSEEK:
+        case chat_completion_sources.XAI:
+            return data?.choices?.[0]?.message?.reasoning_content ?? '';
+        case chat_completion_sources.OPENROUTER:
+            return data?.choices?.[0]?.message?.reasoning
+                ?? data?.choices?.[0]?.message?.reasoning_content
+                ?? '';
+        case chat_completion_sources.MAKERSUITE:
+        case chat_completion_sources.VERTEXAI:
+            return data?.responseContent?.parts?.filter(part => part.thought)?.map(part => part.text)?.join('\n\n') ?? '';
+        case chat_completion_sources.CLAUDE:
+            return data?.content?.filter(part => part.type === 'thinking')?.map(part => part.thinking)?.join('\n\n') ?? '';
+        case chat_completion_sources.MISTRALAI:
+            return data?.choices?.[0]?.message?.content?.[0]?.thinking?.map(part => part.text)?.filter(x => x)?.join('\n\n') ?? '';
+        case chat_completion_sources.AIMLAPI:
+        case chat_completion_sources.POLLINATIONS:
+        case chat_completion_sources.MOONSHOT:
+        case chat_completion_sources.COMETAPI:
+        case chat_completion_sources.CHUTES:
+        case chat_completion_sources.ELECTRONHUB:
+        case chat_completion_sources.NANOGPT:
+        case chat_completion_sources.SILICONFLOW:
+        case chat_completion_sources.ZAI:
+        case chat_completion_sources.WORKERS_AI:
+        case chat_completion_sources.FIREWORKS:
+        case chat_completion_sources.CUSTOM: {
+            return data?.choices?.[0]?.message?.reasoning_content
+                ?? data?.choices?.[0]?.message?.reasoning
+                ?? '';
+        }
     }
 
     return '';
@@ -161,19 +161,14 @@ export function extractReasoningFromData(data, {
  * These signatures are used to maintain reasoning context across multi-turn conversations.
  * @param {object} data Response data
  * @param {object} [options] Optional parameters
- * @param {string|null} [options.mainApi] Override for main API
+ * @param {string|null} [options.mainApi] Ignored. Chat Completion is the only API.
  * @param {string|null} [options.chatCompletionSource] Override for chat completion source
  * @returns {string?} Encrypted signature of the reasoning text
  */
 export function extractReasoningSignatureFromData(data, {
-    mainApi = null,
     chatCompletionSource = null,
 } = {}) {
     // Only Gemini models use thought signatures (via MakerSuite/VertexAI or OpenRouter)
-    if ((mainApi ?? main_api) !== 'openai') {
-        return null;
-    }
-
     const source = chatCompletionSource ?? oai_settings.chat_completion_source;
     const isGemini = source === chat_completion_sources.MAKERSUITE || source === chat_completion_sources.VERTEXAI;
     const isOpenRouter = source === chat_completion_sources.OPENROUTER;
@@ -208,10 +203,6 @@ export function extractReasoningSignatureFromData(data, {
  * @returns {boolean} True if the model supports reasoning
  */
 export function isHiddenReasoningModel() {
-    if (main_api !== 'openai') {
-        return false;
-    }
-
     /** @typedef {{ (currentModel: string, supportedModel: string): boolean }} MatchingFunc */
     /** @type {Record.<string, MatchingFunc>} */
     const FUNCS = {
