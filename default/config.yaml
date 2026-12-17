@@ -297,9 +297,8 @@ cacheBuster:
 allowKeysExposure: false
 # Skip new default content checks
 skipContentCheck: false
-# Allowed hosts for card downloads
+# Allowed hosts for card and asset downloads. Redirects are only followed to hosts on this list.
 whitelistImportDomains:
-  - localhost
   - cdn.discordapp.com
   - files.catbox.moe
   - raw.githubusercontent.com

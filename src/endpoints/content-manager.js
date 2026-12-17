@@ -683,7 +683,7 @@ function parseAICC(url) {
  */
 async function downloadGenericPng(url) {
     try {
-        const result = await fetch(url);
+        const result = await fetchFromWhitelistedHost(url);
 
         if (result.ok) {
             const buffer = Buffer.from(await result.arrayBuffer());
@@ -994,6 +994,43 @@ export function getHostFromUrl(url) {
  */
 export function isHostWhitelisted(host) {
     return WHITELIST_GENERIC_URL_DOWNLOAD_SOURCES.includes(host);
+}
+
+/**
+ * Most redirects followed for a download from a whitelisted host.
+ */
+const MAX_WHITELISTED_REDIRECTS = 5;
+
+/**
+ * Downloads a URL whose host is on the import whitelist.
+ * Redirects are followed one hop at a time, and every hop must also point to a whitelisted host.
+ * @param {string} url URL to download
+ * @returns {Promise<import('node-fetch').Response>} Response of the final hop
+ */
+export async function fetchFromWhitelistedHost(url) {
+    let currentUrl = new URL(url);
+
+    for (let redirects = 0; redirects <= MAX_WHITELISTED_REDIRECTS; redirects++) {
+        if (!['http:', 'https:'].includes(currentUrl.protocol)) {
+            throw new Error(`Download URL has an unsupported protocol: ${currentUrl.protocol}`);
+        }
+        if (!isHostWhitelisted(currentUrl.hostname)) {
+            throw new Error(`Download host "${currentUrl.hostname}" is not whitelisted. Add it to the config key "whitelistImportDomains" to allow downloads from it.`);
+        }
+
+        const response = await fetch(currentUrl, { redirect: 'manual' });
+        const location = response.headers.get('location');
+        const isRedirect = response.status >= 300 && response.status < 400 && location;
+        if (!isRedirect) {
+            return response;
+        }
+
+        // Discard the redirect body so the connection can be released.
+        response.body?.resume?.();
+        currentUrl = new URL(location, currentUrl);
+    }
+
+    throw new Error(`Download exceeded ${MAX_WHITELISTED_REDIRECTS} redirects`);
 }
 
 export const router = express.Router();
