@@ -738,9 +738,9 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
         });
         let buffer = '';
         rl.on('line', (line) => {
-            const data = JSON.parse(line);
-            // Skip non-printable/prompt-hidden messages
-            if (data.is_system) {
+            const data = tryParse(line);
+            // Skip lines that are no messages, and non-printable/prompt-hidden messages
+            if (!data || data.is_system) {
                 return;
             }
             if (data.mes) {
