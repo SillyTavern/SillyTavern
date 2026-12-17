@@ -17,7 +17,7 @@ import sanitize from 'sanitize-filename';
 import ipMatching from 'ip-matching';
 
 import { USER_DIRECTORY_TEMPLATE, DEFAULT_USER, PUBLIC_DIRECTORIES, SETTINGS_FILE, UPLOADS_DIRECTORY } from './constants.js';
-import { getConfigValue, color, delay, generateTimestamp, invalidateFirefoxCache, isPathUnderParent, setPermissionsSync } from './util.js';
+import { getConfigValue, color, delay, generateTimestamp, invalidateFirefoxCache, isPathUnderParent, resolveFileInDirectory, setPermissionsSync } from './util.js';
 import { allowKeysExposure, readSecret, writeSecret, SECRETS_FILE } from './endpoints/secrets.js';
 import { getContentOfType } from './endpoints/content-manager.js';
 import { serverDirectory } from './server-directory.js';
@@ -1096,24 +1096,25 @@ function createRouteHandler(directoryFn) {
 function createExtensionsRouteHandler(directoryFn) {
     return async (req, res) => {
         try {
-            const directory = directoryFn(req);
             const filePath = decodeURIComponent(req.params[0]);
-            const localPath = path.join(directory, filePath);
-            if (!isPathUnderParent(directory, path.resolve(localPath))) {
-                return res.sendStatus(403);
-            }
-            const existsLocal = fs.existsSync(localPath);
-            if (existsLocal) {
-                return res.sendFile(filePath, { root: directory });
+            const [extensionFolder, ...fileParts] = path.normalize(filePath).split(path.sep).filter(part => part && part !== '.');
+            if (!extensionFolder) {
+                return res.sendStatus(404);
             }
 
-            const globalPath = path.join(PUBLIC_DIRECTORIES.globalExtensions, filePath);
-            if (!isPathUnderParent(PUBLIC_DIRECTORIES.globalExtensions, path.resolve(globalPath))) {
-                return res.sendStatus(403);
-            }
-            const existsGlobal = fs.existsSync(globalPath);
-            if (existsGlobal) {
-                return res.sendFile(filePath, { root: PUBLIC_DIRECTORIES.globalExtensions });
+            // User extensions take precedence over global ones
+            for (const directory of [directoryFn(req), PUBLIC_DIRECTORIES.globalExtensions]) {
+                if (!isPathUnderParent(directory, path.resolve(directory, filePath))) {
+                    return res.sendStatus(403);
+                }
+
+                // A file belongs to its extension folder. The folder itself may be linked from elsewhere.
+                const resolved = fileParts.length
+                    ? resolveFileInDirectory(path.join(directory, extensionFolder), path.join(...fileParts))
+                    : resolveFileInDirectory(directory, extensionFolder);
+                if (resolved) {
+                    return res.sendFile(resolved.file, { root: resolved.root });
+                }
             }
 
             return res.sendStatus(404);
