@@ -180,7 +180,7 @@ Every multipart (`multipart/form-data`) upload now rejects a field name nested m
 - Settings saved by SillyTavern before 1.9, which stored the selected World Info as a single `world_info` value, are no longer upgraded. If your global lorebooks are not selected after switching, select them again.
 - AI Horde, NovelAI and KoboldAI Classic are not supported, so saved settings that use them are changed when they load. A notice explains each switch of API.
   - The `koboldhorde` and `novel` main APIs, and settings with no main API, switch to Chat Completion (`main_api: "openai"`) with the OpenRouter source. Add an OpenRouter key, or pick another source.
-  - The `kobold` main API (KoboldAI Classic) switches to Chat Completion with the Custom source, which KoboldCpp serves. The saved KoboldCpp URL, ending in `/v1`, becomes the Custom URL; without one, the KoboldAI server URL does, with `/v1` in place of its trailing `/api`. The Custom source's extra headers and body parameters are cleared.
+  - The `kobold` main API (KoboldAI Classic) switches to Chat Completion with the Custom source, which KoboldCpp serves. The saved KoboldCpp URL, ending in `/v1`, becomes the Custom URL; without one, the KoboldAI server URL does, with `/v1` in place of its trailing `/api`. With neither, the Custom URL is cleared. The Custom source's extra headers and body parameters are cleared.
   - The NerdStash, NerdStash v2 and KoboldAI API tokenizers (saved IDs 4, 5 and 10) switch to Best match (99). Other tokenizer IDs are unchanged.
 - New users start on Chat Completion with the OpenRouter source, not AI Horde.
 - The `horde_settings` block of `settings.json` is no longer read or saved.

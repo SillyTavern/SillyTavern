@@ -253,10 +253,8 @@ export function migrateRemovedApis(settings) {
         // otherwise the KoboldAI Classic URL, which ends in /api.
         const koboldCppUrl = settings.textgenerationwebui_settings?.server_urls?.koboldcpp;
         const classicUrl = settings.kai_settings?.api_server ?? settings.api_server;
-        const url = toOpenAiBaseUrl(koboldCppUrl) || toOpenAiBaseUrl(typeof classicUrl === 'string' ? classicUrl.trim().replace(/\/+$/, '').replace(/\/api$/i, '') : '');
-        if (url) {
-            setCustomUrl(chatCompletionSettings, url);
-        }
+        // With neither, the URL is cleared, so the KoboldCpp key is not sent to the previous Custom server.
+        setCustomUrl(chatCompletionSettings, toOpenAiBaseUrl(koboldCppUrl) || toOpenAiBaseUrl(typeof classicUrl === 'string' ? classicUrl.trim().replace(/\/+$/, '').replace(/\/api$/i, '') : ''));
 
         changed = true;
         notices.push('KoboldAI Classic is no longer supported. Switched to Chat Completion with the Custom (OpenAI-compatible) source. KoboldCpp serves the same models; check the server URL in the API Connections panel.');

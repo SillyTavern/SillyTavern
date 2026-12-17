@@ -37,6 +37,12 @@ describe('migrateRemovedApis', () => {
         expect(result.notices).toHaveLength(1);
     });
 
+    test('clears the Custom URL when no KoboldAI or KoboldCpp URL is saved', () => {
+        const settings = { main_api: 'kobold', oai_settings: { custom_url: 'http://other.test/v1' } };
+        migrateRemovedApis(settings);
+        expect(settings.oai_settings.custom_url).toBe('');
+    });
+
     test('prefers the saved KoboldCpp URL over the KoboldAI Classic one', () => {
         const settings = { main_api: 'kobold', kai_settings: { api_server: 'http://old.test/api' }, textgenerationwebui_settings: { server_urls: { koboldcpp: 'http://127.0.0.1:5001' } }, oai_settings: {} };
         migrateRemovedApis(settings);
