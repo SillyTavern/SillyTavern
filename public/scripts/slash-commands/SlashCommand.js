@@ -188,10 +188,8 @@ export class SlashCommand {
                     help.classList.add('help');
                     const content = document.createElement('span'); {
                         content.classList.add('helpContent');
-                        content.innerHTML = this.helpString;
-                        const text = content.textContent;
-                        content.innerHTML = '';
-                        content.textContent = text;
+                        // Only the text of the help is shown here. Parsed as a separate document, so none of its elements are loaded.
+                        content.textContent = new DOMParser().parseFromString(String(this.helpString), 'text/html').body.textContent;
                         help.append(content);
                     }
                     li.append(help);
