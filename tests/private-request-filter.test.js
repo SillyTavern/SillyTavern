@@ -67,7 +67,7 @@ afterAll(() => {
 function initAgent({ privateAddressWhitelist = [], allowUnresolvedHosts = false, enabled = true, requestProxyEnabled = false } = {}) {
     initPrivateRequestFilter({
         listen: false,
-        enabled,
+        mode: enabled,
         privateAddressWhitelist,
         logBlocked: false,
         logAllowed: false,
@@ -279,7 +279,7 @@ describe('private request filter auto mode', () => {
         const result = initPrivateRequestFilter({
             listen: true,
             userAccounts: false,
-            enabled: 'auto',
+            mode: 'auto',
             privateAddressWhitelist: ['127.0.0.0/8', '::1/128'],
             logBlocked: false,
             logAllowed: false,
@@ -303,7 +303,7 @@ describe('private request filter auto mode', () => {
         const result = initPrivateRequestFilter({
             listen: false,
             userAccounts: false,
-            enabled: 'auto',
+            mode: 'auto',
             privateAddressWhitelist: ['127.0.0.0/8'],
             logBlocked: false,
             logAllowed: false,

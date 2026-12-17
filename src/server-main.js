@@ -340,7 +340,7 @@ async function preSetupTasks() {
     const requestFilterOptions = {
         listen: cliArgs.listen,
         userAccounts: !!getConfigValue('enableUserAccounts', false, 'boolean'),
-        enabled: getConfigValue('privateAddressWhitelist.enabled', 'auto'),
+        mode: getConfigValue('privateAddressWhitelist.mode', 'auto'),
         privateAddressWhitelist: getConfigValue('privateAddressWhitelist.allowedRanges', ['127.0.0.0/8', '::1/128']),
         logBlocked: !!getConfigValue('privateAddressWhitelist.log.blockedRequests', true, 'boolean'),
         logAllowed: !!getConfigValue('privateAddressWhitelist.log.allowedRequests', false, 'boolean'),

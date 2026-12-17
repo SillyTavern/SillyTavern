@@ -275,7 +275,7 @@ export const AUTO_MODE = 'auto';
  * Resolve the configured private request filter setting to an on/off state.
  * Explicit true/false values are used as they are. "auto" (and a missing value) turn the filter on
  * when the server listens on the network or user accounts are enabled.
- * @param {unknown} configValue Value of privateAddressWhitelist.enabled from config.yaml or the environment.
+ * @param {unknown} configValue Value of privateAddressWhitelist.mode from config.yaml or the environment.
  * @param {object} context Server settings that decide the automatic mode.
  * @param {boolean} context.listen Whether the server listens on the network.
  * @param {boolean} context.userAccounts Whether user accounts are enabled.
@@ -305,7 +305,7 @@ export function resolvePrivateRequestFilterState(configValue, { listen, userAcco
  * @param {object} options Options for initializing the private request filter.
  * @param {boolean} options.listen Whether the server listens on the network. Turns the filter on in "auto" mode and decides whether to warn when it is off.
  * @param {boolean} [options.userAccounts] Whether user accounts are enabled. Turns the filter on in "auto" mode.
- * @param {boolean|string} options.enabled Whether the private request filter is enabled: true, false or "auto".
+ * @param {boolean|string} options.mode Private request filter mode: true, false or "auto".
  * @param {string[]} options.privateAddressWhitelist List of private IP addresses or CIDR ranges to allow.
  * @param {boolean} options.logBlocked Whether to log blocked requests to the console.
  * @param {boolean} options.logAllowed Whether to log allowed requests to the console.
@@ -314,15 +314,15 @@ export function resolvePrivateRequestFilterState(configValue, { listen, userAcco
  * @param {boolean} [options.requestProxyEnabled] Whether a request proxy is enabled and owns outbound routing.
  * @returns {boolean} Whether the private request filter was enabled.
  */
-export default function initPrivateRequestFilter({ listen, userAccounts, enabled: configValue, privateAddressWhitelist, logBlocked, logAllowed, allowUnresolvedHosts, enableKeepAlive, requestProxyEnabled }) {
-    const { enabled, autoReasons } = resolvePrivateRequestFilterState(configValue, { listen: !!listen, userAccounts: !!userAccounts });
+export default function initPrivateRequestFilter({ listen, userAccounts, mode, privateAddressWhitelist, logBlocked, logAllowed, allowUnresolvedHosts, enableKeepAlive, requestProxyEnabled }) {
+    const { enabled, autoReasons } = resolvePrivateRequestFilterState(mode, { listen: !!listen, userAccounts: !!userAccounts });
     untrustedFilteringDelegated = enabled || !!requestProxyEnabled;
 
     if (!enabled) {
         if (listen) {
             console.warn();
             console.warn(color.yellow('Warning: listen is enabled but private request filter is disabled. Server-side requests can reach any address in your network.'));
-            console.warn(color.blue('To enable, set privateAddressWhitelist.enabled to auto or true in config.yaml and restart the server.'));
+            console.warn(color.blue('To enable, set privateAddressWhitelist.mode to auto or true in config.yaml and restart the server.'));
         }
         return false;
     }
