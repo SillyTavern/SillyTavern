@@ -13,6 +13,7 @@ import { delay, getBasicAuthHeader, isValidUrl, mergeObjectWithYaml, tryParse } 
 import { readSecret, SECRET_KEYS } from './secrets.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
 import { AIMLAPI_HEADERS } from '../constants.js';
+import { getUntrustedRequestAgent } from '../private-request-filter.js';
 
 /**
  * Gets the comfy workflows.
@@ -1889,11 +1890,63 @@ aimlapi.post('/generate-image', async (req, res) => {
 
 const customOpenai = express.Router();
 
+/**
+ * Checks that a value is a web address (http or https).
+ * @param {unknown} value Value to check
+ * @returns {boolean} True if the value is an http(s) URL
+ */
+function isWebUrl(value) {
+    if (typeof value !== 'string' || !isValidUrl(value)) {
+        return false;
+    }
+    return ['http:', 'https:'].includes(new URL(value).protocol);
+}
+
+/**
+ * Detects the format of an image from its first bytes.
+ * @param {Buffer} buffer Image data
+ * @returns {string} File extension of the image, 'png' if not recognized
+ */
+function detectImageFormat(buffer) {
+    if (buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) {
+        return 'jpg';
+    }
+    if (buffer.subarray(0, 4).toString('latin1') === 'RIFF' && buffer.subarray(8, 12).toString('latin1') === 'WEBP') {
+        return 'webp';
+    }
+    if (buffer.subarray(0, 3).toString('latin1') === 'GIF') {
+        return 'gif';
+    }
+    return 'png';
+}
+
+/**
+ * Downloads an image that the endpoint answered with as a link.
+ * Links to another host than the configured endpoint may not lead to private addresses.
+ * @param {string} imageUrl Address of the image
+ * @param {string} endpointUrl Configured endpoint URL
+ * @returns {Promise<Buffer>} Image data
+ */
+async function downloadCustomImage(imageUrl, endpointUrl) {
+    if (!isWebUrl(imageUrl)) {
+        throw new Error('The endpoint returned an image link that is not a web address.');
+    }
+
+    const isSameHost = new URL(imageUrl).host === new URL(endpointUrl).host;
+    const imageResponse = await fetch(imageUrl, isSameHost ? {} : { agent: getUntrustedRequestAgent() });
+
+    if (!imageResponse.ok) {
+        throw new Error('Failed to fetch generated image.');
+    }
+
+    return Buffer.from(await imageResponse.arrayBuffer());
+}
+
 customOpenai.post('/models', async (request, response) => {
     try {
         const { url } = request.body;
 
-        if (!url || !isValidUrl(url)) {
+        if (!isWebUrl(url)) {
             console.warn('Custom OpenAI-compatible endpoint: invalid URL.');
             return response.sendStatus(400);
         }
@@ -1927,7 +1980,7 @@ customOpenai.post('/generate', async (request, response) => {
     try {
         const { url, custom_params, ...body } = request.body;
 
-        if (!url || !isValidUrl(url)) {
+        if (!isWebUrl(url)) {
             console.warn('Custom OpenAI-compatible endpoint: invalid URL.');
             return response.sendStatus(400);
         }
@@ -1961,23 +2014,16 @@ customOpenai.post('/generate', async (request, response) => {
             return response.sendStatus(500);
         }
 
-        let base64 = image.b64_json;
-
-        if (!base64 && image.url) {
-            const imageResponse = await fetch(image.url);
-            if (!imageResponse.ok) {
-                throw new Error('Failed to fetch generated image.');
-            }
-            const buffer = await imageResponse.arrayBuffer();
-            base64 = Buffer.from(buffer).toString('base64');
-        }
-
-        if (!base64) {
+        if (!image.b64_json && !image.url) {
             console.warn('Custom OpenAI-compatible endpoint returned an unsupported image format.');
             return response.sendStatus(500);
         }
 
-        return response.send({ format: 'png', data: base64 });
+        const buffer = image.b64_json
+            ? Buffer.from(image.b64_json, 'base64')
+            : await downloadCustomImage(image.url, url);
+
+        return response.send({ format: detectImageFormat(buffer), data: buffer.toString('base64') });
     } catch (error) {
         console.error(error);
         return response.sendStatus(500);
