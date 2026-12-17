@@ -100,26 +100,26 @@ describe('FishAudioTtsProvider', () => {
     let originalToastr;
 
     beforeAll(async () => {
-        originalFetch = globalThis.fetch;
-        originalAudio = globalThis.Audio;
-        originalDollar = globalThis.$;
-        originalToastr = globalThis.toastr;
+        originalFetch = global.fetch;
+        originalAudio = global.Audio;
+        originalDollar = global.$;
+        originalToastr = global.toastr;
 
-        globalThis.Audio = class MockAudio {
+        global.Audio = class MockAudio {
             pause() {}
             removeAttribute() {}
             play() { return Promise.resolve(); }
         };
-        globalThis.toastr = { warning: jest.fn(), error: jest.fn() };
+        global.toastr = { warning: jest.fn(), error: jest.fn() };
 
         ({ FishAudioTtsProvider } = await import('../public/scripts/extensions/tts/fish-audio.js'));
     });
 
     afterAll(() => {
-        globalThis.fetch = originalFetch;
-        globalThis.Audio = originalAudio;
-        globalThis.$ = originalDollar;
-        globalThis.toastr = originalToastr;
+        global.fetch = originalFetch;
+        global.Audio = originalAudio;
+        global.$ = originalDollar;
+        global.toastr = originalToastr;
     });
 
     beforeEach(() => {
@@ -129,14 +129,14 @@ describe('FishAudioTtsProvider', () => {
         saveSettingsDebouncedMock.mockClear();
         initVoiceMapMock.mockClear();
         saveTtsProviderSettingsMock.mockClear();
-        globalThis.toastr.warning.mockClear();
-        globalThis.toastr.error.mockClear();
+        global.toastr.warning.mockClear();
+        global.toastr.error.mockClear();
 
         for (const key of Object.keys(secretStateMock)) delete secretStateMock[key];
         secretStateMock.api_key_fish_audio = [{ id: 'key-1', active: true }];
 
         elements = new Map();
-        globalThis.$ = (selector) => {
+        global.$ = (selector) => {
             if (typeof selector === 'object' && selector !== null) return selector;
             if (String(selector).startsWith('<')) return makeJqueryElement();
             if (!elements.has(selector)) elements.set(selector, makeJqueryElement());
@@ -144,7 +144,7 @@ describe('FishAudioTtsProvider', () => {
         };
 
         fetchMock = jest.fn();
-        globalThis.fetch = fetchMock;
+        global.fetch = fetchMock;
     });
 
     test('sanitizes voice names, preserves assigned labels, and deduplicates owned/manual voices', () => {
