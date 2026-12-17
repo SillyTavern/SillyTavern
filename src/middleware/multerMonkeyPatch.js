@@ -1,5 +1,9 @@
 import fs from 'node:fs';
 import { Buffer } from 'node:buffer';
+import multer from 'multer';
+import { getConfigValue } from '../util.js';
+
+const MEGABYTE = 1024 * 1024;
 
 /**
  * Decodes a file name from Latin1 to UTF-8.
@@ -49,4 +53,27 @@ export function removeUploadWhenDone(req, res, next) {
     }
 
     next();
+}
+
+/**
+ * Creates the middleware that stores the uploaded file of a request in the uploads folder.
+ * A file larger than `uploads.maxFileSizeMb` is not stored, and the request is answered with 413.
+ * @param {string} uploadsPath Path to the uploads folder
+ * @returns {import('express').RequestHandler} Upload middleware
+ */
+export function getUploadMiddleware(uploadsPath) {
+    const maxFileSizeMb = Number(getConfigValue('uploads.maxFileSizeMb', 500, 'number'));
+    const fileSize = maxFileSizeMb > 0 ? maxFileSizeMb * MEGABYTE : Infinity;
+    const upload = multer({ dest: uploadsPath, limits: { fieldSize: 500 * MEGABYTE, fileSize } }).single('avatar');
+
+    return function (req, res, next) {
+        upload(req, res, (error) => {
+            if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
+                console.warn(`Upload to ${req.originalUrl} rejected: the file is larger than ${maxFileSizeMb} MB. The limit is uploads.maxFileSizeMb in config.yaml.`);
+                return res.status(413).send(`The file is larger than the upload limit of ${maxFileSizeMb} MB.`);
+            }
+
+            next(error);
+        });
+    };
 }

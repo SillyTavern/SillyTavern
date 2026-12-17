@@ -222,6 +222,12 @@ forwardedHeaders:
     - ::1
     - 127.0.0.1
 
+# -- UPLOAD CONFIGURATION --
+uploads:
+  # Maximum size of a single uploaded file in megabytes (character cards, images, archives, audio).
+  # Larger uploads are rejected. Set to 0 for no limit.
+  maxFileSizeMb: 500
+
 ## BACKUP CONFIGURATION
 backups:
   # Allow users to create a full backup archive of their data
