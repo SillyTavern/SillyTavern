@@ -3,11 +3,13 @@ import { beforeAll, describe, expect, jest, test } from '@jest/globals';
 const jqueryElement = {
     append: jest.fn(function () { return this; }),
     children: jest.fn(() => ({ each: jest.fn() })),
+    closest: jest.fn(function () { return this; }),
     detach: jest.fn(function () { return this; }),
     empty: jest.fn(function () { return this; }),
     find: jest.fn(function () { return this; }),
     on: jest.fn(function () { return this; }),
     prop: jest.fn(function () { return this; }),
+    toggle: jest.fn(function () { return this; }),
     trigger: jest.fn(function () { return this; }),
     val: jest.fn(function () { return this; }),
 };
@@ -25,6 +27,7 @@ jest.unstable_mockModule('../public/script.js', () => ({
     setGenerationParamsFromPreset: jest.fn(),
     setOnlineStatus: jest.fn(),
     startStatusLoading: jest.fn(),
+    substituteParams: jest.fn(value => value),
 }));
 jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
     MAX_CONTEXT_DEFAULT: 8192,
@@ -53,12 +56,14 @@ jest.unstable_mockModule('../public/scripts/secrets.js', () => ({
     writeSecret: jest.fn(),
 }));
 
+let getNovelOaScaffoldedPrompt;
 let loadNovelPreset;
 let loadNovelSettings;
 let naiSettings;
 
 beforeAll(async () => {
     ({
+        getNovelOaScaffoldedPrompt,
         loadNovelPreset,
         loadNovelSettings,
         nai_settings: naiSettings,
@@ -76,5 +81,20 @@ describe('NovelAI settings', () => {
         naiSettings.math1_temp = 1;
         loadNovelPreset({ ...naiSettings, genamt: 150, math1_temp: 0 });
         expect(naiSettings.math1_temp).toBe(0);
+    });
+
+    test('uses a system prompt that matches the GLM-4.6 or Xialong model', () => {
+        naiSettings.oa_system_prompt = '';
+
+        naiSettings.model_novel = 'xialong-v1';
+        const xialongPrompt = getNovelOaScaffoldedPrompt('Story.');
+        expect(xialongPrompt).toMatch(/^\[gMASK\]<sop><\|system\|>\nYou are Xialong/);
+        expect(xialongPrompt).toMatch(/<\|user\|>\nWrite\.\/nothink<\|assistant\|>\n<think><\/think>\nStory\.$/);
+
+        naiSettings.model_novel = 'glm-4-6';
+        expect(getNovelOaScaffoldedPrompt('Story.')).not.toContain('Xialong');
+
+        naiSettings.oa_system_prompt = 'Custom prompt.';
+        expect(getNovelOaScaffoldedPrompt('Story.')).toContain('<|system|>\nCustom prompt.<|user|>');
     });
 });

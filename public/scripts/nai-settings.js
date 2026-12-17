@@ -34,9 +34,22 @@ const default_presets = {
 };
 
 /**
- * System prompt NovelAI's own editor sends to Xialong in Storyteller mode.
+ * Default system prompts for the models served through NovelAI's OpenAI-compatible routes.
+ * Xialong's is the one NovelAI's own editor sends in Storyteller mode.
  */
-const default_oa_system_prompt = 'You are Xialong (夏龍), an AI model finetuned by Anlatan. You follow the user\'s instructions precisely while bringing creativity, nuance, and depth to every response. Adapt your voice and style to match what the task demands.';
+const default_oa_system_prompts = {
+    xialong: 'You are Xialong (夏龍), an AI model finetuned by Anlatan. You follow the user\'s instructions precisely while bringing creativity, nuance, and depth to every response. Adapt your voice and style to match what the task demands.',
+    glm: 'You are a creative writing assistant. Continue the story in its established voice, tone, and style, with vivid detail and natural pacing.',
+};
+
+/**
+ * Gets the default system prompt for a model served through NovelAI's OpenAI-compatible routes.
+ * @param {string} [model] Model ID, defaults to the selected model
+ * @returns {string} Default system prompt
+ */
+function getDefaultOaSystemPrompt(model = nai_settings.model_novel) {
+    return String(model).startsWith('xialong') ? default_oa_system_prompts.xialong : default_oa_system_prompts.glm;
+}
 
 /**
  * Context window of the models served through NovelAI's OpenAI-compatible routes.
@@ -95,7 +108,7 @@ export const nai_settings = {
     banned_tokens: '',
     order: default_order,
     logit_bias: [],
-    oa_system_prompt: default_oa_system_prompt,
+    oa_system_prompt: '',
     extensions: {},
 };
 
@@ -300,7 +313,7 @@ export function loadNovelSettings(data, settings) {
     nai_settings.math1_temp = settings.math1_temp ?? 1;
     nai_settings.math1_quad = settings.math1_quad || 0;
     nai_settings.math1_quad_entropy_scale = settings.math1_quad_entropy_scale || 0;
-    nai_settings.oa_system_prompt = typeof settings.oa_system_prompt === 'string' ? settings.oa_system_prompt : default_oa_system_prompt;
+    nai_settings.oa_system_prompt = typeof settings.oa_system_prompt === 'string' ? settings.oa_system_prompt : '';
     nai_settings.extensions = settings.extensions || {};
     loadNovelSettingsUi(nai_settings);
 }
@@ -337,14 +350,15 @@ function updateNovelModelSettingsUi() {
     $('#ai_module_block_novel').toggle(!isOa);
     $('#novel_api-settings').toggle(!isOa);
     $('#nai_oa_system_prompt_block').toggle(isOa);
+    $('#nai_oa_system_prompt').prop('placeholder', isOa ? getDefaultOaSystemPrompt() : '');
 
-    // The OpenAI-style penalties are labeled plainly for these models
-    $('#rep_pen_freq_novel').closest('.range-block').find('.range-block-title').text(isOa ? 'Frequency Penalty' : 'Repetition Penalty Frequency');
-    $('#rep_pen_presence_novel').closest('.range-block').find('.range-block-title').text(isOa ? 'Presence Penalty' : 'Repetition Penalty Presence');
+    // The OpenAI-style penalties have their own labels for these models
+    $('#range_block_novel .nai_legacy_label').toggle(!isOa);
+    $('#range_block_novel .nai_oa_label').toggle(isOa);
 }
 
 function loadNovelSettingsUi(ui_settings) {
-    $('#nai_oa_system_prompt').val(ui_settings.oa_system_prompt ?? default_oa_system_prompt);
+    $('#nai_oa_system_prompt').val(ui_settings.oa_system_prompt ?? '');
     updateNovelModelSettingsUi();
     $('#temp_novel').val(ui_settings.temperature);
     $('#temp_counter_novel').val(Number(ui_settings.temperature).toFixed(2));
@@ -598,7 +612,7 @@ function getBadWordPermutations(text) {
  * @returns {string} Prompt with the scaffold
  */
 export function getNovelOaScaffoldedPrompt(prompt) {
-    const systemPrompt = substituteParams(nai_settings.oa_system_prompt ?? default_oa_system_prompt);
+    const systemPrompt = substituteParams(nai_settings.oa_system_prompt || getDefaultOaSystemPrompt());
     return `[gMASK]<sop><|system|>\n${systemPrompt}<|user|>\nWrite./nothink<|assistant|>\n<think></think>\n${prompt}`;
 }
 
@@ -1011,8 +1025,8 @@ $('#nai_oa_system_prompt').on('input', function () {
 });
 
 $('#nai_oa_system_prompt_restore').on('click', function () {
-    nai_settings.oa_system_prompt = default_oa_system_prompt;
-    $('#nai_oa_system_prompt').val(nai_settings.oa_system_prompt);
+    nai_settings.oa_system_prompt = '';
+    $('#nai_oa_system_prompt').val('');
     saveSettingsDebounced();
 });
 
