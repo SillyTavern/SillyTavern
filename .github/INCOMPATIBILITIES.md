@@ -53,6 +53,7 @@ Everything listed here works in SillyTavern 1.19.1 but not in OniTavern. Each en
 | The `globalThis.rvcVoiceConversion(audio, characterName, text)` hook of the TTS extension, which passed generated speech through the Extras API's RVC module when `extension_settings.rvc.enabled` was set | Nothing. Use the voice conversion of your TTS server, such as AllTalk's RVC settings. |
 | `extension_settings.rvc` and `extension_settings.chromadb` (also in `SillyTavern.getContext().extensionSettings`), the settings of the RVC and Smart Context (ChromaDB) extensions, which needed the Extras API. They are deleted from saved settings when they load. | Nothing. An extension that kept its own settings under either key must use a key of its own. |
 | The Extras API block of the Extensions panel (`#extensions_status`, `#extensions_autoconnect`, `#extensions_url`, `#extensions_api_key`, `#extensions_connect`, `.extensions_url_block`), and the settings containers `#rvc_container` and `#chromadb_container` | `#extensions_settings` or `#extensions_settings2` to add an extension's settings |
+| Smooth streaming (`SmoothEventSourceStream`, and `getEventSourceStream()` when smooth streaming is on, in `scripts/sse-stream.js`) no longer splits events whose data is `{ "token": "…" }`, the stream format of NovelAI and KoboldAI Classic. Such events pass through unchanged, as one chunk. | Send OpenAI-style events (`choices[0].text` or `choices[0].delta.content`), which are still split. |
 
 ## Server plugins
 

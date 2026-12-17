@@ -185,16 +185,6 @@ async function* parseStreamData(json) {
             }
         }
         return;
-    } else if (typeof json.token === 'string' && json.token.length > 0) {
-        // NovelAI / KoboldCpp Classic
-        for (let i = 0; i < json.token.length; i++) {
-            const str = json.token[i];
-            yield {
-                data: { ...json, token: str },
-                chunk: str,
-            };
-        }
-        return;
     } else if (typeof json.content === 'string' && json.content.length > 0 && json.object !== 'chat.completion.chunk') {
         // llama.cpp?
         const isNotPrimary = json?.index > 0;
