@@ -31,25 +31,23 @@ const LOCAL_CAPTION_APIS = ['ollama', 'llamacpp', 'ooba', 'koboldcpp', 'vllm'];
 const LOCAL_VECTOR_SOURCES = ['ollama', 'llamacpp', 'vllm', 'koboldcpp'];
 
 /**
- * Gives an extension that used a Text Completion server URL its own copy of it.
- * Captioning and Vector Storage used the URL saved in the Text Completion settings unless their
- * "secondary URL" checkbox was on. Now they always use their own URL.
- * @param {object} target Extension settings with `alt_endpoint_url`. Changed in place.
- * @param {string} enabledKey Key of the old checkbox, which is deleted.
- * @param {string|undefined} serverUrl Text Completion server URL for the extension's API, if any.
+ * Gives an extension that used a Text Completion server URL its own `server_url`.
+ * Captioning and Vector Storage used the URL saved in the Text Completion settings, or their
+ * `alt_endpoint_url` when their "secondary URL" checkbox was on. Runs once: `server_url` marks it done.
+ * @param {object} target Extension settings. Changed in place.
+ * @param {string} enabledKey Key of the old checkbox.
+ * @param {string|undefined} textCompletionUrl Text Completion server URL for the extension's API, if any.
  * @returns {boolean} Whether anything changed.
  */
-function migrateLocalServerUrl(target, enabledKey, serverUrl) {
-    const hadCheckbox = Object.hasOwn(target, enabledKey);
-    const usedOwnUrl = target[enabledKey] === true;
-    delete target[enabledKey];
-
-    // Without the checkbox key, only fill an empty URL, so that the copy happens once.
-    if (usedOwnUrl || typeof serverUrl !== 'string' || !serverUrl || (!hadCheckbox && target.alt_endpoint_url)) {
-        return hadCheckbox;
+function migrateLocalServerUrl(target, enabledKey, textCompletionUrl) {
+    if (Object.hasOwn(target, 'server_url')) {
+        return false;
     }
 
-    target.alt_endpoint_url = serverUrl;
+    const url = target[enabledKey] === true ? target.alt_endpoint_url : textCompletionUrl;
+    target.server_url = typeof url === 'string' ? url : '';
+    delete target[enabledKey];
+    delete target.alt_endpoint_url;
     return true;
 }
 

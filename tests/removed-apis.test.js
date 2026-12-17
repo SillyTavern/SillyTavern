@@ -105,37 +105,36 @@ describe('local server URLs of captioning and vector storage', () => {
         vllm_model: 'Qwen/Qwen2.5-VL-7B-Instruct',
     };
 
-    test('copies the Text Completion URL when the secondary URL was off', () => {
+    test('uses the Text Completion URL when the secondary URL was off or never saved', () => {
         const settings = {
             textgenerationwebui_settings,
             extension_settings: {
-                caption: { multimodal_api: 'ollama', alt_endpoint_enabled: false, alt_endpoint_url: 'http://stale' },
-                vectors: { source: 'koboldcpp', use_alt_endpoint: false, alt_endpoint_url: '' },
+                caption: { multimodal_api: 'ollama', alt_endpoint_url: 'http://unused' },
+                vectors: { source: 'koboldcpp', use_alt_endpoint: false, alt_endpoint_url: 'http://unused' },
             },
         };
-        const result = migrateRemovedApis(settings);
-        expect(result.changed).toBe(true);
-        expect(settings.extension_settings.caption).toEqual({ multimodal_api: 'ollama', alt_endpoint_url: 'http://127.0.0.1:11434' });
-        expect(settings.extension_settings.vectors).toEqual({ source: 'koboldcpp', alt_endpoint_url: 'http://127.0.0.1:5001' });
+        expect(migrateRemovedApis(settings).changed).toBe(true);
+        expect(settings.extension_settings.caption).toEqual({ multimodal_api: 'ollama', server_url: 'http://127.0.0.1:11434' });
+        expect(settings.extension_settings.vectors).toEqual({ source: 'koboldcpp', server_url: 'http://127.0.0.1:5001' });
     });
 
     test('keeps the secondary URL when it was on', () => {
         const settings = {
             textgenerationwebui_settings,
-            extension_settings: { vectors: { source: 'ollama', use_alt_endpoint: true, alt_endpoint_url: 'http://other:11434' } },
+            extension_settings: { caption: { multimodal_api: 'vllm', alt_endpoint_enabled: true, alt_endpoint_url: 'http://other:8000' } },
         };
         migrateRemovedApis(settings);
-        expect(settings.extension_settings.vectors).toEqual({ source: 'ollama', alt_endpoint_url: 'http://other:11434' });
+        expect(settings.extension_settings.caption).toEqual({ multimodal_api: 'vllm', server_url: 'http://other:8000' });
     });
 
-    test('fills an empty captioning URL once when the checkbox was never saved', () => {
-        const settings = { textgenerationwebui_settings, extension_settings: { caption: { multimodal_api: 'vllm' } } };
-        expect(migrateRemovedApis(settings).changed).toBe(true);
-        expect(settings.extension_settings.caption.alt_endpoint_url).toBe('http://127.0.0.1:8000');
+    test('runs once, so a cleared URL stays cleared', () => {
+        const settings = { textgenerationwebui_settings, extension_settings: { vectors: { source: 'ollama' } } };
+        migrateRemovedApis(settings);
+        expect(settings.extension_settings.vectors.server_url).toBe('http://127.0.0.1:11434');
 
-        settings.extension_settings.caption.alt_endpoint_url = 'http://edited:8000';
+        settings.extension_settings.vectors.server_url = '';
         expect(migrateRemovedApis(settings).changed).toBe(false);
-        expect(settings.extension_settings.caption.alt_endpoint_url).toBe('http://edited:8000');
+        expect(settings.extension_settings.vectors.server_url).toBe('');
     });
 
     test('replaces the "currently selected" captioning models with the Text Completion model', () => {

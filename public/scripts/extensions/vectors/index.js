@@ -56,7 +56,7 @@ const getBatchSize = () => ['transformers', 'ollama'].includes(settings.source) 
 const settings = {
     // For both
     source: 'transformers',
-    alt_endpoint_url: '',
+    server_url: '',
     include_wi: false,
     togetherai_model: 'togethercomputer/m2-bert-80M-32k-retrieval',
     openai_model: 'text-embedding-ada-002',
@@ -907,14 +907,14 @@ function getVectorsRequestBody(args = {}) {
             break;
         case 'ollama':
             body.model = extension_settings.vectors.ollama_model;
-            body.apiUrl = settings.alt_endpoint_url;
+            body.apiUrl = settings.server_url;
             body.keep = !!extension_settings.vectors.ollama_keep;
             break;
         case 'llamacpp':
-            body.apiUrl = settings.alt_endpoint_url;
+            body.apiUrl = settings.server_url;
             break;
         case 'vllm':
-            body.apiUrl = settings.alt_endpoint_url;
+            body.apiUrl = settings.server_url;
             body.model = extension_settings.vectors.vllm_model;
             break;
         case 'webllm':
@@ -1043,7 +1043,7 @@ function throwIfSourceInvalid() {
         throw new Error('Vectors: API key missing', { cause: 'api_key_missing' });
     }
 
-    if (vectorApiRequiresUrl.includes(settings.source) && !settings.alt_endpoint_url) {
+    if (vectorApiRequiresUrl.includes(settings.source) && !settings.server_url) {
         throw new Error('Vectors: API URL missing', { cause: 'api_url_missing' });
     }
 
@@ -1403,7 +1403,7 @@ async function createKoboldCppEmbeddings(items) {
         headers: getRequestHeaders(),
         body: JSON.stringify({
             items: items,
-            server: settings.alt_endpoint_url,
+            server: settings.server_url,
         }),
     });
 
@@ -1728,8 +1728,8 @@ export async function init() {
         saveSettingsDebounced();
         toggleSettings();
     });
-    $('#vector_altEndpoint_address').val(settings.alt_endpoint_url).on('change', () => {
-        settings.alt_endpoint_url = String($('#vector_altEndpoint_address').val());
+    $('#vector_altEndpoint_address').val(settings.server_url).on('change', () => {
+        settings.server_url = String($('#vector_altEndpoint_address').val());
         Object.assign(extension_settings.vectors, settings);
         saveSettingsDebounced();
     });
@@ -1998,7 +1998,7 @@ export async function init() {
 
     $('#vectors_ollama_pull').on('click', async (e) => {
         e.preventDefault();
-        await downloadOllamaModel(settings.alt_endpoint_url, settings.ollama_model);
+        await downloadOllamaModel(settings.server_url, settings.ollama_model);
     });
 
     $('#vectors_webllm_install').on('click', (e) => {

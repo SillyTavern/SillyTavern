@@ -37,7 +37,8 @@ export async function downloadOllamaModel(serverUrl, model = '') {
         const response = await fetch('/api/backends/text-completions/ollama/download', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ name: name, api_server: serverUrl }),
+            // The URL may end in /v1 for the OpenAI-compatible routes; downloads use the native API.
+            body: JSON.stringify({ name: name, api_server: serverUrl.replace(/\/+$/, '').replace(/\/v1$/i, '') }),
         });
 
         if (!response.ok) {
@@ -117,7 +118,7 @@ export async function getMultimodalCaption(base64Img, prompt) {
     }
 
     if (LOCAL_CAPTION_APIS.includes(extension_settings.caption.multimodal_api)) {
-        requestBody.server_url = extension_settings.caption.alt_endpoint_url;
+        requestBody.server_url = extension_settings.caption.server_url;
     }
 
     if (isCustom) {
@@ -179,7 +180,7 @@ function throwIfInvalidModel(useReverseProxy) {
     const multimodalModel = extension_settings.caption.multimodal_model;
     const multimodalApi = extension_settings.caption.multimodal_api;
 
-    if (LOCAL_CAPTION_APIS.includes(multimodalApi) && !extension_settings.caption.alt_endpoint_url) {
+    if (LOCAL_CAPTION_APIS.includes(multimodalApi) && !extension_settings.caption.server_url) {
         throw new Error('Captioning server URL is not set.');
     }
 

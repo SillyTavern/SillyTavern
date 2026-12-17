@@ -472,7 +472,7 @@ export async function init() {
                         return true;
                     }
 
-                    if (LOCAL_CAPTION_APIS.includes(api) && settings.alt_endpoint_url) {
+                    if (LOCAL_CAPTION_APIS.includes(api) && settings.server_url) {
                         return true;
                     }
 
@@ -618,7 +618,7 @@ export async function init() {
         e.preventDefault();
         const selectedModel = extension_settings.caption.multimodal_model;
         const presetModel = selectedModel === 'ollama_custom' ? extension_settings.caption.ollama_custom_model : selectedModel;
-        await downloadOllamaModel(extension_settings.caption.alt_endpoint_url, presetModel);
+        await downloadOllamaModel(extension_settings.caption.server_url, presetModel);
     });
     $('#caption_multimodal_api').on('change', async () => {
         const api = String($('#caption_multimodal_api').val());
@@ -631,8 +631,8 @@ export async function init() {
         extension_settings.caption.multimodal_model = String($('#caption_multimodal_model').val());
         saveSettingsDebounced();
     });
-    $('#caption_altEndpoint_url').val(extension_settings.caption.alt_endpoint_url).on('input', () => {
-        extension_settings.caption.alt_endpoint_url = String($('#caption_altEndpoint_url').val());
+    $('#caption_altEndpoint_url').val(extension_settings.caption.server_url).on('input', () => {
+        extension_settings.caption.server_url = String($('#caption_altEndpoint_url').val());
         saveSettingsDebounced();
     });
     $('#caption_show_in_chat').prop('checked', !!(extension_settings.caption.show_in_chat)).on('input', () => {
