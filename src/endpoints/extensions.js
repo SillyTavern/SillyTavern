@@ -35,6 +35,26 @@ async function getManifest(extensionPath) {
 }
 
 /**
+ * Gets the remote URL of a repository in a form that can be shown: without a user name or access token in it.
+ * @param {string} remoteUrl Remote URL as configured in the repository
+ * @returns {string} Remote URL without credentials
+ */
+function getDisplayRemoteUrl(remoteUrl) {
+    try {
+        const url = new URL(remoteUrl);
+        if (!url.username && !url.password) {
+            return remoteUrl;
+        }
+        url.username = '';
+        url.password = '';
+        return url.toString();
+    } catch {
+        // Not a URL, like the "git@host:owner/repo.git" form
+        return remoteUrl;
+    }
+}
+
+/**
  * This function checks if the local repository is up-to-date with the remote repository.
  * @param {string} extensionPath - The path of the extension folder
  * @returns {Promise<Object>} - Returns the extension information as an object
@@ -60,7 +80,7 @@ async function checkIfRepoIsUpToDate(extensionPath) {
 
     return {
         isUpToDate: log.total === 0,
-        remoteUrl: remotes[0].refs.fetch, // URL of the remote repository
+        remoteUrl: getDisplayRemoteUrl(remotes[0].refs.fetch), // URL of the remote repository
     };
 }
 
