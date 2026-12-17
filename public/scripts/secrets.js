@@ -349,6 +349,30 @@ async function viewSecrets() {
 export let secret_state = {};
 
 /**
+ * Prefix of the keys that are saved for one host. The rest of the name is the host.
+ * The server only ever sends such a key to that host.
+ */
+export const HOST_SECRET_PREFIX = 'api_key_host_';
+
+/**
+ * Gets the name of the secret that holds the key for a host.
+ * @param {string} host Host name, with the port if there is one
+ * @returns {string} Secret key name
+ */
+export function getHostSecretKey(host) {
+    return HOST_SECRET_PREFIX + String(host).toLowerCase();
+}
+
+/**
+ * Checks if a secret key name is a key that is saved for one host.
+ * @param {string} key Secret key name
+ * @returns {boolean} True if it is a host key
+ */
+function isHostSecretKey(key) {
+    return typeof key === 'string' && key.startsWith(HOST_SECRET_PREFIX) && key.length > HOST_SECRET_PREFIX.length;
+}
+
+/**
  * Write a secret value to the server.
  * @param {string} key Secret key
  * @param {string} value Secret value to write
@@ -669,7 +693,7 @@ function updateInputDataLists() {
  * @param {string} key Key for which to open the key manager dialog.
  */
 async function openKeyManagerDialog(key) {
-    const name = FRIENDLY_NAMES[key] || key;
+    const name = FRIENDLY_NAMES[key] || (isHostSecretKey(key) ? t`Provider at ${key.slice(HOST_SECRET_PREFIX.length)}` : key);
     const template = $(await renderTemplateAsync('secretKeyManager', { name, key }));
     template.find('button[data-action="add-secret"]').on('click', async function () {
         let label = '';
@@ -1160,7 +1184,7 @@ export async function initSecrets() {
     $('#viewSecrets').on('click', viewSecrets);
     $(document).on('click', '.manage-api-keys', async function () {
         const key = $(this).data('key');
-        if (!key || !Object.values(SECRET_KEYS).includes(key)) {
+        if (!key || !(Object.values(SECRET_KEYS).includes(key) || isHostSecretKey(key))) {
             console.error('Invalid key for manage-api-keys:', key);
             return;
         }

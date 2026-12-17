@@ -99,6 +99,21 @@ export const SECRET_KEYS = {
  * @typedef {{[key: string]: string}} FlatSecretKeys
  */
 
+/**
+ * Prefix of the keys that are saved for one host. The rest of the name is the host.
+ * Such a key is only ever sent to that host (see provider-request.js).
+ */
+export const HOST_SECRET_PREFIX = 'api_key_host_';
+
+/**
+ * Gets the name of the secret that holds the key for a host.
+ * @param {string} host Host name, with the port if there is one
+ * @returns {string} Secret key name
+ */
+export function getHostSecretKey(host) {
+    return HOST_SECRET_PREFIX + String(host).toLowerCase();
+}
+
 // These are the keys that are safe to expose, even if allowKeysExposure is false
 const EXPORTABLE_KEYS = [
     SECRET_KEYS.LIBRE_URL,
@@ -347,8 +362,9 @@ export class SecretManager {
         const secrets = this._readSecretsFile();
         /** @type {SecretStateMap} */
         const state = {};
+        const hostKeys = Object.keys(secrets).filter(key => key.startsWith(HOST_SECRET_PREFIX));
 
-        for (const key of Object.values(SECRET_KEYS)) {
+        for (const key of [...Object.values(SECRET_KEYS), ...hostKeys]) {
             // Skip migration marker
             if (key === SECRET_KEYS._MIGRATED) {
                 continue;
