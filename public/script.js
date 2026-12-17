@@ -1821,6 +1821,23 @@ export async function sendTextareaMessage() {
     return generation;
 }
 
+const userInputGenerateMutex = new SimpleMutex(sendTextareaMessage);
+
+/**
+ * Sends from the chat box exactly like the send button: slash commands run, attachments go along,
+ * and a generation starts. A send that is already running wins, so concurrent calls are ignored.
+ * @param {string} [text] Text to put into the chat box first. Leave it out to send what is already typed.
+ * @returns {Promise<void>}
+ */
+export async function sendChatInput(text) {
+    if (typeof text === 'string') {
+        const textarea = /** @type {HTMLTextAreaElement} */ (document.getElementById('send_textarea'));
+        textarea.value = text;
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    await userInputGenerateMutex.update();
+}
+
 /**
  * Formats raw message text into an HTML string ready for DOM insertion.
  *
@@ -11480,9 +11497,8 @@ jQuery(async function () {
         $('#option_continue').trigger('click');
     });
 
-    const userInputGenerateMutex = new SimpleMutex(sendTextareaMessage);
     $('#send_but').on('click', async function () {
-        await userInputGenerateMutex.update();
+        await sendChatInput();
     });
 
     //menu buttons setup
