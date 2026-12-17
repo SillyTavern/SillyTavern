@@ -34,6 +34,8 @@ jest.unstable_mockModule('../src/express-common.js', () => ({
 let initPrivateRequestFilter;
 /** @type {import('../src/private-request-filter.js').getUntrustedRequestAgent} */
 let getUntrustedRequestAgent;
+/** @type {import('../src/private-request-filter.js').resolvePrivateRequestFilterState} */
+let resolvePrivateRequestFilterState;
 /** @type {import('node:http').default} */
 let http;
 /** @type {import('node:https').default} */
@@ -42,7 +44,7 @@ let originalHttpGlobalAgent;
 let originalHttpsGlobalAgent;
 
 beforeAll(async () => {
-    ({ default: initPrivateRequestFilter, getUntrustedRequestAgent } = await import('../src/private-request-filter.js'));
+    ({ default: initPrivateRequestFilter, getUntrustedRequestAgent, resolvePrivateRequestFilterState } = await import('../src/private-request-filter.js'));
     ({ default: http } = await import('node:http'));
     ({ default: https } = await import('node:https'));
     originalHttpGlobalAgent = http.globalAgent;
@@ -246,5 +248,71 @@ describe('untrusted request agent', () => {
 
         await agent.connect({}, { host: 'example.com', secureEndpoint: true });
         expect(mockTlsConnect).toHaveBeenCalledWith(expect.objectContaining({ host: '93.184.216.34' }));
+    });
+});
+
+describe('private request filter auto mode', () => {
+    test.each([
+        ['auto', { listen: false, userAccounts: false }, false, []],
+        ['auto', { listen: true, userAccounts: false }, true, ['the server listens on the network']],
+        ['auto', { listen: false, userAccounts: true }, true, ['user accounts are enabled']],
+        [' Auto ', { listen: true, userAccounts: true }, true, ['the server listens on the network', 'user accounts are enabled']],
+        [undefined, { listen: true, userAccounts: false }, true, ['the server listens on the network']],
+        [undefined, { listen: false, userAccounts: false }, false, []],
+    ])('resolves %p with %p', (value, context, enabled, autoReasons) => {
+        expect(resolvePrivateRequestFilterState(value, context)).toEqual({ enabled, autoReasons });
+    });
+
+    test.each([
+        [true, true],
+        ['true', true],
+        [false, false],
+        ['false', false],
+        [' FALSE ', false],
+    ])('keeps explicit value %p regardless of listen and user accounts', (value, enabled) => {
+        for (const context of [{ listen: false, userAccounts: false }, { listen: true, userAccounts: true }]) {
+            expect(resolvePrivateRequestFilterState(value, context)).toEqual({ enabled, autoReasons: [] });
+        }
+    });
+
+    test('installs the filter agent when auto mode is on, and loopback stays reachable', async () => {
+        const result = initPrivateRequestFilter({
+            listen: true,
+            userAccounts: false,
+            enabled: 'auto',
+            privateAddressWhitelist: ['127.0.0.0/8', '::1/128'],
+            logBlocked: false,
+            logAllowed: false,
+            allowUnresolvedHosts: false,
+            enableKeepAlive: false,
+        });
+
+        expect(result).toBe(true);
+        expect(http.globalAgent).not.toBe(originalHttpGlobalAgent);
+        expect(https.globalAgent).toBe(http.globalAgent);
+        expect(getUntrustedRequestAgent()).toBeUndefined();
+
+        const agent = http.globalAgent;
+        await expect(agent.connect({}, { host: '127.0.0.1', secureEndpoint: false })).resolves.toEqual({ type: 'net-socket' });
+        await expect(agent.connect({}, { host: '192.168.1.20', secureEndpoint: false }))
+            .rejects
+            .toThrow('privateAddressWhitelist.allowedRanges');
+    });
+
+    test('leaves the global agents alone when auto mode is off', () => {
+        const result = initPrivateRequestFilter({
+            listen: false,
+            userAccounts: false,
+            enabled: 'auto',
+            privateAddressWhitelist: ['127.0.0.0/8'],
+            logBlocked: false,
+            logAllowed: false,
+            allowUnresolvedHosts: false,
+            enableKeepAlive: false,
+        });
+
+        expect(result).toBe(false);
+        expect(http.globalAgent).toBe(originalHttpGlobalAgent);
+        expect(getUntrustedRequestAgent()).toBeDefined();
     });
 });

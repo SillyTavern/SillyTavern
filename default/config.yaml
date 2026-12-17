@@ -152,11 +152,15 @@ hostWhitelist:
   hosts: []
 
 # Perform whitelist checks against server-side HTTP requests that resolve to private IP addresses.
-# This is an additional layer of security to prevent Server-Side Request Forgery (SSRF) attacks.
-# Recommended when listen mode is enabled, or if your server is accessible by untrusted users.
+# Keeps the server from being used to reach machines and services in your private network.
 privateAddressWhitelist:
-  # Enable private address whitelist to block requests to private IP ranges.
-  enabled: false
+  # Block server-side requests to private IP ranges that are not listed in allowedRanges.
+  ## auto: on when the server listens on the network (listen: true) or user accounts are enabled, off otherwise
+  ## true: always on
+  ## false: always off
+  # Loopback stays allowed by default, so backends on the same machine keep working.
+  # Backends on other machines in your network need their address or range in allowedRanges.
+  enabled: auto
   # If true, requests to hosts that cannot be resolved will be allowed instead of blocked.
   allowUnresolvedHosts: false
   # Log blocked and allowed requests to the console.

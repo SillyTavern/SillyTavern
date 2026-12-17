@@ -261,27 +261,70 @@ export function getUntrustedRequestAgent() {
 }
 
 /**
+ * Config value that enables the private request filter automatically when the server is reachable by others.
+ */
+export const AUTO_MODE = 'auto';
+
+/**
+ * @typedef {object} PrivateRequestFilterState
+ * @property {boolean} enabled Whether the private request filter is enabled.
+ * @property {string[]} autoReasons Why the filter was enabled automatically. Empty when it was set explicitly or is off.
+ */
+
+/**
+ * Resolve the configured private request filter setting to an on/off state.
+ * Explicit true/false values are used as they are. "auto" (and a missing value) turn the filter on
+ * when the server listens on the network or user accounts are enabled.
+ * @param {unknown} configValue Value of privateAddressWhitelist.enabled from config.yaml or the environment.
+ * @param {object} context Server settings that decide the automatic mode.
+ * @param {boolean} context.listen Whether the server listens on the network.
+ * @param {boolean} context.userAccounts Whether user accounts are enabled.
+ * @returns {PrivateRequestFilterState} The resolved state.
+ */
+export function resolvePrivateRequestFilterState(configValue, { listen, userAccounts }) {
+    const normalized = typeof configValue === 'string' ? configValue.trim().toLowerCase() : configValue;
+
+    if (normalized === undefined || normalized === null || normalized === '' || normalized === AUTO_MODE) {
+        const autoReasons = [];
+        if (listen) {
+            autoReasons.push('the server listens on the network');
+        }
+        if (userAccounts) {
+            autoReasons.push('user accounts are enabled');
+        }
+        return { enabled: autoReasons.length > 0, autoReasons };
+    }
+
+    // Same reading as the other boolean config values: "false" is off, any other value by its truthiness
+    const enabled = normalized === 'false' ? false : Boolean(normalized);
+    return { enabled, autoReasons: [] };
+}
+
+/**
  * Initialize the private request filter by replacing the global HTTP and HTTPS agents with an instance of PrivateRequestAgent.
  * @param {object} options Options for initializing the private request filter.
- * @param {boolean} options.listen Whether the server is listening for incoming requests. This is used to determine whether to log a warning if the private request filter is not enabled.
- * @param {boolean} options.enabled Whether the private request filter is enabled.
+ * @param {boolean} options.listen Whether the server listens on the network. Turns the filter on in "auto" mode and decides whether to warn when it is off.
+ * @param {boolean} [options.userAccounts] Whether user accounts are enabled. Turns the filter on in "auto" mode.
+ * @param {boolean|string} options.enabled Whether the private request filter is enabled: true, false or "auto".
  * @param {string[]} options.privateAddressWhitelist List of private IP addresses or CIDR ranges to allow.
  * @param {boolean} options.logBlocked Whether to log blocked requests to the console.
  * @param {boolean} options.logAllowed Whether to log allowed requests to the console.
  * @param {boolean} options.allowUnresolvedHosts Whether to allow requests to hosts that cannot be resolved.
  * @param {boolean} options.enableKeepAlive Whether to enable HTTP/HTTPS keep-alive.
  * @param {boolean} [options.requestProxyEnabled] Whether a request proxy is enabled and owns outbound routing.
+ * @returns {boolean} Whether the private request filter was enabled.
  */
-export default function initPrivateRequestFilter({ listen, enabled, privateAddressWhitelist, logBlocked, logAllowed, allowUnresolvedHosts, enableKeepAlive, requestProxyEnabled }) {
-    untrustedFilteringDelegated = !!enabled || !!requestProxyEnabled;
+export default function initPrivateRequestFilter({ listen, userAccounts, enabled: configValue, privateAddressWhitelist, logBlocked, logAllowed, allowUnresolvedHosts, enableKeepAlive, requestProxyEnabled }) {
+    const { enabled, autoReasons } = resolvePrivateRequestFilterState(configValue, { listen: !!listen, userAccounts: !!userAccounts });
+    untrustedFilteringDelegated = enabled || !!requestProxyEnabled;
 
     if (!enabled) {
         if (listen) {
             console.warn();
-            console.warn(color.yellow('Warning: listen is enabled but private request filter is disabled. This may expose your server to SSRF attacks.'));
-            console.warn(color.blue('To enable, provide trusted addresses in privateAddressWhitelist.allowedRanges and set privateAddressWhitelist.enabled to true in config.yaml and restart the server.'));
+            console.warn(color.yellow('Warning: listen is enabled but private request filter is disabled. Server-side requests can reach any address in your network.'));
+            console.warn(color.blue('To enable, set privateAddressWhitelist.enabled to auto or true in config.yaml and restart the server.'));
         }
-        return;
+        return false;
     }
 
     const agent = new PrivateRequestAgent({ privateAddressWhitelist, logBlocked, logAllowed, allowUnresolvedHosts, enableKeepAlive });
@@ -290,9 +333,15 @@ export default function initPrivateRequestFilter({ listen, enabled, privateAddre
     https.globalAgent = agent;
 
     console.info();
-    console.info(color.green(LOG_HEADER), 'Enabled');
+    if (autoReasons.length > 0) {
+        console.info(color.green(LOG_HEADER), `Enabled automatically because ${autoReasons.join(' and ')}.`);
+        console.info(color.green(LOG_HEADER), 'Backends on other machines in your network need an entry in', color.blue('privateAddressWhitelist.allowedRanges'), 'in config.yaml.');
+    } else {
+        console.info(color.green(LOG_HEADER), 'Enabled');
+    }
     if (agent.privateAddressWhitelist.length > 0) {
         console.info(color.green(LOG_HEADER), 'Allowed private addresses:', color.blue(agent.privateAddressWhitelist.join(', ')));
     }
     console.info();
+    return true;
 }
