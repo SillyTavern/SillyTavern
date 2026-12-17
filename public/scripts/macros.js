@@ -1,7 +1,7 @@
 import { Handlebars, moment, seedrandom, droll } from '../lib.js';
 import { chat, chat_metadata, getMaxPromptTokens, getMaxContextTokens, getMaxResponseTokens, getCurrentChatId, substituteParams, eventSource, event_types, extension_prompts } from '../script.js';
 import { timestampToMoment, isDigitsOnly, getStringHash, escapeRegex, uuidv4 } from './utils.js';
-import { getInstructMacros } from './instruct-mode.js';
+import { REMOVED_INSTRUCT_MACROS } from './macros/definitions/instruct-macros.js';
 import { getVariableMacros } from './variables.js';
 import { isMobile } from './RossAscends-mods.js';
 import { inject_ids } from './constants.js';
@@ -590,6 +590,16 @@ function getOutletPrompt(key) {
 }
 
 /**
+ * Gets the instruct, system prompt and context template macros, which were removed with those
+ * templates. They are replaced with an empty string, so that they do not show as raw macros.
+ * @returns {Macro[]} Macro objects
+ */
+function getRemovedInstructMacros() {
+    const names = REMOVED_INSTRUCT_MACROS.flat().join('|');
+    return [{ regex: new RegExp(`{{(${names})}}`, 'gi'), replace: () => '' }];
+}
+
+/**
  * Substitutes {{macro}} parameters in a string.
  * @param {string} content - The string to substitute parameters in.
  * @param {EnvObject} env - Map of macro names to the values they'll be substituted with. If the param
@@ -617,7 +627,7 @@ export function evaluateMacros(content, env, postProcessFn) {
         { regex: /<CHARIFNOTGROUP>/gi, replace: () => typeof env.group === 'function' ? env.group() : env.group },
         { regex: /<GROUP>/gi, replace: () => typeof env.group === 'function' ? env.group() : env.group },
         getDiceRollMacro(),
-        ...getInstructMacros(env),
+        ...getRemovedInstructMacros(),
         ...getVariableMacros(),
         { regex: /{{newline}}/gi, replace: () => '\n' },
         { regex: /(?:\r?\n)*{{trim}}(?:\r?\n)*/gi, replace: () => '' },

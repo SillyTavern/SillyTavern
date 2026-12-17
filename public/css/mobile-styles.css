@@ -5,8 +5,7 @@
     #UI-Customization,
     #power-user-options-block,
     #ContextSettings,
-    #InstructSettingsColumn,
-    #InstructSequencesColumn {
+    #SystemPromptColumn {
         flex-basis: 100%;
     }
 

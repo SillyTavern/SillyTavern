@@ -6155,14 +6155,12 @@ body:not(.movingUI) .drawer-content.maximized {
     overflow-wrap: anywhere;
 }
 
-#SystemPromptColumn summary,
-#InstructSequencesColumn summary {
+#SystemPromptColumn summary {
     font-size: 0.95em;
     cursor: pointer;
 }
 
-#SystemPromptColumn details,
-#InstructSequencesColumn details:not(:last-of-type) {
+#SystemPromptColumn details {
     margin-bottom: 5px;
 }
 
