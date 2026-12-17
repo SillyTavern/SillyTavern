@@ -1498,8 +1498,9 @@ export async function showMoreMessages(messagesToLoad = null) {
 
     const firstId = clamp(messageId - count, 0, Infinity);
     const messageElements = [];
+    const promptIds = getBatchPromptIds(messageId - firstId);
     chat.slice(firstId, messageId).forEach((message, id) => {
-        messageElements.push(updateMessageElement(message, { messageId: firstId + id }));
+        messageElements.push(updateMessageElement(message, { messageId: firstId + id, promptIds }));
     });
     // This could be faster: https://developer.mozilla.org/en-US/docs/Web/API/Element/insertAdjacentElement
     // Fallback to chatElement if the button isn't where it's expected to be.
@@ -1558,9 +1559,10 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
     const messages = targetChat.slice(startIndex);
 
     if (messages.length > 0) {
+        const promptIds = getBatchPromptIds(messages.length);
         const newMessageElements = messages.map((message, offset) => {
             const i = startIndex + offset;
-            const messageElement = updateMessageElement(message, { messageId: i });
+            const messageElement = updateMessageElement(message, { messageId: i, promptIds });
 
             return messageElement[0];
         });
@@ -2553,21 +2555,29 @@ export function addCopyToCodeBlocks(messageElement) {
     }
 }
 
+// Only share the lookup within one synchronous render. Edits, deletes and
+// reordering can all change prompt IDs before the next batch.
+function getBatchPromptIds(count) {
+    if (count < 16 || !Array.isArray(itemizedPrompts) || itemizedPrompts.length < 64) return;
+    const ids = new Set();
+    for (const prompt of itemizedPrompts) ids.add(Number(prompt.mesId));
+    return ids;
+}
+
 /**
  * Shows or hides the Prompt display button
  * @param {ChatMessage} message Message object
  * @param {object} options Options
  * @param {number} [options.messageId] Message ID
  * @param {JQuery<HTMLElement>} [options.messageElement] Message element
+ * @param {Set<number>} [options.promptIds] Prompt IDs for this render batch
  * @return {void}
  */
-function updateMessageItemizedPromptButton(message, { messageId = chat.indexOf(message), messageElement = chatElement.find(`.mes[mesid="${messageId}"]`) }) {
-    //if we have itemized messages, and the array isn't null..
-    if (!message.is_user && Array.isArray(itemizedPrompts) && itemizedPrompts.length > 0) {
-        const itemizedPrompt = itemizedPrompts.find(x => Number(x.mesId) === Number(messageId));
-        if (itemizedPrompt) {
-            messageElement.find('.mes_prompt').show();
-        }
+function updateMessageItemizedPromptButton(message, { messageId = chat.indexOf(message), messageElement = chatElement.find(`.mes[mesid="${messageId}"]`), promptIds }) {
+    if (message.is_user || !Array.isArray(itemizedPrompts) || !itemizedPrompts.length) return;
+    const id = Number(messageId);
+    if (promptIds ? promptIds.has(id) : itemizedPrompts.some(x => Number(x.mesId) === id)) {
+        messageElement.find('.mes_prompt').show();
     }
 }
 
@@ -2670,10 +2680,11 @@ export function addOneMessage(mes, { type = undefined, insertAfter = null, scrol
  * @param {object} [options] Options
  * @param {number} [options.messageId=chat.length - 1] Force the message ID
  * @param {JQuery<HTMLElement>} [options.messageElement=messageTemplate.clone()] This message element will be updated with the ChatMessage object.
+ * @param {Set<number>} [options.promptIds] Prompt IDs for this render batch
  * @param {SCROLL_BEHAVIOR} [options.adjustMediaScroll=SCROLL_BEHAVIOR.NONE] Scroll behavior option passed to appendMediaToMessage.
  * @returns {JQuery<HTMLElement>} Rendered HTMLElement.
  */
-export function updateMessageElement(mes, { messageId = chat.length - 1, messageElement = messageTemplate.clone(), adjustMediaScroll = SCROLL_BEHAVIOR.NONE } = {}) {
+export function updateMessageElement(mes, { messageId = chat.length - 1, messageElement = messageTemplate.clone(), adjustMediaScroll = SCROLL_BEHAVIOR.NONE, promptIds } = {}) {
     let avatarImg = getThumbnailUrl('persona', user_avatar);
 
     //for non-user messages
@@ -2743,7 +2754,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
         messageElement.addClass('toolCall');
     }
 
-    updateMessageItemizedPromptButton(mes, { messageId, messageElement });
+    updateMessageItemizedPromptButton(mes, { messageId, messageElement, promptIds });
 
     messageElement.find('.avatar img').on('error', function () {
         $(this).hide();
