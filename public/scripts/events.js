@@ -50,6 +50,8 @@ export const event_types = {
     USER_MESSAGE_RENDERED: 'user_message_rendered',
     CHARACTER_MESSAGE_RENDERED: 'character_message_rendered',
     FORCE_SET_BACKGROUND: 'force_set_background',
+    /** The visible background changed: a new global background, a chat lock or unlock, or a chat switch. Receives its CSS `url()` value. */
+    BACKGROUND_CHANGED: 'background_changed',
     CHAT_DELETED: 'chat_deleted',
     CHAT_CREATED: 'chat_created',
     CHAT_RENAMED: 'chat_renamed',

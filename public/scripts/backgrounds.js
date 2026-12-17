@@ -24,6 +24,8 @@ let activeFolderId = null;
 const selectedSystemBackgroundFiles = new Set();
 /** @type {boolean} Whether click-to-select mode is active for system backgrounds */
 let isBackgroundSelectionMode = false;
+/** @type {string|null} CSS url() of the background currently shown */
+let shownBackgroundUrl = null;
 
 // A single transparent PNG pixel used as a placeholder for errored backgrounds
 const PNG_PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
@@ -248,7 +250,7 @@ export function loadBackgroundSettings(settings) {
  */
 async function forceSetBackground(backgroundInfo) {
     saveBackgroundMetadata(backgroundInfo.url);
-    $('#bg1').css('background-image', backgroundInfo.url);
+    showBackgroundImage(backgroundInfo.url);
 
     const list = chat_metadata[LIST_METADATA_KEY] || [];
     const bg = backgroundInfo.path;
@@ -260,10 +262,22 @@ async function forceSetBackground(backgroundInfo) {
     highlightLockedBackground();
 }
 
+/**
+ * Shows a background image and tells listeners when the visible background changes.
+ * @param {string} url CSS `url()` value of the background
+ */
+function showBackgroundImage(url) {
+    $('#bg1').css('background-image', url);
+    if (url !== shownBackgroundUrl) {
+        shownBackgroundUrl = url;
+        eventSource.emit(event_types.BACKGROUND_CHANGED, url);
+    }
+}
+
 async function onChatChanged() {
     const lockedUrl = chat_metadata[BG_METADATA_KEY];
 
-    $('#bg1').css('background-image', lockedUrl || background_settings.url);
+    showBackgroundImage(lockedUrl || background_settings.url);
 
     renderChatBackgrounds();
     highlightLockedBackground();
@@ -325,7 +339,7 @@ function onLockBackgroundClick(event = null) {
     // Take the global background's URL and save it to the chat's metadata.
     const urlToLock = event ? $(event.target).closest('.bg_example').data('url') : background_settings.url;
     saveBackgroundMetadata(urlToLock);
-    $('#bg1').css('background-image', urlToLock);
+    showBackgroundImage(urlToLock);
 
     // Update UI states to reflect the new lock.
     highlightLockedBackground();
@@ -341,7 +355,7 @@ function onUnlockBackgroundClick(_event = null) {
     removeBackgroundMetadata();
 
     // Revert the view to the current global background.
-    $('#bg1').css('background-image', background_settings.url);
+    showBackgroundImage(background_settings.url);
 
     // Update UI states to reflect the removal of the lock.
     highlightLockedBackground();
@@ -380,7 +394,7 @@ function onSelectBackgroundClick(e) {
     if ((isChatBackgroundLocked() || isCustom) && !bypassGlobalLock) {
         // If a background is locked, update the locked background directly
         saveBackgroundMetadata(backgroundCssUrl);
-        $('#bg1').css('background-image', backgroundCssUrl);
+        showBackgroundImage(backgroundCssUrl);
     } else {
         // Otherwise, update the global background setting
         setBackground(bgFile, backgroundCssUrl);
@@ -1439,7 +1453,7 @@ async function resolveImageUrl(bg, isCustom, isAnimated = null) {
 async function setBackground(bg, url) {
     // Only change the visual background if one is not locked for the current chat.
     if (!isChatBackgroundLocked()) {
-        $('#bg1').css('background-image', url);
+        showBackgroundImage(url);
     }
     background_settings.name = bg;
     background_settings.url = url;
