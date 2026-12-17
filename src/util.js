@@ -938,6 +938,21 @@ export function trimV1(str) {
 }
 
 /**
+ * Checks whether a URL uses HTTPS and points to one of the given domains or their subdomains.
+ * @param {any} url URL to check
+ * @param {string[]} domains Allowed domains, e.g. `['example.com']`
+ * @returns {boolean} True if the URL is an HTTPS URL on an allowed domain
+ */
+export function isHttpsUrlOnDomain(url, domains) {
+    try {
+        const { protocol, hostname } = new URL(String(url));
+        return protocol === 'https:' && domains.some(domain => hostname === domain || hostname.endsWith(`.${domain}`));
+    } catch {
+        return false;
+    }
+}
+
+/**
  * Removes trailing slash from a string.
  * @param {string} str Input string
  * @returns {string} String with trailing slash removed
