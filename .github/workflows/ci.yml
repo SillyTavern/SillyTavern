@@ -23,16 +23,9 @@ jobs:
         with:
           node-version: 26
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            tests/package-lock.json
+      # The root ESLint config also lints tests/.
       - run: npm ci --no-audit --no-fund
       - run: npm run lint
-      # The tests' ESLint config loads plugins from the root node_modules.
-      - run: npm ci --no-audit --no-fund
-        working-directory: tests
-      - run: npm run lint
-        working-directory: tests
 
   unit:
     name: Unit tests (Node ${{ matrix.node }})

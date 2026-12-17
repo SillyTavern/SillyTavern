@@ -401,9 +401,7 @@ export class ServerStartup {
 
         if (this.cliArgs.enableIPv6 === 'auto' || this.cliArgs.enableIPv4 === 'auto') {
             const ipQuery = await getHasIP();
-            let hasIPv6 = false, hasIPv4 = false;
-
-            hasIPv6 = this.cliArgs.listen ? ipQuery.hasIPv6Any : ipQuery.hasIPv6Local;
+            const hasIPv6 = this.cliArgs.listen ? ipQuery.hasIPv6Any : ipQuery.hasIPv6Local;
             if (this.cliArgs.enableIPv6 === 'auto') {
                 useIPv6 = hasIPv6;
             }
@@ -415,7 +413,7 @@ export class ServerStartup {
                 }
             }
 
-            hasIPv4 = this.cliArgs.listen ? ipQuery.hasIPv4Any : ipQuery.hasIPv4Local;
+            const hasIPv4 = this.cliArgs.listen ? ipQuery.hasIPv4Any : ipQuery.hasIPv4Local;
             if (this.cliArgs.enableIPv4 === 'auto') {
                 useIPv4 = hasIPv4;
             }

@@ -58,7 +58,7 @@ test.describe('/addswipe without chat reload', () => {
             const counter = () => document.querySelector(`.mes[mesid="${mesId}"] .swipes-counter`)
                 ?.textContent?.replace(/\u200b/g, '')?.trim();
 
-            const noSwitch = { returned: await commands['addswipe'].callback({ ...args }, 'Added swipe A') };
+            const noSwitch = { returned: await commands.addswipe.callback({ ...args }, 'Added swipe A') };
             await delay(500);
             Object.assign(noSwitch, {
                 swipes: chat[mesId].swipes.length,
@@ -72,7 +72,7 @@ test.describe('/addswipe without chat reload', () => {
             const origWarning = window.toastr.warning;
             window.toastr.warning = (msg, ...rest) => { warnings.push(String(msg)); return origWarning.call(window.toastr, msg, ...rest); };
             const preSwitchState = { len: chat.length, last: { name: chat[chat.length - 1]?.name, is_user: chat[chat.length - 1]?.is_user, is_system: chat[chat.length - 1]?.is_system, mes: chat[chat.length - 1]?.mes?.slice(0, 30) } };
-            const withSwitch = { returned: await commands['addswipe'].callback({ ...args, switch: 'true' }, 'Added swipe B') };
+            const withSwitch = { returned: await commands.addswipe.callback({ ...args, switch: 'true' }, 'Added swipe B') };
             window.toastr.warning = origWarning;
             withSwitch.debug = { preSwitchState, warnings };
             await delay(1000);

@@ -44,8 +44,7 @@ Update-Instructions.txt
 start.sh
 
 # --- Dev Config ---
-.eslintrc.cjs
-.eslintrc*
+eslint.config.js
 .vscode
 **/jsconfig.json
 .npmignore

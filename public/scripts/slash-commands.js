@@ -4247,7 +4247,7 @@ async function runCallback(args, name) {
         };
         return await globalThis.executeQuickReplyByName(name, args, options);
     } catch (error) {
-        throw new Error(t`Error running Quick Reply "${name}": ${error.message}`);
+        throw new Error(t`Error running Quick Reply "${name}": ${error.message}`, { cause: error });
     }
 }
 
@@ -5872,7 +5872,7 @@ async function messageNameCallback(args, name) {
         return message.name;
     }
 
-    let newName = '';
+    let newName;
 
     if (message.is_user) {
         const persona = findPersona({ name: name });
@@ -6884,7 +6884,7 @@ export async function executeSlashCommandsOnChatInput(text, options = {}) {
     fs.classList.remove('script_aborted');
 
     /**@type {SlashCommandClosureResult} */
-    let result = null;
+    let result;
     let currentProgress = 0;
     try {
         commandsFromChatInputAbortController = new SlashCommandAbortController();
