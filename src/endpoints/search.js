@@ -1,6 +1,7 @@
+import net from 'node:net';
+
 import fetch from 'node-fetch';
 import express from 'express';
-import ipRegex from 'ip-regex';
 
 import { decode } from 'html-entities';
 import { readSecret, SECRET_KEYS } from './secrets.js';
@@ -419,7 +420,7 @@ router.post('/visit', async (request, response) => {
 
             // Reject IP addresses. A bracketed IPv6 literal keeps its brackets in URL.hostname.
             const bareHostname = urlObj.hostname.replace(/^\[|\]$/g, '');
-            if (ipRegex.v4({ exact: true }).test(bareHostname) || ipRegex.v6({ exact: true }).test(bareHostname)) {
+            if (net.isIP(bareHostname) !== 0) {
                 throw new Error('Invalid hostname');
             }
 

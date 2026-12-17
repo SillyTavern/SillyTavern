@@ -77,6 +77,7 @@ A plugin that imports any of these fails to load.
 | `CONTENT_TYPES.NOVEL_PRESET` (`novel_preset`) in `src/endpoints/content-manager.js` | `CONTENT_TYPES.TEXTGEN_PRESET` or `CONTENT_TYPES.OPENAI_PRESET` |
 | The `nerdstash` and `nerdstash_v2` entries of `sentencepieceTokenizers` in `src/endpoints/tokenizers.js`, so `getSentencepiceTokenizer('nerdstash')` and `getSentencepiceTokenizer('nerdstash_v2')` return `null`, and the model files `src/tokenizers/nerdstash.model` and `src/tokenizers/nerdstash_v2.model` | Another tokenizer in `sentencepieceTokenizers` or `webTokenizers`, or ship the model file with your plugin |
 | `src/vectors/extras-vectors.js` (`getExtrasVector`, `getExtrasBatchVector`), because the SillyTavern Extras API is no longer supported | Another embedding source in `src/vectors/`, such as `getTransformersVector` and `getTransformersBatchVector` in `src/vectors/embedding.js` |
+| `src/middleware/multerMonkeyPatch.js` (default export) | Nothing. Uploaded file names in `request.file.originalname` are already decoded as UTF-8. |
 
 These npm packages are no longer dependencies of OniTavern. A plugin that imports one from OniTavern's `node_modules` must use the replacement, or declare the package in its own `package.json` and install it.
 
@@ -86,6 +87,10 @@ These npm packages are no longer dependencies of OniTavern. A plugin that import
 | `form-data` | The built-in `FormData`, with `new Blob([buffer])` for data in memory or `await fs.openAsBlob(path)` for a file. Pass the file name as the third argument of `append`, and do not set the multipart headers yourself. Another dependency may still install `form-data`, but do not rely on that. |
 | `ws` | The built-in `WebSocket` for a client. For a WebSocket server, install `ws` in your plugin. |
 | `@zeldafan0225/ai_horde` | Install it in your plugin, or call the AI Horde REST API with `fetch`. |
+| `body-parser` | `express.json()` and `express.urlencoded()`. Request bodies are already parsed for every route. |
+| `cookie-parser` | Install it in your plugin. |
+| `iconv-lite` | `TextDecoder` and `TextEncoder`, or install it in your plugin. Another dependency may still install `iconv-lite`, but do not rely on that. |
+| `ip-regex` | `net.isIP()`, `net.isIPv4()` or `net.isIPv6()` from `node:net` |
 | `command-exists` | `isSystemGitAvailable()` from `src/git/client.js` to check for Git, or `spawnSync(command, ['--version'])` from `node:child_process` for another program. |
 
 These npm packages are still dependencies, but at a new major version with a different API. A plugin that imports one from OniTavern's `node_modules` gets the new version.
