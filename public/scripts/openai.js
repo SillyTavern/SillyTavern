@@ -2591,6 +2591,10 @@ function getReasoningEffort(settings = null, model = null) {
                 case reasoning_effort_types.auto:
                     return undefined;
                 case reasoning_effort_types.min:
+                    // Like OpenRouter: reasoning Off with Minimum effort disables thinking
+                    if (!settings.show_thoughts) {
+                        return 'none';
+                    }
                     return reasoning_effort_types.low;
                 default:
                     return settings.reasoning_effort;
