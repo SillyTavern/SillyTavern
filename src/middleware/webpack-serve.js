@@ -37,15 +37,20 @@ export default function getWebpackServeMiddleware() {
         const publicLibConfig = getPublicLibConfig({ forceDist, pruneCache });
         const compiler = webpack(publicLibConfig);
 
-        return new Promise((resolve) => {
-            compiler.run((_error, stats) => {
+        return new Promise((resolve, reject) => {
+            compiler.run((runError, stats) => {
                 const output = stats?.toString(publicLibConfig.stats);
                 if (output) {
                     console.log(output);
                     console.log();
                 }
-                compiler.close(() => {
-                    resolve();
+                compiler.close((closeError) => {
+                    const error = runError ?? closeError ?? (stats?.hasErrors() ? new Error('Compiling the frontend libraries failed. See the webpack output above.') : null);
+                    if (error) {
+                        reject(error);
+                    } else {
+                        resolve();
+                    }
                 });
             });
         });

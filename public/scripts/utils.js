@@ -2027,10 +2027,9 @@ export async function getReadableText(document, textSelector = 'body') {
  * @returns {Promise<string>} A promise that resolves to the parsed text.
  */
 export async function extractTextFromPDF(blob) {
-    if (!('pdfjsLib' in window)) {
-        await import('../lib/pdf.min.mjs');
-        await import('../lib/pdf.worker.min.mjs');
-    }
+    const pdfjsLib = await import('../lib/pdf.min.mjs');
+    // Parse in a Web Worker. Importing the worker module here instead would run it on the page's thread.
+    pdfjsLib.GlobalWorkerOptions.workerSrc ||= new URL('../lib/pdf.worker.min.mjs', import.meta.url).href;
 
     const buffer = await getFileBuffer(blob);
     const pdf = await pdfjsLib.getDocument(buffer).promise;

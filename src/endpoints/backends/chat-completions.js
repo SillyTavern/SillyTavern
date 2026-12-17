@@ -934,7 +934,6 @@ async function sendMistralAIRequest(request, response) {
             },
             body: JSON.stringify(requestBody),
             signal: controller.signal,
-            timeout: 0,
         };
 
         console.debug('MisralAI request:', requestBody);
@@ -1033,7 +1032,6 @@ async function sendCohereRequest(request, response) {
             },
             body: JSON.stringify(requestBody),
             signal: controller.signal,
-            timeout: 0,
         };
 
         const apiUrl = API_COHERE_V2 + '/chat';
