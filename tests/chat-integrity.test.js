@@ -71,7 +71,8 @@ describe('trySaveChat integrity check', () => {
         expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(chatData));
     });
 
-    test.each(['replace', 'delete'])('rejects a save if another writer performs a %s during the header read', async action => {
+    // Windows refuses to rename over a file another handle has open, so the replace race only exists on POSIX.
+    test.each(process.platform === 'win32' ? ['delete'] : ['replace', 'delete'])('rejects a save if another writer performs a %s during the header read', async action => {
         fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG)));
         const newer = toJsonl(makeChat(OTHER_SLUG));
         const openStream = fs.createReadStream;
@@ -90,11 +91,8 @@ describe('trySaveChat integrity check', () => {
         });
         try {
             await expect(save(makeChat(SLUG))).rejects.toThrow(/integrity check failed/i);
-            if (action === 'delete') {
-                expect(fs.existsSync(chatFile)).toBe(false);
-            } else {
-                expect(fs.readFileSync(chatFile, 'utf8')).toBe(newer);
-            }
+            const remaining = fs.existsSync(chatFile) ? fs.readFileSync(chatFile, 'utf8') : null;
+            expect(remaining).toBe(action === 'delete' ? null : newer);
         } finally {
             spy.mockRestore();
         }
