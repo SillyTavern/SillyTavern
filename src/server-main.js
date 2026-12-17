@@ -339,7 +339,8 @@ async function preSetupTasks() {
     // Add private request filter.
     const requestFilterOptions = {
         listen: cliArgs.listen,
-        enabled: !!getConfigValue('privateAddressWhitelist.enabled', false, 'boolean'),
+        userAccounts: !!getConfigValue('enableUserAccounts', false, 'boolean'),
+        mode: getConfigValue('privateAddressWhitelist.mode', 'auto'),
         privateAddressWhitelist: getConfigValue('privateAddressWhitelist.allowedRanges', ['127.0.0.0/8', '::1/128']),
         logBlocked: !!getConfigValue('privateAddressWhitelist.log.blockedRequests', true, 'boolean'),
         logAllowed: !!getConfigValue('privateAddressWhitelist.log.allowedRequests', false, 'boolean'),
@@ -347,10 +348,10 @@ async function preSetupTasks() {
         enableKeepAlive: cliArgs.enableKeepAlive,
         requestProxyEnabled: !!cliArgs.requestProxyEnabled,
     };
-    initPrivateRequestFilter(requestFilterOptions);
+    const privateRequestFilterEnabled = initPrivateRequestFilter(requestFilterOptions);
 
     // Add request proxy.
-    initRequestProxy({ enabled: cliArgs.requestProxyEnabled, url: cliArgs.requestProxyUrl, bypass: cliArgs.requestProxyBypass, enableKeepAlive: cliArgs.enableKeepAlive, privateRequestFilterEnabled: requestFilterOptions.enabled });
+    initRequestProxy({ enabled: cliArgs.requestProxyEnabled, url: cliArgs.requestProxyUrl, bypass: cliArgs.requestProxyBypass, enableKeepAlive: cliArgs.enableKeepAlive, privateRequestFilterEnabled });
 
     // Wait for frontend libs to compile
     await webpackMiddleware.runWebpackCompiler({ pruneCache: true });
