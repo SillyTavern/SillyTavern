@@ -206,15 +206,18 @@ jobs:
           private-key: ${{ secrets.ST_BOT_PRIVATE_KEY }}
           permission-issues: write
 
-      - name: Checkout Repository (for the comment config)
+      - name: Checkout Repository (for the comment config and script)
         # https://github.com/marketplace/actions/checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
 
       - name: Post Issue Comments Based on Labels
-        # https://github.com/marketplace/actions/label-commenter
-        uses: peaceiris/actions-label-commenter@f0dbbef043eb1b150b566db36b0bdc8b7f505579 # v1.10.0
+        # https://github.com/marketplace/actions/github-script
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
-          config_file: .github/issues-auto-comments.yml
-          github_token: ${{ steps.app.outputs.token }}
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const workspace = process.env.GITHUB_WORKSPACE;
+            const postLabelComment = require(`${workspace}/.github/scripts/post-label-comment.cjs`);
+            await postLabelComment({ github, context, core, configPath: `${workspace}/.github/issues-auto-comments.json` });
