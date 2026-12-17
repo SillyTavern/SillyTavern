@@ -89,7 +89,7 @@
         "yauzl": "^3.2.1"
     },
     "engines": {
-        "node": ">= 24"
+        "node": ">= 24.15"
     },
     "overrides": {
         "vectra": {

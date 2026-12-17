@@ -40,8 +40,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 24 is the minimum in package.json engines; 26 is what the Docker image runs.
-        node: [24, 26]
+        # 24.15.0 is the minimum in package.json engines; 26 is what the Docker image runs.
+        node: ['24.15.0', 26]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
