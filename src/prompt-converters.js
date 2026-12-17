@@ -553,7 +553,7 @@ export function convertAI21Messages(messages, names) {
     }
 
     // Collect all the system messages up until the first instance of a non-system message, and then remove them from the messages array.
-    let i = 0, systemPrompt = '';
+    let i, systemPrompt = '';
 
     for (i = 0; i < messages.length; i++) {
         if (messages[i].role !== 'system') {

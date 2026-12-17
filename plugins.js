@@ -7,8 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 
-import { default as git, CheckRepoActions } from 'simple-git';
-import { createGitClient } from './src/git/client.js';
+import { createGitClient, pullIfBehind } from './src/git/client.js';
 import { color } from './src/util.js';
 
 process.chdir(import.meta.dirname);
@@ -47,31 +46,15 @@ async function updatePlugins() {
     for (const directory of directories) {
         try {
             console.log(`Updating plugin ${color.green(directory)}...`);
-            const pluginPath = path.join(pluginsPath, directory);
-            const pluginRepo = git(pluginPath);
+            const { isRepo, updated, commit } = await pullIfBehind(path.join(pluginsPath, directory));
 
-            const isRepo = await pluginRepo.checkIsRepo(CheckRepoActions.IS_REPO_ROOT);
             if (!isRepo) {
                 console.log(`Directory ${color.yellow(directory)} is not a Git repository`);
-                continue;
-            }
-
-            await pluginRepo.fetch();
-            const commitHash = await pluginRepo.revparse(['HEAD']);
-            const trackingBranch = await pluginRepo.revparse(['--abbrev-ref', '@{u}']);
-            const log = await pluginRepo.log({
-                from: commitHash,
-                to: trackingBranch,
-            });
-
-            if (log.total === 0) {
+            } else if (!updated) {
                 console.log(`Plugin ${color.blue(directory)} is already up to date`);
-                continue;
+            } else {
+                console.log(`Plugin ${color.green(directory)} updated to commit ${color.cyan(commit)}`);
             }
-
-            await pluginRepo.pull();
-            const latestCommit = await pluginRepo.revparse(['HEAD']);
-            console.log(`Plugin ${color.green(directory)} updated to commit ${color.cyan(latestCommit)}`);
         } catch (error) {
             console.error(color.red(`Failed to update plugin ${directory}: ${error.message}`));
         }

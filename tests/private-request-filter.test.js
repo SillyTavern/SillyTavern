@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { describe, test, expect, jest, beforeAll, beforeEach, afterAll } from '@jest/globals';
 
 const mockNetConnect = jest.fn(() => ({ type: 'net-socket' }));
@@ -5,7 +6,7 @@ const mockTlsConnect = jest.fn(() => ({ type: 'tls-socket' }));
 const mockLookup = jest.fn();
 
 jest.unstable_mockModule('node:net', () => ({
-    default: { connect: mockNetConnect },
+    default: { connect: mockNetConnect, isIP },
 }));
 
 jest.unstable_mockModule('node:tls', () => ({

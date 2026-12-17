@@ -1,9 +1,9 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 
-import { sync as commandExistsSync } from 'command-exists';
 import git from 'isomorphic-git';
 import http from 'isomorphic-git/http/node';
-import simpleGit from 'simple-git';
+import { simpleGit, CheckRepoActions } from 'simple-git';
 
 /** @type {{ AUTO: 'auto', SYSTEM: 'system', BUILTIN: 'builtin' }} */
 export const GIT_BACKENDS = {
@@ -12,28 +12,59 @@ export const GIT_BACKENDS = {
     BUILTIN: 'builtin',
 };
 
+/** @type {boolean | undefined} */
+let systemGitAvailable;
+
+/**
+ * Checks once whether a `git` binary can be run, and remembers the answer.
+ * @returns {boolean}
+ */
+export function isSystemGitAvailable() {
+    systemGitAvailable ??= spawnSync('git', ['--version'], { stdio: 'ignore' }).status === 0;
+    return systemGitAvailable;
+}
+
 /**
  * @param {string | undefined | null} preferredBackend
  * @returns {'system' | 'builtin'}
  */
 function resolveBackend(preferredBackend) {
-    const normalized = typeof preferredBackend === 'string' ? preferredBackend.trim().toLowerCase() : GIT_BACKENDS.AUTO;
-    const backend = normalized === GIT_BACKENDS.SYSTEM
-        ? GIT_BACKENDS.SYSTEM
-        : normalized === GIT_BACKENDS.BUILTIN
-            ? GIT_BACKENDS.BUILTIN
-            : GIT_BACKENDS.AUTO;
-    const systemGitAvailable = commandExistsSync('git');
+    const backend = String(preferredBackend ?? '').trim().toLowerCase();
 
-    if (backend === GIT_BACKENDS.SYSTEM && !systemGitAvailable) {
+    if (backend === GIT_BACKENDS.BUILTIN) {
+        return GIT_BACKENDS.BUILTIN;
+    }
+
+    if (backend === GIT_BACKENDS.SYSTEM && !isSystemGitAvailable()) {
         throw new Error('System git backend is configured, but no git binary was found in PATH.');
     }
 
-    if (backend === GIT_BACKENDS.SYSTEM || (backend === GIT_BACKENDS.AUTO && systemGitAvailable)) {
-        return GIT_BACKENDS.SYSTEM;
+    return isSystemGitAvailable() ? GIT_BACKENDS.SYSTEM : GIT_BACKENDS.BUILTIN;
+}
+
+/**
+ * Pulls a repository with the system git if its tracking branch has new commits.
+ * @param {string} repoPath Path to the repository
+ * @returns {Promise<{ isRepo: boolean, updated: boolean, commit?: string }>}
+ */
+export async function pullIfBehind(repoPath) {
+    const repo = simpleGit(repoPath);
+
+    if (!await repo.checkIsRepo(CheckRepoActions.IS_REPO_ROOT)) {
+        return { isRepo: false, updated: false };
     }
 
-    return GIT_BACKENDS.BUILTIN;
+    await repo.fetch();
+    const head = await repo.revparse(['HEAD']);
+    const trackingBranch = await repo.revparse(['--abbrev-ref', '@{u}']);
+    const { total } = await repo.log({ from: head, to: trackingBranch });
+
+    if (total === 0) {
+        return { isRepo: true, updated: false, commit: head };
+    }
+
+    await repo.pull();
+    return { isRepo: true, updated: true, commit: await repo.revparse(['HEAD']) };
 }
 
 /**

@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import net from 'node:net';
 import yargs from 'yargs/yargs';
 import { hideBin } from 'yargs/helpers';
-import ipRegex from 'ip-regex';
 import envPaths from 'env-paths';
 import { color, getConfigValue, stringToBool } from './util.js';
 import { initConfig } from './config-init.js';
@@ -325,7 +325,7 @@ export class CommandLineParser {
             requestProxyUrl: cliArguments.requestProxyUrl ?? getConfigValue('requestProxy.url', defaultConfig.requestProxyUrl),
             requestProxyBypass: cliArguments.requestProxyBypass ?? getConfigValue('requestProxy.bypass', defaultConfig.requestProxyBypass),
             getIPv4ListenUrl: function () {
-                const isValid = ipRegex.v4({ exact: true }).test(this.listenAddressIPv4);
+                const isValid = net.isIPv4(this.listenAddressIPv4);
                 return new URL(
                     (this.ssl ? 'https://' : 'http://') +
                     (this.listen ? (isValid ? this.listenAddressIPv4 : '0.0.0.0') : '127.0.0.1') +
@@ -333,7 +333,7 @@ export class CommandLineParser {
                 );
             },
             getIPv6ListenUrl: function () {
-                const isValid = ipRegex.v6({ exact: true }).test(this.listenAddressIPv6);
+                const isValid = net.isIPv6(this.listenAddressIPv6);
                 return new URL(
                     (this.ssl ? 'https://' : 'http://') +
                     (this.listen ? (isValid ? this.listenAddressIPv6 : '[::]') : '[::1]') +

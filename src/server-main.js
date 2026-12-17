@@ -15,7 +15,6 @@ import cookieSession from 'cookie-session';
 import multer from 'multer';
 import responseTime from 'response-time';
 import helmet from 'helmet';
-import bodyParser from 'body-parser';
 import open, { apps } from 'open';
 
 // local library imports
@@ -46,7 +45,6 @@ import getWebpackServeMiddleware from './middleware/webpack-serve.js';
 import basicAuthMiddleware from './middleware/basicAuth.js';
 import getWhitelistMiddleware from './middleware/whitelist.js';
 import accessLoggerMiddleware, { getAccessLogPath, migrateAccessLog } from './middleware/accessLogWriter.js';
-import multerMonkeyPatch from './middleware/multerMonkeyPatch.js';
 import initRequestProxy from './request-proxy.js';
 import initPrivateRequestFilter from './private-request-filter.js';
 import cacheBuster from './middleware/cacheBuster.js';
@@ -99,8 +97,8 @@ app.use(helmet({
 app.use(compression());
 app.use(responseTime());
 
-app.use(bodyParser.json({ limit: '500mb' }));
-app.use(bodyParser.urlencoded({ extended: true, limit: '500mb' }));
+app.use(express.json({ limit: '500mb' }));
+app.use(express.urlencoded({ extended: true, limit: '500mb' }));
 
 // CORS Settings //
 const corsEnabled = getConfigValue('cors.enabled', true, 'boolean');
@@ -258,8 +256,17 @@ if (cliArgs.enableCorsProxy) {
 
 // File uploads
 const uploadsPath = path.join(cliArgs.dataRoot, UPLOADS_DIRECTORY);
-app.use(multer({ dest: uploadsPath, limits: { fieldSize: 500 * 1024 * 1024 } }).single('avatar'));
-app.use(multerMonkeyPatch);
+app.use(multer({
+    dest: uploadsPath,
+    // Browsers send file names as UTF-8 without saying so; multer would otherwise read them as Latin-1.
+    defParamCharset: 'utf8',
+    limits: {
+        fieldSize: 500 * 1024 * 1024,
+        // Multer leaves these unlimited. Field names like a[b][c] or a[999999] can exhaust memory.
+        fieldNestingDepth: 10,
+        fieldArrayIndexLimit: 1000,
+    },
+}).single('avatar'));
 
 app.get('/version', async function (_, response) {
     const data = await getVersion();

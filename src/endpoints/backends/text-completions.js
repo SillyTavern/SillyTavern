@@ -328,7 +328,6 @@ router.post('/generate', async function (request, response) {
             body: JSON.stringify(request.body),
             headers: { 'Content-Type': 'application/json' },
             signal: controller.signal,
-            timeout: 0,
         };
 
         setAdditionalHeaders(request, args, baseUrl);
@@ -605,7 +604,6 @@ tabby.post('/download', async function (request, response) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(request.body),
-            timeout: 0,
         };
 
         setAdditionalHeaders(request, args, baseUrl);

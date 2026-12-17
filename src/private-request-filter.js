@@ -4,7 +4,6 @@ import http from 'node:http';
 import https from 'node:https';
 import dns from 'node:dns';
 import ipMatch from 'ip-matching';
-import ipRegex from 'ip-regex';
 import { Agent } from 'agent-base';
 import { color } from './util.js';
 import { filterValidIpPatterns } from './express-common.js';
@@ -177,7 +176,7 @@ class PrivateRequestAgent extends Agent {
             return raiseError('No host specified in request options', true);
         }
 
-        const isIp = ipRegex.v4({ exact: true }).test(host) || ipRegex.v6({ exact: true }).test(host);
+        const isIp = net.isIP(host) !== 0;
 
         if (isIp) {
             return validateIpAddress(host);

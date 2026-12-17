@@ -2,7 +2,6 @@ import path from 'node:path';
 import fs from 'node:fs';
 import process from 'node:process';
 import { Readable } from 'node:stream';
-import { createRequire } from 'node:module';
 import { Buffer } from 'node:buffer';
 import { promises as dnsPromise } from 'node:dns';
 import os from 'node:os';
@@ -10,17 +9,17 @@ import crypto from 'node:crypto';
 import readline from 'node:readline';
 
 import yaml from 'yaml';
-import { sync as commandExistsSync } from 'command-exists';
 import _ from 'lodash';
 import yauzl from 'yauzl';
 import mime from 'mime-types';
-import { default as simpleGit } from 'simple-git';
+import { simpleGit } from 'simple-git';
 import chalk from 'chalk';
 import bytes from 'bytes';
 import { LOG_LEVELS, CHAT_COMPLETION_SOURCES, MEDIA_REQUEST_TYPE } from './constants.js';
 import { serverDirectory } from './server-directory.js';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { isFirefox } from './express-common.js';
+import { isSystemGitAvailable } from './git/client.js';
 
 /**
  * Parsed config object.
@@ -131,10 +130,9 @@ export async function getVersion() {
     let isLatest = true;
 
     try {
-        const require = createRequire(import.meta.url);
-        const pkgJson = require(path.join(serverDirectory, './package.json'));
+        const pkgJson = JSON.parse(fs.readFileSync(path.join(serverDirectory, 'package.json'), 'utf8'));
         pkgVersion = pkgJson.version;
-        if (commandExistsSync('git')) {
+        if (isSystemGitAvailable()) {
             const git = simpleGit({ baseDir: serverDirectory });
             gitRevision = await git.revparse(['--short', 'HEAD']);
             gitBranch = await git.revparse(['--abbrev-ref', 'HEAD']);

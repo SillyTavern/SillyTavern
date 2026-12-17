@@ -3,7 +3,7 @@ import fs from 'node:fs';
 
 import express from 'express';
 import sanitize from 'sanitize-filename';
-import { CheckRepoActions, default as simpleGit } from 'simple-git';
+import { CheckRepoActions, simpleGit } from 'simple-git';
 
 import { PUBLIC_DIRECTORIES } from '../constants.js';
 import { color, getConfigValue, isValidUrl } from '../util.js';
@@ -12,9 +12,10 @@ import { createGitClient } from '../git/client.js';
 const gitBackend = getConfigValue('git.backend', 'auto');
 
 /**
- * @type {Partial<import('simple-git').SimpleGitOptions>}
+ * Opens an extension's repository with the system git, giving up on a command that stalls for 5 minutes.
+ * @param {string} extensionPath Path to the extension folder
  */
-const OPTIONS = Object.freeze({ timeout: { block: 5 * 60 * 1000 } });
+const openRepo = (extensionPath) => simpleGit({ baseDir: extensionPath, timeout: { block: 5 * 60 * 1000 } });
 
 /**
  * This function extracts the extension information from the manifest file.
@@ -39,7 +40,7 @@ async function getManifest(extensionPath) {
  * @returns {Promise<Object>} - Returns the extension information as an object
  */
 async function checkIfRepoIsUpToDate(extensionPath) {
-    const git = simpleGit({ baseDir: extensionPath, ...OPTIONS });
+    const git = openRepo(extensionPath);
     await git.fetch('origin');
     const currentBranch = await git.branch();
     const currentCommitHash = await git.revparse(['HEAD']);
@@ -191,7 +192,7 @@ router.post('/update', async (request, response) => {
         }
 
         const { isUpToDate, remoteUrl } = await checkIfRepoIsUpToDate(extensionPath);
-        const git = simpleGit({ baseDir: extensionPath, ...OPTIONS });
+        const git = openRepo(extensionPath);
         const isRepo = await git.checkIsRepo(CheckRepoActions.IS_REPO_ROOT);
         if (!isRepo) {
             throw new Error(`Directory is not a Git repository at ${extensionPath}`);
@@ -203,7 +204,6 @@ router.post('/update', async (request, response) => {
         } else {
             console.info(`Extension is up to date at ${extensionPath}`);
         }
-        await git.fetch('origin');
         const fullCommitHash = await git.revparse(['HEAD']);
         const shortCommitHash = fullCommitHash.slice(0, 7);
 
@@ -238,7 +238,7 @@ router.post('/branches', async (request, response) => {
             return response.status(404).send(`Directory does not exist at ${extensionPath}`);
         }
 
-        const git = simpleGit({ baseDir: extensionPath, ...OPTIONS });
+        const git = openRepo(extensionPath);
         // Unshallow the repository if it is shallow
         const isShallow = await git.revparse(['--is-shallow-repository']) === 'true';
         if (isShallow) {
@@ -287,7 +287,7 @@ router.post('/switch', async (request, response) => {
             return response.status(404).send(`Directory does not exist at ${extensionPath}`);
         }
 
-        const git = simpleGit({ baseDir: extensionPath, ...OPTIONS });
+        const git = openRepo(extensionPath);
         const branches = await git.branchLocal();
 
         if (String(branch).startsWith('origin/')) {
@@ -403,7 +403,7 @@ router.post('/version', async (request, response) => {
             return response.status(404).send(`Directory does not exist at ${extensionPath}`);
         }
 
-        const git = simpleGit({ baseDir: extensionPath, ...OPTIONS });
+        const git = openRepo(extensionPath);
         let currentCommitHash;
         try {
             const isRepo = await git.checkIsRepo(CheckRepoActions.IS_REPO_ROOT);

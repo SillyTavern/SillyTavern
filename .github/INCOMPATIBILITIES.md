@@ -54,6 +54,8 @@ Everything listed here works in SillyTavern 1.19.1 but not in OniTavern. Each en
 | `extension_settings.rvc` and `extension_settings.chromadb` (also in `SillyTavern.getContext().extensionSettings`), the settings of the RVC and Smart Context (ChromaDB) extensions, which needed the Extras API. They are deleted from saved settings when they load. | Nothing. An extension that kept its own settings under either key must use a key of its own. |
 | The Extras API block of the Extensions panel (`#extensions_status`, `#extensions_autoconnect`, `#extensions_url`, `#extensions_api_key`, `#extensions_connect`, `.extensions_url_block`), and the settings containers `#rvc_container` and `#chromadb_container` | `#extensions_settings` or `#extensions_settings2` to add an extension's settings |
 | Smooth streaming (`SmoothEventSourceStream`, and `getEventSourceStream()` when smooth streaming is on, in `scripts/sse-stream.js`) no longer splits events whose data is `{ "token": "…" }`, the stream format of NovelAI and KoboldAI Classic. Such events pass through unchanged, as one chunk. | Send OpenAI-style events (`choices[0].text` or `choices[0].delta.content`), which are still split. |
+| `SillyTavern.libs.chevrotain` (bundled in `lib.js`) is Chevrotain 13 instead of 11. On the end-of-input token, tokens inserted by error recovery and empty CST nodes, the missing location properties (`startOffset`, `startLine`, `endColumn` and the others) are `-1` instead of `NaN`, and `computeContentAssist()` and `getNextPossibleTokenTypes()` are gone. | Check a location with `token.startOffset === -1` (or `< 0`) instead of `Number.isNaN()`. Recognize the end of input with `tokenMatcher(token, EOF)`, which still works. |
+| `extractTextFromPDF()` in `scripts/utils.js` parses in a Web Worker and no longer loads `lib/pdf.worker.min.mjs` on the page, so it no longer sets the `window.pdfjsWorker` global. `window.pdfjsLib` is still set. | `const { WorkerMessageHandler } = await import('/lib/pdf.worker.min.mjs')` if an extension needs the worker module on the page. |
 
 ## Server plugins
 
@@ -77,6 +79,7 @@ A plugin that imports any of these fails to load.
 | `CONTENT_TYPES.NOVEL_PRESET` (`novel_preset`) in `src/endpoints/content-manager.js` | `CONTENT_TYPES.TEXTGEN_PRESET` or `CONTENT_TYPES.OPENAI_PRESET` |
 | The `nerdstash` and `nerdstash_v2` entries of `sentencepieceTokenizers` in `src/endpoints/tokenizers.js`, so `getSentencepiceTokenizer('nerdstash')` and `getSentencepiceTokenizer('nerdstash_v2')` return `null`, and the model files `src/tokenizers/nerdstash.model` and `src/tokenizers/nerdstash_v2.model` | Another tokenizer in `sentencepieceTokenizers` or `webTokenizers`, or ship the model file with your plugin |
 | `src/vectors/extras-vectors.js` (`getExtrasVector`, `getExtrasBatchVector`), because the SillyTavern Extras API is no longer supported | Another embedding source in `src/vectors/`, such as `getTransformersVector` and `getTransformersBatchVector` in `src/vectors/embedding.js` |
+| `src/middleware/multerMonkeyPatch.js` (default export) | Nothing. Uploaded file names in `request.file.originalname` are already decoded as UTF-8. |
 
 These npm packages are no longer dependencies of OniTavern. A plugin that imports one from OniTavern's `node_modules` must use the replacement, or declare the package in its own `package.json` and install it.
 
@@ -86,6 +89,23 @@ These npm packages are no longer dependencies of OniTavern. A plugin that import
 | `form-data` | The built-in `FormData`, with `new Blob([buffer])` for data in memory or `await fs.openAsBlob(path)` for a file. Pass the file name as the third argument of `append`, and do not set the multipart headers yourself. Another dependency may still install `form-data`, but do not rely on that. |
 | `ws` | The built-in `WebSocket` for a client. For a WebSocket server, install `ws` in your plugin. |
 | `@zeldafan0225/ai_horde` | Install it in your plugin, or call the AI Horde REST API with `fetch`. |
+| `body-parser` | `express.json()` and `express.urlencoded()`. Request bodies are already parsed for every route. |
+| `cookie-parser` | Install it in your plugin. |
+| `iconv-lite` | `TextDecoder` and `TextEncoder`, or install it in your plugin. Another dependency may still install `iconv-lite`, but do not rely on that. |
+| `ip-regex` | `net.isIP()`, `net.isIPv4()` or `net.isIPv6()` from `node:net` |
+| `command-exists` | `isSystemGitAvailable()` from `src/git/client.js` to check for Git, or `spawnSync(command, ['--version'])` from `node:child_process` for another program. |
+
+These npm packages are still dependencies, but at a new major version with a different API. A plugin that imports one from OniTavern's `node_modules` gets the new version.
+
+| Package | What changed | Use instead |
+|---|---|---|
+| `simple-git` 3 → 4 | The default export is gone, so `import simpleGit from 'simple-git'` fails to load. Abbreviated options such as `--conf` throw, and Git no longer sees `GIT_*` environment variables set outside the call. | `import { simpleGit } from 'simple-git'`, full option names, and `simpleGit({ allowEnvironment: [...] })` for a variable Git must see. |
+| `archiver` 7 → 8 | It is ESM only, and the `archiver(format)` factory is gone. | `new ZipArchive(options)` or `new TarArchive(options)` with `import { ZipArchive } from 'archiver'`. |
+| `helmet` 8 → 9 | Options that a middleware does not take now throw, and Content Security Policy values must be strings, arrays or sets. | Pass only the documented options. |
+| `@jimp/*` 1 → 2, also behind `Jimp` in `src/jimp.js` | Invalid input now throws, such as a crop rectangle entirely outside the image or an invalid CSS color. Several methods give different pixels, `pHash` and `hash` values change, and opaque PNGs are written without an alpha channel. | See Jimp's [migration guide](https://jimp-dev.github.io/jimp/guides/migrate-to-v2/). Recompute stored hashes. |
+| `open` 10 → 11 | It rejects when the browser cannot be opened, where it used to resolve. | Wrap the call in `try`/`catch`. |
+| `rate-limiter-flexible` 5 → 11 | `points` and `duration` are required when creating a limiter. | Pass both. |
+| `yargs` 17 → 18 | It is ESM only, and the shared `yargs.argv` instance is gone. | `yargs(hideBin(process.argv))` with `import yargs from 'yargs'` and `import { hideBin } from 'yargs/helpers'`. |
 
 ## HTTP endpoints
 
@@ -101,6 +121,8 @@ These npm packages are no longer dependencies of OniTavern. A plugin that import
 | The `novelai_settings` and `novelai_setting_names` fields of the `POST /api/settings/get` response | Nothing; NovelAI presets are no longer loaded. |
 | `apiId: "novel"` in `POST /api/presets/save`, `POST /api/presets/delete` and `POST /api/presets/restore`, which now answer 400 or find no preset | `apiId: "textgenerationwebui"` or `apiId: "openai"` |
 | `source: "extras"` in `POST /api/vector/query`, `/api/vector/query-multi`, `/api/vector/insert`, `/api/vector/list` and `/api/vector/delete`, which now answer 400, and the `extrasUrl` and `extrasKey` fields of those requests. `POST /api/vector/purge` and `POST /api/vector/purge-all` still delete vectors stored for the `extras` source. | Another `source`, such as `transformers` |
+
+Every multipart (`multipart/form-data`) upload now rejects a field name nested more than 10 levels deep (`a[b][c]…`) or with an array index above 1000 (`a[1001]`), and the request fails. Flatten such fields or send the data as JSON.
 
 ## Slash commands
 
@@ -153,6 +175,8 @@ These npm packages are no longer dependencies of OniTavern. A plugin that import
 ## Hosting
 
 - Docker Compose builds the image from this repository as `onitavern:latest` instead of pulling SillyTavern's image, and the service and container are named `onitavern` instead of `sillytavern`. If you are switching from SillyTavern's Compose setup, stop and remove the old container first (`docker rm -f sillytavern`) so the new one can use port 8000, and use `onitavern` in your `docker compose` commands.
-- Node.js 24 or newer is required; SillyTavern needs Node.js 20. On an older version the server prints an error and exits at startup, so install a newer Node.js. The Docker image already ships a new enough version.
+- Node.js 24.15 or newer is required; SillyTavern needs Node.js 20. On an older version the server prints an error and exits at startup, so install a newer Node.js. The Docker image already ships a new enough version.
+- When the system Git installs or updates extensions and server plugins, it no longer sees environment variables that start with `GIT_` (such as `GIT_SSH_COMMAND`, `GIT_SSL_CAINFO` or `GIT_SSL_NO_VERIFY`), nor `EDITOR`, `VISUAL`, `PAGER` and `SSH_ASKPASS`. Set the matching option in your Git configuration instead, such as `core.sshCommand`, `http.sslCAInfo` or `http.sslVerify` in `~/.gitconfig`. Proxy variables such as `HTTPS_PROXY` still work.
+- When `requestProxy` is enabled, outgoing requests no longer read the `npm_config_proxy`, `npm_config_http_proxy`, `npm_config_https_proxy` and `npm_config_no_proxy` variables that npm sets from its own proxy settings when you start the server with `npm start`. They use the `requestProxy` settings in `config.yaml` and the standard `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` variables.
 - Bun and Deno are no longer supported, and the `start:bun` and `start:deno` scripts in `package.json` are gone. Run the server on Node.js with `npm start` or `node server.js`.
 - The Electron desktop wrapper is gone: the `src/electron/` folder with its `start.sh` and `Start.bat`, the `start:electron` script in `package.json`, and the wrapper's `--width` and `--height` options. Run `npm run start:global` instead, which reads the same configuration and data as the wrapper did, and open the address it prints in a browser. If you ran the wrapper before, you can delete the leftover `src/electron/node_modules/` folder.

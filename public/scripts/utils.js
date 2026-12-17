@@ -1169,9 +1169,8 @@ export function splitRecursive(input, length, delimiters = ['\n\n', '\n', ' ', '
 
     // Merge short chunks
     const result = [];
-    let currentChunk = '';
     for (let i = 0; i < flatParts.length;) {
-        currentChunk = flatParts[i];
+        let currentChunk = flatParts[i];
         let j = i + 1;
         while (j < flatParts.length) {
             const nextChunk = flatParts[j];
@@ -2027,10 +2026,9 @@ export async function getReadableText(document, textSelector = 'body') {
  * @returns {Promise<string>} A promise that resolves to the parsed text.
  */
 export async function extractTextFromPDF(blob) {
-    if (!('pdfjsLib' in window)) {
-        await import('../lib/pdf.min.mjs');
-        await import('../lib/pdf.worker.min.mjs');
-    }
+    const pdfjsLib = await import('../lib/pdf.min.mjs');
+    // Parse in a Web Worker. Importing the worker module here instead would run it on the page's thread.
+    pdfjsLib.GlobalWorkerOptions.workerSrc ||= new URL('../lib/pdf.worker.min.mjs', import.meta.url).href;
 
     const buffer = await getFileBuffer(blob);
     const pdf = await pdfjsLib.getDocument(buffer).promise;
@@ -3022,12 +3020,11 @@ export async function importFromExternalUrl(url, { preserveFileName = null } = {
 
     const data = await request.blob();
     const customContentType = request.headers.get('X-Custom-Content-Type');
-    let fileName = request.headers.get('Content-Disposition').split('filename=')[1].replace(/"/g, '');
+    const fileName = request.headers.get('Content-Disposition').split('filename=')[1].replace(/"/g, '');
     const file = new File([data], fileName, { type: data.type });
 
     const extraData = new Map();
     if (preserveFileName) {
-        fileName = preserveFileName;
         extraData.set(file, preserveFileName);
     }
 
