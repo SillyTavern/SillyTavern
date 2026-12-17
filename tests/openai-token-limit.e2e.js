@@ -1,5 +1,41 @@
 import { test, expect } from '@playwright/test';
 
+test('a preset without connection data preserves the OpenAI token limit parameter', async ({ page }) => {
+    await page.route('**/api/settings/save', route => route.fulfill({ json: {} }));
+    await page.route('**/api/settings/get', async route => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const settings = JSON.parse(data.settings);
+        settings.firstRun = false;
+        settings.main_api = 'openai';
+        Object.assign(settings.oai_settings, {
+            chat_completion_source: 'openai',
+            bind_preset_to_connection: true,
+            openai_token_limit_parameter: 'max_completion_tokens',
+            openai_max_tokens: 512,
+        });
+        data.settings = JSON.stringify(settings);
+        data.openai_setting_names.push('No connection data', 'Invalid token key');
+        data.openai_settings.push(JSON.stringify({ openai_max_tokens: 321 }), JSON.stringify({ openai_token_limit_parameter: 'invalid' }));
+        await route.fulfill({ response, json: data });
+    });
+    await page.goto('/');
+    await page.waitForFunction(() => !document.getElementById('preloader'));
+
+    const applyPreset = name => page.evaluate(async presetName => {
+        const { getPresetApplicationPromise, oai_settings } = await import('/scripts/openai.js');
+        const manager = (await import('/scripts/preset-manager.js')).getPresetManager('openai');
+        await manager.selectPreset(manager.findPreset(presetName));
+        await getPresetApplicationPromise();
+        return [oai_settings.openai_max_tokens, oai_settings.openai_token_limit_parameter];
+    }, name);
+
+    expect(await applyPreset('No connection data')).toEqual([321, 'max_completion_tokens']);
+    await expect(page.locator('#openai_token_limit_parameter')).toHaveValue('max_completion_tokens');
+    expect(await applyPreset('Invalid token key')).toEqual([321, 'auto']);
+    await expect(page.locator('#openai_token_limit_parameter')).toHaveValue('auto');
+});
+
 test('OpenAI token limits follow the GPT major version unless overridden', async ({ page }) => {
     await page.goto('/');
     await page.waitForFunction(() => !document.getElementById('preloader'));
