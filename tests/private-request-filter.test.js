@@ -36,6 +36,10 @@ let initPrivateRequestFilter;
 let getUntrustedRequestAgent;
 /** @type {import('../src/private-request-filter.js').resolvePrivateRequestFilterState} */
 let resolvePrivateRequestFilterState;
+/** @type {import('../src/private-request-filter.js').checkPrivateRequestUrl} */
+let checkPrivateRequestUrl;
+/** @type {import('../src/private-request-filter.js').isPrivateRequestFilterEnabled} */
+let isPrivateRequestFilterEnabled;
 /** @type {import('node:http').default} */
 let http;
 /** @type {import('node:https').default} */
@@ -44,7 +48,7 @@ let originalHttpGlobalAgent;
 let originalHttpsGlobalAgent;
 
 beforeAll(async () => {
-    ({ default: initPrivateRequestFilter, getUntrustedRequestAgent, resolvePrivateRequestFilterState } = await import('../src/private-request-filter.js'));
+    ({ default: initPrivateRequestFilter, getUntrustedRequestAgent, resolvePrivateRequestFilterState, checkPrivateRequestUrl, isPrivateRequestFilterEnabled } = await import('../src/private-request-filter.js'));
     ({ default: http } = await import('node:http'));
     ({ default: https } = await import('node:https'));
     originalHttpGlobalAgent = http.globalAgent;
@@ -182,6 +186,57 @@ describe('private request filter', () => {
         expect(mockLookup).toHaveBeenCalledWith('example.com');
         expect(mockTlsConnect).toHaveBeenCalledWith(expect.objectContaining({ host: '93.184.216.34' }));
         expect(mockNetConnect).not.toHaveBeenCalled();
+    });
+});
+
+describe('private request filter URL check', () => {
+    test('does nothing when the filter is off', async () => {
+        initAgent({ enabled: false });
+
+        expect(isPrivateRequestFilterEnabled()).toBe(false);
+        await expect(checkPrivateRequestUrl('http://127.0.0.1/repo.git')).resolves.toBeUndefined();
+        expect(mockLookup).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        'http://127.0.0.2/repo.git',
+        'https://192.168.1.8/repo.git',
+        'http://[::1]:8080/repo.git',
+        'http://[::ffff:10.0.0.1]/repo.git',
+        'http://0x7f.1/repo.git',
+    ])('blocks the IP address URL %s', async (url) => {
+        initAgent();
+
+        expect(isPrivateRequestFilterEnabled()).toBe(true);
+        await expect(checkPrivateRequestUrl(url)).rejects.toThrow('Blocked request to private IP address');
+        expect(mockLookup).not.toHaveBeenCalled();
+    });
+
+    test('checks every address a host resolves to', async () => {
+        initAgent();
+        mockLookup.mockResolvedValue([{ address: '140.82.121.3', family: 4 }, { address: '10.1.2.3', family: 4 }]);
+
+        await expect(checkPrivateRequestUrl('https://example.com/owner/repo')).rejects.toThrow('Blocked request to private IP address: 10.1.2.3 (example.com)');
+        expect(mockLookup).toHaveBeenCalledWith('example.com', { all: true });
+    });
+
+    test('allows public and whitelisted addresses', async () => {
+        initAgent({ privateAddressWhitelist: ['192.168.1.0/24'] });
+        mockLookup.mockResolvedValue([{ address: '140.82.121.3', family: 4 }, { address: '192.168.1.8', family: 4 }]);
+
+        await expect(checkPrivateRequestUrl('https://example.com/owner/repo')).resolves.toBeUndefined();
+        await expect(checkPrivateRequestUrl('http://192.168.1.20/repo.git')).resolves.toBeUndefined();
+        await expect(checkPrivateRequestUrl('http://192.168.2.20/repo.git')).rejects.toThrow('Blocked request to private IP address: 192.168.2.20');
+    });
+
+    test('handles unresolved hosts according to allowUnresolvedHosts setting', async () => {
+        mockLookup.mockRejectedValue(new Error('lookup failed'));
+
+        initAgent({ allowUnresolvedHosts: false });
+        await expect(checkPrivateRequestUrl('https://missing-host.local/repo')).rejects.toThrow('Unable to resolve host: missing-host.local');
+
+        initAgent({ allowUnresolvedHosts: true });
+        await expect(checkPrivateRequestUrl('https://missing-host.local/repo')).resolves.toBeUndefined();
     });
 });
 
