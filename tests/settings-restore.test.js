@@ -27,9 +27,14 @@ afterEach(() => {
 async function restoreSnapshot(content) {
     fs.writeFileSync(snapshot, content);
     const user = { profile: { handle: 'alice' }, directories: { root, backups: root } };
-    const sendStatus = jest.fn();
-    await restore({ user, body: { name: path.basename(snapshot) } }, { sendStatus });
-    return sendStatus.mock.calls[0][0];
+    let code;
+    const res = {
+        sendStatus: jest.fn(status => { code = status; }),
+        status: jest.fn(status => { code = status; return res; }),
+        send: jest.fn(),
+    };
+    await restore({ user, body: { name: path.basename(snapshot) } }, res);
+    return code;
 }
 
 test.each(['{"truncated":', 'null', '[]', '42'])('rejects invalid snapshot %s and keeps the current settings', async content => {

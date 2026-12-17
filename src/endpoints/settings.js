@@ -367,10 +367,10 @@ router.post('/restore-snapshot', getFileNameValidationFunction('name'), async (r
         try {
             settings = JSON.parse(content);
         } catch {
-            return response.sendStatus(400);
+            settings = null;
         }
         if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
-            return response.sendStatus(400);
+            return response.status(400).send({ error: 'The snapshot is not a valid settings file.' });
         }
 
         const pathToSettings = path.join(request.user.directories.root, SETTINGS_FILE);
