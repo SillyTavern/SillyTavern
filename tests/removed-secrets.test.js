@@ -22,7 +22,7 @@ afterAll(() => {
 
 /**
  * Writes a user's settings and secrets, runs the startup clean-up, and returns the secrets file.
- * @param {object} settings settings.json contents
+ * @param {object} settings settings.json contents. Replaced in place by the file after the clean-up.
  * @param {object} saved secrets.json contents
  * @returns {object} secrets.json after the clean-up
  */
@@ -31,6 +31,7 @@ function runCleanUp(settings, saved) {
     fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify(settings));
     fs.writeFileSync(path.join(root, 'secrets.json'), JSON.stringify(saved));
     secrets.deleteRemovedSecrets([{ root, backups: root }]);
+    Object.assign(settings, JSON.parse(fs.readFileSync(path.join(root, 'settings.json'), 'utf8')));
     return JSON.parse(fs.readFileSync(path.join(root, 'secrets.json'), 'utf8'));
 }
 
@@ -53,12 +54,29 @@ describe('startup clean-up of Text Completion secrets', () => {
         expect(result).toEqual({ api_key_custom: key('kobold'), api_key_koboldcpp: key('kobold') });
     });
 
-    test('does not replace a saved Custom key', () => {
+    test('makes a saved Custom key inactive, so it is not sent to the Text Completion server', () => {
         const result = runCleanUp(
-            { main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'vllm' } },
-            { api_key_vllm: key('vllm'), api_key_custom: key('custom') },
+            { main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'ollama' } },
+            { api_key_custom: key('custom') },
         );
-        expect(result.api_key_custom).toEqual(key('custom'));
+        expect(result.api_key_custom).toEqual([{ ...key('custom')[0], active: false }]);
+    });
+
+    test('copies the key each Text Completion profile uses, as an inactive Custom key with the same ID', () => {
+        const tabbyKeys = [...key('tabby'), { id: 'id-tabby-2', value: 'tabby-2', label: 'tabby-2', active: false }];
+        const settings = {
+            main_api: 'openai',
+            extension_settings: { connectionManager: { profiles: [
+                { id: 'p1', mode: 'tc', api: 'tabby', 'secret-id': 'id-tabby-2' },
+                { id: 'p2', mode: 'tc', api: 'kcpp' },
+            ] } },
+        };
+        const result = runCleanUp(settings, { api_key_tabby: tabbyKeys, api_key_koboldcpp: key('kobold') });
+        expect(result.api_key_custom).toEqual([
+            { ...tabbyKeys[1], active: false },
+            { ...key('kobold')[0], active: false },
+        ]);
+        expect(settings.extension_settings.connectionManager.profiles.map(p => p['secret-id'])).toEqual(['id-tabby-2', 'id-kobold']);
     });
 
     test('copies nothing when Chat Completion was already selected', () => {

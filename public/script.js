@@ -7296,7 +7296,6 @@ export function changeMainAPI(api = null) {
     $('#main_api').val('openai');
     $('#openai_settings, #openai_api, #range_block_openai').css('display', 'block');
     $('#openai_api-presets').css('display', 'flex');
-    $('#common-gen-settings-block').css('display', 'none');
 
     main_api = 'openai';
     setOnlineStatus('no_connection');

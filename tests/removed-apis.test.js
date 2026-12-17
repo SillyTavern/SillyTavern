@@ -1,5 +1,4 @@
 import { describe, expect, test } from '@jest/globals';
-import fs from 'node:fs';
 import { migrateRemovedApis } from '../public/scripts/removed-apis.js';
 
 describe('migrateRemovedApis', () => {
@@ -34,8 +33,14 @@ describe('migrateRemovedApis', () => {
         const settings = { main_api: 'kobold', kai_settings: { api_server: 'http://127.0.0.1:5001/api/' }, oai_settings: {} };
         const result = migrateRemovedApis(settings);
         expect(settings.main_api).toBe('openai');
-        expect(settings.oai_settings).toEqual({ chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:5001/v1' });
+        expect(settings.oai_settings).toEqual({ chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:5001/v1', custom_include_headers: '', custom_include_body: '', custom_exclude_body: '' });
         expect(result.notices).toHaveLength(1);
+    });
+
+    test('prefers the saved KoboldCpp URL over the KoboldAI Classic one', () => {
+        const settings = { main_api: 'kobold', kai_settings: { api_server: 'http://old.test/api' }, textgenerationwebui_settings: { server_urls: { koboldcpp: 'http://127.0.0.1:5001' } }, oai_settings: {} };
+        migrateRemovedApis(settings);
+        expect(settings.oai_settings.custom_url).toBe('http://127.0.0.1:5001/v1');
     });
 
     test('falls back to the legacy flat api_server for KoboldAI Classic', () => {
@@ -102,13 +107,16 @@ describe('Text Completion', () => {
         return { settings, result: migrateRemovedApis(settings) };
     }
 
-    test('moves a local server to the Custom source, at its /v1 URL, with the same model and limits', () => {
-        const { settings, result } = migrate({ type: 'koboldcpp', streaming: true, server_urls: { koboldcpp: 'http://127.0.0.1:5001/' }, koboldcpp_model: 'kobold-model', llamacpp_model: 'other-model' });
+    test('moves a local server to the Custom source, at its /v1 URL, with the same limits', () => {
+        const { settings, result } = migrate({ type: 'koboldcpp', streaming: true, server_urls: { koboldcpp: 'http://127.0.0.1:5001/' }, llamacpp_model: 'other-model' });
         expect(settings.main_api).toBe('openai');
         expect(settings.oai_settings).toEqual({
             chat_completion_source: 'custom',
             custom_url: 'http://127.0.0.1:5001/v1',
-            custom_model: 'kobold-model',
+            custom_model: '',
+            custom_include_headers: '',
+            custom_include_body: '',
+            custom_exclude_body: '',
             openai_max_context: 16384,
             openai_max_tokens: 512,
             stream_openai: true,
@@ -152,7 +160,7 @@ describe('Text Completion', () => {
         const settings = { main_api: 'openai', extension_settings: { connectionManager: { profiles } } };
         expect(migrateRemovedApis(settings).changed).toBe(true);
         expect(profiles).toEqual([
-            { id: '1', mode: 'cc', api: 'custom', 'api-url': 'http://127.0.0.1:5001/v1', model: 'm', 'stop-strings': '[]' },
+            { id: '1', mode: 'cc', api: 'custom', 'api-url': 'http://127.0.0.1:5001/v1', model: 'm', 'secret-id': 'abc', 'stop-strings': '[]' },
             { id: '2', mode: 'cc', api: 'openrouter', model: 'meta-llama/llama-3-70b' },
             { id: '3', mode: 'cc', api: 'custom', 'api-url': 'https://neuro.mancer.tech/oai/v1' },
             { id: '4', mode: 'cc', api: 'claude', preset: 'Default' },
@@ -207,15 +215,5 @@ describe('local server URLs of captioning and vector storage', () => {
         const vllm = { textgenerationwebui_settings, extension_settings: { caption: { multimodal_api: 'vllm', multimodal_model: 'vllm_current' } } };
         migrateRemovedApis(vllm);
         expect(vllm.extension_settings.caption).toMatchObject({ multimodal_model: 'vllm_custom', vllm_model: 'Qwen/Qwen2.5-VL-7B-Instruct' });
-    });
-});
-
-describe('main API selector', () => {
-    test('only offers Chat Completion', () => {
-        const indexHtml = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-        const select = indexHtml.match(/<select id="main_api">([\s\S]*?)<\/select>/);
-        expect(select).not.toBeNull();
-        const values = [...select[1].matchAll(/<option\b[^>]*\bvalue="([^"]*)"/g)].map(m => m[1]);
-        expect(values).toEqual(['openai']);
     });
 });

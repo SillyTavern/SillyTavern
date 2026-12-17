@@ -249,7 +249,6 @@ export const power_user = {
 
     instruct_derived: false,
     context_derived: false,
-    context_size_derived: false,
     /** User-defined model identifier / chat template hash to instruct/context template mappings */
     model_templates_mappings: {},
     /** The chat template hash of the currently loaded model, if any; used when deriving mappings */
@@ -1276,7 +1275,6 @@ export async function loadPowerUserSettings(settings, data) {
     $(`#example_messages_behavior option[value="${getExampleMessagesBehavior()}"]`).prop('selected', true);
     $('#instruct_derived').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct_derived);
     $('#context_derived').parent().find('i').toggleClass('toggleEnabled', !!power_user.context_derived);
-    $('#context_size_derived').prop('checked', !!power_user.context_size_derived);
 
     $('#console_log_prompts').prop('checked', power_user.console_log_prompts);
     $('#request_token_probabilities').prop('checked', power_user.request_token_probabilities);
@@ -2201,7 +2199,6 @@ async function resetMovablePanels(type) {
         'summaryExtensionPopout',
         'gallery',
         'logprobsViewer',
-        'cfgConfig',
     ];
 
     /**
@@ -2786,16 +2783,6 @@ jQuery(() => {
 
     $('#instruct_derived').on('change', function () {
         $('#instruct_derived').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct_derived);
-    });
-
-    $('#context_size_derived').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.context_size_derived = value;
-        saveSettingsDebounced();
-    });
-
-    $('#context_size_derived').on('change', function () {
-        $('#context_size_derived').prop('checked', !!power_user.context_size_derived);
     });
 
     $('#context_story_string_position').on('input', function () {

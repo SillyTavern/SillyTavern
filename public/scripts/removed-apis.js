@@ -70,8 +70,11 @@ const HOSTED_TEXT_COMPLETION_URLS = {
     mancer: 'https://neuro.mancer.tech/oai/v1',
 };
 
-/** Keys of a Text Completion connection profile that have no Chat Completion equivalent. */
-const TEXT_COMPLETION_PROFILE_KEYS = ['preset', 'sysprompt', 'sysprompt-state', 'instruct', 'instruct-state', 'context', 'tokenizer', 'secret-id'];
+/**
+ * Keys of a Text Completion connection profile that have no Chat Completion equivalent.
+ * `secret-id` stays: the server copies the key it names to the Custom source, with the same ID.
+ */
+const TEXT_COMPLETION_PROFILE_KEYS = ['preset', 'sysprompt', 'sysprompt-state', 'instruct', 'instruct-state', 'context', 'tokenizer'];
 
 /**
  * Turns a Text Completion server URL into the base URL of its OpenAI-compatible API.
@@ -87,12 +90,26 @@ function toOpenAiBaseUrl(url) {
 }
 
 /**
+ * Points the Custom Chat Completion source at a new server. Drops the extra headers and body
+ * parameters set for the previous Custom server, so they are not sent to the new one.
+ * @param {object} chatCompletionSettings Chat Completion settings. Changed in place.
+ * @param {string} url Base URL of the new server
+ */
+function setCustomUrl(chatCompletionSettings, url) {
+    chatCompletionSettings.custom_url = url;
+    chatCompletionSettings.custom_include_headers = '';
+    chatCompletionSettings.custom_include_body = '';
+    chatCompletionSettings.custom_exclude_body = '';
+}
+
+/**
  * Finds the Chat Completion source, URL and model that replace a Text Completion type.
  * @param {string} type Text Completion type
  * @param {object} textgenSettings Text Completion settings
+ * @param {unknown} legacyServerUrl Server URL that very old settings files keep for every type
  * @returns {{ source: string, url: string, model: string }|null} Replacement, or null if there is none
  */
-function getChatCompletionReplacement(type, textgenSettings) {
+function getChatCompletionReplacement(type, textgenSettings, legacyServerUrl) {
     if (type === 'openrouter') {
         return { source: 'openrouter', url: '', model: textgenSettings.openrouter_model || '' };
     }
@@ -105,7 +122,7 @@ function getChatCompletionReplacement(type, textgenSettings) {
     }
 
     if (LOCAL_TEXT_COMPLETION_TYPES.includes(type)) {
-        return { source: 'custom', url: toOpenAiBaseUrl(textgenSettings.server_urls?.[type]), model };
+        return { source: 'custom', url: toOpenAiBaseUrl(textgenSettings.server_urls?.[type] || legacyServerUrl), model };
     }
 
     return null;
@@ -118,10 +135,11 @@ function getChatCompletionReplacement(type, textgenSettings) {
  */
 function migrateTextCompletion(settings) {
     const textgenSettings = settings.textgenerationwebui_settings ?? {};
-    const type = String(textgenSettings.type || 'ooba');
+    // Very old settings files mark Mancer with a flag of their own.
+    const type = settings.api_use_mancer_webui ? 'mancer' : String(textgenSettings.type || 'ooba');
     // Old settings files keep the Chat Completion settings at the top level.
     const chatCompletionSettings = settings.oai_settings ?? settings;
-    const replacement = getChatCompletionReplacement(type, textgenSettings);
+    const replacement = getChatCompletionReplacement(type, textgenSettings, settings.api_server_textgenerationwebui);
 
     settings.main_api = 'openai';
 
@@ -149,7 +167,7 @@ function migrateTextCompletion(settings) {
         return 'Text Completion is no longer supported. Switched to Chat Completion with OpenRouter, using the same model.';
     }
 
-    chatCompletionSettings.custom_url = replacement.url;
+    setCustomUrl(chatCompletionSettings, replacement.url);
     chatCompletionSettings.custom_model = replacement.model;
     return 'Text Completion is no longer supported. Switched to Chat Completion with the Custom (OpenAI-compatible) source, pointed at the same server. Check the URL and model in the API Connections panel.';
 }
@@ -231,10 +249,13 @@ export function migrateRemovedApis(settings) {
         const chatCompletionSettings = settings.oai_settings ?? settings;
         chatCompletionSettings.chat_completion_source = 'custom';
 
-        const koboldUrl = settings.kai_settings?.api_server ?? settings.api_server;
-        if (typeof koboldUrl === 'string' && koboldUrl.trim()) {
-            // KoboldAI Classic URLs end in /api. KoboldCpp serves the same models with an OpenAI-compatible API under /v1.
-            chatCompletionSettings.custom_url = toOpenAiBaseUrl(koboldUrl.trim().replace(/\/+$/, '').replace(/\/api$/i, ''));
+        // KoboldCpp serves the same models with an OpenAI-compatible API under /v1. Use its saved URL if there is one,
+        // otherwise the KoboldAI Classic URL, which ends in /api.
+        const koboldCppUrl = settings.textgenerationwebui_settings?.server_urls?.koboldcpp;
+        const classicUrl = settings.kai_settings?.api_server ?? settings.api_server;
+        const url = toOpenAiBaseUrl(koboldCppUrl) || toOpenAiBaseUrl(typeof classicUrl === 'string' ? classicUrl.trim().replace(/\/+$/, '').replace(/\/api$/i, '') : '');
+        if (url) {
+            setCustomUrl(chatCompletionSettings, url);
         }
 
         changed = true;

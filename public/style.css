@@ -2949,8 +2949,7 @@ input[type="file"] {
     display: contents;
 }
 
-#floatingPrompt,
-#cfgConfig {
+#floatingPrompt {
     overflow-y: auto;
     max-width: 90dvw;
     max-height: 90dvh;

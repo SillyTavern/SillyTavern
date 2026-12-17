@@ -637,7 +637,6 @@ export async function initMovingUI() {
         dragElement($('#WorldInfo'));
         dragElement($('#floatingPrompt'));
         dragElement($('#logprobsViewer'));
-        dragElement($('#cfgConfig'));
     }
 }
 
@@ -1183,7 +1182,6 @@ export function initRossMods() {
                 .not('#left-nav-panel')
                 .not('#right-nav-panel')
                 .not('#floatingPrompt')
-                .not('#cfgConfig')
                 .not('#logprobsViewer')
                 .not('#movingDivs > div')
                 .is(':visible')) {
@@ -1192,7 +1190,6 @@ export function initRossMods() {
                     .not('#left-nav-panel')
                     .not('#right-nav-panel')
                     .not('#floatingPrompt')
-                    .not('#cfgConfig')
                     .not('#logprobsViewer')
                     .not('#movingDivs > div');
                 $(visibleDrawerContent).parent().find('.drawer-icon').trigger('click');
@@ -1201,11 +1198,6 @@ export function initRossMods() {
 
             if ($('#logprobsViewer').is(':visible')) {
                 $('#logprobsViewerClose').trigger('click');
-                return;
-            }
-
-            if ($('#cfgConfig').is(':visible')) {
-                $('#CFGClose').trigger('click');
                 return;
             }
 

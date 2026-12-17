@@ -25,8 +25,8 @@ const REMOVED_SECRET_KEYS = [
 ];
 
 /**
- * Secret key of each Text Completion type. Users of Text Completion move to the Custom
- * Chat Completion source, which uses `api_key_custom`.
+ * Text Completion types whose users move to the Custom Chat Completion source, which uses
+ * `api_key_custom`, and the secret key each of them used (null if it had none).
  */
 const TEXT_COMPLETION_SECRET_KEYS = {
     ooba: 'api_key_ooba',
@@ -42,6 +42,7 @@ const TEXT_COMPLETION_SECRET_KEYS = {
     featherless: 'api_key_featherless',
     huggingface: 'api_key_huggingface',
     generic: 'api_key_generic',
+    ollama: null,
 };
 export const SECRET_KEYS = {
     _MIGRATED: '_migrated',
@@ -447,9 +448,9 @@ export class SecretManager {
 
     /**
      * Deletes the saved secrets of APIs that are no longer supported.
-     * If the user's settings still select Text Completion, its key is first copied to the Custom
-     * Chat Completion source that replaces it, unless a Custom key is already saved.
-     * Does nothing when there is nothing to change, so it only changes the file once.
+     * Before that, gives the Custom Chat Completion source the keys that Text Completion used
+     * (see {@link _copyTextCompletionKeysToCustom}).
+     * Does nothing when there is nothing to change, so it only changes the files once.
      */
     deleteRemovedSecrets() {
         if (!fs.existsSync(this.filePath)) {
@@ -457,21 +458,22 @@ export class SecretManager {
         }
 
         const secrets = this._readSecretsFile();
-        const copiedKey = this._copyTextCompletionKeyToCustom(secrets);
+        const before = JSON.stringify(secrets);
+        const copiedKeys = this._copyTextCompletionKeysToCustom(secrets);
         const removedKeys = REMOVED_SECRET_KEYS.filter(key => Object.hasOwn(secrets, key));
-
-        if (!copiedKey && removedKeys.length === 0) {
-            return;
-        }
 
         for (const key of removedKeys) {
             delete secrets[key];
         }
 
+        if (JSON.stringify(secrets) === before) {
+            return;
+        }
+
         this._writeSecretsFile(secrets);
 
-        if (copiedKey) {
-            console.info(`Copied ${copiedKey} to ${SECRET_KEYS.CUSTOM} in ${this.filePath}, because Text Completion now uses the Custom Chat Completion source`);
+        if (copiedKeys.length > 0) {
+            console.info(`Copied ${copiedKeys.join(', ')} to ${SECRET_KEYS.CUSTOM} in ${this.filePath}, because Text Completion now uses the Custom Chat Completion source`);
         }
 
         if (removedKeys.length > 0) {
@@ -480,38 +482,81 @@ export class SecretManager {
     }
 
     /**
-     * Copies the key of the selected Text Completion type to the Custom source.
+     * Gives the Custom Chat Completion source, which replaces Text Completion, the keys Text Completion used.
+     * - If the settings still select Text Completion, the keys of its type become Custom keys, keeping which one
+     *   is active, and the Custom keys saved before are made inactive, so they are not sent to the new server.
+     * - The key that a Text Completion connection profile names is copied as an inactive Custom key with the same ID.
+     *   A profile that names no key is given the ID of its type's active key, so it keeps using that key.
+     * Does nothing once the settings no longer use Text Completion.
      * @param {object} secrets Secrets read from the file. Changed in place.
-     * @returns {string|null} The copied key, or null if nothing was copied.
+     * @returns {string[]} Keys copied to the Custom source
      */
-    _copyTextCompletionKeyToCustom(secrets) {
-        if (Array.isArray(secrets[SECRET_KEYS.CUSTOM]) && secrets[SECRET_KEYS.CUSTOM].length > 0) {
-            return null;
-        }
-
+    _copyTextCompletionKeysToCustom(secrets) {
         const settingsPath = path.join(this.directories.root, SETTINGS_FILE);
-        if (!fs.existsSync(settingsPath)) {
-            return null;
-        }
-
         let settings;
         try {
             settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
         } catch {
-            return null;
+            return [];
         }
 
-        if (settings?.main_api !== 'textgenerationwebui') {
-            return null;
+        const customKeys = Array.isArray(secrets[SECRET_KEYS.CUSTOM]) ? secrets[SECRET_KEYS.CUSTOM] : [];
+        const copiedKeys = new Set();
+        const getKey = (/** @type {unknown} */ type) => Object.hasOwn(TEXT_COMPLETION_SECRET_KEYS, String(type)) ? TEXT_COMPLETION_SECRET_KEYS[String(type)] : undefined;
+        const getEntries = (/** @type {string|null|undefined} */ key) => key && Array.isArray(secrets[key]) ? secrets[key] : [];
+        const copyEntry = (key, entry) => {
+            let customEntry = customKeys.find(s => s.id === entry.id);
+            if (!customEntry) {
+                customEntry = { ...entry, active: false };
+                customKeys.push(customEntry);
+                copiedKeys.add(key);
+            }
+            return customEntry;
+        };
+
+        if (settings?.main_api === 'textgenerationwebui') {
+            // Very old settings files mark Mancer with a flag of their own.
+            const key = getKey(settings.api_use_mancer_webui ? 'mancer' : settings.textgenerationwebui_settings?.type || 'ooba');
+            if (key !== undefined) {
+                customKeys.forEach(s => s.active = false);
+                for (const entry of getEntries(key)) {
+                    copyEntry(key, entry).active = !!entry.active;
+                }
+            }
         }
 
-        const key = TEXT_COMPLETION_SECRET_KEYS[settings.textgenerationwebui_settings?.type];
-        if (!key || !Array.isArray(secrets[key]) || secrets[key].length === 0) {
-            return null;
+        const profiles = settings?.extension_settings?.connectionManager?.profiles;
+        let settingsChanged = false;
+        for (const profile of Array.isArray(profiles) ? profiles : []) {
+            if (profile?.mode !== 'tc') {
+                continue;
+            }
+
+            const api = String(profile.api ?? '').toLowerCase();
+            const key = getKey(['kcpp', 'kobold'].includes(api) ? 'koboldcpp' : api);
+            const entries = getEntries(key);
+            const entry = profile['secret-id'] ? entries.find(s => s.id === profile['secret-id']) : entries.find(s => s.active);
+            if (!entry) {
+                continue;
+            }
+
+            if (!profile['secret-id']) {
+                profile['secret-id'] = entry.id;
+                settingsChanged = true;
+            }
+            copyEntry(key, entry);
         }
 
-        secrets[SECRET_KEYS.CUSTOM] = structuredClone(secrets[key]);
-        return key;
+        if (customKeys.length > 0) {
+            secrets[SECRET_KEYS.CUSTOM] = customKeys;
+        }
+
+        if (settingsChanged) {
+            writeFileAtomicSync(settingsPath, JSON.stringify(settings, null, 4), 'utf8');
+            console.info(`Saved the key each Text Completion connection profile uses in ${settingsPath}, because Text Completion now uses the Custom Chat Completion source`);
+        }
+
+        return [...copiedKeys];
     }
 }
 
@@ -562,7 +607,7 @@ export function getAllSecrets(directories) {
 //#endregion
 
 /**
- * Deletes the saved secrets of APIs that are no longer supported (AI Horde and NovelAI) for all user directories.
+ * Deletes the saved secrets of APIs that are no longer supported for all user directories, after giving their Text Completion keys to the Custom source.
  * Run it after {@link migrateFlatSecrets}.
  * @param {import('../users.js').UserDirectoryList[]} directoriesList User directories
  */
