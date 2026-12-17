@@ -994,18 +994,14 @@ export async function setUserDataMiddleware(request, response, next) {
         return next();
     }
 
-    if (Object.hasOwn(request.session, 'version')) {
-        if (request.session.version !== getAccountVersion(user)) {
-            console.warn('User data has changed since the session was created. Invalidating session for user:', handle);
-            request.session.handle = null;
-            request.session.csrfToken = null;
-            request.session.version = null;
-            request.session = null;
-            return response.sendStatus(403);
-        }
-    } else {
-        // If there is no version in the session, it means it's an old session. Upgrade it by adding the version.
-        request.session.version = getAccountVersion(user);
+    // A session belongs to the account version it was created for. Every login sets it.
+    if (request.session.version !== getAccountVersion(user)) {
+        console.warn('User data has changed since the session was created. Invalidating session for user:', handle);
+        request.session.handle = null;
+        request.session.csrfToken = null;
+        request.session.version = null;
+        request.session = null;
+        return response.sendStatus(403);
     }
 
     const directories = getUserDirectories(handle);
