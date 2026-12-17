@@ -4816,7 +4816,7 @@ async function addSwipeCallback(args, value) {
         return '';
     }
 
-    if (!value) {
+    if (value == null) {
         console.warn('WARN: No argument provided for /addswipe command');
         return '';
     }
