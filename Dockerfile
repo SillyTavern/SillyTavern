@@ -1,4 +1,6 @@
-FROM node:lts-alpine3.23
+# Pin the Node major so an LTS change upstream does not silently change it.
+# Keep it at or above the minimum in package.json engines; CI also tests that minimum.
+FROM node:26-alpine
 
 # Arguments
 ARG APP_HOME=/home/node/app
