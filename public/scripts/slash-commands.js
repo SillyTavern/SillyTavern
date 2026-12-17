@@ -1,4 +1,4 @@
-import { Fuse, DOMPurify } from '../lib.js';
+import { Fuse, DOMPurify, sha256 } from '../lib.js';
 import { canUseNegativeLookbehind, copyText, findPersona, flashHighlight, resolveAvatarData } from './utils.js';
 
 import {
@@ -77,7 +77,7 @@ import { user_avatar } from './personas.js';
 import { addEphemeralStoppingString, chat_styles, context_presets, flushEphemeralStoppingStrings, playMessageSound, power_user } from './power-user.js';
 import { SERVER_INPUTS, textgen_types, textgenerationwebui_settings } from './textgen-settings.js';
 import { decodeTextTokens, getAvailableTokenizers, getFriendlyTokenizerName, getTextTokens, getTokenCountAsync, selectTokenizer } from './tokenizers.js';
-import { debounce, delay, equalsIgnoreCaseAndAccents, findChar, getCharIndex, isFalseBoolean, isTrueBoolean, onlyUnique, regexFromString, showFontAwesomePicker, stringToRange, trimToEndSentence, trimToStartSentence, waitUntilCondition } from './utils.js';
+import { debounce, delay, equalsIgnoreCaseAndAccents, escapeHtml, findChar, getCharIndex, isFalseBoolean, isTrueBoolean, onlyUnique, regexFromString, showFontAwesomePicker, stringToRange, trimToEndSentence, trimToStartSentence, waitUntilCondition } from './utils.js';
 import { registerVariableCommands, resolveVariable } from './variables.js';
 import { registerActionLoaderSlashCommands } from './action-loader-slashcommands.js';
 import { background_settings } from './backgrounds.js';
@@ -3881,6 +3881,10 @@ function injectCallback(args, value) {
     if (value) {
         const inject = { value, position, depth, scan, role, filter };
         chat_metadata.script_injects[id] = inject;
+        if (filter) {
+            // A filter set by running /inject here needs no further confirmation for this chat
+            approveInjectFilters(getCurrentChatId(), [filter]);
+        }
     } else {
         delete chat_metadata.script_injects[id];
     }
@@ -3953,12 +3957,123 @@ function flushInjectsCallback(_, value) {
     return '';
 }
 
+const INJECT_FILTER_APPROVAL_KEY_PREFIX = 'InjectFilterApproval_';
+
+/**
+ * Filter confirmations that were declined in this session, as `chatId:hash` keys.
+ * Declined filters are not asked about again until the page is reloaded.
+ * @type {Set<string>}
+ */
+const declinedInjectFilters = new Set();
+
+/**
+ * Chats that currently have an open filter confirmation.
+ * @type {Set<string>}
+ */
+const pendingInjectFilterPrompts = new Set();
+
+/**
+ * Gets a stable hash of an inject filter text.
+ * @param {string} filter Filter closure text
+ * @returns {string} Hash of the filter text
+ */
+function getInjectFilterHash(filter) {
+    return sha256(String(filter));
+}
+
+/**
+ * Gets the hashes of the inject filters approved on this account for a chat.
+ * Approvals are kept in account storage, not in the chat file.
+ * @param {string} chatId Chat ID
+ * @returns {Set<string>} Approved filter hashes
+ */
+function getApprovedInjectFilters(chatId) {
+    if (!chatId) {
+        return new Set();
+    }
+
+    try {
+        const stored = JSON.parse(accountStorage.getItem(`${INJECT_FILTER_APPROVAL_KEY_PREFIX}${chatId}`) ?? '[]');
+        return new Set(Array.isArray(stored) ? stored.filter(x => typeof x === 'string') : []);
+    } catch {
+        return new Set();
+    }
+}
+
+/**
+ * Marks inject filters as approved for a chat.
+ * @param {string} chatId Chat ID
+ * @param {string[]} filters Filter closure texts
+ */
+function approveInjectFilters(chatId, filters) {
+    if (!chatId || !filters.length) {
+        return;
+    }
+
+    const approved = getApprovedInjectFilters(chatId);
+    const sizeBefore = approved.size;
+    filters.forEach(filter => approved.add(getInjectFilterHash(filter)));
+
+    if (approved.size !== sizeBefore) {
+        accountStorage.setItem(`${INJECT_FILTER_APPROVAL_KEY_PREFIX}${chatId}`, JSON.stringify([...approved]));
+    }
+}
+
+/**
+ * Asks once whether the stored inject filters of a chat may run.
+ * On approval, the chat's injections are applied again with their filters.
+ * @param {string} chatId Chat ID
+ * @param {string[]} filters Filter closure texts that are not approved yet
+ */
+async function confirmInjectFilters(chatId, filters) {
+    const unasked = filters.filter(filter => !declinedInjectFilters.has(`${chatId}:${getInjectFilterHash(filter)}`));
+    if (!unasked.length || pendingInjectFilterPrompts.has(chatId)) {
+        return;
+    }
+
+    pendingInjectFilterPrompts.add(chatId);
+    try {
+        const filterList = unasked.map(filter => `<pre><code>${escapeHtml(filter)}</code></pre>`).join('');
+        const content = `
+            <h3>${t`Run injection filters for this chat?`}</h3>
+            <div class="justifyLeft">
+                <p>${t`This chat has script injections with filters that run STscript before each generation. Only allow them if you trust where this chat came from.`}</p>
+                ${filterList}
+                <p>${t`Until they are allowed, these injections are not applied. Running /inject again replaces a filter.`}</p>
+            </div>`;
+        const result = await callGenericPopup(content, POPUP_TYPE.CONFIRM, '', {
+            okButton: t`Allow`,
+            cancelButton: t`Keep disabled`,
+            defaultResult: POPUP_RESULT.NEGATIVE,
+            allowVerticalScrolling: true,
+            wide: true,
+        });
+
+        if (result !== POPUP_RESULT.AFFIRMATIVE) {
+            unasked.forEach(filter => declinedInjectFilters.add(`${chatId}:${getInjectFilterHash(filter)}`));
+            return;
+        }
+
+        approveInjectFilters(chatId, unasked);
+        if (getCurrentChatId() === chatId) {
+            processChatSlashCommands();
+        }
+    } finally {
+        pendingInjectFilterPrompts.delete(chatId);
+    }
+}
+
 export function processChatSlashCommands() {
     const context = getContext();
 
     if (!(context.chatMetadata.script_injects)) {
         return;
     }
+
+    const chatId = getCurrentChatId();
+    const approvedFilters = getApprovedInjectFilters(chatId);
+    /** @type {string[]} */
+    const unapprovedFilters = [];
 
     for (const id of Object.keys(context.extensionPrompts)) {
         if (!id.startsWith(SCRIPT_PROMPT_KEY)) {
@@ -3988,10 +4103,23 @@ export function processChatSlashCommands() {
         }
 
         const prefixedId = `${SCRIPT_PROMPT_KEY}${id}`;
+
+        if (inject.filter && !approvedFilters.has(getInjectFilterHash(inject.filter))) {
+            // Not applied until the filter is allowed on this account or set again with /inject
+            console.log('Holding script injection until its filter is allowed', id);
+            unapprovedFilters.push(String(inject.filter));
+            setExtensionPrompt(prefixedId, inject.value, inject.position, inject.depth, inject.scan, inject.role, async () => false);
+            continue;
+        }
+
         const filterClosure = reviveFilterClosure();
         const filter = filterClosure ? closureToFilter(filterClosure) : null;
         console.log('Adding script injection', id);
         setExtensionPrompt(prefixedId, inject.value, inject.position, inject.depth, inject.scan, inject.role, filter);
+    }
+
+    if (chatId && unapprovedFilters.length) {
+        confirmInjectFilters(chatId, unapprovedFilters.filter(onlyUnique));
     }
 }
 
