@@ -18,7 +18,7 @@ import mime from 'mime-types';
 import { default as simpleGit } from 'simple-git';
 import chalk from 'chalk';
 import bytes from 'bytes';
-import { LOG_LEVELS, CHAT_COMPLETION_SOURCES, MEDIA_REQUEST_TYPE } from './constants.js';
+import { LOG_LEVELS, CHAT_COMPLETION_SOURCES, MEDIA_REQUEST_TYPE, IMPORT_IMAGE_EXTENSIONS } from './constants.js';
 import { serverDirectory } from './server-directory.js';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { isFirefox } from './express-common.js';
@@ -289,6 +289,20 @@ export function normalizeZipEntryPath(entryName) {
 }
 
 /**
+ * Gets the extension to store an image from an imported archive with.
+ * @param {string} [fileName] File name inside of the archive
+ * @param {string?} [fallback='.png'] Extension to use for a name without one
+ * @returns {string?} Extension with a leading dot, or null if the file is not a supported image
+ */
+export function getImportImageExtension(fileName, fallback = '.png') {
+    const extension = path.extname(String(fileName ?? '')).toLowerCase();
+    if (!extension) {
+        return fallback;
+    }
+    return IMPORT_IMAGE_EXTENSIONS.has(extension.slice(1)) ? extension : null;
+}
+
+/**
  * Extracts multiple files from an ArrayBuffer containing a ZIP archive.
  * @param {ArrayBufferLike} archiveBuffer Buffer containing a ZIP archive
  * @param {string[]} fileNames Array of file paths to extract
@@ -427,8 +441,7 @@ export async function getImageBuffers(zipFilePath) {
             } else {
                 zipfile.readEntry();
                 zipfile.on('entry', (entry) => {
-                    const mimeType = mime.lookup(entry.fileName);
-                    if (mimeType && mimeType.startsWith('image/') && !entry.fileName.startsWith('__MACOSX')) {
+                    if (getImportImageExtension(entry.fileName, null) && !entry.fileName.startsWith('__MACOSX')) {
                         zipfile.openReadStream(entry, (err, readStream) => {
                             if (err) {
                                 reject(err);
@@ -442,6 +455,8 @@ export async function getImageBuffers(zipFilePath) {
                                     imageBuffers.push([path.parse(entry.fileName).base, Buffer.concat(chunks)]);
                                     zipfile.readEntry(); // Continue to the next entry
                                 });
+
+                                readStream.on('error', reject);
                             }
                         });
                     } else {
@@ -788,6 +803,11 @@ export async function forwardFetchResponse(from, to, { transformErrorText } = {}
             console.info('Streaming request finished');
             to.end();
         });
+
+        from.body.on('error', function (error) {
+            console.warn('Streaming request failed:', error?.message);
+            to.end();
+        });
     } else {
         to.end();
     }
@@ -998,6 +1018,15 @@ export function removeColorFormatting(text) {
  */
 export function getSeparator(n) {
     return '='.repeat(n);
+}
+
+/**
+ * Checks if a value can be used as one part of a host name, like a region or a deployment name.
+ * @param {any} value Value to check
+ * @returns {boolean} True if the value consists only of letters, digits and hyphens
+ */
+export function isValidHostLabel(value) {
+    return typeof value === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(value);
 }
 
 /**
@@ -1429,6 +1458,23 @@ export function isPathUnderParent(parentPath, childPath) {
 }
 
 /**
+ * Resolves a file inside a directory to its real location on disk, following links.
+ * @param {string} directoryPath Directory the file belongs to. May be a link itself.
+ * @param {string} relativePath Path of the file, relative to the directory
+ * @returns {{root: string, file: string}?} The real directory and the file path relative to it.
+ * Null if the file does not exist, or if its real location is not inside the directory.
+ */
+export function resolveFileInDirectory(directoryPath, relativePath) {
+    try {
+        const root = fs.realpathSync(directoryPath);
+        const file = fs.realpathSync(path.join(directoryPath, relativePath));
+        return isPathUnderParent(root, file) ? { root, file: path.relative(root, file) } : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
  * Checks if the given request is a file URL.
  * @param {string | URL | Request} request The request to check
  * @return {boolean} Returns true if the request is a file URL, false otherwise
@@ -1597,6 +1643,22 @@ export function readFirstLine(filePath) {
             }
         });
     });
+}
+
+/** Types that a browser opens as a document of its own, with scripts. */
+const DOCUMENT_MIME_TYPES = new Set(['text/html', 'application/xhtml+xml', 'image/svg+xml', 'text/xml', 'application/xml']);
+
+/**
+ * Sets the response headers for a file from a user's data folder.
+ * Files are served as the type their name says. A document among them runs as an origin of its own,
+ * both when opened directly and inside a frame. Displaying one as an image is not affected.
+ * @param {string} file File path
+ * @param {import('express').Response} response Response object
+ */
+export function setUserFileHeaders(file, response) {
+    if (DOCUMENT_MIME_TYPES.has(mime.lookup(file) || '')) {
+        response.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads');
+    }
 }
 
 /**

@@ -212,6 +212,21 @@ forwardedHeaders:
   xForwardedFor: true
   # CF-Connecting-IP header (used by Cloudflare Tunnels)
   cfConnectingIp: false
+  # Only read the headers above from requests that one of the `trustedProxies` sent. Anyone else can put any
+  # address into them. Disable only if you cannot list your proxies; rate limits can then be evaded by changing the header.
+  requireTrustedProxy: true
+  # IP addresses of your reverse proxies. Supports wildcards or CIDR notation for subnets.
+  # If your proxy runs on another machine or in another container, add its address here.
+  # Example: ['127.0.0.1', '::1', '172.18.0.0/16']
+  trustedProxies:
+    - ::1
+    - 127.0.0.1
+
+# -- UPLOAD CONFIGURATION --
+uploads:
+  # Maximum size of a single uploaded file in megabytes (character cards, images, archives, audio).
+  # Larger uploads are rejected. Set to 0 for no limit.
+  maxFileSizeMb: 500
 
 ## BACKUP CONFIGURATION
 backups:

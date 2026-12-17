@@ -1985,7 +1985,10 @@ export function messageFormatting(mes, ch_name, isSystem, isUser, messageId, san
 export function createModelIcon(apiName, modelName = '') {
     const image = new Image();
     image.classList.add('icon-svg');
-    image.src = `/img/${apiName}.svg`;
+    // Icons are files in /img/, named after the API. Other names have no icon.
+    if (/^[\w-]+$/.test(apiName)) {
+        image.src = `/img/${apiName}.svg`;
+    }
     image.title = modelName ? `${apiName} - ${modelName}` : apiName;
     return image;
 }
@@ -3340,11 +3343,15 @@ export async function getExtensionPrompt(position = extension_prompt_types.IN_PR
  * @param {string} value Input string
  * @param {string?} name1Override Override for name1
  * @param {string?} name2Override Override for name2
+ * @param {Object} [options] Macro substitution options
+ * @param {boolean} [options.deferOriginal=false] Preserve {{original}} for the prompt override pass
  * @returns {string} Processed string
  */
-export function baseChatReplace(value, name1Override = null, name2Override = null) {
+export function baseChatReplace(value, name1Override = null, name2Override = null, { deferOriginal = false } = {}) {
     if (typeof value === 'string' && value.length > 0) {
-        value = substituteParams(value, { name1Override, name2Override, replaceCharacterCard: false });
+        // The experimental engine needs an explicit placeholder until the base prompt is available.
+        const dynamicMacros = deferOriginal && power_user.experimental_macro_engine ? { original: '{{original}}' } : undefined;
+        value = substituteParams(value, { name1Override, name2Override, replaceCharacterCard: false, dynamicMacros });
 
         if (power_user.collapse_newlines) {
             value = collapseNewlines(value);
@@ -3417,11 +3424,11 @@ export function getCharacterCardFieldsLazy({ chid = undefined } = {}) {
         system: () => {
             if (!character) return '';
             const systemPrompt = chat_metadata.system_prompt || character.data?.system_prompt || '';
-            return power_user.prefer_character_prompt ? baseChatReplace(systemPrompt.trim()) : '';
+            return power_user.prefer_character_prompt ? baseChatReplace(systemPrompt.trim(), null, null, { deferOriginal: true }) : '';
         },
         jailbreak: () => {
             if (!character) return '';
-            return power_user.prefer_character_jailbreak ? baseChatReplace(character.data?.post_history_instructions?.trim()) : '';
+            return power_user.prefer_character_jailbreak ? baseChatReplace(character.data?.post_history_instructions?.trim(), null, null, { deferOriginal: true }) : '';
         },
         version: () => character?.data?.character_version ?? '',
         charDepthPrompt: () => {
@@ -4070,16 +4077,31 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
 
         switch (api) {
             case 'kobold':
-            case 'koboldhorde':
+            case 'koboldhorde': {
+                const isHorde = api === 'koboldhorde';
+                let maxLength = Number(amount_gen);
+                let maxContext = max_context;
+
+                if (isHorde && (horde_settings.auto_adjust_context_length || horde_settings.auto_adjust_response_length)) {
+                    const adjustedParams = await adjustHordeGenerationParams(max_context, amount_gen);
+                    if (horde_settings.auto_adjust_response_length) {
+                        maxLength = Math.min(maxLength, adjustedParams.maxLength);
+                        maxLength = Math.max(maxLength, MIN_LENGTH); // prevent validation errors
+                    }
+                    if (horde_settings.auto_adjust_context_length) {
+                        maxContext = adjustedParams.maxContextLength;
+                    }
+                }
+
                 if (kai_settings.preset_settings === 'gui') {
-                    generateData = { prompt: prompt, gui_settings: true, max_length: amount_gen, max_context_length: max_context, api_server: kai_settings.api_server };
+                    generateData = { prompt: prompt, gui_settings: true, max_length: maxLength, max_context_length: maxContext, api_server: kai_settings.api_server };
                 } else {
-                    const isHorde = api === 'koboldhorde';
                     const koboldSettings = koboldai_settings[koboldai_setting_names[kai_settings.preset_settings]];
-                    generateData = getKoboldGenerationData(prompt.toString(), koboldSettings, amount_gen, max_context, isHorde, 'quiet');
+                    generateData = getKoboldGenerationData(prompt.toString(), koboldSettings, maxLength, maxContext, isHorde, 'quiet');
                 }
                 TempResponseLength.restore(api);
                 break;
+            }
             case 'novel': {
                 const novelSettings = novelai_settings[novelai_setting_names[nai_settings.preset_settings_novel]];
                 generateData = getNovelGenerationData(prompt, novelSettings, amount_gen, false, false, null, 'quiet');
@@ -12427,23 +12449,60 @@ jQuery(async function () {
                 break;
             case 'character_source': {
                 const source = getCharacterSource(this_chid);
-                if (source && isValidUrl(source)) {
-                    const url = new URL(source);
-                    const confirm = await Popup.show.confirm('Open Source', `<span>Do you want to open the link to ${url.hostname} in a new tab?</span><var>${url}</var>`);
+                const url = source && isValidUrl(source) ? new URL(source) : null;
+                // A source is a web page. Anything else is not offered as a link.
+                if (url && ['http:', 'https:'].includes(url.protocol)) {
+                    const confirm = await Popup.show.confirm('Open Source', `<span>Do you want to open the link to ${escapeHtml(url.hostname)} in a new tab?</span><var>${escapeHtml(url.href)}</var>`);
                     if (confirm) {
-                        window.open(source, '_blank');
+                        window.open(url.href, '_blank');
                     }
                 } else {
                     toastr.info('This character doesn\'t seem to have a source.');
                 }
             } break;
             case 'replace_update': {
+                // The dropdown is reset at the end of this handler, but the file
+                // picker suspends the page on iOS, so reset before the first await.
+                $('#char-management-dropdown').prop('selectedIndex', 0);
+
                 let onlineUrl = getCharacterSource(this_chid);
 
                 const POPUP_RESULT_URL = POPUP_RESULT.CUSTOM1, POPUP_RESULT_FILE = POPUP_RESULT.CUSTOM2;
+
+                // Remember the chat currently selected, so we can reload it after the replacement
+                const currentChatFile = characters[this_chid].chat;
+                async function postReplace() {
+                    await openCharacterChat(currentChatFile);
+                }
+
+                async function uploadReplacementCard(e) {
+                    const file = e.target.files[0];
+                    if (!file) {
+                        return;
+                    }
+
+                    try {
+                        const data = new Map();
+                        data.set(file, characters[this_chid].avatar);
+                        await processDroppedFiles([file], data);
+                        await postReplace();
+                    } catch {
+                        toastr.error('Failed to replace the character card.', 'Something went wrong');
+                    }
+                }
+
+                let pickerOpened = false;
+                function openReplacementPicker() {
+                    pickerOpened = true;
+                    $('#character_replace_file')
+                        .off('change')
+                        .on('change', uploadReplacementCard)
+                        .trigger('click');
+                }
+
                 const result = await Popup.show.confirm(t`Replace Character`,
                     `<p>${t`Choose a new character card to replace this character with.`}</p>` +
-                    `<p>${t`You can also replace this character with the one from the online source.`}${onlineUrl ? `<br />This character was downloaded from: <var>${onlineUrl}</var>` : ''}</p>` +
+                    `<p>${t`You can also replace this character with the one from the online source.`}${onlineUrl ? `<br />This character was downloaded from: <var>${escapeHtml(onlineUrl)}</var>` : ''}</p>` +
                     `<p>${t`All chats, assets and group memberships will be preserved, but local changes to the character data will be lost.`}<br />${t`Proceed?`}</p>`,
                     {
                         okButton: false,
@@ -12455,40 +12514,28 @@ jQuery(async function () {
                             text: t`Replace with File`,
                             result: POPUP_RESULT_FILE,
                             classes: ['popup-button-ok'],
+                            // Open the picker from the button's own click. Once
+                            // the popup promise resolves the browser no longer
+                            // treats it as a user gesture, and iOS silently
+                            // ignores a file input click without one.
+                            action: openReplacementPicker,
                         }],
                         defaultResult: onlineUrl ? POPUP_RESULT_URL : POPUP_RESULT_FILE,
                     });
 
-                // Remember the chat currently selected, so we can reload it after the replacement
-                const currentChatFile = characters[this_chid].chat;
-                async function postReplace() {
-                    await openCharacterChat(currentChatFile);
-                }
-
                 switch (result) {
                     case POPUP_RESULT_FILE: {
-                        async function uploadReplacementCard(e) {
-                            const file = e.target.files[0];
-                            if (!file) {
-                                return;
-                            }
-
-                            try {
-                                const data = new Map();
-                                data.set(file, characters[this_chid].avatar);
-                                await processDroppedFiles([file], data);
-                                await postReplace();
-                            } catch {
-                                toastr.error('Failed to replace the character card.', 'Something went wrong');
-                            }
+                        // A click on the button has opened the picker already.
+                        // Confirming with the keyboard does not click it.
+                        if (!pickerOpened) {
+                            openReplacementPicker();
                         }
-                        $('#character_replace_file').off('change').on('change', uploadReplacementCard).trigger('click');
                         break;
                     }
                     case POPUP_RESULT_URL: {
                         const inputUrl = await Popup.show.input(t`Replace Character from URL`,
                             `<p>${t`Enter the URL of the character card to replace this character with.`}</p>` +
-                            (onlineUrl ? `<p>${t`This character was downloaded from: <var>${onlineUrl}</var>`}</p>` : ''),
+                            (onlineUrl ? `<p>${t`This character was downloaded from: <var>${escapeHtml(onlineUrl)}</var>`}</p>` : ''),
                             onlineUrl);
                         if (!inputUrl) {
                             break;

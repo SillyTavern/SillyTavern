@@ -6,7 +6,7 @@ import sanitize from 'sanitize-filename';
 import { CheckRepoActions, default as simpleGit } from 'simple-git';
 
 import { PUBLIC_DIRECTORIES } from '../constants.js';
-import { color, getConfigValue, isValidUrl } from '../util.js';
+import { color, getConfigValue, isValidUrl, resolveFileInDirectory } from '../util.js';
 import { createGitClient } from '../git/client.js';
 
 const gitBackend = getConfigValue('git.backend', 'auto');
@@ -24,13 +24,34 @@ const OPTIONS = Object.freeze({ timeout: { block: 5 * 60 * 1000 } });
 async function getManifest(extensionPath) {
     const manifestPath = path.join(extensionPath, 'manifest.json');
 
-    // Check if manifest.json exists
-    if (!fs.existsSync(manifestPath)) {
+    // Check if manifest.json exists as a file of the extension
+    const resolved = resolveFileInDirectory(extensionPath, 'manifest.json');
+    if (!resolved) {
         throw new Error(`Manifest file not found at ${manifestPath}`);
     }
 
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    const manifest = JSON.parse(fs.readFileSync(path.join(resolved.root, resolved.file), 'utf8'));
     return manifest;
+}
+
+/**
+ * Gets the remote URL of a repository in a form that can be shown: without a user name or access token in it.
+ * @param {string} remoteUrl Remote URL as configured in the repository
+ * @returns {string} Remote URL without credentials
+ */
+function getDisplayRemoteUrl(remoteUrl) {
+    try {
+        const url = new URL(remoteUrl);
+        if (!url.username && !url.password) {
+            return remoteUrl;
+        }
+        url.username = '';
+        url.password = '';
+        return url.toString();
+    } catch {
+        // Not a URL, like the "git@host:owner/repo.git" form
+        return remoteUrl;
+    }
 }
 
 /**
@@ -59,7 +80,7 @@ async function checkIfRepoIsUpToDate(extensionPath) {
 
     return {
         isUpToDate: log.total === 0,
-        remoteUrl: remotes[0].refs.fetch, // URL of the remote repository
+        remoteUrl: getDisplayRemoteUrl(remotes[0].refs.fetch), // URL of the remote repository
     };
 }
 

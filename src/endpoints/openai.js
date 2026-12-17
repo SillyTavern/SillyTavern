@@ -6,7 +6,7 @@ import FormData from 'form-data';
 import express from 'express';
 import { CustomAuthError, redactCustomKey, resolveCustomAuth } from '../custom-auth.js';
 
-import { getConfigValue, mergeObjectWithYaml, excludeKeysByYaml, trimV1, delay } from '../util.js';
+import { getConfigValue, mergeObjectWithYaml, excludeKeysByYaml, trimV1, delay, isValidHostLabel } from '../util.js';
 import { setAdditionalHeaders } from '../additional-headers.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
 import { POLLINATIONS_ENDPOINT } from '../constants.js';
@@ -892,6 +892,11 @@ router.post('/chutes/transcribe-audio', async (request, response) => {
 
         if (!request.file) {
             console.warn('No audio file found');
+            return response.sendStatus(400);
+        }
+
+        if (!isValidHostLabel(request.body.model)) {
+            console.warn('Chutes transcription model is not valid');
             return response.sendStatus(400);
         }
 
