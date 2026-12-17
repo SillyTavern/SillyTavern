@@ -458,6 +458,7 @@
     "to get your OpenAI API key.": "获取您的 OpenAI API 密钥。",
     "Use Proxy password field instead. This input will be ignored.": "请使用“代理密码”字段。此输入将被忽略。",
     "OpenAI Model": "OpenAI 模型",
+    "Output token limit parameter": "输出 Token 上限参数",
     "Bypass API status check": "绕过 API 状态检查",
     "Show External models (provided by API)": "显示外部模型（由 API 提供）",
     "Claude API Key": "Claude API 密钥",

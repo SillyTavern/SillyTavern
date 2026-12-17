@@ -317,6 +317,7 @@ export const settingsToUpdate = {
     group_models: ['#cc_group_models', 'group_models', true, true],
     sort_models: ['#cc_sort_models', 'sort_models', false, true],
     openai_model: ['#model_openai_select', 'openai_model', false, true],
+    openai_token_limit_parameter: ['#openai_token_limit_parameter', 'openai_token_limit_parameter', false, true],
     claude_model: ['#model_claude_select', 'claude_model', false, true],
     openrouter_model: ['#model_openrouter_select', 'openrouter_model', false, true],
     openrouter_use_fallback: ['#openrouter_use_fallback', 'openrouter_use_fallback', true, true],
@@ -439,6 +440,7 @@ const default_settings = {
     sort_models: 'alphabetically',
     group_models: false,
     openai_model: 'gpt-6-sol',
+    openai_token_limit_parameter: 'auto',
     claude_model: 'claude-sonnet-5-5',
     google_model: 'gemini-3.8-flash',
     vertexai_model: 'gemini-3.8-flash',
@@ -2682,6 +2684,30 @@ function getVerbosity(settings = null) {
 }
 
 /**
+ * Choose the token limit key independently of model-specific sampling rules.
+ * @param {Record<string, any>} payload Request after model-specific adjustments
+ * @param {ChatCompletionSettings} settings Chat completion settings
+ * @param {number} limit Response budget, including any per-request override
+ */
+export function applyOpenAITokenLimit(payload, settings, limit) {
+    if (payload.chat_completion_source !== chat_completion_sources.OPENAI || textCompletionModels.includes(payload.model)) {
+        return;
+    }
+
+    const mode = settings.openai_token_limit_parameter ?? 'auto';
+    // New GPT generations can arrive in the API model list before they have dedicated rules.
+    const major = /^(?:openai\/)?gpt-(\d+)(?:\.\d+)?(?:-|$)/i.exec(payload.model)?.[1];
+    const useCompletionTokens = Number(major) >= 5 || payload.max_completion_tokens != null;
+    if (mode === 'max_completion_tokens' || (mode === 'auto' && useCompletionTokens)) {
+        payload.max_completion_tokens = limit;
+        delete payload.max_tokens;
+    } else if (mode === 'max_tokens') {
+        payload.max_tokens = limit;
+        delete payload.max_completion_tokens;
+    }
+}
+
+/**
  * Build the generation parameter object for an OAI request.
  * @param {ChatCompletionSettings} settings Initial chat completion settings
  * @param {string} model Model name
@@ -3119,6 +3145,8 @@ export async function createGenerationParameters(settings, model, type, messages
             delete generate_data.top_logprobs;
         }
     }
+
+    applyOpenAITokenLimit(generate_data, settings, settings.openai_max_tokens);
 
     // Claude Fable / Claude 5 models removed sampling parameters and reject them with HTTP 400,
     // including via OpenAI-compatible proxies. Unanchored to also match prefixed ids
@@ -4290,6 +4318,10 @@ export class ChatCompletion {
  * @param {ChatCompletionSettings} settings Settings to migrate
  */
 function migrateChatCompletionSettings(settings) {
+    if (Object.hasOwn(settings, 'openai_token_limit_parameter') && !['auto', 'max_tokens', 'max_completion_tokens'].includes(settings.openai_token_limit_parameter)) {
+        settings.openai_token_limit_parameter = default_settings.openai_token_limit_parameter;
+    }
+
     const migrateMap = [
         { oldKey: 'names_in_completion', oldValue: true, newKey: 'names_behavior', newValue: character_names_behavior.COMPLETION },
         { oldKey: 'chat_completion_source', oldValue: 'palm', newKey: 'chat_completion_source', newValue: chat_completion_sources.MAKERSUITE },
@@ -5557,6 +5589,7 @@ async function onModelChange() {
     if ($(this).is('#model_openai_select')) {
         console.log('OpenAI model changed to', value);
         oai_settings.openai_model = value;
+        $('#openai_token_limit_parameter').prop('disabled', textCompletionModels.includes(value));
     }
 
     if ($(this).is('#model_openrouter_select')) {
@@ -7569,6 +7602,11 @@ export function initOpenAI() {
         if (data?.source !== 'preset') {
             $('#chat_completion_source').trigger('change');
         }
+        saveSettingsDebounced();
+    });
+
+    $('#openai_token_limit_parameter').on('input', function () {
+        oai_settings.openai_token_limit_parameter = String($(this).val());
         saveSettingsDebounced();
     });
 
