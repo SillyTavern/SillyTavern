@@ -4629,16 +4629,12 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             continue;
         }
         const isSwipeTarget = type === 'swipe' && i === chat.length - 1;
-        skipOriginalToolCalls = !message.is_user && !message.is_system && (isSwipeTarget || message.swipe_id > 0);
+        const swipeToolCalls = canUseTools && (!isSwipeTarget || depth) ? expandSwipeToolCalls(message) : [];
+        skipOriginalToolCalls = !message.is_user && !message.is_system && swipeToolCalls.length > 0;
         if (isSwipeTarget) {
-            if (depth && canUseTools) {
-                coreMessages.push(...expandSwipeToolCalls(message).reverse());
-            }
+            coreMessages.push(...swipeToolCalls.reverse());
         } else if (!message.is_system || (canUseTools && isToolMessage)) {
-            coreMessages.push(message);
-            if (canUseTools) {
-                coreMessages.push(...expandSwipeToolCalls(message).reverse());
-            }
+            coreMessages.push(message, ...swipeToolCalls.reverse());
         }
     }
     let coreChat = coreMessages.reverse();

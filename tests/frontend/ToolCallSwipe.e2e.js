@@ -10,19 +10,40 @@ test.describe('Swiping an assistant reply with a tool call', () => {
     test('streamed completion', async ({ page }) => {
         await checkToolCallSwipe(page, true);
     });
+
+    for (const stream of [false, true]) {
+        test(`keeps earlier tool results for a text-only swipe (streaming: ${stream})`, async ({ page }) => {
+            const requests = await setupToolCallChat(page, stream, [
+                { content: '', tool_calls: [originalCall] },
+                { content: 'Original greeting' },
+                { content: 'A different greeting' },
+                { content: 'Bring sunglasses.' },
+            ]);
+
+            await page.locator('#send_textarea').fill('What is the weather?');
+            await page.locator('#send_but').click();
+            await page.locator('.mes').filter({ hasText: 'Original greeting' }).locator('.swipe_right').click();
+            await expect(page.locator('.last_mes .mes_text')).toHaveText('A different greeting');
+            await expect(page.locator('.last_mes .swipes-counter')).toHaveText('2/2');
+            expect.soft(getToolResultIds(requests[2]), 'prompt for the new swipe').toEqual([originalCall.id]);
+
+            await page.locator('#send_textarea').fill('What should I bring?');
+            await page.locator('#send_but').click();
+            await expect(page.locator('.mes_text').last()).toHaveText('Bring sunglasses.');
+            expect(getToolResultIds(requests[3]), 'later prompt with the text-only swipe in history').toEqual([originalCall.id]);
+        });
+    }
 });
 
-async function checkToolCallSwipe(page, stream) {
+const call = { index: 0, id: 'call_weather', type: 'function', function: { name: 'get_weather', arguments: '{}' } };
+const originalCall = { ...call, id: 'call_original' };
+
+function getToolResultIds(request) {
+    return request.messages.filter(message => message.role === 'tool').map(message => message.tool_call_id);
+}
+
+async function setupToolCallChat(page, stream, replies) {
     const requests = [];
-    const call = { index: 0, id: 'call_weather', type: 'function', function: { name: 'get_weather', arguments: '{}' } };
-    const originalCall = { ...call, id: 'call_original' };
-    const replies = [
-        { content: '', tool_calls: [originalCall] },
-        { content: 'Original greeting' },
-        { content: '', tool_calls: [call] },
-        { content: 'It is sunny.' },
-        { content: 'Bring sunglasses.' },
-    ];
     await page.route('**/api/backends/chat-completions/generate', async route => {
         const body = route.request().postDataJSON();
         const reply = replies[requests.push(body) - 1];
@@ -34,10 +55,11 @@ async function checkToolCallSwipe(page, stream) {
         }
     });
 
-    await page.waitForFunction(() => document.querySelector('dialog[open] .popup-button-ok')
+    await page.waitForFunction(() => document.querySelector('dialog[open] .onboarding')
         || window.SillyTavern?.getContext().eventSource.autoFireLastArgs.has('app_ready'));
-    const welcome = page.getByRole('dialog').filter({ hasText: 'Welcome to SillyTavern!' });
+    const welcome = page.locator('dialog[open]').filter({ has: page.locator('.onboarding') });
     if (await welcome.count()) {
+        await welcome.getByRole('textbox').fill('Tool test user');
         await welcome.locator('.popup-button-ok').click();
     }
     await page.waitForFunction(() => window.SillyTavern?.getContext().eventSource.autoFireLastArgs.has('app_ready'));
@@ -62,18 +84,29 @@ async function checkToolCallSwipe(page, stream) {
         });
     }, stream);
 
+    return requests;
+}
+
+async function checkToolCallSwipe(page, stream) {
+    const requests = await setupToolCallChat(page, stream, [
+        { content: '', tool_calls: [originalCall] },
+        { content: 'Original greeting' },
+        { content: '', tool_calls: [call] },
+        { content: 'It is sunny.' },
+        { content: 'Bring sunglasses.' },
+    ]);
+
     await page.locator('#send_textarea').fill('What is the weather?');
     await page.locator('#send_but').click();
     const original = page.locator('.mes').filter({ hasText: 'Original greeting' });
     await original.locator('.swipe_right').click();
     await expect(page.locator('.mes_text').last()).toHaveText('It is sunny.');
     expect(requests).toHaveLength(4);
-    expect(requests[2].messages).not.toEqual(expect.arrayContaining([
-        expect.objectContaining({ tool_call_id: originalCall.id }),
-    ]));
+    expect(getToolResultIds(requests[2])).toEqual([originalCall.id]);
     expect(requests[3].messages).toEqual(expect.arrayContaining([
         expect.objectContaining({ role: 'tool', tool_call_id: call.id, content: expect.stringContaining('Sunny') }),
     ]));
+    expect(getToolResultIds(requests[3])).toEqual([call.id]);
 
     const result = await page.evaluate(() => SillyTavern.getContext().chat
         .filter(message => !message.is_user && !message.is_system)
@@ -83,9 +116,11 @@ async function checkToolCallSwipe(page, stream) {
     const swiped = page.locator('.last_mes');
     await expect(swiped.locator('.swipes-counter')).toHaveText('2/2');
     await expect(swiped.locator('.mes_swipe_tool_calls summary')).toHaveText('Tool calls: get_weather');
+    await page.waitForFunction(() => SillyTavern.getContext().swipe.isAllowed());
     await swiped.locator('.swipe_left').click();
     await expect(swiped.locator('.mes_text')).toHaveText('Original greeting');
     await expect(swiped.locator('.mes_swipe_tool_calls summary')).toHaveCount(0);
+    await page.waitForFunction(() => SillyTavern.getContext().swipe.isAllowed());
     await swiped.locator('.swipe_right').click();
     await expect(swiped.locator('.mes_text')).toHaveText('It is sunny.');
     await expect(swiped.locator('.mes_swipe_tool_calls summary')).toHaveText('Tool calls: get_weather');
