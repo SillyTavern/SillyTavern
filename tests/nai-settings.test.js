@@ -36,6 +36,7 @@ jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
 }));
 jest.unstable_mockModule('../public/scripts/tokenizers.js', () => ({
     getTextTokens: jest.fn(),
+    guesstimate: jest.fn(value => Math.ceil(value.length / 4)),
     tokenizers: { NONE: 0, NERD: 1, NERD2: 2, LLAMA3: 3 },
 }));
 jest.unstable_mockModule('../public/scripts/sse-stream.js', () => ({ getEventSourceStream: jest.fn() }));
@@ -56,6 +57,7 @@ jest.unstable_mockModule('../public/scripts/secrets.js', () => ({
     writeSecret: jest.fn(),
 }));
 
+let getNovelOaMaxContextTokens;
 let getNovelOaScaffoldedPrompt;
 let loadNovelPreset;
 let loadNovelSettings;
@@ -63,6 +65,7 @@ let naiSettings;
 
 beforeAll(async () => {
     ({
+        getNovelOaMaxContextTokens,
         getNovelOaScaffoldedPrompt,
         loadNovelPreset,
         loadNovelSettings,
@@ -92,9 +95,23 @@ describe('NovelAI settings', () => {
         expect(xialongPrompt).toMatch(/<\|user\|>\nWrite\.\/nothink<\|assistant\|>\n<think><\/think>\nStory\.$/);
 
         naiSettings.model_novel = 'glm-4-6';
-        expect(getNovelOaScaffoldedPrompt('Story.')).not.toContain('Xialong');
+        const glmPrompt = getNovelOaScaffoldedPrompt('Story.');
+        expect(glmPrompt).toMatch(/^\[gMASK\]<sop><\|system\|>\nYou are a GLM-4\.6-based/);
+        expect(glmPrompt).toMatch(/<think><\/think>\nUnderstood\. I will:\n[\s\S]*\[Of course, here you go:\]\n\nStory\.$/);
+        expect(glmPrompt).not.toContain('Xialong');
 
         naiSettings.oa_system_prompt = 'Custom prompt.';
         expect(getNovelOaScaffoldedPrompt('Story.')).toContain('<|system|>\nCustom prompt.<|user|>');
+    });
+
+    test('leaves room in the context for the system prompt', () => {
+        naiSettings.oa_system_prompt = '';
+        naiSettings.model_novel = 'xialong-v1';
+        const xialongContext = getNovelOaMaxContextTokens();
+        naiSettings.model_novel = 'glm-4-6';
+        const glmContext = getNovelOaMaxContextTokens();
+
+        expect(xialongContext).toBeLessThan(28672);
+        expect(glmContext).toBeLessThan(xialongContext - 500);
     });
 });

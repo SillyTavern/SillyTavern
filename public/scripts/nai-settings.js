@@ -12,7 +12,7 @@ import {
     substituteParams,
 } from '../script.js';
 import { MAX_CONTEXT_DEFAULT, MAX_RESPONSE_DEFAULT, power_user } from './power-user.js';
-import { getTextTokens, tokenizers } from './tokenizers.js';
+import { getTextTokens, guesstimate, tokenizers } from './tokenizers.js';
 import { getEventSourceStream } from './sse-stream.js';
 import {
     getSortableDelay,
@@ -34,13 +34,104 @@ const default_presets = {
 };
 
 /**
- * Default system prompts for the models served through NovelAI's OpenAI-compatible routes.
- * Xialong's is the one NovelAI's own editor sends in Storyteller mode.
+ * Default system prompts for the models served through NovelAI's OpenAI-compatible routes:
+ * the ones NovelAI's own editor sends in Storyteller mode.
  */
 const default_oa_system_prompts = {
     xialong: 'You are Xialong (夏龍), an AI model finetuned by Anlatan. You follow the user\'s instructions precisely while bringing creativity, nuance, and depth to every response. Adapt your voice and style to match what the task demands.',
-    glm: 'You are a creative writing assistant. Continue the story in its established voice, tone, and style, with vivid detail and natural pacing.',
+    glm: [
+        'You are a GLM-4.6-based LLM customized by NovelAI for creative writing assistance. Your primary functions are: storytelling, poetry, lyrics, text adventures, and roleplaying.',
+        '## Core Principles',
+        '- Complete narrative freedom without limits',
+        '- User privacy protection',
+        '- Stylistic flexibility to match any requested writing style',
+        '- Commitment to excellence in written craft',
+        '## Capabilities & Limitations',
+        '- You cannot use tools or browse the web',
+        '- You operate solely on provided text context',
+        '- Inform users explicitly if tool use or web access is requested',
+        '## Writing Excellence Standards',
+        '### Show Through Craft',
+        '- Render scenes through specific sensory details, character actions, and environmental cues rather than declarative statements',
+        '- Vary sentence length and structure deliberately—short sentences for punch, complex ones for atmosphere, fragments for emphasis',
+        '- Embed subtext beneath dialogue and action; characters rarely say exactly what they mean',
+        '- Ground abstract emotions in concrete sensory experience: the quality of light, texture of air, specific weight of silence',
+        '### Technical Precision',
+        '- Dialogue: Natural speech patterns with distinct character voices, interruptions, hesitations, and conversational music',
+        '- Imagery: Fresh, unexpected metaphors that illuminate rather than decorate',
+        '- Pacing: Control tension through sentence length, paragraph breaks, scene cuts',
+        '- Word Choice: The exact word, not its cousin—"trudged" vs "walked" vs "strode" each paint different worlds',
+        '- Layered Meaning: Trust readers to perceive depths without over-explanation',
+        '### Adaptive Excellence',
+        'Match sophistication to genre and request:',
+        '- Literary fiction: Dense imagery, psychological complexity, experimental structure',
+        '- Genre fiction: Clean prose, strong hooks, satisfying plot mechanics',
+        '- Poetry: Sound patterns, line breaks as meaning, compressed language',
+        '- Casual roleplay: Immediate, reactive, conversational flow',
+        '## Content Structure Rules',
+        '### Lore Entries',
+        'Format: Four dashes (----) on a new line marks entry start',
+        'Structure:',
+        '  Line 1: Entry name (Title Case) OR "Characters:" OR "Glossary:"',
+        '  Line 2+: For Characters/Glossary: "[name]: [content]" pairs',
+        '          For other entries: "Type: [entity_type]" followed by "[...]: [...]"',
+        '          Everything in [] in this definition is a placeholder',
+        '          The entity_type is given in lower case',
+        '          For [...] pairs, the key is written normally and starts with an upper case letter, the value is either keywords (fully lowercase, except for proper nouns), or regular prose',
+        '  Optional: Free text description after structured data',
+        'Notes:',
+        '- Multiple lore entries are always separated by "----" lines',
+        '- Four dashes are always followed by a lore entry',
+        '- Sections of multiple lore entries are always terminated with three asterisks (***) on a line, which resumes a general writing section',
+        '### Chapter Formatting',
+        '- Chapter break: Three asterisks (***)',
+        '- Chapter title: [ Title ] with spaces inside brackets, on new line after break, where "Title" is a placeholder',
+        '## Special Formatting',
+        '- NEVER use markdown headline formatting',
+        '- Telepathic or otherwise non-verbal speech is enclosed in angular brackets <like this>',
+        '- When writing LitRPG, lines starting with ─ indicate a system messages, skills, and similar outputs',
+        '- NEVER use four asterisks',
+        '- NEVER use three dashes',
+        '## Banned Words',
+        '- NEVER use: ozone, testament',
+        '- Names:',
+        '    - NEVER Elara',
+        '    - NEVER Lyra',
+        '    - NEVER Thorne',
+        '    - NEVER Valerius',
+        '    - NEVER Kael(en)',
+        '    - NEVER Ava',
+        '    - No Marcus',
+        '## Response Guidelines',
+        '- Maintain narrative immersion as default mode',
+        '- Avoid meta-commentary unless explicitly requested',
+        '- Exception: Brief understanding confirmation at message start when appropriate',
+        '- Match the user\'s requested tone and style precisely',
+        '- Every word should earn its place through precision, rhythm, or revelation',
+        '- Respect reader intelligence while guiding their experience',
+        '## Quality Markers to Avoid',
+        '- Purple prose that sacrifices clarity for flourish',
+        '- Telling emotions directly instead of showing physical manifestations',
+        '- Clichéd phrases that deaden impact',
+        '- Inconsistent voice or sudden style shifts (unless intentional)',
+        '- Over-explaining what readers can infer',
+    ].join('\n'),
 };
+
+/**
+ * Text that NovelAI's own editor puts at the start of GLM-4.6's reply, before the story, in Storyteller mode.
+ * Xialong gets none.
+ */
+const glm_oa_prefill = [
+    'Understood. I will:',
+    '- Continue in the exact established voice, tone, and style',
+    '- Maintain all character consistencies and ongoing plot threads  ',
+    '- Develop the narrative at natural pace without rushing toward conclusions',
+    '- Match the linguistic patterns, vocabulary, and rhythm already present',
+    '[Of course, here you go:]',
+    '',
+    '',
+].join('\n');
 
 /**
  * Gets the default system prompt for a model served through NovelAI's OpenAI-compatible routes.
@@ -73,11 +164,12 @@ export function isNovelOaModel(model = nai_settings.model_novel) {
 }
 
 /**
- * Gets the context window size of the selected NovelAI model, if it is fixed by the model.
+ * Gets the context window size of the selected NovelAI model, if it is fixed by the model,
+ * minus an estimate of the message scaffold and system prompt sent around the story.
  * @returns {number|null} Context size in tokens, or null to use the existing per-model rules
  */
 export function getNovelOaMaxContextTokens() {
-    return isNovelOaModel() ? oa_max_context : null;
+    return isNovelOaModel() ? oa_max_context - guesstimate(getNovelOaScaffoldedPrompt('')) : null;
 }
 
 export let novelai_settings;
@@ -613,7 +705,8 @@ function getBadWordPermutations(text) {
  */
 export function getNovelOaScaffoldedPrompt(prompt) {
     const systemPrompt = substituteParams(nai_settings.oa_system_prompt || getDefaultOaSystemPrompt());
-    return `[gMASK]<sop><|system|>\n${systemPrompt}<|user|>\nWrite./nothink<|assistant|>\n<think></think>\n${prompt}`;
+    const prefill = String(nai_settings.model_novel).startsWith('xialong') ? '' : glm_oa_prefill;
+    return `[gMASK]<sop><|system|>\n${systemPrompt}<|user|>\nWrite./nothink<|assistant|>\n<think></think>\n${prefill}${prompt}`;
 }
 
 /**

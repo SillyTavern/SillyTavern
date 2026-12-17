@@ -6062,9 +6062,9 @@ export function getMaxContextTokens() {
         let this_max_context = Number(max_context);
         const oaMaxContext = getNovelOaMaxContextTokens();
         if (typeof oaMaxContext === 'number') {
-            // GLM-4.6 and Xialong. Reserve room for the message scaffold, and a margin because
+            // GLM-4.6 and Xialong, with the message scaffold already subtracted. Keep a margin because
             // SillyTavern can only approximate the GLM-4.5 tokenizer locally.
-            return Math.min(this_max_context, Math.floor(oaMaxContext * 0.95) - 80);
+            return Math.min(this_max_context, Math.floor(oaMaxContext * 0.95));
         }
         if (nai_settings.model_novel.includes('clio')) {
             this_max_context = Math.min(max_context, 8192);
