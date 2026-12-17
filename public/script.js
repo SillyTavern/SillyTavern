@@ -1783,8 +1783,10 @@ export async function reloadCurrentChatUnsafe() {
 
 /**
  * Send the message currently typed into the chat box.
+ * @param {object} [options] Send options
+ * @param {number} [options.forceChId] In a group chat, the character ID of the member who replies, instead of the group's reply order
  */
-export async function sendTextareaMessage() {
+export async function sendTextareaMessage({ forceChId } = {}) {
     // don't proceed during swipeGenerate()
     if (swipeState == SWIPE_STATE.EDITING) {
         toastr.warning(t`Confirm the edit to start a generation.`, t`You cannot send a message during a swipe-edit.`);
@@ -1816,7 +1818,8 @@ export async function sendTextareaMessage() {
         await newAssistantChat({ temporary: false });
     }
 
-    let generation = await Generate(generateType);
+    const force_chid = selected_group && Number.isInteger(forceChId) ? forceChId : undefined;
+    let generation = await Generate(generateType, { force_chid });
     showSwipeButtons();
     return generation;
 }
@@ -1827,15 +1830,17 @@ const userInputGenerateMutex = new SimpleMutex(sendTextareaMessage);
  * Sends from the chat box exactly like the send button: slash commands run, attachments go along,
  * and a generation starts. A send that is already running wins, so concurrent calls are ignored.
  * @param {string} [text] Text to put into the chat box first. Leave it out to send what is already typed.
+ * @param {object} [options] Send options
+ * @param {number} [options.forceChId] In a group chat, the character ID of the member who replies, instead of the group's reply order
  * @returns {Promise<void>}
  */
-export async function sendChatInput(text) {
+export async function sendChatInput(text, { forceChId } = {}) {
     if (typeof text === 'string') {
         const textarea = /** @type {HTMLTextAreaElement} */ (document.getElementById('send_textarea'));
         textarea.value = text;
         textarea.dispatchEvent(new Event('input', { bubbles: true }));
     }
-    await userInputGenerateMutex.update();
+    await userInputGenerateMutex.update({ forceChId });
 }
 
 /**
