@@ -9,10 +9,11 @@ import urlJoin from 'url-join';
 import _ from 'lodash';
 import mime from 'mime-types';
 
-import { delay, getBasicAuthHeader, isValidUrl, tryParse } from '../util.js';
+import { delay, getBasicAuthHeader, isValidUrl, mergeObjectWithYaml, tryParse } from '../util.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
 import { AIMLAPI_HEADERS, MINIMAX_ENDPOINT } from '../constants.js';
+import { getUntrustedRequestAgent } from '../private-request-filter.js';
 
 /**
  * Gets the comfy workflows.
@@ -1887,6 +1888,148 @@ aimlapi.post('/generate-image', async (req, res) => {
     }
 });
 
+const customOpenai = express.Router();
+
+/**
+ * Checks that a value is a web address (http or https).
+ * @param {unknown} value Value to check
+ * @returns {boolean} True if the value is an http(s) URL
+ */
+function isWebUrl(value) {
+    if (typeof value !== 'string' || !isValidUrl(value)) {
+        return false;
+    }
+    return ['http:', 'https:'].includes(new URL(value).protocol);
+}
+
+/**
+ * Detects the format of an image from its first bytes.
+ * @param {Buffer} buffer Image data
+ * @returns {string} File extension of the image, 'png' if not recognized
+ */
+function detectImageFormat(buffer) {
+    if (buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) {
+        return 'jpg';
+    }
+    if (buffer.subarray(0, 4).toString('latin1') === 'RIFF' && buffer.subarray(8, 12).toString('latin1') === 'WEBP') {
+        return 'webp';
+    }
+    if (buffer.subarray(0, 3).toString('latin1') === 'GIF') {
+        return 'gif';
+    }
+    return 'png';
+}
+
+/**
+ * Downloads an image that the endpoint answered with as a link.
+ * Links to another host than the configured endpoint may not lead to private addresses.
+ * @param {string} imageUrl Address of the image
+ * @param {string} endpointUrl Configured endpoint URL
+ * @returns {Promise<Buffer>} Image data
+ */
+async function downloadCustomImage(imageUrl, endpointUrl) {
+    if (!isWebUrl(imageUrl)) {
+        throw new Error('The endpoint returned an image link that is not a web address.');
+    }
+
+    const isSameHost = new URL(imageUrl).host === new URL(endpointUrl).host;
+    const imageResponse = await fetch(imageUrl, isSameHost ? {} : { agent: getUntrustedRequestAgent() });
+
+    if (!imageResponse.ok) {
+        throw new Error('Failed to fetch generated image.');
+    }
+
+    return Buffer.from(await imageResponse.arrayBuffer());
+}
+
+customOpenai.post('/models', async (request, response) => {
+    try {
+        const { url } = request.body;
+
+        if (!isWebUrl(url)) {
+            console.warn('Custom OpenAI-compatible endpoint: invalid URL.');
+            return response.sendStatus(400);
+        }
+
+        const key = readSecret(request.user.directories, SECRET_KEYS.CUSTOM_OPENAI_SD);
+
+        const modelsResponse = await fetch(urlJoin(url, '/models'), {
+            method: 'GET',
+            headers: key ? { Authorization: `Bearer ${key}` } : {},
+        });
+
+        if (!modelsResponse.ok) {
+            console.warn('Custom OpenAI-compatible endpoint returned an error while listing models.');
+            return response.sendStatus(500);
+        }
+
+        /** @type {any} */
+        const data = await modelsResponse.json();
+        const models = (data.data || [])
+            .filter(model => !model.type || model.type === 'image')
+            .map(model => ({ value: model.id, text: model.name || model.id }));
+
+        return response.send({ data: models });
+    } catch (error) {
+        console.error(error);
+        return response.sendStatus(500);
+    }
+});
+
+customOpenai.post('/generate', async (request, response) => {
+    try {
+        const { url, custom_params, ...body } = request.body;
+
+        if (!isWebUrl(url)) {
+            console.warn('Custom OpenAI-compatible endpoint: invalid URL.');
+            return response.sendStatus(400);
+        }
+
+        const key = readSecret(request.user.directories, SECRET_KEYS.CUSTOM_OPENAI_SD);
+        mergeObjectWithYaml(body, custom_params);
+
+        console.debug('Custom OpenAI-compatible image request:', body);
+
+        const generateResponse = await fetch(urlJoin(url, '/images/generations'), {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(key ? { Authorization: `Bearer ${key}` } : {}),
+            },
+            body: JSON.stringify(body),
+        });
+
+        if (!generateResponse.ok) {
+            const text = await generateResponse.text();
+            console.warn('Custom OpenAI-compatible endpoint returned an error.', text);
+            return response.status(500).send(text);
+        }
+
+        /** @type {any} */
+        const data = await generateResponse.json();
+        const image = data?.data?.[0];
+
+        if (!image) {
+            console.warn('Custom OpenAI-compatible endpoint did not return an image.');
+            return response.sendStatus(500);
+        }
+
+        if (!image.b64_json && !image.url) {
+            console.warn('Custom OpenAI-compatible endpoint returned an unsupported image format.');
+            return response.sendStatus(500);
+        }
+
+        const buffer = image.b64_json
+            ? Buffer.from(image.b64_json, 'base64')
+            : await downloadCustomImage(image.url, url);
+
+        return response.send({ format: detectImageFormat(buffer), data: buffer.toString('base64') });
+    } catch (error) {
+        console.error(error);
+        return response.sendStatus(500);
+    }
+});
+
 const zai = express.Router();
 
 zai.post('/generate', async (request, response) => {
@@ -2292,6 +2435,7 @@ router.use('/bfl', bfl);
 router.use('/falai', falai);
 router.use('/xai', xai);
 router.use('/aimlapi', aimlapi);
+router.use('/custom-openai', customOpenai);
 router.use('/zai', zai);
 router.use('/workersai', workersai);
 router.use('/minimax', minimax);

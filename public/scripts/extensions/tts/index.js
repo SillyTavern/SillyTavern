@@ -4,6 +4,7 @@ import { delay, escapeRegex, getBase64Async, getStringHash, onlyUnique, regexFro
 import { accountStorage } from '../../util/AccountStorage.js';
 import { EdgeTtsProvider } from './edge.js';
 import { ElevenLabsTtsProvider } from './elevenlabs.js';
+import { FishAudioTtsProvider } from './fish-audio.js';
 import { SileroTtsProvider } from './silerotts.js';
 import { GptSovitsV2Provider } from './gpt-sovits-v2.js';
 import { GptSoVITSAdapterProvider } from './gpt-sovits-adapter.js';
@@ -37,6 +38,7 @@ import { MiniMaxTtsProvider } from './minimax.js';
 import { ElectronHubTtsProvider } from './electronhub.js';
 import { ChutesTtsProvider } from './chutes.js';
 import { VolcengineTtsProvider } from './volcengine.js';
+import { VoxSherpaTtsProvider } from './voxsherpa.js';
 import { applyLocale, t } from '/scripts/i18n.js';
 
 const UPDATE_INTERVAL = 1000;
@@ -113,11 +115,46 @@ export function registerTtsProvider(name, provider) {
     ttsProviders[name] = provider;
     console.info(`Registered TTS provider: ${name}`);
     $('#tts_provider').append($('<option />').val(name).text(name));
+    if (extension_settings.tts.currentProvider === name) {
+        $('#tts_provider').val(name);
+    }
 
     // Load if it was previously selected
     if (extension_settings.tts.currentProvider === name) {
         loadTtsProvider(name);
     }
+}
+
+/**
+ * Removes a TTS provider that was added with registerTtsProvider, e.g. when its extension is disabled.
+ * @param {string} name Name of the TTS provider to remove.
+ */
+export function unregisterTtsProvider(name) {
+    if (!ttsProviders[name]) {
+        return;
+    }
+    delete ttsProviders[name];
+    $('#tts_provider option').filter((_, option) => $(option).val() === name).remove();
+    console.info(`Unregistered TTS provider: ${name}`);
+
+    // Stop using the provider, but keep it selected in the settings: it is loaded again if it comes back.
+    if (ttsProviderName === name) {
+        if (typeof ttsProvider?.dispose === 'function') {
+            ttsProvider.dispose();
+        }
+        showProviderUnavailable(name);
+    }
+}
+
+/**
+ * Leaves the TTS extension without an active provider and says so in the status line.
+ * @param {string} name Name of the provider that is not available
+ */
+function showProviderUnavailable(name) {
+    ttsProvider = undefined;
+    ttsProviderName = undefined;
+    $('#tts_provider_settings').html('');
+    setTtsStatus(t`TTS provider "${name}" is not available. It is added by an extension that is not loaded.`, false);
 }
 
 const ttsProviders = {
@@ -130,6 +167,7 @@ const ttsProviders = {
     Edge: EdgeTtsProvider,
     ElevenLabs: ElevenLabsTtsProvider,
     'Electron Hub': ElectronHubTtsProvider,
+    'Fish Audio': FishAudioTtsProvider,
     'Google Translate': GoogleTranslateTtsProvider,
     'Google Gemini TTS': GoogleNativeTtsProvider,
     GSVI: GSVITtsProvider,
@@ -147,6 +185,7 @@ const ttsProviders = {
     System: SystemTtsProvider,
     'TTS WebUI': TtsWebuiProvider,
     VITS: VITSTtsProvider,
+    VoxSherpa: VoxSherpaTtsProvider,
     XTTSv2: XTTSTtsProvider,
     Volcengine: VolcengineTtsProvider,
 };
@@ -927,6 +966,9 @@ function setTtsStatus(status, success) {
 }
 
 function onRefreshClick() {
+    if (!ttsProvider) {
+        return;
+    }
     Promise.all([
         ttsProvider.onRefreshClick(),
         // updateVoiceMap()
@@ -1057,10 +1099,18 @@ async function loadTtsProvider(provider) {
         return;
     }
 
+    // The provider of an extension may not be registered yet, or its extension may be gone
+    if (!ttsProviders[provider]) {
+        showProviderUnavailable(provider);
+        return;
+    }
+
     // Init provider references
     extension_settings.tts.currentProvider = provider;
     ttsProviderName = provider;
     ttsProvider = new ttsProviders[provider];
+    // Drop a message from an earlier load, e.g. while the provider's extension was not registered yet
+    setTtsStatus('', true);
 
     // Init provider settings
     $('#tts_provider_settings').append(ttsProvider.settingsHtml);
@@ -1497,6 +1547,11 @@ async function initVoiceMapInternal(unrestricted) {
     // Gate initialization if not enabled or TTS Provider not ready. Prevents error popups.
     const enabled = $('#tts_enabled').is(':checked');
     if (!enabled) {
+        return;
+    }
+
+    // No provider is loaded, e.g. its extension is missing. The status line already says so.
+    if (!ttsProvider) {
         return;
     }
 
