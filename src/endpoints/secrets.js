@@ -459,8 +459,11 @@ export class SecretManager {
 
         const secrets = this._readSecretsFile();
         const before = JSON.stringify(secrets);
-        const copiedKeys = this._copyTextCompletionKeysToCustom(secrets);
-        const removedKeys = REMOVED_SECRET_KEYS.filter(key => Object.hasOwn(secrets, key));
+        const { copiedKeys, usesTextCompletion } = this._copyTextCompletionKeysToCustom(secrets);
+        // Keep the Text Completion keys until the browser has saved the migrated settings,
+        // so that copying them again at the next startup gives the same result.
+        const keptKeys = usesTextCompletion ? Object.values(TEXT_COMPLETION_SECRET_KEYS) : [];
+        const removedKeys = REMOVED_SECRET_KEYS.filter(key => Object.hasOwn(secrets, key) && !keptKeys.includes(key));
 
         for (const key of removedKeys) {
             delete secrets[key];
@@ -485,11 +488,13 @@ export class SecretManager {
      * Gives the Custom Chat Completion source, which replaces Text Completion, the keys Text Completion used.
      * - If the settings still select Text Completion, the keys of its type become Custom keys, keeping which one
      *   is active, and the Custom keys saved before are made inactive, so they are not sent to the new server.
+     *   Settings that select KoboldAI Classic, which moves to KoboldCpp's URL, get the KoboldCpp keys the same way.
      * - The key that a Text Completion connection profile names is copied as an inactive Custom key with the same ID.
      *   A profile that names no key is given the ID of its type's active key, so it keeps using that key.
-     * Does nothing once the settings no longer use Text Completion.
+     * Does nothing once the settings no longer use Text Completion. Gives the same result if run again before that.
      * @param {object} secrets Secrets read from the file. Changed in place.
-     * @returns {string[]} Keys copied to the Custom source
+     * @returns {{ copiedKeys: string[], usesTextCompletion: boolean }} Keys copied to the Custom source, and whether
+     * the settings still use Text Completion
      */
     _copyTextCompletionKeysToCustom(secrets) {
         const settingsPath = path.join(this.directories.root, SETTINGS_FILE);
@@ -497,7 +502,7 @@ export class SecretManager {
         try {
             settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
         } catch {
-            return [];
+            return { copiedKeys: [], usesTextCompletion: false };
         }
 
         const customKeys = Array.isArray(secrets[SECRET_KEYS.CUSTOM]) ? secrets[SECRET_KEYS.CUSTOM] : [];
@@ -514,9 +519,11 @@ export class SecretManager {
             return customEntry;
         };
 
-        if (settings?.main_api === 'textgenerationwebui') {
+        const mainApi = settings?.main_api;
+        if (mainApi === 'textgenerationwebui' || mainApi === 'kobold') {
             // Very old settings files mark Mancer with a flag of their own.
-            const key = getKey(settings.api_use_mancer_webui ? 'mancer' : settings.textgenerationwebui_settings?.type || 'ooba');
+            const type = mainApi === 'kobold' ? 'koboldcpp' : settings.api_use_mancer_webui ? 'mancer' : settings.textgenerationwebui_settings?.type || 'ooba';
+            const key = getKey(type);
             if (key !== undefined) {
                 customKeys.forEach(s => s.active = false);
                 for (const entry of getEntries(key)) {
@@ -527,10 +534,13 @@ export class SecretManager {
 
         const profiles = settings?.extension_settings?.connectionManager?.profiles;
         let settingsChanged = false;
+        let usesTextCompletion = mainApi === 'textgenerationwebui' || mainApi === 'kobold';
         for (const profile of Array.isArray(profiles) ? profiles : []) {
             if (profile?.mode !== 'tc') {
                 continue;
             }
+
+            usesTextCompletion = true;
 
             const api = String(profile.api ?? '').toLowerCase();
             const key = getKey(['kcpp', 'kobold'].includes(api) ? 'koboldcpp' : api);
@@ -556,7 +566,7 @@ export class SecretManager {
             console.info(`Saved the key each Text Completion connection profile uses in ${settingsPath}, because Text Completion now uses the Custom Chat Completion source`);
         }
 
-        return [...copiedKeys];
+        return { copiedKeys: [...copiedKeys], usesTextCompletion };
     }
 }
 

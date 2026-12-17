@@ -38,12 +38,33 @@ function runCleanUp(settings, saved) {
 const key = (value) => [{ id: `id-${value}`, value, label: value, active: true }];
 
 describe('startup clean-up of Text Completion secrets', () => {
-    test('copies the key of the selected Text Completion type to the Custom source, then deletes the removed keys', () => {
+    test('copies the key of the selected Text Completion type to the Custom source', () => {
         const result = runCleanUp(
             { main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'tabby' } },
             { api_key_tabby: key('tabby'), api_key_mancer: key('mancer'), api_key_openai: key('openai') },
         );
-        expect(result).toEqual({ api_key_custom: key('tabby'), api_key_openai: key('openai') });
+        // The Text Completion keys stay until the browser saves the migrated settings.
+        expect(result).toEqual({ api_key_custom: key('tabby'), api_key_tabby: key('tabby'), api_key_mancer: key('mancer'), api_key_openai: key('openai') });
+    });
+
+    test('gives the same result at a second startup, then deletes the keys once the settings are migrated', () => {
+        const root = fs.mkdtempSync(path.join(workDir, 'user-'));
+        const write = (name, data) => fs.writeFileSync(path.join(root, name), JSON.stringify(data));
+        const run = () => {
+            secrets.deleteRemovedSecrets([{ root, backups: root }]);
+            return JSON.parse(fs.readFileSync(path.join(root, 'secrets.json'), 'utf8'));
+        };
+        write('settings.json', { main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'tabby' } });
+        write('secrets.json', { api_key_tabby: key('tabby'), api_key_mancer: key('mancer') });
+        expect(run()).toEqual({ api_key_custom: key('tabby'), api_key_tabby: key('tabby'), api_key_mancer: key('mancer') });
+        expect(run()).toEqual({ api_key_custom: key('tabby'), api_key_tabby: key('tabby'), api_key_mancer: key('mancer') });
+        write('settings.json', { main_api: 'openai' });
+        expect(run()).toEqual({ api_key_custom: key('tabby') });
+    });
+
+    test('gives KoboldAI Classic users the KoboldCpp key', () => {
+        const result = runCleanUp({ main_api: 'kobold' }, { api_key_koboldcpp: key('kobold'), api_key_custom: key('custom') });
+        expect(result.api_key_custom).toEqual([{ ...key('custom')[0], active: false }, ...key('kobold')]);
     });
 
     test('keeps a key that captioning or Vector Storage still use', () => {
