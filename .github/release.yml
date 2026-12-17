@@ -8,6 +8,7 @@ changelog:
       - '💀 Spam'
     authors:
       - 'dependabot[bot]'
+      - 'github-actions[bot]'
   categories:
     - title: 💥 Breaking Changes
       labels:
