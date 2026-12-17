@@ -115,6 +115,19 @@ class PrivateRequestAgent extends Agent {
     }
 
     /**
+     * Check whether a connection to the given IP address is allowed: it is not private, or it is whitelisted.
+     * @param {string} address The IP address to check.
+     * @returns {boolean} Whether a connection to the address is allowed.
+     */
+    isAddressAllowed(address) {
+        // The checks look at where the connection ends up, the connection itself uses the address as given
+        const effectiveAddress = getEffectiveAddress(address);
+        return !this.#isPrivateIp(effectiveAddress)
+            || this.#isAllowedPrivateAddress(effectiveAddress)
+            || this.#isAllowedPrivateAddress(address);
+    }
+
+    /**
      * Check if the given address is a private IP address.
      * @param {string} address The IP address to check.
      * @returns {boolean} Whether the given address is a private IP address.
@@ -173,16 +186,13 @@ class PrivateRequestAgent extends Agent {
          * @returns {net.Socket|tls.TLSSocket} A socket connected to the target IP address if it's allowed, otherwise an error is raised.
          */
         const validateIpAddress = (ip) => {
-            // The checks look at where the connection ends up, the connection itself uses the address as given
-            const effectiveIp = getEffectiveAddress(ip);
-
             // Not a private IP address, allow the request
-            if (!this.#isPrivateIp(effectiveIp)) {
+            if (!this.#isPrivateIp(getEffectiveAddress(ip))) {
                 return connect(ip);
             }
 
             // Private IP address, check if it's allowed in the whitelist
-            if (this.#isAllowedPrivateAddress(effectiveIp) || this.#isAllowedPrivateAddress(ip)) {
+            if (this.isAddressAllowed(ip)) {
                 if (this.logAllowed) {
                     console.info(color.green(LOG_HEADER), 'Allowed request to private IP address:', color.blue(ip));
                 }
@@ -241,6 +251,66 @@ let untrustedFilteringDelegated = false;
 
 /** @type {PrivateRequestAgent|null} */
 let strictAgent = null;
+
+/**
+ * The agent of the enabled private request filter, null when the filter is off.
+ * @type {PrivateRequestAgent|null}
+ */
+let filterAgent = null;
+
+/**
+ * Whether the private request filter is enabled.
+ * @returns {boolean}
+ */
+export function isPrivateRequestFilterEnabled() {
+    return filterAgent !== null;
+}
+
+/**
+ * Checks a URL against the private request filter before it is requested by something that does not go
+ * through Node's agents, like the system git binary. Unlike the agent, which connects to the first address
+ * of a host, every address the host resolves to is checked, since such a client may connect to any of them.
+ * Does nothing when the filter is off.
+ * @param {string|URL} url URL to check
+ * @returns {Promise<void>} Resolves when the URL is allowed
+ * @throws {Error} When the host resolves to a blocked private address or cannot be resolved
+ */
+export async function checkPrivateRequestUrl(url) {
+    const agent = filterAgent;
+    if (!agent) {
+        return;
+    }
+
+    const host = new URL(url).hostname.replace(/^\[(.*)\]$/, '$1');
+    if (!host) {
+        throw new Error('No host specified in the URL');
+    }
+
+    const isIp = ipRegex.v4({ exact: true }).test(host) || ipRegex.v6({ exact: true }).test(host);
+    let addresses = [host];
+    if (!isIp) {
+        try {
+            addresses = (await dns.promises.lookup(host, { all: true })).map(entry => entry.address);
+        } catch {
+            addresses = [];
+        }
+        if (addresses.length === 0) {
+            if (agent.allowUnresolvedHosts) {
+                return;
+            }
+            throw new Error(`Unable to resolve host: ${host}. Set privateAddressWhitelist.allowUnresolvedHosts to true to bypass this check.`);
+        }
+    }
+
+    const blocked = addresses.find(address => !agent.isAddressAllowed(address));
+    if (blocked) {
+        const message = `Blocked request to private IP address: ${blocked} (${host}). To allow it, add the address or its range to privateAddressWhitelist.allowedRanges in config.yaml.`;
+        if (agent.logBlocked) {
+            console.error(color.red(LOG_HEADER), message);
+        }
+        throw new Error(message);
+    }
+}
 
 /**
  * Get the agent to use for outbound requests to untrusted, user-supplied URLs (e.g. /api/search/visit).
@@ -317,6 +387,7 @@ export function resolvePrivateRequestFilterState(configValue, { listen, userAcco
 export default function initPrivateRequestFilter({ listen, userAccounts, mode, privateAddressWhitelist, logBlocked, logAllowed, allowUnresolvedHosts, enableKeepAlive, requestProxyEnabled }) {
     const { enabled, autoReasons } = resolvePrivateRequestFilterState(mode, { listen: !!listen, userAccounts: !!userAccounts });
     untrustedFilteringDelegated = enabled || !!requestProxyEnabled;
+    filterAgent = null;
 
     if (!enabled) {
         if (listen) {
@@ -331,6 +402,7 @@ export default function initPrivateRequestFilter({ listen, userAccounts, mode, p
 
     http.globalAgent = agent;
     https.globalAgent = agent;
+    filterAgent = agent;
 
     console.info();
     if (autoReasons.length > 0) {
