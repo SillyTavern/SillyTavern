@@ -6,16 +6,23 @@ on:
   schedule:
     - cron: '0 0 * * *' # Runs every day at midnight UTC
 
-permissions:
-  contents: read
-  issues: write
-  pull-requests: write
+# All writes use the app token, which is scoped to this repository (no `owner`/`repositories` input)
+# and to issue and pull request write access.
+permissions: {}
+
+# DRY RUN: `debug-only: true` makes every job log what it would do without changing anything.
+# Review the run logs, then remove `debug-only` from all three jobs to go live.
+#
+# Exemptions shared by all jobs: anything in a milestone, and items labeled
+# '📌 Keep Open', '🪲 Confirmed', '👍 Approved' or '⚠️ High Priority'.
 
 jobs:
   mark-inactivity:
     name: ⏳ Mark Issues/PRs without Activity
     runs-on: ubuntu-latest
     if: always()
+
+    permissions: {}
 
     steps:
       - name: Mint App Token
@@ -26,7 +33,8 @@ jobs:
         with:
           app-id: ${{ vars.ST_BOT_APP_ID }}
           private-key: ${{ secrets.ST_BOT_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          permission-issues: write
+          permission-pull-requests: write
 
       - name: Mark Issues/PRs without Activity
         # Close Stale Issues and PRs
@@ -34,6 +42,7 @@ jobs:
         uses: actions/stale@5bef64f19d7facfb25b37b414482c7164d639639 # v9.1.0
         with:
           repo-token: ${{ steps.app.outputs.token }}
+          debug-only: true
           days-before-stale: 183
           days-before-close: 7
           operations-per-run: 30
@@ -53,14 +62,19 @@ jobs:
           close-issue-label: '🕸️ Inactive'
           stale-pr-label: '⚰️ Stale'
           close-pr-label: '🕸️ Inactive'
-          exempt-issue-labels: '📌 Keep Open'
-          exempt-pr-labels: '📌 Keep Open'
+          exempt-issue-labels: '📌 Keep Open,🪲 Confirmed,👍 Approved,⚠️ High Priority'
+          exempt-pr-labels: '📌 Keep Open,🪲 Confirmed,👍 Approved,⚠️ High Priority'
+          exempt-all-milestones: true
+          # Draft PRs go stale like any other PR
+          exempt-draft-pr: false
 
   await-user-response:
     name: ⚠️ Mark Issues/PRs Awaiting User Response
     needs: [mark-inactivity]
     runs-on: ubuntu-latest
     if: always()
+
+    permissions: {}
 
     steps:
       - name: Mint App Token
@@ -71,7 +85,8 @@ jobs:
         with:
           app-id: ${{ vars.ST_BOT_APP_ID }}
           private-key: ${{ secrets.ST_BOT_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          permission-issues: write
+          permission-pull-requests: write
 
       - name: Mark Issues/PRs Awaiting User Response
         # Close Stale Issues and PRs
@@ -79,6 +94,7 @@ jobs:
         uses: actions/stale@5bef64f19d7facfb25b37b414482c7164d639639 # v9.1.0
         with:
           repo-token: ${{ steps.app.outputs.token }}
+          debug-only: true
           days-before-stale: 7
           days-before-close: 7
           operations-per-run: 30
@@ -92,13 +108,17 @@ jobs:
           labels-to-remove-when-unstale: '🚏 Awaiting User Response'
           stale-issue-label: '🛑 No Response'
           close-issue-label: '🕸️ Inactive'
-          exempt-issue-labels: '🚧 Alternative Exists'
+          exempt-issue-labels: '🚧 Alternative Exists,📌 Keep Open,🪲 Confirmed,👍 Approved,⚠️ High Priority'
+          exempt-pr-labels: '📌 Keep Open,🪲 Confirmed,👍 Approved,⚠️ High Priority'
+          exempt-all-milestones: true
 
   alternative-exists:
     name: 🔄 Mark Issues with Alternative Exists
     needs: [mark-inactivity, await-user-response]
     runs-on: ubuntu-latest
     if: always()
+
+    permissions: {}
 
     steps:
       - name: Mint App Token
@@ -109,7 +129,8 @@ jobs:
         with:
           app-id: ${{ vars.ST_BOT_APP_ID }}
           private-key: ${{ secrets.ST_BOT_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          permission-issues: write
+          permission-pull-requests: write
 
       - name: Mark Issues with Alternative Exists
         # Close Stale Issues and PRs
@@ -117,6 +138,7 @@ jobs:
         uses: actions/stale@5bef64f19d7facfb25b37b414482c7164d639639 # v9.1.0
         with:
           repo-token: ${{ steps.app.outputs.token }}
+          debug-only: true
           days-before-stale: 7
           days-before-close: 7
           operations-per-run: 30
@@ -130,4 +152,5 @@ jobs:
           only-labels: '🚧 Alternative Exists'
           stale-issue-label: '🚏 Awaiting User Response'
           close-issue-label: '🕸️ Inactive'
-          exempt-issue-labels: '📌 Keep Open'
+          exempt-issue-labels: '📌 Keep Open,🪲 Confirmed,👍 Approved,⚠️ High Priority'
+          exempt-all-milestones: true
