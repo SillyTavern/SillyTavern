@@ -599,16 +599,19 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
         // merge consecutive messages with the same role
         if (index > 0 && message.role === contents[contents.length - 1].role) {
             parts.forEach((part) => {
-                if (part.text) {
-                    const textPart = contents[contents.length - 1].parts.find(p => typeof p.text === 'string');
-                    if (textPart) {
-                        textPart.text += '\n\n' + part.text;
+                const targetParts = contents[contents.length - 1].parts;
+                const isStructuredOrSigned = Boolean(part.inlineData || part.functionCall || part.functionResponse || part.thoughtSignature || part.mediaResolution);
+                if (isStructuredOrSigned) {
+                    targetParts.push(part);
+                } else if (part.text) {
+                    const lastPart = targetParts[targetParts.length - 1];
+                    const canMergeText = lastPart && typeof lastPart.text === 'string'
+                        && !(lastPart.inlineData || lastPart.functionCall || lastPart.functionResponse || lastPart.thoughtSignature || lastPart.mediaResolution);
+                    if (canMergeText) {
+                        lastPart.text += '\n\n' + part.text;
                     } else {
-                        contents[contents.length - 1].parts.push(part);
+                        targetParts.push(part);
                     }
-                }
-                if (part.inlineData || part.functionCall || part.functionResponse || part.thoughtSignature || part.mediaResolution) {
-                    contents[contents.length - 1].parts.push(part);
                 }
             });
         } else {

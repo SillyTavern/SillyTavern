@@ -1162,6 +1162,56 @@ describe('convertGooglePrompt', () => {
         // System message should be in contents as user
         expect(result.contents[0].role).toBe('user');
     });
+
+    test('preserves signed text parts without duplicating or mutating on consecutive model turns', () => {
+        const result = mod.convertGooglePrompt([
+            { role: 'user', content: 'Hi' },
+            { role: 'assistant', content: 'First', signature: 'sig-1' },
+            { role: 'assistant', content: 'Second', signature: 'sig-2' },
+            { role: 'assistant', content: 'Unsigned' },
+            { role: 'assistant', content: '', signature: 'sig-empty' },
+            { role: 'user', content: 'Next' },
+        ], 'gemini-3.8-flash', true, names);
+        expect(result.contents[1].parts).toEqual([
+            { text: 'First', thoughtSignature: 'sig-1' },
+            { text: 'Second', thoughtSignature: 'sig-2' },
+            { text: 'Unsigned' },
+            { text: '', thoughtSignature: 'sig-empty' },
+        ]);
+    });
+
+    test('does not duplicate signed text after functionCall or on gemini-3 image models', () => {
+        const withTool = mod.convertGooglePrompt([
+            { role: 'user', content: 'Check weather' },
+            { role: 'assistant', content: '', tool_calls: [{ id: 'tc1', function: { name: 'get_weather', arguments: '{}' }, signature: 'sig-tc1' }] },
+            { role: 'assistant', content: 'Sunny', signature: 'sig-text' },
+        ], 'gemini-3.1-pro-preview', true, names);
+        expect(withTool.contents[1].parts).toEqual([
+            { functionCall: { name: 'get_weather', args: {} }, thoughtSignature: 'sig-tc1' },
+            { text: 'Sunny', thoughtSignature: 'sig-text' },
+        ]);
+        const imageModel = mod.convertGooglePrompt([
+            { role: 'user', content: 'Draw' },
+            { role: 'assistant', content: 'One' },
+            { role: 'assistant', content: 'Two' },
+        ], 'gemini-3.1-flash-image', true, names);
+        expect(imageModel.contents[1].parts).toEqual([
+            { text: 'One', thoughtSignature: 'skip_thought_signature_validator' },
+            { text: 'Two', thoughtSignature: 'skip_thought_signature_validator' },
+        ]);
+    });
+
+    test('preserves multimodal part order when merging consecutive same-role turns', () => {
+        const multimodal = mod.convertGooglePrompt([
+            { role: 'user', content: [{ type: 'text', text: 'A' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } }] },
+            { role: 'user', content: 'B' },
+        ], 'gemini-2.5-pro', true, names);
+        expect(multimodal.contents[0].parts).toEqual([
+            { text: 'A' },
+            { inlineData: { mimeType: 'image/png', data: 'AA==' } },
+            { text: 'B' },
+        ]);
+    });
 });
 
 
