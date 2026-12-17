@@ -1268,7 +1268,7 @@ async function downloadOllamaModel() {
         const serverUrl = textgen_settings.server_urls[textgen_types.OLLAMA];
 
         if (!serverUrl) {
-            toastr.info('Please connect to an Ollama server first.');
+            toastr.info(t`Please connect to an Ollama server first.`);
             return;
         }
 
@@ -1280,7 +1280,7 @@ async function downloadOllamaModel() {
             return;
         }
 
-        toastr.info('Download may take a while, please wait...', 'Working on it');
+        toastr.info(t`Download may take a while, please wait...`, 'Working on it');
 
         const response = await fetch('/api/backends/text-completions/ollama/download', {
             method: 'POST',
@@ -1296,11 +1296,11 @@ async function downloadOllamaModel() {
         }
 
         // Force refresh the model list
-        toastr.success('Download complete. Please select the model from the dropdown.');
+        toastr.success(t`Download complete. Please select the model from the dropdown.`);
         $('#api_button_textgenerationwebui').trigger('click');
     } catch (err) {
         console.error(err);
-        toastr.error('Failed to download Ollama model. Please try again.');
+        toastr.error(t`Failed to download Ollama model. Please try again.`);
     }
 }
 
@@ -1309,7 +1309,7 @@ async function downloadTabbyModel() {
         const serverUrl = textgen_settings.server_urls[textgen_types.TABBY];
 
         if (online_status === 'no_connection' || !serverUrl) {
-            toastr.info('Please connect to a TabbyAPI server first.');
+            toastr.info(t`Please connect to a TabbyAPI server first.`);
             return;
         }
 
@@ -1323,12 +1323,12 @@ async function downloadTabbyModel() {
 
         const repoId = downloadHtml.find('input[name="hf_repo_id"]').val().toString();
         if (!repoId) {
-            toastr.error('A HuggingFace repo ID must be provided. Skipping Download.');
+            toastr.error(t`A HuggingFace repo ID must be provided. Skipping Download.`);
             return;
         }
 
         if (repoId.split('/').length !== 2) {
-            toastr.error('A HuggingFace repo ID must be formatted as Author/Name. Please try again.');
+            toastr.error(t`A HuggingFace repo ID must be formatted as Author/Name. Please try again.`);
             return;
         }
 
@@ -1350,7 +1350,7 @@ async function downloadTabbyModel() {
         params.api_server = serverUrl;
         params.api_type = textgen_settings.type;
 
-        toastr.info('Downloading. Check the Tabby console for progress reports.');
+        toastr.info(t`Downloading. Check the Tabby console for progress reports.`);
 
         const response = await fetch('/api/backends/text-completions/tabby/download', {
             method: 'POST',
@@ -1359,16 +1359,16 @@ async function downloadTabbyModel() {
         });
 
         if (response.status === 403) {
-            toastr.error('The provided key has invalid permissions. Please use an admin key for downloading.');
+            toastr.error(t`The provided key has invalid permissions. Please use an admin key for downloading.`);
             return;
         } else if (!response.ok) {
             throw new Error(response.statusText);
         }
 
-        toastr.success('Download complete.');
+        toastr.success(t`Download complete.`);
     } catch (err) {
         console.error(err);
-        toastr.error('Failed to download HuggingFace model in TabbyAPI. Please try again.');
+        toastr.error(t`Failed to download HuggingFace model in TabbyAPI. Please try again.`);
     }
 }
 

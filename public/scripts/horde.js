@@ -137,7 +137,7 @@ function validateHordeModel() {
     let selectedModels = models.filter(m => horde_settings.models.includes(m.name));
 
     if (selectedModels.length === 0) {
-        toastr.warning('No Horde model selected or the selected models are no longer available. Please choose another model');
+        toastr.warning(t`No Horde model selected or the selected models are no longer available. Please choose another model`);
         throw new Error('No Horde model available');
     }
 
@@ -251,12 +251,12 @@ export async function generateHorde(prompt, params, signal, reportProgress) {
         console.log(statusCheckJson);
 
         if (statusCheckJson.faulted === true) {
-            toastr.error('Horde request faulted. Please try again.');
+            toastr.error(t`Horde request faulted. Please try again.`);
             throw new Error('Horde generation failed: Faulted');
         }
 
         if (statusCheckJson.is_possible === false) {
-            toastr.error('There are no Horde workers that are able to generate text with your request. Please change the parameters or try again later.');
+            toastr.error(t`There are no Horde workers that are able to generate text with your request. Please change the parameters or try again later.`);
             throw new Error('Horde generation failed: Unsatisfiable request');
         }
 
@@ -331,14 +331,14 @@ async function showKudos() {
     });
 
     if (!response.ok) {
-        toastr.warning('Could not load user info from Horde. Please try again later.');
+        toastr.warning(t`Could not load user info from Horde. Please try again later.`);
         return;
     }
 
     const data = await response.json();
 
     if (data.anonymous) {
-        toastr.info('You are in anonymous mode. Set your personal Horde API key to see kudos.');
+        toastr.info(t`You are in anonymous mode. Set your personal Horde API key to see kudos.`);
         return;
     }
 

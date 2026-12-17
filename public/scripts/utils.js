@@ -2761,7 +2761,7 @@ export function findChar({ name = null, allowAvatar = true, insensitive = true, 
     // Search for matching characters by name
     const matchingCharacters = name ? filteredCharacters.filter(matches) : filteredCharacters;
     if (matchingCharacters.length > 1) {
-        if (!quiet) toastr.warning('Multiple characters found for given conditions.');
+        if (!quiet) toastr.warning(t`Multiple characters found for given conditions.`);
         else console.warn('Multiple characters found for given conditions. Returning the first match.');
     }
 
@@ -3056,7 +3056,7 @@ export async function importFromExternalUrl(url, { preserveFileName = null } = {
             await importWorldInfo(file);
             break;
         default:
-            toastr.warning('Unknown content type');
+            toastr.warning(t`Unknown content type`);
             console.error('Unknown content type', customContentType);
             break;
     }
