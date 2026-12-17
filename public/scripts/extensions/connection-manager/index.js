@@ -12,7 +12,7 @@ import { enumTypes, SlashCommandEnumValue } from '../../slash-commands/SlashComm
 import { SlashCommandClosure } from '../../slash-commands/SlashCommandClosure.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { SlashCommandScope } from '../../slash-commands/SlashCommandScope.js';
-import { collapseSpaces, getUniqueName, isFalseBoolean, isTrueBoolean, uuidv4, waitUntilCondition } from '../../utils.js';
+import { collapseSpaces, escapeHtml, getUniqueName, isFalseBoolean, isTrueBoolean, uuidv4, waitUntilCondition } from '../../utils.js';
 import { t } from '../../i18n.js';
 import { getSecretLabelById } from '../../secrets.js';
 import { performFuzzySearch } from '/scripts/power-user.js';
@@ -23,7 +23,7 @@ import { beginCustomConnectionTransition, captureCurrentCustomConnection, commit
 import { CUSTOM_CONNECTION_FIELDS, getCustomProvider, getProfileCustomConnection, resolveLegacyCustomConnection } from '../../custom-providers.js';
 import { getPresetManager } from '../../preset-manager.js';
 
-const CUSTOM_CONNECTION_COMMANDS = ['api', 'api-url', 'model', 'prompt-post-processing', 'secret-id'];
+const CUSTOM_CONNECTION_COMMANDS = ['api', 'api-url', 'model', 'prompt-post-processing', 'additional-parameters', 'secret-id'];
 
 const MODULE_NAME = 'connection-manager';
 const NONE = '<None>';
@@ -38,6 +38,8 @@ const DEFAULT_SETTINGS = {
 const ALLOW_EMPTY = [
     'stop-strings',
     'start-reply-with',
+    // A profile without additional parameters has to remove the ones of the previous connection
+    'additional-parameters',
 ];
 
 const CC_COMMANDS = [
@@ -52,6 +54,7 @@ const CC_COMMANDS = [
     'start-reply-with',
     'reasoning-template',
     'prompt-post-processing',
+    'additional-parameters',
     'secret-id',
     'regex-preset',
 ];
@@ -91,6 +94,7 @@ const FANCY_NAMES = {
     'start-reply-with': 'Start Reply With',
     'reasoning-template': 'Reasoning Template',
     'prompt-post-processing': 'Prompt Post-Processing',
+    'additional-parameters': 'Additional Parameters',
     'secret-id': 'Secret',
     'regex-preset': 'Regex Preset',
 };
@@ -336,7 +340,7 @@ async function deleteConnectionProfile() {
 
     const profile = extension_settings.connectionManager.profiles[index];
     const name = profile.name;
-    const confirm = await Popup.show.confirm(t`Are you sure you want to delete the selected profile?`, name);
+    const confirm = await Popup.show.confirm(t`Are you sure you want to delete the selected profile?`, escapeHtml(name));
 
     if (!confirm) {
         return;

@@ -12,6 +12,7 @@ import _ from 'lodash';
 import validateAvatarUrlMiddleware from '../middleware/validateFileName.js';
 import {
     getConfigValue,
+    getUniqueName,
     humanizedDateTime,
     tryParse,
     generateTimestamp,
@@ -22,6 +23,7 @@ import {
     tryDeleteFile,
     readFirstLine,
     isPathUnderParent,
+    sanitizeFileName,
 } from '../util.js';
 
 const isBackupEnabled = !!getConfigValue('backups.chat.enabled', true, 'boolean');
@@ -222,8 +224,7 @@ function importCAIChat(userName, characterName, jsonData) {
         return [starter, ...historyData];
     }
 
-    const newChats = (jsonData.histories.histories ?? []).map(history => newChats.push(convert(history).map(obj => JSON.stringify(obj)).join('\n')));
-    return newChats;
+    return (jsonData.histories.histories ?? []).map(history => convert(history).map(obj => JSON.stringify(obj)).join('\n'));
 }
 
 /**
@@ -300,6 +301,35 @@ function flattenChubChat(userName, characterName, lines) {
 }
 
 /**
+ * Removes stored /inject filters from the metadata header of a JSONL chat file.
+ * The injections themselves are kept; an imported chat starts without filters
+ * until they are set again by running /inject in this installation.
+ * @param {string} data JSONL chat file contents
+ * @returns {string} Chat file contents without stored inject filters
+ */
+export function removeInjectFilters(data) {
+    const newlineIndex = data.indexOf('\n');
+    const headerLine = newlineIndex === -1 ? data : data.slice(0, newlineIndex);
+    const rest = newlineIndex === -1 ? '' : data.slice(newlineIndex);
+    const header = tryParse(headerLine);
+    const injects = header?.chat_metadata?.script_injects;
+
+    if (!_.isPlainObject(injects)) {
+        return data;
+    }
+
+    let changed = false;
+    for (const inject of Object.values(injects)) {
+        if (_.isPlainObject(inject) && Object.hasOwn(inject, 'filter')) {
+            delete inject.filter;
+            changed = true;
+        }
+    }
+
+    return changed ? JSON.stringify(header) + rest : data;
+}
+
+/**
  * Imports a chat from RisuAI format.
  * @param {string} userName User name
  * @param {string} characterName Character name
@@ -332,16 +362,11 @@ function importRisuChat(userName, characterName, jsonData) {
  * Checks if the chat being saved has the same integrity as the one being loaded.
  * @param {string} filePath Path to the chat file
  * @param {string} integritySlug Integrity slug
+ * @param {import('node:fs').BigIntStats | undefined} before File observed before the header read
  * @returns {Promise<boolean>} Whether the chat is intact
  */
-async function checkChatIntegrity(filePath, integritySlug) {
-    // If the chat file doesn't exist, assume it's intact
-    if (!fs.existsSync(filePath)) {
-        return true;
-    }
-
-    // If the chat file is empty, there is nothing that could be lost by overwriting it
-    if (fs.statSync(filePath).size === 0) {
+async function checkChatIntegrity(filePath, integritySlug, before) {
+    if (!before || before.size === 0n) {
         return true;
     }
 
@@ -528,15 +553,28 @@ class IntegrityMismatchError extends Error {
  * @param {string} handle The users handle, passed to getBackupFunction.
  * @param {string} cardName Passed to backupChat.
  * @param {string} backupDirectory Passed to backupChat.
+ * @param {boolean} [isNewChat] The client just started this chat, so it must not replace a chat that has messages.
  */
-export async function trySaveChat(chatData, filePath, skipIntegrityCheck = false, handle, cardName, backupDirectory) {
+export async function trySaveChat(chatData, filePath, skipIntegrityCheck = false, handle, cardName, backupDirectory, isNewChat = false) {
     const jsonlData = chatData?.map(m => JSON.stringify(m)).join('\n');
 
     const doIntegrityCheck = (checkIntegrity && !skipIntegrityCheck);
     const chatIntegritySlug = doIntegrityCheck ? chatData?.[0]?.chat_metadata?.integrity : undefined;
 
-    if (chatIntegritySlug && !await checkChatIntegrity(filePath, chatIntegritySlug)) {
-        throw new IntegrityMismatchError(`Chat integrity check failed for "${filePath}". The expected integrity slug was "${chatIntegritySlug}".`);
+    // Existing files with an integrity slug should not be overwritten if incoming metadata lost its slug
+    if (doIntegrityCheck) {
+        // A stream can still read a matching header from an unlinked or replaced file.
+        const before = fs.statSync(filePath, { bigint: true, throwIfNoEntry: false });
+        const valid = await checkChatIntegrity(filePath, chatIntegritySlug, before);
+        const after = fs.statSync(filePath, { bigint: true, throwIfNoEntry: false });
+        if (!valid || before?.ino !== after?.ino || before?.ctimeNs !== after?.ctimeNs || before?.size !== after?.size) {
+            throw new IntegrityMismatchError(`Chat integrity check failed for "${filePath}". The expected integrity slug was "${chatIntegritySlug}".`);
+        }
+    }
+
+    // A chat the client just started must not replace a file that already has messages: the client never loaded them.
+    if (doIntegrityCheck && isNewChat && (tryReadFileSync(filePath) ?? '').split('\n').filter(line => line.trim()).length > 1) {
+        throw new IntegrityMismatchError(`Chat integrity check failed for "${filePath}". A new chat would replace an existing chat.`);
     }
 
     // A confirmed overwrite (skipIntegrityCheck === true) replaces the existing chat file,
@@ -569,7 +607,7 @@ router.post('/save', validateAvatarUrlMiddleware, async function (request, respo
         }
 
         if (Array.isArray(chatData)) {
-            await trySaveChat(chatData, chatFilePath, request.body.force, handle, cardName, request.user.directories.backups);
+            await trySaveChat(chatData, chatFilePath, request.body.force, handle, cardName, request.user.directories.backups, request.body.new_chat);
             return response.send({ ok: true });
         } else {
             return response.status(400).send({ error: 'The request\'s body.chat is not an array.' });
@@ -587,16 +625,31 @@ router.post('/save', validateAvatarUrlMiddleware, async function (request, respo
 /**
  * Gets the chat as an object.
  * @param {string} chatFilePath The full chat file path.
- * @returns {Array}} If the chatFilePath cannot be read, this will return [].
+ * @returns {Array} [] if the file is missing or empty. Throws if the file or any of its lines cannot be read.
  */
 export function getChatData(chatFilePath) {
     let chatData = [];
 
-    const chatJSON = tryReadFileSync(chatFilePath) ?? '';
+    // A missing file is an empty chat. A file that exists but cannot be read must not look like one.
+    let chatJSON = '';
+    try {
+        chatJSON = fs.readFileSync(chatFilePath, 'utf8');
+    } catch (error) {
+        if (error.code !== 'ENOENT') {
+            throw error;
+        }
+    }
     if (chatJSON.length > 0) {
-        const lines = chatJSON.split('\n');
-        // Iterate through the array of strings and parse each line as JSON
-        chatData = lines.map(line => tryParse(line)).filter(x => x);
+        // Strip a UTF-8 BOM an external editor may have added, so that the header can be parsed.
+        const lines = chatJSON.replace(/^\uFEFF/, '').split('\n').filter(line => line.trim());
+        // A line that can't be parsed would be left out of the chat and lost at its next save, so the chat must not load.
+        chatData = lines.map(line => {
+            const data = tryParse(line);
+            if (!data) {
+                throw new Error(`A line of ${chatFilePath} could not be read`);
+            }
+            return data;
+        });
     } else {
         console.warn(`File not found: ${chatFilePath}. The chat does not exist or is empty.`);
     }
@@ -629,7 +682,7 @@ router.post('/get', validateAvatarUrlMiddleware, function (request, response) {
         return response.send(getChatData(chatFilePath));
     } catch (error) {
         console.error(error);
-        return response.send({});
+        return response.sendStatus(500);
     }
 });
 
@@ -738,9 +791,9 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
         });
         let buffer = '';
         rl.on('line', (line) => {
-            const data = JSON.parse(line);
-            // Skip non-printable/prompt-hidden messages
-            if (data.is_system) {
+            const data = tryParse(line);
+            // Skip lines that are no messages, and non-printable/prompt-hidden messages
+            if (!data || data.is_system) {
                 return;
             }
             if (data.mes) {
@@ -774,7 +827,13 @@ router.post('/group/import', function (request, response) {
         const chatname = humanizedDateTime();
         const pathToUpload = path.join(filedata.destination, filedata.filename);
         const pathToNewFile = path.join(request.user.directories.groupChats, `${chatname}.jsonl`);
-        fs.copyFileSync(pathToUpload, pathToNewFile);
+        const data = fs.readFileSync(pathToUpload, 'utf8');
+        const importedData = removeInjectFilters(data);
+        if (importedData !== data) {
+            writeFileAtomicSync(pathToNewFile, importedData, 'utf8');
+        } else {
+            fs.copyFileSync(pathToUpload, pathToNewFile);
+        }
         fs.unlinkSync(pathToUpload);
         return response.send({ res: chatname });
     } catch (error) {
@@ -828,7 +887,12 @@ router.post('/import', validateAvatarUrlMiddleware, function (request, response)
             }
 
             const handleChat = (chat) => {
-                const fileName = `${characterName} - ${humanizedDateTime()} imported.jsonl`;
+                const base = `${characterName} - ${humanizedDateTime()} imported`;
+                const name = getUniqueName(base, candidate => fs.existsSync(path.join(directoryPath, `${candidate}.jsonl`)), { startIndex: 0 });
+                if (!name) {
+                    throw new Error('Could not allocate an imported chat name');
+                }
+                const fileName = `${name}.jsonl`;
                 const filePath = path.join(directoryPath, fileName);
                 fileNames.push(fileName);
                 writeFileAtomicSync(filePath, chat, 'utf8');
@@ -846,7 +910,8 @@ router.post('/import', validateAvatarUrlMiddleware, function (request, response)
         }
 
         if (format === 'jsonl') {
-            let lines = data.split('\n');
+            const importedData = removeInjectFilters(data);
+            let lines = importedData.split('\n');
             const header = lines[0];
 
             const jsonData = JSON.parse(header);
@@ -858,7 +923,7 @@ router.post('/import', validateAvatarUrlMiddleware, function (request, response)
 
             // Do a tiny bit of work to import Chub Chat data
             // Processing the entire file is so fast that it's not worth checking if it's a Chub chat first
-            let flattenedChat = data;
+            let flattenedChat = importedData;
             try {
                 // flattening is unlikely to break, but it's not worth failing to
                 // import normal chats in an attempt to import a Chub chat
@@ -892,7 +957,12 @@ router.post('/group/get', (request, response) => {
     const id = request.body.id;
     const chatFilePath = path.join(request.user.directories.groupChats, sanitize(`${id}.jsonl`));
 
-    return response.send(getChatData(chatFilePath));
+    try {
+        return response.send(getChatData(chatFilePath));
+    } catch (error) {
+        console.error(error);
+        return response.sendStatus(500);
+    }
 });
 
 router.post('/group/info', async (request, response) => {
@@ -946,7 +1016,7 @@ router.post('/group/save', async function (request, response) {
         const chatData = request.body.chat;
 
         if (Array.isArray(chatData)) {
-            await trySaveChat(chatData, chatFilePath, request.body.force, handle, String(id), request.user.directories.backups);
+            await trySaveChat(chatData, chatFilePath, request.body.force, handle, String(id), request.user.directories.backups, request.body.new_chat);
             return response.send({ ok: true });
         } else {
             return response.status(400).send({ error: 'The request\'s body.chat is not an array.' });
@@ -998,10 +1068,10 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
                 .filter(fileName => fs.existsSync(fileName));
         } else {
             // Regular character chat directory
-            const character_name = avatar_url.replace('.png', '');
+            const character_name = sanitizeFileName(String(avatar_url ?? '').replace('.png', ''));
             const directoryPath = path.join(request.user.directories.chats, character_name);
 
-            if (!fs.existsSync(directoryPath)) {
+            if (!character_name || !fs.existsSync(directoryPath)) {
                 return response.send([]);
             }
 

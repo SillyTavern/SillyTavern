@@ -3,7 +3,7 @@
 * By CncAnon (@CncAnon1)
 * https://github.com/CncAnon1/TavernAITurbo
 */
-import { Fuse, DOMPurify } from '../lib.js';
+import { Fuse, DOMPurify, yaml } from '../lib.js';
 
 import {
     abortStatusCheck,
@@ -317,6 +317,7 @@ export const settingsToUpdate = {
     group_models: ['#cc_group_models', 'group_models', true, true],
     sort_models: ['#cc_sort_models', 'sort_models', false, true],
     openai_model: ['#model_openai_select', 'openai_model', false, true],
+    openai_token_limit_parameter: ['#openai_token_limit_parameter', 'openai_token_limit_parameter', false, true],
     claude_model: ['#model_claude_select', 'claude_model', false, true],
     openrouter_model: ['#model_openrouter_select', 'openrouter_model', false, true],
     openrouter_use_fallback: ['#openrouter_use_fallback', 'openrouter_use_fallback', true, true],
@@ -439,6 +440,7 @@ const default_settings = {
     sort_models: 'alphabetically',
     group_models: false,
     openai_model: 'gpt-6-sol',
+    openai_token_limit_parameter: 'auto',
     claude_model: 'claude-sonnet-5-5',
     google_model: 'gemini-3.8-flash',
     vertexai_model: 'gemini-3.8-flash',
@@ -477,6 +479,7 @@ const default_settings = {
     custom_include_body: '',
     custom_exclude_body: '',
     custom_include_headers: '',
+    additional_parameters: {},
     openrouter_model: openrouter_website_model,
     openrouter_use_fallback: false,
     openrouter_providers: [],
@@ -2588,6 +2591,10 @@ function getReasoningEffort(settings = null, model = null) {
                 case reasoning_effort_types.auto:
                     return undefined;
                 case reasoning_effort_types.min:
+                    // Like OpenRouter: reasoning Off with Minimum effort disables thinking
+                    if (!settings.show_thoughts) {
+                        return 'none';
+                    }
                     return reasoning_effort_types.low;
                 default:
                     return settings.reasoning_effort;
@@ -2678,6 +2685,30 @@ function getVerbosity(settings = null) {
 
     // TODO: Adjust verbosity based on model capabilities
     return settings.verbosity;
+}
+
+/**
+ * Choose the token limit key independently of model-specific sampling rules.
+ * @param {Record<string, any>} payload Request after model-specific adjustments
+ * @param {ChatCompletionSettings} settings Chat completion settings
+ * @param {number} limit Response budget, including any per-request override
+ */
+export function applyOpenAITokenLimit(payload, settings, limit) {
+    if (payload.chat_completion_source !== chat_completion_sources.OPENAI || textCompletionModels.includes(payload.model)) {
+        return;
+    }
+
+    const mode = settings.openai_token_limit_parameter ?? 'auto';
+    // New GPT generations can arrive in the API model list before they have dedicated rules.
+    const major = /^(?:openai\/)?gpt-(\d+)(?:\.\d+)?(?:-|$)/i.exec(payload.model)?.[1];
+    const useCompletionTokens = Number(major) >= 5 || payload.max_completion_tokens != null;
+    if (mode === 'max_completion_tokens' || (mode === 'auto' && useCompletionTokens)) {
+        payload.max_completion_tokens = limit;
+        delete payload.max_tokens;
+    } else if (mode === 'max_tokens') {
+        payload.max_tokens = limit;
+        delete payload.max_completion_tokens;
+    }
 }
 
 /**
@@ -2932,6 +2963,12 @@ export async function createGenerationParameters(settings, model, type, messages
         generate_data.custom_exclude_body = substituteParams(settings.custom_exclude_body);
         generate_data.custom_include_headers = substituteParams(settings.custom_include_headers);
         generate_data.custom_auth = getCustomAuth(settings);
+    } else {
+        // Every other source: the user's own request fields, applied last on the server
+        const additionalParameters = getAdditionalParameters(settings);
+        if (Object.values(additionalParameters).some(Boolean)) {
+            generate_data.additional_parameters = Object.fromEntries(Object.entries(additionalParameters).map(([field, value]) => [field, substituteParams(value)]));
+        }
     }
 
     if (settings.chat_completion_source === chat_completion_sources.COHERE) {
@@ -3112,6 +3149,8 @@ export async function createGenerationParameters(settings, model, type, messages
             delete generate_data.top_logprobs;
         }
     }
+
+    applyOpenAITokenLimit(generate_data, settings, settings.openai_max_tokens);
 
     // Claude Fable / Claude 5 models removed sampling parameters and reject them with HTTP 400,
     // including via OpenAI-compatible proxies. Unanchored to also match prefixed ids
@@ -4283,6 +4322,10 @@ export class ChatCompletion {
  * @param {ChatCompletionSettings} settings Settings to migrate
  */
 function migrateChatCompletionSettings(settings) {
+    if (Object.hasOwn(settings, 'openai_token_limit_parameter') && !['auto', 'max_tokens', 'max_completion_tokens'].includes(settings.openai_token_limit_parameter)) {
+        settings.openai_token_limit_parameter = default_settings.openai_token_limit_parameter;
+    }
+
     const migrateMap = [
         { oldKey: 'names_in_completion', oldValue: true, newKey: 'names_behavior', newValue: character_names_behavior.COMPLETION },
         { oldKey: 'chat_completion_source', oldValue: 'palm', newKey: 'chat_completion_source', newValue: chat_completion_sources.MAKERSUITE },
@@ -5168,6 +5211,18 @@ function getMaxContextOpenAI(value) {
 }
 
 /**
+ * @param {string} model MiniMax model identifier
+ * @returns {number} Maximum context size in tokens
+ */
+function getMiniMaxMaxContext(model) {
+    switch (model) {
+        case 'MiniMax-M4': return max_1mil;
+        case 'M2-her': return 65536;
+        default: return 204800;
+    }
+}
+
+/**
  * Get the maximum context size for Gemini models based on model identifier and optional model list.
  * @param {string} model Model identifier
  * @param {boolean} isUnlocked Whether context limits are unlocked
@@ -5538,6 +5593,7 @@ async function onModelChange() {
     if ($(this).is('#model_openai_select')) {
         console.log('OpenAI model changed to', value);
         oai_settings.openai_model = value;
+        $('#openai_token_limit_parameter').prop('disabled', textCompletionModels.includes(value));
     }
 
     if ($(this).is('#model_openrouter_select')) {
@@ -6041,7 +6097,7 @@ async function onModelChange() {
     }
 
     if (oai_settings.chat_completion_source === chat_completion_sources.MINIMAX) {
-        const maxContext = oai_settings.minimax_model === 'M2-her' ? 65536 : 204800;
+        const maxContext = getMiniMaxMaxContext(oai_settings.minimax_model);
         $('#openai_max_context').attr('max', maxContext);
         oai_settings.openai_max_context = Math.min(Number($('#openai_max_context').attr('max')), oai_settings.openai_max_context);
         $('#openai_max_context').val(oai_settings.openai_max_context).trigger('input');
@@ -6229,6 +6285,7 @@ function toggleChatCompletionForms() {
 
     applyCustomProviderControls();
     setToolReasoningControls();
+    renderAdditionalParametersSummary();
 }
 
 /**
@@ -6300,28 +6357,127 @@ function onProxyAccessKeyShowClick() {
     $(this).toggleClass('fa-eye-slash fa-eye');
 }
 
+/** The three additional parameter fields of a connection. Each one holds YAML text. */
+export const ADDITIONAL_PARAMETER_FIELDS = Object.freeze(['include_body', 'exclude_body', 'include_headers']);
+
+/**
+ * Gets the additional parameters of a Chat Completion source.
+ * Custom keeps them in its own three settings; every other source has an entry in `additional_parameters`.
+ * @param {object} [settings] Chat Completion settings
+ * @param {string} [source] Chat Completion source, defaults to the selected one
+ * @returns {{include_body: string, exclude_body: string, include_headers: string}} YAML text per field, empty if unset
+ */
+export function getAdditionalParameters(settings = oai_settings, source = settings.chat_completion_source) {
+    const stored = source === chat_completion_sources.CUSTOM
+        ? { include_body: settings.custom_include_body, exclude_body: settings.custom_exclude_body, include_headers: settings.custom_include_headers }
+        : settings.additional_parameters?.[source];
+    return {
+        include_body: String(stored?.include_body ?? ''),
+        exclude_body: String(stored?.exclude_body ?? ''),
+        include_headers: String(stored?.include_headers ?? ''),
+    };
+}
+
+/**
+ * Sets the additional parameters of a Chat Completion source. Fields that are not passed keep their value.
+ * @param {{include_body?: string, exclude_body?: string, include_headers?: string}} values YAML text per field
+ * @param {string} [source] Chat Completion source, defaults to the selected one
+ */
+export function setAdditionalParameters(values, source = oai_settings.chat_completion_source) {
+    const next = { ...getAdditionalParameters(oai_settings, source) };
+    for (const field of ADDITIONAL_PARAMETER_FIELDS) {
+        if (values[field] !== undefined) next[field] = String(values[field] ?? '');
+    }
+
+    if (source === chat_completion_sources.CUSTOM) {
+        for (const field of ADDITIONAL_PARAMETER_FIELDS) {
+            const key = `custom_${field}`;
+            if (oai_settings[key] === next[field]) continue;
+            oai_settings[key] = next[field];
+            customConnectionEdited(key);
+        }
+    } else {
+        if (!oai_settings.additional_parameters || typeof oai_settings.additional_parameters !== 'object') oai_settings.additional_parameters = {};
+        if (Object.values(next).some(Boolean)) {
+            oai_settings.additional_parameters[source] = next;
+        } else {
+            delete oai_settings.additional_parameters[source];
+        }
+    }
+
+    renderAdditionalParametersSummary();
+    saveSettingsDebounced();
+}
+
+/**
+ * Counts what a set of additional parameters does, for display.
+ * @param {{include_body: string, exclude_body: string, include_headers: string}} parameters YAML text per field
+ * @returns {{added: number, removed: number, headers: number, invalid: string[]}} Counts, and the fields that are not valid YAML
+ */
+export function countAdditionalParameters(parameters) {
+    const result = { added: 0, removed: 0, headers: 0, invalid: [] };
+    const parse = (field) => {
+        const text = parameters[field];
+        if (!text.trim()) return undefined;
+        try {
+            return yaml.parse(text);
+        } catch {
+            result.invalid.push(field);
+            return undefined;
+        }
+    };
+    const countKeys = (value) => (Array.isArray(value) ? value : [value])
+        .filter(item => item && typeof item === 'object' && !Array.isArray(item))
+        .reduce((count, item) => count + Object.keys(item).length, 0);
+
+    result.added = countKeys(parse('include_body'));
+    const removed = parse('exclude_body');
+    result.removed = Array.isArray(removed) ? removed.length : removed && typeof removed === 'object' ? Object.keys(removed).length : typeof removed === 'string' ? 1 : 0;
+    result.headers = countKeys(parse('include_headers'));
+    return result;
+}
+
+/**
+ * Shows on the connection panel whether the selected source has additional parameters, without opening the dialog.
+ * A screenshot of the panel is then enough to see that a connection sends something of its own.
+ */
+export function renderAdditionalParametersSummary() {
+    const button = document.getElementById('customize_additional_parameters');
+    const summary = document.getElementById('additional_parameters_summary');
+    if (!button || !summary) return;
+
+    const counts = countAdditionalParameters(getAdditionalParameters());
+    const total = counts.added + counts.removed + counts.headers;
+    const active = total > 0 || counts.invalid.length > 0;
+
+    button.classList.toggle('additional_parameters_active', active);
+    const badge = button.querySelector('.additional_parameters_count');
+    if (badge) badge.textContent = active ? String(total) : '';
+
+    const parts = [];
+    if (counts.added) parts.push(t`body added: ${counts.added}`);
+    if (counts.removed) parts.push(t`body removed: ${counts.removed}`);
+    if (counts.headers) parts.push(t`headers: ${counts.headers}`);
+    if (counts.invalid.length) parts.push(t`invalid YAML, ignored`);
+    summary.textContent = active ? t`Additional parameters:` + ' ' + parts.join(', ') : '';
+    summary.classList.toggle('displayNone', !active);
+}
+
 async function onCustomizeParametersClick() {
+    const source = oai_settings.chat_completion_source;
     const template = $(await renderTemplateAsync('customEndpointAdditionalParameters'));
+    const sourceName = $(`#chat_completion_source option[value="${source}"]`).first().text() || source;
+    template.find('#additional_parameters_source').text(source === chat_completion_sources.CUSTOM ? $('#chat_completion_source option:selected').text() || sourceName : sourceName);
 
-    template.find('#custom_include_body').val(oai_settings.custom_include_body).on('input', function () {
-        oai_settings.custom_include_body = String($(this).val());
-        customConnectionEdited('custom_include_body');
-        saveSettingsDebounced();
-    });
-
-    template.find('#custom_exclude_body').val(oai_settings.custom_exclude_body).on('input', function () {
-        oai_settings.custom_exclude_body = String($(this).val());
-        customConnectionEdited('custom_exclude_body');
-        saveSettingsDebounced();
-    });
-
-    template.find('#custom_include_headers').val(oai_settings.custom_include_headers).on('input', function () {
-        oai_settings.custom_include_headers = String($(this).val());
-        customConnectionEdited('custom_include_headers');
-        saveSettingsDebounced();
-    });
+    const current = getAdditionalParameters(oai_settings, source);
+    for (const field of ADDITIONAL_PARAMETER_FIELDS) {
+        template.find(`#custom_${field}`).val(current[field]).on('input', function () {
+            setAdditionalParameters({ [field]: String($(this).val()) }, source);
+        });
+    }
 
     await callGenericPopup(template, POPUP_TYPE.TEXT, '', { wide: true, large: true });
+    renderAdditionalParametersSummary();
 }
 
 /**
@@ -7199,11 +7355,7 @@ function initCustomProviderSetup() {
     eventSource.on(event_types.SETTINGS_LOADED_AFTER, renderCustomProviderSetup);
     eventSource.on(event_types.SECRET_WRITTEN, renderCustomProviderSetup);
     eventSource.on(event_types.SECRET_DELETED, renderCustomProviderSetup);
-    eventSource.on(event_types.CHATCOMPLETION_SOURCE_CHANGED, () => {
-        customConnectionRevision++;
-        cancelStatusCheck();
-        renderCustomProviderSetup();
-    });
+    eventSource.on(event_types.CHATCOMPLETION_SOURCE_CHANGED, renderCustomProviderSetup);
     renderCustomProviderSetup();
 }
 
@@ -7425,6 +7577,7 @@ export function initOpenAI() {
             toggleChatCompletionForms();
             return;
         }
+        customConnectionRevision++;
         cancelStatusCheck('Chat Completion source changed');
         model_list = [];
         oai_settings.chat_completion_source = source;
@@ -7453,6 +7606,11 @@ export function initOpenAI() {
         if (data?.source !== 'preset') {
             $('#chat_completion_source').trigger('change');
         }
+        saveSettingsDebounced();
+    });
+
+    $('#openai_token_limit_parameter').on('input', function () {
+        oai_settings.openai_token_limit_parameter = String($(this).val());
         saveSettingsDebounced();
     });
 
@@ -7737,7 +7895,7 @@ export function initOpenAI() {
     }
 
     $('#openrouter_providers_chat').on('change', function () {
-        const selectedProviders = $(this).val();
+        const selectedProviders = Array.from(this.selectedOptions).map(option => option.value);
 
         // Not a multiple select?
         if (!Array.isArray(selectedProviders)) {

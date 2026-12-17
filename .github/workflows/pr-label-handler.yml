@@ -1,0 +1,97 @@
+name: 🏷️ Pull Request Label Handler
+
+# Reacts to pull request labels: flags merge-blocking labels with a neutral check
+# and posts the comments configured in `.github/pr-auto-comments.json`.
+#
+# Security notes:
+# - `pull_request_target` runs the workflow from the base branch with secrets available.
+#   No job here checks out or runs code from the pull request. The checkout only fetches the base branch,
+#   so the comment config and `.github/scripts/post-label-comment.cjs` always come from the base branch.
+# - Event data reaches scripts through `context.payload`, never through `${{ }}` inside script text.
+# - The app token is scoped to this repository (no `owner`/`repositories` input) and to the listed permissions.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions: {}
+
+jobs:
+  check-merge-blocking-labels:
+    name: 🚫 Check Merge Blocking Labels
+    runs-on: ubuntu-latest
+
+    # Writes a neutral check run with the workflow token, no app token needed
+    permissions:
+      checks: write
+
+    steps:
+      - name: Check Merge Blocking
+        # https://github.com/marketplace/actions/github-script
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          script: |
+            const prLabels = context.payload.pull_request.labels.map(label => label.name);
+            const blockingLabels = [
+              "⛔ Don't Merge",
+              "🔨 Needs Work",
+              "🔬 Needs Testing",
+              "⛔ Waiting For External/Upstream",
+              "❗ Against Release Branch",
+              "💥💣 Breaking Changes"
+            ];
+            const hasBlockingLabel = prLabels.some(label => blockingLabels.includes(label));
+
+            if (hasBlockingLabel) {
+              core.info("Blocking label detected. Setting warning status.");
+              await github.rest.checks.create({
+                ...context.repo,
+                name: "PR Label Warning",
+                head_sha: context.payload.pull_request.head.sha,
+                status: "completed",
+                conclusion: "neutral",
+                output: {
+                  title: "Potential Merge Issue",
+                  summary: "This PR has a merge-blocking label. Proceed with caution."
+                }
+              });
+            } else {
+              core.info("No merge-blocking labels found.");
+            }
+
+  write-auto-comments:
+    name: 💬 Post PR Comments Based on Labels
+    runs-on: ubuntu-latest
+    # Comments are only configured for added labels. Labels added by the bot itself
+    # (e.g. size or "Against Release Branch") are meant to produce their comment too.
+    if: github.event.action == 'labeled'
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Mint App Token
+        id: app
+        # https://github.com/marketplace/actions/create-github-app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.ST_BOT_APP_ID }}
+          private-key: ${{ secrets.ST_BOT_PRIVATE_KEY }}
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Checkout Repository (base branch, for the comment config and script)
+        # https://github.com/marketplace/actions/checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Post PR Comments Based on Labels
+        # https://github.com/marketplace/actions/github-script
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const workspace = process.env.GITHUB_WORKSPACE;
+            const postLabelComment = require(`${workspace}/.github/scripts/post-label-comment.cjs`);
+            await postLabelComment({ github, context, core, configPath: `${workspace}/.github/pr-auto-comments.json` });
