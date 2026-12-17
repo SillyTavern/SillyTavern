@@ -12449,11 +12449,12 @@ jQuery(async function () {
                 break;
             case 'character_source': {
                 const source = getCharacterSource(this_chid);
-                if (source && isValidUrl(source)) {
-                    const url = new URL(source);
-                    const confirm = await Popup.show.confirm('Open Source', `<span>Do you want to open the link to ${url.hostname} in a new tab?</span><var>${url}</var>`);
+                const url = source && isValidUrl(source) ? new URL(source) : null;
+                // A source is a web page. Anything else is not offered as a link.
+                if (url && ['http:', 'https:'].includes(url.protocol)) {
+                    const confirm = await Popup.show.confirm('Open Source', `<span>Do you want to open the link to ${escapeHtml(url.hostname)} in a new tab?</span><var>${escapeHtml(url.href)}</var>`);
                     if (confirm) {
-                        window.open(source, '_blank');
+                        window.open(url.href, '_blank');
                     }
                 } else {
                     toastr.info('This character doesn\'t seem to have a source.');
@@ -12501,7 +12502,7 @@ jQuery(async function () {
 
                 const result = await Popup.show.confirm(t`Replace Character`,
                     `<p>${t`Choose a new character card to replace this character with.`}</p>` +
-                    `<p>${t`You can also replace this character with the one from the online source.`}${onlineUrl ? `<br />This character was downloaded from: <var>${onlineUrl}</var>` : ''}</p>` +
+                    `<p>${t`You can also replace this character with the one from the online source.`}${onlineUrl ? `<br />This character was downloaded from: <var>${escapeHtml(onlineUrl)}</var>` : ''}</p>` +
                     `<p>${t`All chats, assets and group memberships will be preserved, but local changes to the character data will be lost.`}<br />${t`Proceed?`}</p>`,
                     {
                         okButton: false,
@@ -12534,7 +12535,7 @@ jQuery(async function () {
                     case POPUP_RESULT_URL: {
                         const inputUrl = await Popup.show.input(t`Replace Character from URL`,
                             `<p>${t`Enter the URL of the character card to replace this character with.`}</p>` +
-                            (onlineUrl ? `<p>${t`This character was downloaded from: <var>${onlineUrl}</var>`}</p>` : ''),
+                            (onlineUrl ? `<p>${t`This character was downloaded from: <var>${escapeHtml(onlineUrl)}</var>`}</p>` : ''),
                             onlineUrl);
                         if (!inputUrl) {
                             break;
