@@ -4532,18 +4532,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
     const isContinue = type == 'continue';
 
-    // Rewrite the generation timer to account for the time passed for all the continuations.
-    if (isContinue && chat.length) {
-        const prevFinished = lastMessage.gen_finished;
-        const prevStarted = lastMessage.gen_started;
-
-        if (prevFinished && prevStarted) {
-            const timePassed = Number(prevFinished) - Number(prevStarted);
-            generation_started = new Date(Date.now() - timePassed);
-            lastMessage.gen_started = generation_started;
-        }
-    }
-
     if (!dryRun) {
         deactivateSendButtons();
     }
@@ -4603,15 +4591,35 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         setExtensionPrompt(inject_ids.DEPTH_PROMPT, depthPromptText, extension_prompt_types.IN_CHAT, depthPromptDepth, extension_settings.note.allowWIScan, depthPromptRole);
     }
 
+    // Collect messages with usable content
+    const canUseTools = ToolManager.isToolCallingSupported();
+    const canPerformToolCalls = !dryRun && ToolManager.canPerformToolCalls(type) && depth < ToolManager.RECURSE_LIMIT;
+    let coreChat = chat.filter(x => !x.is_system || (canUseTools && Array.isArray(x.extra?.tool_invocations)));
+
+    // Continue writes to the last chat message, so it must also be the last message in the prompt.
+    if (isContinue && !dryRun && coreChat.at(-1) !== chat.at(-1)) {
+        toastr.warning(t`Cannot continue a hidden message. Unhide it first.`, undefined, { preventDuplicates: true });
+        unblockGeneration(type);
+        return Promise.resolve();
+    }
+
+    // Rewrite the generation timer to account for the time passed for all the continuations.
+    if (isContinue && lastMessage) {
+        const prevFinished = lastMessage.gen_finished;
+        const prevStarted = lastMessage.gen_started;
+
+        if (prevFinished && prevStarted) {
+            const timePassed = Number(prevFinished) - Number(prevStarted);
+            generation_started = new Date(Date.now() - timePassed);
+            lastMessage.gen_started = generation_started;
+        }
+    }
+
     // First message in fresh 1-on-1 chat reacts to user/character settings changes
     if (chat.length) {
         chat[0].mes = substituteParams(chat[0].mes);
     }
 
-    // Collect messages with usable content
-    const canUseTools = ToolManager.isToolCallingSupported();
-    const canPerformToolCalls = !dryRun && ToolManager.canPerformToolCalls(type) && depth < ToolManager.RECURSE_LIMIT;
-    let coreChat = chat.filter(x => !x.is_system || (canUseTools && Array.isArray(x.extra?.tool_invocations)));
     if (type === 'swipe') {
         coreChat.pop();
     }
