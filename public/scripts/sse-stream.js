@@ -60,11 +60,20 @@ class EventSourceStream {
                 // Skip the event if the data buffer is the empty string.
                 if (eventData === '') continue;
 
+                // Trim the *last* trailing newline only.
                 if (eventData[eventData.length - 1] === '\n') {
                     eventData = eventData.slice(0, -1);
                 }
 
-                // Trim the *last* trailing newline only.
+                // A proxy may strip the final blank line, but the stream can also end mid-JSON.
+                if (isFinal && eventData !== '[DONE]') {
+                    try {
+                        JSON.parse(eventData);
+                    } catch {
+                        continue;
+                    }
+                }
+
                 const event = new MessageEvent(eventType || 'message', { data: eventData, lastEventId });
                 controller.enqueue(event);
             }
