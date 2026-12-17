@@ -34,6 +34,7 @@ import {
     color,
     trimTrailingSlash,
     flattenSchema,
+    isValidHostLabel,
 } from '../../util.js';
 import {
     convertClaudeMessages,
@@ -70,6 +71,7 @@ import {
 import { getVertexAIAuth, getProjectIdFromServiceAccount } from '../google.js';
 import { getCookieSecret } from '../../users.js';
 import { fetchGoogleModels, GoogleModelsHttpError } from './google-models.js';
+import { addClientNameHeaders } from '../../additional-headers.js';
 
 const API_OPENAI = 'https://api.openai.com/v1';
 const API_CLAUDE = 'https://api.anthropic.com/v1';
@@ -691,6 +693,10 @@ async function sendMakerSuiteRequest(request, response) {
                 // For Express mode (API key authentication), use the key parameter
                 const keyParam = authHeader.replace('Bearer ', '');
                 const region = request.body.vertexai_region || 'us-central1';
+                if (!isValidHostLabel(region)) {
+                    console.warn('Vertex AI region is not valid');
+                    return response.status(400).send({ error: true });
+                }
                 const projectId = request.body.vertexai_express_project_id;
                 const baseUrl = region === 'global'
                     ? 'https://aiplatform.googleapis.com'
@@ -716,6 +722,10 @@ async function sendMakerSuiteRequest(request, response) {
                     return response.status(400).send({ error: true });
                 }
                 const region = request.body.vertexai_region || 'us-central1';
+                if (!isValidHostLabel(region)) {
+                    console.warn('Vertex AI region is not valid');
+                    return response.status(400).send({ error: true });
+                }
                 // Handle global region differently - no region prefix in hostname
                 if (region === 'global') {
                     url = `https://aiplatform.googleapis.com/v1/projects/${projectId}/locations/${region}/publishers/google/models/${model}:${responseType}${stream ? '?alt=sse' : ''}`;
@@ -1806,6 +1816,7 @@ router.post('/status', async function (request, statusResponse) {
             apiKey = customAuth?.key ?? readSecret(request.user.directories, SECRET_KEYS.CUSTOM, request.body.secret_id);
             headers = {};
             mergeObjectWithYaml(headers, request.body.custom_include_headers);
+            addClientNameHeaders(headers);
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.COHERE) {
             apiUrl = API_COHERE_V1;
             apiKey = readSecret(request.user.directories, SECRET_KEYS.COHERE, request.body.secret_id);
@@ -2418,6 +2429,7 @@ router.post('/generate', async function (request, response) {
 
             mergeObjectWithYaml(bodyParams, request.body.custom_include_body);
             mergeObjectWithYaml(headers, request.body.custom_include_headers);
+            addClientNameHeaders(headers);
             embedOpenRouterMedia(request.body.messages, { audio: true, video: false });
             if (request.body.json_schema) {
                 bodyParams['response_format'] = {

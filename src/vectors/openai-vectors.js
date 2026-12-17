@@ -1,6 +1,7 @@
 import fetch from 'node-fetch';
 import { SECRET_KEYS, readSecret } from '../endpoints/secrets.js';
 import { OPENROUTER_HEADERS } from '../constants.js';
+import { isValidHostLabel } from '../util.js';
 
 const SOURCES = {
     'togetherai': {
@@ -95,6 +96,10 @@ export async function getOpenAIBatchVector(texts, source, directories, model = '
     }
 
     const modelName = model || config.model;
+    const modelIsHostPart = !urlOverride && config.url?.includes('{{MODEL}}');
+    if (modelIsHostPart && !isValidHostLabel(modelName)) {
+        throw new Error(`Model name is not valid for source ${source}`);
+    }
     const url = urlOverride || config.url?.replace('{{MODEL}}', modelName);
 
     if (!url) {

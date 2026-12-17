@@ -14,7 +14,7 @@ import storage from 'node-persist';
 
 import { AVATAR_WIDTH, AVATAR_HEIGHT, DEFAULT_AVATAR_PATH } from '../constants.js';
 import { default as validateAvatarUrlMiddleware, getFileNameValidationFunction, forbiddenRegExp } from '../middleware/validateFileName.js';
-import { deepMerge, humanizedDateTime, tryParse, MemoryLimitedMap, getConfigValue, mutateJsonString, clientRelativePath, getUniqueName, sanitizeSafeCharacterReplacements, getArrayBufferSlice } from '../util.js';
+import { deepMerge, humanizedDateTime, tryParse, MemoryLimitedMap, getConfigValue, mutateJsonString, clientRelativePath, getUniqueName, sanitizeSafeCharacterReplacements, getArrayBufferSlice, getImportImageExtension } from '../util.js';
 import { TavernCardValidator } from '../validator/TavernCardValidator.js';
 import { parse, read, write } from '../character-card-parser.js';
 import { readWorldInfoFile } from './worldinfo.js';
@@ -141,7 +141,10 @@ class DiskCache {
             }
             for (const key of this.hashedKeys) {
                 if (!validKeys.has(key)) {
-                    await cache.removeItem(key);
+                    // `removeItem` hashes its argument again, so it must be given the
+                    // original key. The directory listing only contains hashed file
+                    // names, so delete the file directly instead.
+                    await cache.deleteFile(path.join(this.cachePath, key));
                 }
             }
         } catch (error) {
@@ -845,7 +848,11 @@ async function importFromByaf(uploadPath, { request }, preservedFileName) {
 
         // Upload backgrounds
         for (const bg of byafData.chatBackgrounds) {
-            const extension = path.extname(bg.paths?.[0]) || '.png';
+            const extension = getImportImageExtension(bg.paths?.[0]);
+            if (!extension) {
+                console.warn(`Skipped background ${bg.paths?.[0]} from BYAF import: not a supported image type`);
+                continue;
+            }
             const baseName = `${path.basename(fileName)}_bg`;
             const filePath = path.join(request.user.directories.userImages, fileName);
             if (!fs.existsSync(filePath)) fs.mkdirSync(filePath, { recursive: true });
@@ -879,7 +886,11 @@ async function importFromByaf(uploadPath, { request }, preservedFileName) {
             // This will not yet allow changing icons within the UI but at least the icons will be available for manual selection, rather than being lost.
             const altImagesFolder = path.join(request.user.directories.characters, altImagesName);
             if (!fs.existsSync(altImagesFolder)) fs.mkdirSync(altImagesFolder, { recursive: true });
-            const extension = path.extname(icon.filename) || '.png';
+            const extension = getImportImageExtension(icon.filename);
+            if (!extension) {
+                console.warn(`Skipped alternate icon ${icon.filename} from BYAF import: not a supported image type`);
+                continue;
+            }
             const file = getUniqueName(`${sanitize(icon.label, { replacement: sanitizeSafeCharacterReplacements }) || 'alt'}`, (name) => fs.existsSync(path.join(altImagesFolder, `${name}${extension}`)));
             if (Buffer.isBuffer(icon.image)) {
                 writeFileAtomicSync(path.join(altImagesFolder, `${file}${extension}`), icon.image);

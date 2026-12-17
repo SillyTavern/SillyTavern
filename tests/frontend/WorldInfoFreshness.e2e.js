@@ -4,7 +4,7 @@ import { testSetup } from './frontent-test-utils.js';
 const name = 'Test lorebook';
 
 function book(content) {
-    return { entries: { 0: { uid: 0, constant: true, position: 0, content } } };
+    return { entries: { 0: { uid: 0, constant: true, position: 0, characterFilter: [], content } } };
 }
 
 function requestedName(request) {
@@ -63,6 +63,20 @@ test('a generation sees lorebook changes made outside the current tab', async ({
     expect(await generatePrompt(page, name)).toContain('Server copy.');
     books.set(name, book('Vane is on leave.'));
     expect(await generatePrompt(page, name)).toContain('Vane is on leave.');
+});
+
+test('a refresh migrates and saves legacy character filters', async ({ page }) => {
+    const books = await mockBooks(page, name);
+    await generatePrompt(page, name);
+
+    const legacy = book('Updated outside the tab.');
+    legacy.entries[0].characterFilter = { names: ['Alice'], tags: [], isExclude: true };
+    books.set(name, legacy);
+    await generatePrompt(page, name);
+
+    await expect.poll(() => books.get(name).entries[0].characterFilter).toEqual([
+        { type: 'character', name: 'Alice', state: 'excluded' },
+    ]);
 });
 
 test('a generation uses a local lorebook edit while the save is in flight', async ({ page }) => {

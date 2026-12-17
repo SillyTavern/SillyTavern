@@ -2,6 +2,7 @@ import fetch from 'node-fetch';
 import { Router } from 'express';
 
 import { readSecret, SECRET_KEYS } from './secrets.js';
+import { isValidHostLabel } from '../util.js';
 
 export const router = Router();
 
@@ -18,6 +19,11 @@ router.post('/list', async (req, res) => {
 
         if (!region) {
             console.warn('Azure TTS region not set');
+            return res.sendStatus(400);
+        }
+
+        if (!isValidHostLabel(region)) {
+            console.warn('Azure TTS region is not valid');
             return res.sendStatus(400);
         }
 
@@ -55,6 +61,11 @@ router.post('/generate', async (req, res) => {
         const { text, voice, region } = req.body;
         if (!text || !voice || !region) {
             console.warn('Missing required parameters');
+            return res.sendStatus(400);
+        }
+
+        if (!isValidHostLabel(region)) {
+            console.warn('Azure TTS region is not valid');
             return res.sendStatus(400);
         }
 
