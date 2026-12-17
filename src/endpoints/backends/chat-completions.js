@@ -1884,6 +1884,9 @@ router.post('/status', async function (request, statusResponse) {
                     // Add router versions (fast, ultrafast) for models that have them
                     const routerVariants = {
                         fast: {
+                            'accounts/fireworks/models/glm-5p2': 'accounts/fireworks/routers/glm-5p2-fast',
+                            'accounts/fireworks/models/kimi-k2p6': 'accounts/fireworks/routers/kimi-k2p6-fast',
+                            'accounts/fireworks/models/kimi-k2p7-code': 'accounts/fireworks/routers/kimi-k2p7-code-fast',
                             'accounts/fireworks/models/glm-5p3': 'accounts/fireworks/routers/glm-5p3-fast',
                             'accounts/fireworks/models/kimi-k3': 'accounts/fireworks/routers/kimi-k3-fast',
                         },
