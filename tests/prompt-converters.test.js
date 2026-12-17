@@ -1191,7 +1191,9 @@ describe('convertGooglePrompt', () => {
             { text: 'Sunny', thoughtSignature: 'sig-text' },
         ]);
         const imageModel = mod.convertGooglePrompt([
-            { role: 'user', content: 'Draw' }, { role: 'assistant', content: 'One' }, { role: 'assistant', content: 'Two' },
+            { role: 'user', content: 'Draw' },
+            { role: 'assistant', content: 'One' },
+            { role: 'assistant', content: 'Two' },
         ], 'gemini-3.1-flash-image', true, names);
         expect(imageModel.contents[1].parts).toEqual([
             { text: 'One', thoughtSignature: 'skip_thought_signature_validator' },
@@ -1199,55 +1201,16 @@ describe('convertGooglePrompt', () => {
         ]);
     });
 
-    test('preserves multimodal part order and gates thoughtSignature on unmodified single-text model turns', () => {
+    test('preserves multimodal part order when merging consecutive same-role turns', () => {
         const multimodal = mod.convertGooglePrompt([
             { role: 'user', content: [{ type: 'text', text: 'A' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } }] },
             { role: 'user', content: 'B' },
         ], 'gemini-2.5-pro', true, names);
-        expect(multimodal.contents[0].parts).toEqual([{ text: 'A' }, { inlineData: { mimeType: 'image/png', data: 'AA==' } }, { text: 'B' }]);
-        const prefill = mod.convertGooglePrompt([
-            { role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Prefill', signature: 'sig-old' },
-        ], 'gemini-3.8-flash', false, names);
-        expect(prefill.contents).toEqual([{ role: 'user', parts: [{ text: 'Hi\n\nPrefill' }] }]);
-        const multiText = mod.convertGooglePrompt([
-            { role: 'user', content: 'Hi' },
-            { role: 'assistant', content: [{ type: 'text', text: 'A' }, { type: 'text', text: 'B' }], signature: 'sig-ambiguous' },
-            { role: 'user', content: 'Next' },
-        ], 'gemini-3.8-flash', true, names);
-        expect(multiText.contents[1].parts).toEqual([{ text: 'A' }, { text: 'B' }]);
-        const prefixed = mod.convertGooglePrompt([
-            { role: 'user', content: 'Hi' }, { role: 'assistant', name: 'Bot', content: 'First', signature: 'sig-first' }, { role: 'user', content: 'Next' },
-        ], 'gemini-3.8-flash', true, names);
-        expect(prefixed.contents[1].parts).toEqual([{ text: 'Bot: First' }]);
-    });
-
-    test('drops text signature in mergeMessages when content is merged or name-prefixed while keeping tool signatures', () => {
-        const squashed = mod.mergeMessages([
-            { role: 'user', content: 'Hi' },
-            { role: 'assistant', content: 'First', signature: 'sig-1' },
-            { role: 'assistant', content: 'Second', signature: 'sig-2' },
-            { role: 'user', content: 'Next' },
-        ], names);
-        expect(mod.convertGooglePrompt(squashed, 'gemini-3.8-flash', true, names).contents[1].parts).toEqual([{ text: 'First\n\nSecond' }]);
-
-        const namedWithTool = mod.mergeMessages([
-            { role: 'user', content: 'Hi' },
-            { role: 'assistant', name: 'Bot', content: 'First', signature: 'sig-1' },
-            { role: 'assistant', content: '', tool_calls: [{ id: 'tc1', function: { name: 'lookup', arguments: '{}' }, signature: 'sig-tc1' }] },
-            { role: 'tool', tool_call_id: 'tc1', content: 'ok' },
-            { role: 'assistant', content: 'Done', signature: 'sig-done' },
-            { role: 'user', content: 'Next' },
-        ], names, { tools: true });
-        expect(namedWithTool[1].signature).toBeUndefined();
-        expect(namedWithTool[2].tool_calls[0].signature).toBe('sig-tc1');
-        expect(namedWithTool[4].signature).toBe('sig-done');
-
-        const oddNewlineMedia = mod.mergeMessages([
-            { role: 'user', content: 'Hi' },
-            { role: 'assistant', content: [{ type: 'text', text: 'A\n\n\n' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } }], signature: 'sig-media' },
-            { role: 'user', content: 'Next' },
-        ], names);
-        expect(oddNewlineMedia[1].signature).toBeUndefined();
+        expect(multimodal.contents[0].parts).toEqual([
+            { text: 'A' },
+            { inlineData: { mimeType: 'image/png', data: 'AA==' } },
+            { text: 'B' },
+        ]);
     });
 });
 

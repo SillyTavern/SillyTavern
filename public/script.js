@@ -3792,7 +3792,6 @@ class StreamingProcessor {
             delete swipeInfoExtra.token_count;
             delete swipeInfoExtra.reasoning;
             delete swipeInfoExtra.reasoning_duration;
-            delete swipeInfoExtra.reasoning_signature;
             const swipeInfo = {
                 send_date: message.send_date,
                 gen_started: message.gen_started,
@@ -3805,22 +3804,18 @@ class StreamingProcessor {
             message.swipe_info.push(...swipeInfoArray);
         }
 
-        // Store reasoning signature for models that support multi-turn context
-        if (message && (this.type === 'continue' || this.continueMessage)) {
-            if (message.extra) {
-                message.extra.reasoning_signature = null;
-            }
-        } else if (message && this.reasoningSignature) {
-            message.extra = message.extra || {};
-            message.extra.reasoning_signature = this.reasoningSignature;
-        }
-
         syncMesToSwipe(messageId);
         saveLogprobsForActiveMessage(this.messageLogprobs.filter(Boolean), this.continueMessage);
 
         if (Array.isArray(this.images) && this.images.length > 0) {
             await processImageAttachment(message, { imageUrls: this.images });
             appendMediaToMessage(message, $(this.messageDom));
+        }
+
+        // Store reasoning signature for models that support multi-turn context
+        if (this.reasoningSignature) {
+            message.extra = message.extra || {};
+            message.extra.reasoning_signature = this.reasoningSignature;
         }
 
         if (unlockUI) {
@@ -6737,7 +6732,7 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         lastMessage.extra.model = getGeneratingModel();
         lastMessage.extra.reasoning = reasoning;
         lastMessage.extra.reasoning_duration = null;
-        lastMessage.extra.reasoning_signature = oldMessage ? null : reasoningSignature;
+        lastMessage.extra.reasoning_signature = reasoningSignature;
         await processImageAttachment(lastMessage, { imageUrls });
         if (power_user.message_token_count_enabled) {
             const tokenCountText = (reasoning || '') + lastMessage.mes;
@@ -6758,7 +6753,7 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         lastMessage.extra.api = getGeneratingApi();
         lastMessage.extra.model = getGeneratingModel();
         lastMessage.extra.reasoning += reasoning;
-        lastMessage.extra.reasoning_signature = null;
+        lastMessage.extra.reasoning_signature = reasoningSignature;
         await processImageAttachment(lastMessage, { imageUrls });
         // We don't know if the reasoning duration extended, so we don't update it here on purpose.
         if (power_user.message_token_count_enabled) {
@@ -6844,7 +6839,6 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         delete swipeInfoExtra.token_count;
         delete swipeInfoExtra.reasoning;
         delete swipeInfoExtra.reasoning_duration;
-        delete swipeInfoExtra.reasoning_signature;
         const swipeInfo = {
             send_date: item.send_date,
             gen_started: item.gen_started,

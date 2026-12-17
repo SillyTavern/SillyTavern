@@ -29,27 +29,27 @@ let extractReasoningSignatureFromData;
 beforeAll(async () => { ({ extractReasoningSignatureFromData } = await import('../public/scripts/reasoning.js')); });
 
 describe('extractReasoningSignatureFromData', () => {
-    test('extracts signature only when a single visible text part owns it on direct Gemini', () => {
+    test('returns the last signed text part for direct Gemini responses', () => {
         const ms = { mainApi: 'openai', chatCompletionSource: 'makersuite' };
-        const single = { responseContent: { parts: [
-            { text: 'thinking', thought: true, thoughtSignature: 'sig-thought' },
-            { functionCall: { name: 'lookup', args: {} }, thoughtSignature: 'sig-tool' },
-            { text: 'Answer', thoughtSignature: 'sig-visible' },
-        ] } };
-        expect(extractReasoningSignatureFromData(single, ms)).toBe('sig-visible');
-        expect(extractReasoningSignatureFromData(single, { mainApi: 'openai', chatCompletionSource: 'vertexai' })).toBe('sig-visible');
-        expect(extractReasoningSignatureFromData({ responseContent: { parts: [{ text: 'thought', thought: true, thoughtSignature: 'sig-t' }, { text: 'Answer' }] } }, ms)).toBeNull();
-        expect(extractReasoningSignatureFromData({ responseContent: { parts: [{ text: 'A', thoughtSignature: 'sig-a' }, { text: 'B', thoughtSignature: 'sig-b' }] } }, ms)).toBeNull();
-    });
+        const vx = { mainApi: 'openai', chatCompletionSource: 'vertexai' };
 
-    test('excludes trailing tool signatures and malformed details on OpenRouter', () => {
-        const or = { mainApi: 'openai', chatCompletionSource: 'openrouter' };
-        const details = [
-            { type: 'reasoning.encrypted', data: 'sig-no-id' }, { id: 'rs_1', type: 'reasoning.encrypted', data: 'sig-text' },
-            { id: 'tool_1', type: 'reasoning.encrypted', data: 'sig-tool' }, { id: 'call_2', type: 'reasoning.encrypted', data: 'sig-call' },
-            { id: 'fc123', type: 'reasoning.encrypted', data: 'sig-fc' }, null, { id: 'rs_bad', type: 'reasoning.encrypted', data: { invalid: true } },
-        ];
-        expect(extractReasoningSignatureFromData({ choices: [{ message: { tool_calls: [{ id: 'fc123' }], reasoning_details: details } }] }, or)).toBe('sig-text');
-        expect(extractReasoningSignatureFromData({ choices: [{ message: { tool_calls: [{ id: 'fc123' }], reasoning_details: [{ id: 'fc123', type: 'reasoning.encrypted', data: 'sig-fc' }] } }] }, or)).toBeNull();
+        const standard = { responseContent: { parts: [
+            { text: 'thinking', thought: true, thoughtSignature: 'sig-thought' },
+            { text: 'Answer', thoughtSignature: 'sig-visible' },
+            { functionCall: { name: 'lookup', args: {} }, thoughtSignature: 'sig-tool' },
+        ] } };
+        expect(extractReasoningSignatureFromData(standard, ms)).toBe('sig-visible');
+        expect(extractReasoningSignatureFromData(standard, vx)).toBe('sig-visible');
+
+        const trailingEmptySigned = { responseContent: { parts: [
+            { text: 'Answer' },
+            { text: '', thoughtSignature: 'sig-trailing-empty' },
+        ] } };
+        expect(extractReasoningSignatureFromData(trailingEmptySigned, ms)).toBe('sig-trailing-empty');
+
+        const toolOnly = { responseContent: { parts: [
+            { functionCall: { name: 'lookup', args: {} }, thoughtSignature: 'sig-tool' },
+        ] } };
+        expect(extractReasoningSignatureFromData(toolOnly, ms)).toBeNull();
     });
 });

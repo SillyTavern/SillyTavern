@@ -578,8 +578,7 @@ function setOpenAIMessages(chat) {
 
     for (let i = chat.length - 1; i >= 0; i--) {
         let role = chat[j].is_user ? 'user' : 'assistant';
-        const rawContent = chat[j].mes;
-        let content = rawContent;
+        let content = chat[j].mes;
 
         // If this symbol flag is set, completely ignore the message.
         // This can be used to hide messages without affecting the number of messages in the chat.
@@ -612,7 +611,6 @@ function setOpenAIMessages(chat) {
             default:
                 break;
         }
-        const isNamePrefixed = content !== rawContent;
 
         // remove caret return (waste of tokens)
         content = content.replace(/\r/gm, '');
@@ -629,7 +627,7 @@ function setOpenAIMessages(chat) {
         const isSameModel = originApi === currentApi && originModel === currentModel;
         // In group chats, only include reasoning from the currently generating character
         const isOtherGroupMember = selected_group && chat[j].name !== name2;
-        const signature = isSameModel && !isOtherGroupMember && !isNamePrefixed ? chat[j]?.extra?.reasoning_signature : null;
+        const signature = isSameModel && !isOtherGroupMember ? chat[j]?.extra?.reasoning_signature : null;
         const reasoning = isSameModel && !isOtherGroupMember ? String(chat[j]?.extra?.reasoning ?? '') : '';
 
         // Remove reasoning metadata from invocations if the API/model don't match

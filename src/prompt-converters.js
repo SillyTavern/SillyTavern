@@ -486,7 +486,6 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
         }
 
         // similar story as claude
-        let textModified = false;
         if (message.name) {
             message.content.forEach((part) => {
                 if (part.type !== 'text') {
@@ -495,17 +494,14 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
                 if (message.name === 'example_user') {
                     if (names.userName && !part.text.startsWith(`${names.userName}: `)) {
                         part.text = `${names.userName}: ${part.text}`;
-                        textModified = true;
                     }
                 } else if (message.name === 'example_assistant') {
                     if (names.charName && !part.text.startsWith(`${names.charName}: `) && !names.startsWithGroupName(part.text)) {
                         part.text = `${names.charName}: ${part.text}`;
-                        textModified = true;
                     }
                 } else {
                     if (!part.text.startsWith(`${message.name}: `)) {
                         part.text = `${message.name}: ${part.text}`;
-                        textModified = true;
                     }
                 }
             });
@@ -580,11 +576,10 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
         // Inject stored thought signatures, or fall back to bypass magic for Gemini 3
         if (/gemini-3/.test(model) || /gemini-2\.5/.test(model)) {
             const skipSignatureMagic = 'skip_thought_signature_validator';
-            const textSignature = typeof message.signature === 'string' && message.signature.length > 0 ? message.signature : null;
-            const singleTextPart = parts.filter(part => typeof part.text === 'string').length === 1;
+            const textSignature = message.signature;
 
             parts.forEach((part) => {
-                if (enableThoughtSignatures && message.role === 'model' && !textModified && textSignature && singleTextPart && typeof part.text === 'string') {
+                if (enableThoughtSignatures && textSignature && typeof part.text === 'string') {
                     part.thoughtSignature = textSignature;
                 } else if (/gemini-3/.test(model)) {
                     // Gemini 3: Fall back to bypass magic for function calls (mandatory) and images
@@ -603,17 +598,19 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
 
         // merge consecutive messages with the same role
         if (index > 0 && message.role === contents[contents.length - 1].role) {
-            const prevParts = contents[contents.length - 1].parts;
-            const isStructuredPart = part => Boolean(part.inlineData || part.functionCall || part.functionResponse || part.thoughtSignature || part.mediaResolution);
             parts.forEach((part) => {
-                if (isStructuredPart(part)) {
-                    prevParts.push(part);
+                const targetParts = contents[contents.length - 1].parts;
+                const isStructuredOrSigned = Boolean(part.inlineData || part.functionCall || part.functionResponse || part.thoughtSignature || part.mediaResolution);
+                if (isStructuredOrSigned) {
+                    targetParts.push(part);
                 } else if (part.text) {
-                    const lastPart = prevParts[prevParts.length - 1];
-                    if (lastPart && typeof lastPart.text === 'string' && !isStructuredPart(lastPart)) {
+                    const lastPart = targetParts[targetParts.length - 1];
+                    const canMergeText = lastPart && typeof lastPart.text === 'string'
+                        && !(lastPart.inlineData || lastPart.functionCall || lastPart.functionResponse || lastPart.thoughtSignature || lastPart.mediaResolution);
+                    if (canMergeText) {
                         lastPart.text += '\n\n' + part.text;
                     } else {
-                        prevParts.push(part);
+                        targetParts.push(part);
                     }
                 }
             });
@@ -836,24 +833,8 @@ export function mergeMessages(messages, names, { strict = false, placeholders = 
     /** @type {Map<string,object>} */
     const contentTokens = new Map();
 
-    /** @type {WeakMap<object,string>} */
-    const signedOriginalText = new WeakMap();
-    const getSingleText = (content) => {
-        if (typeof content === 'string') return content;
-        const texts = Array.isArray(content) ? content.filter(part => part.type === 'text') : [];
-        return texts.length === 1 && typeof texts[0].text === 'string' ? texts[0].text : null;
-    };
-
     // Remove names from the messages
     messages.forEach((message) => {
-        if (message.signature) {
-            const text = getSingleText(message.content);
-            if (text !== null) {
-                signedOriginalText.set(message, text);
-            } else {
-                delete message.signature;
-            }
-        }
         if (!message.content) {
             message.content = '';
         }
@@ -916,7 +897,6 @@ export function mergeMessages(messages, names, { strict = false, placeholders = 
     messages.forEach((message) => {
         if (mergedMessages.length > 0 && mergedMessages[mergedMessages.length - 1].role === message.role && message.content && message.role !== 'tool') {
             mergedMessages[mergedMessages.length - 1].content += '\n\n' + message.content;
-            delete mergedMessages[mergedMessages.length - 1].signature;
         } else {
             mergedMessages.push(message);
         }
@@ -955,13 +935,6 @@ export function mergeMessages(messages, names, { strict = false, placeholders = 
             }
         });
     }
-
-    // Drop text signatures if role or text content changed during flattening, prefixing, or token reconstruction
-    mergedMessages.forEach((message) => {
-        if (message.signature && (message.role !== 'assistant' || getSingleText(message.content) !== signedOriginalText.get(message))) {
-            delete message.signature;
-        }
-    });
 
     if (strict) {
         for (let i = 0; i < mergedMessages.length; i++) {
