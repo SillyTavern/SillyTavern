@@ -32,6 +32,7 @@ import {
     debounce,
     deepMerge,
     delay,
+    escapeHtml,
     getBase64Async,
     getCharaFilename,
     initScrollHeight,
@@ -719,7 +720,7 @@ async function onDeleteStyleClick() {
         return;
     }
 
-    const confirmed = await callGenericPopup(t`Are you sure you want to delete the style "${selectedStyle}"?`, POPUP_TYPE.CONFIRM, '', { okButton: 'Delete', cancelButton: 'Cancel' });
+    const confirmed = await callGenericPopup(t`Are you sure you want to delete the style "${escapeHtml(selectedStyle)}"?`, POPUP_TYPE.CONFIRM, '', { okButton: 'Delete', cancelButton: 'Cancel' });
 
     if (!confirmed) {
         return;
