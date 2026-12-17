@@ -98,6 +98,7 @@ These npm packages are still dependencies, but at a new major version with a dif
 | Package | What changed | Use instead |
 |---|---|---|
 | `simple-git` 3 → 4 | The default export is gone, so `import simpleGit from 'simple-git'` fails to load. Abbreviated options such as `--conf` throw, and Git no longer sees `GIT_*` environment variables set outside the call. | `import { simpleGit } from 'simple-git'`, full option names, and `simpleGit({ allowEnvironment: [...] })` for a variable Git must see. |
+| `archiver` 7 → 8 | It is ESM only, and the `archiver(format)` factory is gone. | `new ZipArchive(options)` or `new TarArchive(options)` with `import { ZipArchive } from 'archiver'`. |
 | `helmet` 8 → 9 | Options that a middleware does not take now throw, and Content Security Policy values must be strings, arrays or sets. | Pass only the documented options. |
 | `open` 10 → 11 | It rejects when the browser cannot be opened, where it used to resolve. | Wrap the call in `try`/`catch`. |
 | `rate-limiter-flexible` 5 → 11 | `points` and `duration` are required when creating a limiter. | Pass both. |

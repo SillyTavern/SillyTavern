@@ -29,7 +29,7 @@
         "@mozilla/readability": "^0.6.0",
         "@popperjs/core": "^2.11.8",
         "agent-base": "^9.0.0",
-        "archiver": "^7.0.1",
+        "archiver": "^8.0.0",
         "bing-translate-api": "^4.1.0",
         "bowser": "^2.12.1",
         "bytes": "^3.1.2",
@@ -124,7 +124,7 @@
     "main": "server.js",
     "devDependencies": {
         "@chevrotain/types": "^11.2.0",
-        "@types/archiver": "^6.0.3",
+        "@types/archiver": "^8.0.0",
         "@types/bytes": "^3.1.5",
         "@types/compression": "^1.8.1",
         "@types/cookie-session": "^2.0.49",

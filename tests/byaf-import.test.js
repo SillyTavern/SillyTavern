@@ -1,7 +1,7 @@
 import path from 'node:path';
 import process from 'node:process';
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
-import archiver from 'archiver';
+import { ZipArchive } from 'archiver';
 
 import { ByafParser } from '../src/byaf.js';
 import { getArrayBufferSlice } from '../src/util.js';
@@ -17,7 +17,7 @@ afterAll(() => process.chdir(originalCwd));
  */
 function buildByafArchive() {
     return new Promise((resolve, reject) => {
-        const archive = archiver('zip', { zlib: { level: 9 } });
+        const archive = new ZipArchive({ zlib: { level: 9 } });
         const chunks = [];
         archive.on('data', chunk => chunks.push(chunk));
         archive.on('error', reject);
