@@ -22,6 +22,7 @@ import {
     tryDeleteFile,
     readFirstLine,
     isPathUnderParent,
+    sanitizeFileName,
 } from '../util.js';
 
 const isBackupEnabled = !!getConfigValue('backups.chat.enabled', true, 'boolean');
@@ -1061,10 +1062,10 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
                 .filter(fileName => fs.existsSync(fileName));
         } else {
             // Regular character chat directory
-            const character_name = avatar_url.replace('.png', '');
+            const character_name = sanitizeFileName(String(avatar_url ?? '').replace('.png', ''));
             const directoryPath = path.join(request.user.directories.chats, character_name);
 
-            if (!fs.existsSync(directoryPath)) {
+            if (!character_name || !fs.existsSync(directoryPath)) {
                 return response.send([]);
             }
 

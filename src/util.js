@@ -18,6 +18,7 @@ import mime from 'mime-types';
 import { default as simpleGit } from 'simple-git';
 import chalk from 'chalk';
 import bytes from 'bytes';
+import sanitize from 'sanitize-filename';
 import { LOG_LEVELS, CHAT_COMPLETION_SOURCES, MEDIA_REQUEST_TYPE, IMPORT_IMAGE_EXTENSIONS } from './constants.js';
 import { serverDirectory } from './server-directory.js';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
@@ -650,6 +651,21 @@ export function getUniqueName(baseName, exists, { nameBuilder = null, maxTries =
  */
 export function sanitizeSafeCharacterReplacements(char) {
     return '_';
+}
+
+/**
+ * Sanitizes a value for use as a single file or folder name.
+ * Returns an empty string when nothing usable is left, so callers can reject the name.
+ * @param {unknown} value Name to sanitize
+ * @param {Parameters<typeof sanitize>[1]} [options] Options for sanitize()
+ * @returns {string} Sanitized name, or an empty string if the name is not usable
+ */
+export function sanitizeFileName(value, options) {
+    if (typeof value !== 'string') {
+        return '';
+    }
+    const name = sanitize(value, options);
+    return name === '.' || name === '..' ? '' : name;
 }
 
 /**
