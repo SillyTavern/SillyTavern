@@ -70,6 +70,9 @@ import {
     getCharacterSource,
     sendChatInput,
     isGenerating,
+    attachFiles,
+    clearPendingFileAttachments,
+    getPendingFileAttachments,
 } from '../script.js';
 import {
     extension_settings,
@@ -176,6 +179,9 @@ export function getContext() {
         generate: Generate,
         sendChatInput,
         isGenerating,
+        attachFiles,
+        getPendingFileAttachments,
+        clearPendingFileAttachments,
         sendStreamingRequest,
         sendGenerationRequest,
         stopGeneration,
