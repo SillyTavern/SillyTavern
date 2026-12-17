@@ -3,9 +3,54 @@ import { extension_settings, openThirdPartyExtensionMenu } from '../extensions.j
 import { t } from '../i18n.js';
 import { oai_settings, proxies, ZAI_ENDPOINT, POLLINATIONS_ENDPOINT } from '../openai.js';
 import { SECRET_KEYS, secret_state } from '../secrets.js';
-import { textgen_types, textgenerationwebui_settings } from '../textgen-settings.js';
+import { callGenericPopup, POPUP_TYPE } from '../popup.js';
 import { getTokenCountAsync } from '../tokenizers.js';
 import { createThumbnail, isValidUrl } from '../utils.js';
+
+/**
+ * Captioning APIs served by a local server, whose URL is set in the captioning settings.
+ */
+export const LOCAL_CAPTION_APIS = ['ollama', 'llamacpp', 'ooba', 'koboldcpp', 'vllm'];
+
+/**
+ * Asks for a model tag and has the Ollama server at the given URL download it.
+ * @param {string} serverUrl Ollama server URL
+ * @param {string} [model] Model tag to suggest
+ * @returns {Promise<void>}
+ */
+export async function downloadOllamaModel(serverUrl, model = '') {
+    if (!serverUrl) {
+        toastr.info(t`Set the Ollama server URL first.`);
+        return;
+    }
+
+    const html = `Enter a model tag, for example <code>llama2:latest</code>.<br>
+        See <a target="_blank" href="https://ollama.ai/library">Library</a> for available models.`;
+    const name = await callGenericPopup(html, POPUP_TYPE.INPUT, model, { okButton: 'Download' });
+
+    if (!name) {
+        return;
+    }
+
+    try {
+        toastr.info(t`Download may take a while, please wait...`, t`Working on it`);
+        const response = await fetch('/api/backends/text-completions/ollama/download', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            // The URL may end in /v1 for the OpenAI-compatible routes; downloads use the native API.
+            body: JSON.stringify({ name: name, api_server: serverUrl.replace(/\/+$/, '').replace(/\/v1$/, '') }),
+        });
+
+        if (!response.ok) {
+            throw new Error(response.statusText);
+        }
+
+        toastr.success(t`Download complete.`);
+    } catch (err) {
+        console.error(err);
+        toastr.error(t`Failed to download Ollama model. Please try again.`);
+    }
+}
 
 /**
  * Generates a caption for an image using a multimodal model.
@@ -25,7 +70,6 @@ export async function getMultimodalCaption(base64Img, prompt) {
     // OpenRouter has a payload limit of ~2MB. Google is 4MB, but we love democracy.
     // Ooba requires all images to be JPEGs. Koboldcpp just asked nicely.
     const isOllama = extension_settings.caption.multimodal_api === 'ollama';
-    const isLlamaCpp = extension_settings.caption.multimodal_api === 'llamacpp';
     const isCustom = extension_settings.caption.multimodal_api === 'custom';
     const isOoba = extension_settings.caption.multimodal_api === 'ooba';
     const isKoboldCpp = extension_settings.caption.multimodal_api === 'koboldcpp';
@@ -65,46 +109,16 @@ export async function getMultimodalCaption(base64Img, prompt) {
         requestBody.vertexai_express_project_id = oai_settings.vertexai_express_project_id;
     }
 
-    if (isOllama) {
-        if (extension_settings.caption.multimodal_model === 'ollama_current') {
-            requestBody.model = textgenerationwebui_settings.ollama_model;
-        }
-
-        if (extension_settings.caption.multimodal_model === 'ollama_custom') {
-            requestBody.model = extension_settings.caption.ollama_custom_model;
-        }
-
-        requestBody.server_url = extension_settings.caption.alt_endpoint_enabled
-            ? extension_settings.caption.alt_endpoint_url
-            : textgenerationwebui_settings.server_urls[textgen_types.OLLAMA];
+    if (isOllama && extension_settings.caption.multimodal_model === 'ollama_custom') {
+        requestBody.model = extension_settings.caption.ollama_custom_model;
     }
 
-    if (isVllm) {
-        if (extension_settings.caption.multimodal_model === 'vllm_current') {
-            requestBody.model = textgenerationwebui_settings.vllm_model;
-        }
-
-        requestBody.server_url = extension_settings.caption.alt_endpoint_enabled
-            ? extension_settings.caption.alt_endpoint_url
-            : textgenerationwebui_settings.server_urls[textgen_types.VLLM];
+    if (isVllm && extension_settings.caption.multimodal_model === 'vllm_custom') {
+        requestBody.model = extension_settings.caption.vllm_model;
     }
 
-    if (isLlamaCpp) {
-        requestBody.server_url = extension_settings.caption.alt_endpoint_enabled
-            ? extension_settings.caption.alt_endpoint_url
-            : textgenerationwebui_settings.server_urls[textgen_types.LLAMACPP];
-    }
-
-    if (isOoba) {
-        requestBody.server_url = extension_settings.caption.alt_endpoint_enabled
-            ? extension_settings.caption.alt_endpoint_url
-            : textgenerationwebui_settings.server_urls[textgen_types.OOBA];
-    }
-
-    if (isKoboldCpp) {
-        requestBody.server_url = extension_settings.caption.alt_endpoint_enabled
-            ? extension_settings.caption.alt_endpoint_url
-            : textgenerationwebui_settings.server_urls[textgen_types.KOBOLDCPP];
+    if (LOCAL_CAPTION_APIS.includes(extension_settings.caption.multimodal_api)) {
+        requestBody.server_url = extension_settings.caption.server_url;
     }
 
     if (isCustom) {
@@ -163,13 +177,11 @@ export async function getMultimodalCaption(base64Img, prompt) {
 }
 
 function throwIfInvalidModel(useReverseProxy) {
-    const altEndpointEnabled = extension_settings.caption.alt_endpoint_enabled;
-    const altEndpointUrl = extension_settings.caption.alt_endpoint_url;
     const multimodalModel = extension_settings.caption.multimodal_model;
     const multimodalApi = extension_settings.caption.multimodal_api;
 
-    if (altEndpointEnabled && ['llamacpp', 'ooba', 'koboldcpp', 'vllm', 'ollama'].includes(multimodalApi) && !altEndpointUrl) {
-        throw new Error('Secondary endpoint URL is not set.');
+    if (LOCAL_CAPTION_APIS.includes(multimodalApi) && !extension_settings.caption.server_url) {
+        throw new Error('Captioning server URL is not set.');
     }
 
     if (multimodalApi === 'openai' && !secret_state[SECRET_KEYS.OPENAI] && !useReverseProxy) {
@@ -224,35 +236,11 @@ function throwIfInvalidModel(useReverseProxy) {
         throw new Error('xAI API key is not set.');
     }
 
-    if (multimodalApi === 'ollama' && !textgenerationwebui_settings.server_urls[textgen_types.OLLAMA] && !altEndpointEnabled) {
-        throw new Error('Ollama server URL is not set.');
-    }
-
-    if (multimodalApi === 'ollama' && multimodalModel === 'ollama_current' && !textgenerationwebui_settings.ollama_model) {
-        throw new Error('Ollama model is not set.');
-    }
-
     if (multimodalApi === 'ollama' && multimodalModel === 'ollama_custom' && !extension_settings.caption.ollama_custom_model) {
         throw new Error('Ollama custom model tag is not set.');
     }
 
-    if (multimodalApi === 'llamacpp' && !textgenerationwebui_settings.server_urls[textgen_types.LLAMACPP] && !altEndpointEnabled) {
-        throw new Error('LlamaCPP server URL is not set.');
-    }
-
-    if (multimodalApi === 'ooba' && !textgenerationwebui_settings.server_urls[textgen_types.OOBA] && !altEndpointEnabled) {
-        throw new Error('Text Generation WebUI server URL is not set.');
-    }
-
-    if (multimodalApi === 'koboldcpp' && !textgenerationwebui_settings.server_urls[textgen_types.KOBOLDCPP] && !altEndpointEnabled) {
-        throw new Error('KoboldCpp server URL is not set.');
-    }
-
-    if (multimodalApi === 'vllm' && !textgenerationwebui_settings.server_urls[textgen_types.VLLM] && !altEndpointEnabled) {
-        throw new Error('vLLM server URL is not set.');
-    }
-
-    if (multimodalApi === 'vllm' && multimodalModel === 'vllm_current' && !textgenerationwebui_settings.vllm_model) {
+    if (multimodalApi === 'vllm' && multimodalModel === 'vllm_custom' && !extension_settings.caption.vllm_model) {
         throw new Error('vLLM model is not set.');
     }
 

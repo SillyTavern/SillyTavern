@@ -4,8 +4,7 @@ import { appendMediaToMessage, chat_metadata, eventSource, event_types, getReque
 import { getMessageTimeStamp } from '../../RossAscends-mods.js';
 import { SECRET_KEYS, secret_state } from '../../secrets.js';
 import { oai_settings, POLLINATIONS_ENDPOINT } from '../../openai.js';
-import { getMultimodalCaption } from '../shared.js';
-import { textgen_types, textgenerationwebui_settings } from '../../textgen-settings.js';
+import { downloadOllamaModel, getMultimodalCaption, LOCAL_CAPTION_APIS } from '../shared.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { SlashCommand } from '../../slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from '../../slash-commands/SlashCommandArgument.js';
@@ -438,8 +437,6 @@ export async function init() {
                 // Handle multimodal sources
                 if (settings.source === 'multimodal') {
                     const api = settings.multimodal_api;
-                    const altEndpointEnabled = settings.alt_endpoint_enabled;
-                    const altEndpointUrl = settings.alt_endpoint_url;
 
                     // APIs that support reverse proxy
                     const reverseProxyApis = {
@@ -475,19 +472,7 @@ export async function init() {
                         return true;
                     }
 
-                    const textCompletionApis = {
-                        'ollama': textgen_types.OLLAMA,
-                        'llamacpp': textgen_types.LLAMACPP,
-                        'ooba': textgen_types.OOBA,
-                        'koboldcpp': textgen_types.KOBOLDCPP,
-                        'vllm': textgen_types.VLLM,
-                    };
-
-                    if (textCompletionApis[api] && altEndpointEnabled && altEndpointUrl) {
-                        return true;
-                    }
-
-                    if (textCompletionApis[api] && !altEndpointEnabled && textgenerationwebui_settings.server_urls[textCompletionApis[api]]) {
+                    if (LOCAL_CAPTION_APIS.includes(api) && settings.server_url) {
                         return true;
                     }
 
@@ -629,13 +614,11 @@ export async function init() {
         extension_settings.caption.auto_mode = !!$('#caption_auto_mode').prop('checked');
         saveSettingsDebounced();
     });
-    $('#caption_ollama_pull').on('click', (e) => {
-        const selectedModel = extension_settings.caption.multimodal_model;
-        const staticModels = { 'ollama_current': textgenerationwebui_settings.ollama_model, 'ollama_custom': extension_settings.caption.ollama_custom_model };
-        const presetModel = staticModels[selectedModel] || selectedModel;
+    $('#caption_ollama_pull').on('click', async (e) => {
         e.preventDefault();
-        $('#ollama_download_model').trigger('click');
-        $('.popup .popup-input').val(presetModel);
+        const selectedModel = extension_settings.caption.multimodal_model;
+        const presetModel = selectedModel === 'ollama_custom' ? extension_settings.caption.ollama_custom_model : selectedModel;
+        await downloadOllamaModel(extension_settings.caption.server_url, presetModel);
     });
     $('#caption_multimodal_api').on('change', async () => {
         const api = String($('#caption_multimodal_api').val());
@@ -648,12 +631,8 @@ export async function init() {
         extension_settings.caption.multimodal_model = String($('#caption_multimodal_model').val());
         saveSettingsDebounced();
     });
-    $('#caption_altEndpoint_url').val(extension_settings.caption.alt_endpoint_url).on('input', () => {
-        extension_settings.caption.alt_endpoint_url = String($('#caption_altEndpoint_url').val());
-        saveSettingsDebounced();
-    });
-    $('#caption_altEndpoint_enabled').prop('checked', !!(extension_settings.caption.alt_endpoint_enabled)).on('input', () => {
-        extension_settings.caption.alt_endpoint_enabled = !!$('#caption_altEndpoint_enabled').prop('checked');
+    $('#caption_altEndpoint_url').val(extension_settings.caption.server_url).on('input', () => {
+        extension_settings.caption.server_url = String($('#caption_altEndpoint_url').val());
         saveSettingsDebounced();
     });
     $('#caption_show_in_chat').prop('checked', !!(extension_settings.caption.show_in_chat)).on('input', () => {
@@ -662,6 +641,10 @@ export async function init() {
     });
     $('#caption_ollama_custom_model').val(extension_settings.caption.ollama_custom_model || '').on('input', () => {
         extension_settings.caption.ollama_custom_model = String($('#caption_ollama_custom_model').val()).trim();
+        saveSettingsDebounced();
+    });
+    $('#caption_vllm_model').val(extension_settings.caption.vllm_model || '').on('input', () => {
+        extension_settings.caption.vllm_model = String($('#caption_vllm_model').val()).trim();
         saveSettingsDebounced();
     });
     $('#caption_custom_model').val(extension_settings.caption.custom_model || '').on('input', () => {

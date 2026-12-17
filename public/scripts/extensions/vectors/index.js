@@ -25,7 +25,6 @@ import { getDataBankAttachments, getDataBankAttachmentsForSource, getFileAttachm
 import { debounce, getStringHash as calculateHash, waitUntilCondition, onlyUnique, splitRecursive, trimToStartSentence, trimToEndSentence, escapeHtml, isTrueBoolean } from '../../utils.js';
 import { debounce_timeout } from '../../constants.js';
 import { getSortedEntries } from '../../world-info.js';
-import { textgen_types, textgenerationwebui_settings } from '../../textgen-settings.js';
 import { t } from '../../i18n.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { SlashCommand } from '../../slash-commands/SlashCommand.js';
@@ -33,7 +32,7 @@ import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from '
 import { SlashCommandEnumValue, enumTypes } from '../../slash-commands/SlashCommandEnumValue.js';
 import { commonEnumProviders } from '../../slash-commands/SlashCommandCommonEnumsProvider.js';
 import { slashCommandReturnHelper } from '../../slash-commands/SlashCommandReturnHelper.js';
-import { generateWebLlmChatPrompt, isWebLlmSupported } from '../shared.js';
+import { downloadOllamaModel, generateWebLlmChatPrompt, isWebLlmSupported } from '../shared.js';
 import { WebLlmVectorProvider } from './webllm.js';
 import { removeReasoningFromString } from '../../reasoning.js';
 import { oai_settings } from '../../openai.js';
@@ -57,8 +56,7 @@ const getBatchSize = () => ['transformers', 'ollama'].includes(settings.source) 
 const settings = {
     // For both
     source: 'transformers',
-    alt_endpoint_url: '',
-    use_alt_endpoint: false,
+    server_url: '',
     include_wi: false,
     togetherai_model: 'togethercomputer/m2-bert-80M-32k-retrieval',
     openai_model: 'text-embedding-ada-002',
@@ -909,14 +907,14 @@ function getVectorsRequestBody(args = {}) {
             break;
         case 'ollama':
             body.model = extension_settings.vectors.ollama_model;
-            body.apiUrl = settings.use_alt_endpoint ? settings.alt_endpoint_url : textgenerationwebui_settings.server_urls[textgen_types.OLLAMA];
+            body.apiUrl = settings.server_url;
             body.keep = !!extension_settings.vectors.ollama_keep;
             break;
         case 'llamacpp':
-            body.apiUrl = settings.use_alt_endpoint ? settings.alt_endpoint_url : textgenerationwebui_settings.server_urls[textgen_types.LLAMACPP];
+            body.apiUrl = settings.server_url;
             break;
         case 'vllm':
-            body.apiUrl = settings.use_alt_endpoint ? settings.alt_endpoint_url : textgenerationwebui_settings.server_urls[textgen_types.VLLM];
+            body.apiUrl = settings.server_url;
             body.model = extension_settings.vectors.vllm_model;
             break;
         case 'webllm':
@@ -1045,17 +1043,8 @@ function throwIfSourceInvalid() {
         throw new Error('Vectors: API key missing', { cause: 'api_key_missing' });
     }
 
-    if (vectorApiRequiresUrl.includes(settings.source) && settings.use_alt_endpoint) {
-        if (!settings.alt_endpoint_url) {
-            throw new Error('Vectors: API URL missing', { cause: 'api_url_missing' });
-        }
-    } else {
-        if (settings.source === 'ollama' && !textgenerationwebui_settings.server_urls[textgen_types.OLLAMA] ||
-            settings.source === 'vllm' && !textgenerationwebui_settings.server_urls[textgen_types.VLLM] ||
-            settings.source === 'koboldcpp' && !textgenerationwebui_settings.server_urls[textgen_types.KOBOLDCPP] ||
-            settings.source === 'llamacpp' && !textgenerationwebui_settings.server_urls[textgen_types.LLAMACPP]) {
-            throw new Error('Vectors: API URL missing', { cause: 'api_url_missing' });
-        }
+    if (vectorApiRequiresUrl.includes(settings.source) && !settings.server_url) {
+        throw new Error('Vectors: API URL missing', { cause: 'api_url_missing' });
     }
 
     if (settings.source === 'ollama' && !settings.ollama_model || settings.source === 'vllm' && !settings.vllm_model) {
@@ -1263,6 +1252,10 @@ function toggleSettings() {
     $('#siliconflow_vectorsModel').toggle(settings.source === 'siliconflow');
     $('#workers_ai_vectorsModel').toggle(settings.source === 'workers_ai');
     $('#vector_altEndpointUrl').toggle(vectorApiRequiresUrl.includes(settings.source));
+    $('#vector_local_api_key').toggle(['koboldcpp', 'llamacpp', 'vllm'].includes(settings.source));
+    $('#vector_local_api_key [data-vectors-source]').each(function () {
+        $(this).toggle($(this).data('vectors-source') === settings.source);
+    });
     if (settings.source === 'webllm') {
         loadWebLlmModels();
     } else if (settings.source in remoteEmbeddingEndpoints) {
@@ -1410,7 +1403,7 @@ async function createKoboldCppEmbeddings(items) {
         headers: getRequestHeaders(),
         body: JSON.stringify({
             items: items,
-            server: settings.use_alt_endpoint ? settings.alt_endpoint_url : textgenerationwebui_settings.server_urls[textgen_types.KOBOLDCPP],
+            server: settings.server_url,
         }),
     });
 
@@ -1735,13 +1728,8 @@ export async function init() {
         saveSettingsDebounced();
         toggleSettings();
     });
-    $('#vector_altEndpointUrl_enabled').prop('checked', settings.use_alt_endpoint).on('input', () => {
-        settings.use_alt_endpoint = $('#vector_altEndpointUrl_enabled').prop('checked');
-        Object.assign(extension_settings.vectors, settings);
-        saveSettingsDebounced();
-    });
-    $('#vector_altEndpoint_address').val(settings.alt_endpoint_url).on('change', () => {
-        settings.alt_endpoint_url = String($('#vector_altEndpoint_address').val());
+    $('#vector_altEndpoint_address').val(settings.server_url).on('change', () => {
+        settings.server_url = String($('#vector_altEndpoint_address').val());
         Object.assign(extension_settings.vectors, settings);
         saveSettingsDebounced();
     });
@@ -2008,11 +1996,9 @@ export async function init() {
         saveSettingsDebounced();
     });
 
-    $('#vectors_ollama_pull').on('click', (e) => {
-        const presetModel = extension_settings.vectors.ollama_model || '';
+    $('#vectors_ollama_pull').on('click', async (e) => {
         e.preventDefault();
-        $('#ollama_download_model').trigger('click');
-        $('#dialogue_popup_input').val(presetModel);
+        await downloadOllamaModel(settings.server_url, settings.ollama_model);
     });
 
     $('#vectors_webllm_install').on('click', (e) => {
