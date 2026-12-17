@@ -277,7 +277,7 @@ export function normalizeZipEntryPath(entryName) {
     normalized = normalized.replace(/^\.\/+/g, '');
     normalized = path.posix.normalize(normalized);
 
-    if (!normalized || normalized === '.' || normalized.startsWith('..')) {
+    if (!normalized || normalized === '.' || normalized === '..' || normalized.startsWith('../')) {
         return null;
     }
 
