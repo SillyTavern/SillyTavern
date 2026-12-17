@@ -61,7 +61,6 @@ import {
     persona_description_positions,
     loadMovingUIState,
     getCustomStoppingStrings,
-    renderStoryString,
     sortEntitiesList,
     registerDebugFunction,
     flushEphemeralStoppingStrings,
@@ -170,9 +169,6 @@ import { registerPromptManagerMigration } from './scripts/PromptManager.js';
 import { getRegexedString, regex_placement } from './scripts/extensions/regex/engine.js';
 import { initLogprobs, saveLogprobsForActiveMessage } from './scripts/logprobs.js';
 import { FILTER_STATES, FILTER_TYPES, FilterHelper, isFilterState } from './scripts/filters.js';
-import {
-    getInstructStoppingSequences,
-} from './scripts/instruct-mode.js';
 import { initLocales, t, translate } from './scripts/i18n.js';
 import { migrateRemovedApis } from './scripts/removed-apis.js';
 import { initModelProviderSelects } from './scripts/model-providers.js';
@@ -203,7 +199,6 @@ import { INTERACTABLE_CONTROL_CLASS, initKeyboard } from './scripts/keyboard.js'
 import { initDynamicStyles } from './scripts/dynamic-styles.js';
 import { initInputMarkdown } from './scripts/input-md-formatting.js';
 import { AbortReason } from './scripts/util/AbortReason.js';
-import { initSystemPrompts } from './scripts/sysprompt.js';
 import { registerExtensionSlashCommands as initExtensionSlashCommands } from './scripts/extensions-slashcommands.js';
 import { ToolManager } from './scripts/tool-calling.js';
 import { addShowdownPatch } from './scripts/util/showdown-patch.js';
@@ -670,7 +665,6 @@ async function firstLoadInit() {
     initDefaultSlashCommands();
     initModelProviderSelects();
     initOpenAI();
-    initSystemPrompts();
     await initExtensions();
     initExtensionSlashCommands();
     ToolManager.initToolSlashCommands();
@@ -2932,53 +2926,14 @@ export function substituteParams(content, options = {}) {
 
 
 /**
- * Gets stopping sequences for the prompt.
- * @param {boolean} isImpersonate A request is made to impersonate a user
- * @param {boolean} isContinue A request is made to continue the message
- * @param {string} [api] Optional API name to get API-specific stopping sequences for
+ * Gets stopping sequences for the prompt. Only custom stop strings apply to Chat Completion.
+ * @param {boolean} [_isImpersonate] Ignored.
+ * @param {boolean} [_isContinue] Ignored.
+ * @param {string} [_api] Ignored.
  * @returns {string[]} Array of stopping strings
  */
-export function getStoppingStrings(isImpersonate, isContinue, api = main_api) {
-    // Only custom stop strings apply to Chat Completion
-    if (api === 'openai') {
-        return getCustomStoppingStrings();
-    }
-
-    const result = [];
-
-    if (power_user.context.names_as_stop_strings) {
-        const charString = `\n${name2}:`;
-        const userString = `\n${name1}:`;
-        result.push(isImpersonate ? charString : userString);
-
-        result.push(userString);
-
-        if (isContinue && Array.isArray(chat) && chat[chat.length - 1]?.is_user) {
-            result.push(charString);
-        }
-
-        // Add group members as stopping strings if generating for a specific group member or user. (Allow slash commands to work around name stopping string restrictions)
-        if (selected_group && (name2 || isImpersonate)) {
-            const group = groups.find(x => x.id === selected_group);
-
-            if (group && Array.isArray(group.members)) {
-                const names = group.members
-                    .map(x => characters.find(y => y.avatar == x))
-                    .filter(x => x && x.name && x.name !== name2)
-                    .map(x => `\n${x.name}:`);
-                result.push(...names);
-            }
-        }
-    }
-
-    result.push(...getInstructStoppingSequences());
-    result.push(...getCustomStoppingStrings());
-
-    if (power_user.single_line) {
-        result.unshift('\n');
-    }
-
-    return result.filter(x => x).filter(onlyUnique);
+export function getStoppingStrings(_isImpersonate, _isContinue, _api) {
+    return getCustomStoppingStrings();
 }
 
 /**
@@ -3412,9 +3367,10 @@ export function getCharacterCardFields({ chid = undefined } = {}) {
 /**
  * Parses an examples string.
  * @param {string} examplesStr
+ * @param {boolean} [_isInstruct] Ignored.
  * @returns {string[]} Examples array with block heading
  */
-export function parseMesExamples(examplesStr, isInstruct) {
+export function parseMesExamples(examplesStr, _isInstruct) {
     if (!examplesStr || examplesStr.length === 0 || examplesStr === '<START>') {
         return [];
     }
@@ -3423,9 +3379,7 @@ export function parseMesExamples(examplesStr, isInstruct) {
         examplesStr = '<START>\n' + examplesStr.trim();
     }
 
-    const exampleSeparator = power_user.context.example_separator ? `${substituteParams(power_user.context.example_separator)}\n` : '';
-    const blockHeading = (main_api === 'openai' || isInstruct) ? '<START>\n' : exampleSeparator;
-    const splitExamples = examplesStr.split(/<START>/gi).slice(1).map(block => `${blockHeading}${block.trim()}\n`);
+    const splitExamples = examplesStr.split(/<START>/gi).slice(1).map(block => `<START>\n${block.trim()}\n`);
 
     return splitExamples;
 }
@@ -4444,29 +4398,8 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     const afterScenarioAnchor = await getExtensionPrompt(extension_prompt_types.IN_PROMPT);
 
     const mesExamplesString = mesExamplesArray.join('');
-    const storyStringParams = {
-        description: description,
-        personality: personality,
-        persona: power_user.persona_description_position == persona_description_positions.IN_PROMPT ? persona : '',
-        scenario: scenario,
-        system: system,
-        char: name2,
-        user: name1,
-        wiBefore: worldInfoBefore,
-        wiAfter: worldInfoAfter,
-        loreBefore: worldInfoBefore,
-        loreAfter: worldInfoAfter,
-        anchorBefore: beforeScenarioAnchor.trim(),
-        anchorAfter: afterScenarioAnchor.trim(),
-        mesExamples: mesExamplesString,
-        mesExamplesRaw: mesExamplesString,
-    };
-
-    // Chat Completion builds its prompt from the parts above. The rendered story string is kept for prompt itemization.
-    const storyString = renderStoryString(storyStringParams);
     setExtensionPrompt(inject_ids.STORY_STRING, '', extension_prompt_types.IN_CHAT, 0);
 
-    // Story string rendered, safe to remove
     if (power_user.strip_examples) {
         mesExamplesArray = [];
     }
@@ -4488,12 +4421,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     const oaiMessages = setOpenAIMessages(coreChat);
     const oaiMessageExamples = setOpenAIMessageExamples(mesExamplesArray);
     const examplesString = power_user.strip_examples ? '' : mesExamplesString;
-
-    // The context template's Chat Start is not part of a Chat Completion prompt, but its macros
-    // (such as {{setvar}}) have always run here, so they still do.
-    if (power_user.context.chat_start) {
-        substituteParams(power_user.context.chat_start + '\n');
-    }
     const generatedPromptCache = cyclePrompt;
     const originalType = type;
 
@@ -4569,7 +4496,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             chatVectorsString: (extension_prompts['3_vectors']?.value || ''),
             dataBankVectorsString: (extension_prompts['4_vectors_data_bank']?.value || ''),
             worldInfoString: worldInfoString,
-            storyString: storyString,
+            storyString: '',
             beforeScenarioAnchor: beforeScenarioAnchor,
             afterScenarioAnchor: afterScenarioAnchor,
             examplesString: examplesString,
@@ -5462,33 +5389,6 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
     if (getMessage.indexOf('<|endoftext|>') != -1) {
         getMessage = getMessage.substring(0, getMessage.indexOf('<|endoftext|>'));
     }
-    const isInstruct = power_user.instruct.enabled && main_api !== 'openai';
-    const isNotEmpty = (str) => str && str.trim() !== '';
-    if (isInstruct && power_user.instruct.stop_sequence) {
-        if (getMessage.indexOf(power_user.instruct.stop_sequence) != -1) {
-            getMessage = getMessage.substring(0, getMessage.indexOf(power_user.instruct.stop_sequence));
-        }
-    }
-    // Hana: Only use the first sequence (should be <|model|>)
-    // of the prompt before <|user|> (as KoboldAI Lite does it).
-    if (isInstruct && isNotEmpty(power_user.instruct.input_sequence)) {
-        if (getMessage.indexOf(power_user.instruct.input_sequence) != -1) {
-            getMessage = getMessage.substring(0, getMessage.indexOf(power_user.instruct.input_sequence));
-        }
-    }
-
-    // Remove instruct sequences leaking to the output
-    if (isInstruct && power_user.instruct.sequences_as_stop_strings) {
-        const sequences = [
-            { value: power_user.instruct.input_sequence, apply: isImpersonate && isNotEmpty(power_user.instruct.input_sequence) },
-            { value: power_user.instruct.output_sequence, apply: !isImpersonate && isNotEmpty(power_user.instruct.output_sequence) },
-            { value: power_user.instruct.last_output_sequence, apply: !isImpersonate && isNotEmpty(power_user.instruct.last_output_sequence) },
-        ];
-        for (const seq of sequences.filter(s => s.apply)) {
-            seq.value.split('\n').filter(line => line.trim() !== '').forEach(line => { getMessage = getMessage.replaceAll(line, ''); });
-        }
-    }
-
     // clean-up group message from excessive generations
     if (selected_group) {
         getMessage = cleanGroupMessage(getMessage);
@@ -9819,8 +9719,6 @@ API: ${getSettingsContents.main_api}
 API Type: ${getSettingsContents[getSettingsContents.main_api + '_settings'].type}
 API server: ${getSettingsContents.api_server}
 Model: ${getContextContents.onlineStatus}
-Context Template: ${power_user.context.preset}
-Instruct Template: ${power_user.instruct.preset}
 API Settings: ${JSON.stringify(getSettingsContents[getSettingsContents.main_api + '_settings'], null, 2)}
 \`\`\`
     `;

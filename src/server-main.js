@@ -29,7 +29,6 @@ import {
     getCookieSessionName,
     ensurePublicDirectoriesExist,
     getUserDirectoriesList,
-    migrateSystemPrompts,
     migrateUserData,
     requireLoginMiddleware,
     setUserDataMiddleware,
@@ -473,7 +472,6 @@ initUserStorage(globalThis.DATA_ROOT)
     .then(setDnsResolutionOrder)
     .then(ensurePublicDirectoriesExist)
     .then(migrateUserData)
-    .then(migrateSystemPrompts)
     .then(migratePublicOverrides)
     .then(verifySecuritySettings)
     .then(preSetupTasks)
