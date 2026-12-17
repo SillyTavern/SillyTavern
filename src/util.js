@@ -1021,6 +1021,15 @@ export function getSeparator(n) {
 }
 
 /**
+ * Checks if a value can be used as one part of a host name, like a region or a deployment name.
+ * @param {any} value Value to check
+ * @returns {boolean} True if the value consists only of letters, digits and hyphens
+ */
+export function isValidHostLabel(value) {
+    return typeof value === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(value);
+}
+
+/**
  * Checks if the string is a valid URL.
  * @param {string} url String to check
  * @returns {boolean} If the URL is valid
