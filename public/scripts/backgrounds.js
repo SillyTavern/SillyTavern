@@ -416,7 +416,7 @@ async function onCopyToSystemBackgroundClick(e) {
     const bgFile = await fetch(bgNames.oldBg);
 
     if (!bgFile.ok) {
-        toastr.warning('Failed to copy background');
+        toastr.warning(t`Failed to copy background`);
         return;
     }
 
@@ -534,7 +534,7 @@ async function onRenameBackgroundClick(e) {
         await getBackgrounds();
         highlightNewBackground(bgNames.newBg);
     } else {
-        toastr.warning('Failed to rename background');
+        toastr.warning(t`Failed to rename background`);
     }
 }
 
@@ -640,7 +640,7 @@ async function autoBackgroundCommand() {
     const bgTitles = Array.from(document.querySelectorAll('#bg_menu_content .BGSampleTitle'));
     const options = bgTitles.map(x => ({ element: x, text: x.innerText.trim() })).filter(x => x.text.length > 0);
     if (options.length == 0) {
-        toastr.warning('No backgrounds to choose from. Please upload some images to the "backgrounds" folder.');
+        toastr.warning(t`No backgrounds to choose from. Please upload some images to the "backgrounds" folder.`);
         return '';
     }
 
@@ -659,7 +659,7 @@ async function autoBackgroundCommand() {
             }
         }
 
-        toastr.warning('No match found. Please try again.');
+        toastr.warning(t`No match found. Please try again.`);
         return '';
     }
 

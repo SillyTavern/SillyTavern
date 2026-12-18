@@ -38,6 +38,7 @@ import { generateWebLlmChatPrompt, isWebLlmSupported } from '../shared.js';
 import { WebLlmVectorProvider } from './webllm.js';
 import { removeReasoningFromString } from '../../reasoning.js';
 import { oai_settings } from '../../openai.js';
+import { t } from '../../i18n.js';
 
 /**
  * @typedef {object} HashedMessage
@@ -210,7 +211,7 @@ async function onVectorizeAllClick() {
         const chatId = getCurrentChatId();
 
         if (!chatId) {
-            toastr.info('No chat selected', 'Vectorization aborted');
+            toastr.info(t`No chat selected`, 'Vectorization aborted');
             return;
         }
 
@@ -229,7 +230,7 @@ async function onVectorizeAllClick() {
 
         while (!finished) {
             if (is_send_press) {
-                toastr.info('Message generation is in progress.', 'Vectorization aborted');
+                toastr.info(t`Message generation is in progress.`, 'Vectorization aborted');
                 throw new Error('Message generation is in progress.');
             }
 
@@ -887,7 +888,7 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
         const insertedText = getPromptText(queriedMessages);
         setExtensionPrompt(EXTENSION_PROMPT_TAG, insertedText, settings.position, settings.depth, settings.include_wi);
     } catch (error) {
-        toastr.error('Generation interceptor aborted. Check browser console for more details.', 'Vector Storage');
+        toastr.error(t`Generation interceptor aborted. Check browser console for more details.`, 'Vector Storage');
         console.error('Vectors: Failed to rearrange chat', error);
     }
 }
@@ -1317,10 +1318,10 @@ async function purgeAllVectorIndexes() {
         }
 
         console.log('Vectors: Purged all vector indexes');
-        toastr.success('All vector indexes purged', 'Purge successful');
+        toastr.success(t`All vector indexes purged`, 'Purge successful');
     } catch (error) {
         console.error('Vectors: Failed to purge all', error);
-        toastr.error('Failed to purge all vector indexes', 'Purge failed');
+        toastr.error(t`Failed to purge all vector indexes`, 'Purge failed');
     }
 }
 
@@ -1432,10 +1433,10 @@ async function executeWithWebLlmErrorHandling(func) {
         }
         switch (error.cause) {
             case 'webllm-not-available':
-                toastr.warning('WebLLM is not available. Please install the extension.', 'WebLLM not installed');
+                toastr.warning(t`WebLLM is not available. Please install the extension.`, 'WebLLM not installed');
                 break;
             case 'webllm-not-updated':
-                toastr.warning('The installed extension version does not support embeddings.', 'WebLLM update required');
+                toastr.warning(t`The installed extension version does not support embeddings.`, 'WebLLM update required');
                 break;
         }
     }
@@ -1523,20 +1524,20 @@ async function createKoboldCppEmbeddings(items) {
 async function onPurgeClick() {
     const chatId = getCurrentChatId();
     if (!chatId) {
-        toastr.info('No chat selected', 'Purge aborted');
+        toastr.info(t`No chat selected`, 'Purge aborted');
         return;
     }
     if (await purgeVectorIndex(chatId)) {
-        toastr.success('Vector index purged', 'Purge successful');
+        toastr.success(t`Vector index purged`, 'Purge successful');
     } else {
-        toastr.error('Failed to purge vector index', 'Purge failed');
+        toastr.error(t`Failed to purge vector index`, 'Purge failed');
     }
 }
 
 async function onViewStatsClick() {
     const chatId = getCurrentChatId();
     if (!chatId) {
-        toastr.info('No chat selected');
+        toastr.info(t`No chat selected`);
         return;
     }
 
@@ -1628,13 +1629,13 @@ async function onVectorizeAllFilesClick() {
         }
 
         if (allSuccess) {
-            toastr.success('All files vectorized', 'Vectorization successful');
+            toastr.success(t`All files vectorized`, 'Vectorization successful');
         } else {
-            toastr.warning('Some files failed to vectorize. Check browser console for more details.', 'Vector Storage');
+            toastr.warning(t`Some files failed to vectorize. Check browser console for more details.`, 'Vector Storage');
         }
     } catch (error) {
         console.error('Vectors: Failed to vectorize all files', error);
-        toastr.error('Failed to vectorize all files', 'Vectorization failed');
+        toastr.error(t`Failed to vectorize all files`, 'Vectorization failed');
     }
 }
 
@@ -1648,10 +1649,10 @@ async function onPurgeFilesClick() {
             await purgeFileVectorIndex(file.url);
         }
 
-        toastr.success('All files purged', 'Purge successful');
+        toastr.success(t`All files purged`, 'Purge successful');
     } catch (error) {
         console.error('Vectors: Failed to purge all files', error);
-        toastr.error('Failed to purge all files', 'Purge failed');
+        toastr.error(t`Failed to purge all files`, 'Purge failed');
     }
 }
 
@@ -2089,7 +2090,7 @@ export async function init() {
         e.stopPropagation();
 
         if (Object.hasOwn(SillyTavern, 'llm')) {
-            toastr.info('WebLLM is already installed');
+            toastr.info(t`WebLLM is already installed`);
             return;
         }
 
@@ -2105,7 +2106,7 @@ export async function init() {
     $('#vectors_webllm_load').on('click', async () => {
         if (!settings.webllm_model) return;
         await webllmProvider.loadModel(settings.webllm_model);
-        toastr.success('WebLLM model loaded');
+        toastr.success(t`WebLLM model loaded`);
     });
 
     $('#vectors_google_model').val(settings.google_model).on('input', () => {
@@ -2239,7 +2240,7 @@ export async function init() {
 
             const parsed = Number(raw);
             if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
-                toastr.warning('Score threshold must be a number between 0 and 1.');
+                toastr.warning(t`Score threshold must be a number between 0 and 1.`);
                 return '';
             }
 
@@ -2269,7 +2270,7 @@ export async function init() {
 
             const parsed = Number(raw);
             if (!Number.isFinite(parsed) || parsed <= 0) {
-                toastr.warning('Query messages must be a number greater than 0.');
+                toastr.warning(t`Query messages must be a number greater than 0.`);
                 return '';
             }
 
@@ -2299,7 +2300,7 @@ export async function init() {
 
             const parsed = Number(raw);
             if (!Number.isFinite(parsed) || parsed <= 0) {
-                toastr.warning('Max entries must be a number greater than 0.');
+                toastr.warning(t`Max entries must be a number greater than 0.`);
                 return '';
             }
 

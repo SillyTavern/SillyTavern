@@ -1,6 +1,7 @@
 import { event_types, eventSource, getRequestHeaders, saveSettingsDebounced } from '../../../script.js';
 import { SECRET_KEYS, secret_state } from '../../secrets.js';
 import { getPreviewString, initVoiceMap, saveTtsProviderSettings } from './index.js';
+import { t } from '../../i18n.js';
 
 const IDENTIFIER = /^[A-Za-z0-9._-]{1,128}$/;
 const MODELS = [
@@ -199,11 +200,11 @@ export class FishAudioTtsProvider {
     async addManualVoice() {
         const id = String($('#fish_audio_voice_id').val()).trim();
         if (!IDENTIFIER.test(id)) {
-            toastr.warning('Enter a reference ID using letters, numbers, dots, underscores, or hyphens.');
+            toastr.warning(t`Enter a reference ID using letters, numbers, dots, underscores, or hyphens.`);
             return;
         }
         if (this.settings.manualVoices.some(voice => voice.id === id)) {
-            toastr.warning('That reference ID is already saved.');
+            toastr.warning(t`That reference ID is already saved.`);
             return;
         }
         const name = plainText($('#fish_audio_voice_name').val()) || id;
@@ -311,7 +312,7 @@ export class FishAudioTtsProvider {
             this.audio.onended = () => this.stopPreview();
             this.audio.onerror = () => {
                 this.stopPreview();
-                toastr.error('Could not play the Fish Audio preview.');
+                toastr.error(t`Could not play the Fish Audio preview.`);
             };
             await this.audio.play();
         } catch (error) {

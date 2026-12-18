@@ -2446,12 +2446,12 @@ async function lockPersonaCallback(_args, value) {
  */
 async function setNameCallback({ mode = 'all' }, name) {
     if (!name) {
-        toastr.warning('You must specify a name to change to');
+        toastr.warning(t`You must specify a name to change to`);
         return '';
     }
 
     if (!['lookup', 'temp', 'all'].includes(mode)) {
-        toastr.warning('Mode must be one of "lookup", "temp" or "all"');
+        toastr.warning(t`Mode must be one of "lookup", "temp" or "all"`);
         return '';
     }
 

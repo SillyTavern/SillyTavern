@@ -886,7 +886,7 @@ async function playFullConversation() {
     resetTtsPlayback();
 
     if (!extension_settings.tts.enabled) {
-        return toastr.warning('TTS is disabled. Please enable it in the extension settings.');
+        return toastr.warning(t`TTS is disabled. Please enable it in the extension settings.`);
     }
 
     const context = getContext();
@@ -898,7 +898,7 @@ async function playFullConversation() {
     });
 
     if (ttsJobQueue.length === 0) {
-        return toastr.info('No messages to narrate.');
+        return toastr.info(t`No messages to narrate.`);
     }
 }
 
@@ -1590,7 +1590,7 @@ async function initVoiceMapInternal(unrestricted) {
     try {
         voiceIdsFromProvider = await ttsProvider.fetchTtsVoiceObjects();
     } catch {
-        toastr.error('TTS Provider failed to return voice ids.');
+        toastr.error(t`TTS Provider failed to return voice ids.`);
     }
 
     // Build UI using VoiceMapEntry objects

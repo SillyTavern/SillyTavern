@@ -26,6 +26,10 @@ jest.unstable_mockModule('../public/script.js', () => ({
     saveSettingsDebounced: saveSettingsDebouncedMock,
 }));
 
+jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    t: (strings, ...values) => strings.reduce((result, string, i) => result + string + (values[i] ?? ''), ''),
+    translate: (text) => text,
+}));
 jest.unstable_mockModule('../public/scripts/secrets.js', () => ({
     SECRET_KEYS: { FISH_AUDIO: 'api_key_fish_audio' },
     secret_state: secretStateMock,

@@ -497,7 +497,7 @@ export function initKoboldSettings() {
             const value = formatKoboldUrl(String($('#api_url_text').val()).trim());
 
             if (!value) {
-                toastr.error('Please enter a valid URL.');
+                toastr.error(t`Please enter a valid URL.`);
                 return;
             }
 

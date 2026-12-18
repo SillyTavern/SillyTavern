@@ -6,6 +6,7 @@ import { commonEnumProviders } from './slash-commands/SlashCommandCommonEnumsPro
 import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { isFalseBoolean, isTrueBoolean } from './utils.js';
+import { t } from './i18n.js';
 
 /**
  * @param {'enable' | 'disable' | 'toggle'} action - The action to perform on the extension
@@ -297,7 +298,7 @@ export function registerExtensionSlashCommands() {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'reload-page',
         callback: async () => {
-            toastr.info('Reloading the page...');
+            toastr.info(t`Reloading the page...`);
             location.reload();
             return '';
         },
