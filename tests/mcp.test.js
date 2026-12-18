@@ -77,22 +77,22 @@ afterAll(async () => {
 
 describe('MCP connections', () => {
     test('are listed without their key', async () => {
-        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        const id = await addServer({ auth: { mode: 'key' }, key: KEY });
         const { connections } = await ask('/list');
-        expect(connections).toEqual([{ id, name: 'Harbour', type: 'http', url: `${url}/`, auth: { mode: 'bearer', name: 'Authorization', prefix: 'Bearer ' }, hasKey: true, env: [] }]);
+        expect(connections).toEqual([{ id, name: 'Harbour', type: 'http', url: `${url}/`, auth: { mode: 'key' }, hasKey: true, hasClientSecret: false, isSignedIn: false, env: [], headers: [] }]);
         expect(fs.readFileSync(path.join(user.directories.root, 'mcp.json'), 'utf8')).not.toContain(KEY);
     });
 
     test('keep their key when they are renamed, but not for another server', async () => {
-        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
-        const renamed = await ask('/save', { id, name: 'Ferries', type: 'http', url, auth: { mode: 'bearer' } });
+        const id = await addServer({ auth: { mode: 'key' }, key: KEY });
+        const renamed = await ask('/save', { id, name: 'Ferries', type: 'http', url, auth: { mode: 'key' } });
         expect(renamed).toMatchObject({ id, name: 'Ferries', hasKey: true });
-        const moved = await ask('/save', { id, name: 'Ferries', type: 'http', url: server.redirectTo, auth: { mode: 'bearer' } });
+        const moved = await ask('/save', { id, name: 'Ferries', type: 'http', url: server.redirectTo, auth: { mode: 'key' } });
         expect(moved).toMatchObject({ id, hasKey: false });
     });
 
     test('are gone with their key after deleting', async () => {
-        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        const id = await addServer({ auth: { mode: 'key' }, key: KEY });
         await ask('/delete', { id });
         expect((await ask('/list')).connections).toEqual([]);
         expect(fs.readFileSync(path.join(user.directories.root, 'secrets.json'), 'utf8')).not.toContain(KEY);
@@ -104,7 +104,10 @@ describe('MCP connections', () => {
         ['a file address', { url: 'file:///etc/passwd' }],
         ['a password in the address', { url: 'https://user:pass@example.com' }],
         ['an unknown login', { auth: { mode: 'magic' } }],
-        ['a key with a line break', { auth: { mode: 'bearer' }, key: 'a\nb' }],
+        ['a key with a line break', { auth: { mode: 'key' }, key: 'a\nb' }],
+        ['no client ID', { auth: { mode: 'client' }, clientSecret: 'x' }],
+        ['a header with a line break', { headers: { 'X-Team': 'a\nb' } }],
+        ['a header that belongs to the request', { headers: { Host: 'example.com' } }],
         ['arguments that are no list', { type: 'stdio', command: 'node', args: 'a b' }],
         ['an invalid variable name', { type: 'stdio', command: 'node', env: { 'A=B': 'x' } }],
     ])('cannot be saved with %s', async (_label, details) => {
@@ -116,7 +119,7 @@ describe('MCP connections', () => {
 
 describe('MCP servers over HTTP', () => {
     test('offer the tools of all pages and run them in one session', async () => {
-        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        const id = await addServer({ auth: { mode: 'key' }, key: KEY });
         const { tools } = await ask('/tools', { id });
         expect(tools.map(x => x.name)).toEqual(['echo', 'fail', 'slow', 'environment', 'files.read', 'map']);
         expect(await ask('/call', { id, name: 'echo', args: { text: 'Ahoy' } })).toMatchObject({ status: 200, content: [{ type: 'text', text: 'Ahoy' }] });
@@ -124,36 +127,36 @@ describe('MCP servers over HTTP', () => {
     });
 
     test('open one session for requests at the same time', async () => {
-        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        const id = await addServer({ auth: { mode: 'key' }, key: KEY });
         await Promise.all([1, 2, 3].map(() => ask('/tools', { id })));
         expect(server.sessions.size).toBe(1);
     });
 
     test('report a tool that failed as a result', async () => {
-        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        const id = await addServer({ auth: { mode: 'key' }, key: KEY });
         expect(await ask('/call', { id, name: 'fail' })).toMatchObject({ status: 200, isError: true });
     });
 
     test('tell the user when the key is wrong', async () => {
-        const id = await addServer({ auth: { mode: 'bearer' }, key: 'wrong' });
+        const id = await addServer({ auth: { mode: 'key' }, key: 'wrong' });
         expect(await ask('/tools', { id })).toMatchObject({ status: 502, needsLogin: true });
     });
 
     test('cannot make the key appear in an error', async () => {
-        const id = await addServer({ url: `${url}/leaky`, auth: { mode: 'bearer' }, key: KEY });
+        const id = await addServer({ url: `${url}/leaky`, auth: { mode: 'key' }, key: KEY });
         const { status, error } = await ask('/tools', { id });
         expect(status).toBe(502);
         expect(error).not.toContain(KEY);
     });
 
     test('cannot pass the key on to another server', async () => {
-        const id = await addServer({ url: `${url}/moved`, auth: { mode: 'bearer' }, key: KEY });
+        const id = await addServer({ url: `${url}/moved`, auth: { mode: 'key' }, key: KEY });
         expect((await ask('/tools', { id })).status).toBe(502);
         expect(other.requests).toEqual([]);
     });
 
     test('can be used again after a restart, without running a tool twice', async () => {
-        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        const id = await addServer({ auth: { mode: 'key' }, key: KEY });
         await ask('/call', { id, name: 'echo', args: { text: 'one' } });
         server.sessions.clear();
         expect((await ask('/call', { id, name: 'echo', args: { text: 'two' } })).content[0].text).toBe('two');
@@ -161,7 +164,7 @@ describe('MCP servers over HTTP', () => {
     });
 
     test('are told when the user stops a tool', async () => {
-        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        const id = await addServer({ auth: { mode: 'key' }, key: KEY });
         const controller = new AbortController();
         const call = post('/call', { id, name: 'slow' }, { signal: controller.signal });
         while (!server.mcp.seen.includes('tools/call slow')) await new Promise(resolve => setTimeout(resolve, 10));
@@ -173,14 +176,14 @@ describe('MCP servers over HTTP', () => {
     });
 
     test('end their session when the user disconnects', async () => {
-        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        const id = await addServer({ auth: { mode: 'key' }, key: KEY });
         await ask('/tools', { id });
         await ask('/disconnect', { id });
         expect(server.sessions.size).toBe(0);
     });
 
     test('belong to one user', async () => {
-        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        const id = await addServer({ auth: { mode: 'key' }, key: KEY });
         useNewFolder();
         expect((await ask('/tools', { id })).status).toBe(400);
     });

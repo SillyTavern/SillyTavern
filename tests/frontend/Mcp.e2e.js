@@ -36,7 +36,7 @@ test.describe('Tools of an MCP server', () => {
     const connect = (page, rules = {}) => page.evaluate(async ({ url, key, rules, name }) => {
         const { refreshMcpTools, saveMcpConnection } = await import('./scripts/mcp.js');
         const { setToolRule } = await import('./scripts/tool-access.js');
-        const { id } = await saveMcpConnection({ name, type: 'http', url, auth: { mode: 'bearer' }, key });
+        const { id } = await saveMcpConnection({ name, type: 'http', url, auth: { mode: 'key' }, key });
         Object.entries(rules).forEach(([tool, rule]) => setToolRule(id, tool, rule));
         await refreshMcpTools(id);
         return id;

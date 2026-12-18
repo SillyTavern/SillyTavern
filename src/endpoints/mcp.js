@@ -1,6 +1,9 @@
 import express from 'express';
+import _ from 'lodash';
 import { McpConnectionStore, McpInputError } from '../mcp/connections.js';
-import { McpServerError, McpSessions } from '../mcp/sessions.js';
+import { finishSignIn, getRedirectUrl, startSignIn } from '../mcp/login.js';
+import { McpServerError } from '../mcp/requests.js';
+import { McpSessions } from '../mcp/sessions.js';
 import { getConfigValue } from '../util.js';
 
 export const router = express.Router();
@@ -59,6 +62,7 @@ function handle(action) {
 
 router.post('/list', handle(async ({ request, store }) => ({
     localPrograms: canUseLocalPrograms(request),
+    redirectUrl: getRedirectUrl(request.headers.origin).redirectUrl,
     connections: store.list().map(connection => store.describe(connection)),
 })));
 
@@ -100,3 +104,51 @@ router.post('/call', handle(async ({ request, response, store, sessions }) => {
     response.once('close', () => controller.abort());
     return sessions.callTool(id, name, args ?? {}, controller.signal);
 }));
+
+router.post('/sign-in', handle(async ({ request, store }) => startSignIn(store, request.body.id, request.user.profile.handle, request.headers.origin)));
+
+// For browsers that cannot open the page the login server leads to. The user copies its address instead.
+router.post('/sign-in/finish', handle(async ({ request, sessions }) => {
+    const { address } = request.body;
+    if (typeof address !== 'string' || !URL.canParse(address)) {
+        throw new McpInputError('Copy the full address from the browser.');
+    }
+    const id = await finishSignIn(request.user.profile.handle, new URL(address).searchParams);
+    await sessions.close(id);
+    return { id };
+}));
+
+router.post('/sign-out', handle(async ({ request, store, sessions }) => {
+    const connection = store.get(request.body.id);
+    if (connection.type === 'http') {
+        store.saveLogin(connection, { tokens: undefined });
+    }
+    await sessions.close(connection.id);
+    return store.describe(connection);
+}));
+
+// The login server sends the browser of the user here. The state in the address proves that the user started the sign-in.
+router.get('/callback', async (request, response) => {
+    let id = '';
+    let message = 'You are signed in. You can close this window.';
+    try {
+        const user = request.user.profile.handle;
+        id = await finishSignIn(user, new URLSearchParams(request.url.split('?')[1]));
+        await new McpSessions(user, new McpConnectionStore(request.user.directories)).close(id);
+    } catch (error) {
+        const isKnown = error instanceof McpInputError || error instanceof McpServerError;
+        message = isKnown ? error.message : 'Something went wrong. The server console has the details.';
+        isKnown || console.error('MCP sign-in failed:', error);
+    }
+    const script = id ? `<script>new BroadcastChannel('mcp-sign-in').postMessage(${JSON.stringify(id)}); window.close();</script>` : '';
+    response.status(id ? 200 : 400).set('Cache-Control', 'no-store').send(`<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>SillyTavern</title>
+<body style="font-family: sans-serif; padding: 2em; text-align: center">
+<p>${_.escape(message)}</p>
+${script}
+</html>`);
+});

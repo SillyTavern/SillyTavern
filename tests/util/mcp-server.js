@@ -57,22 +57,33 @@ export function createMcpServer() {
 
 /**
  * Creates a server that is reached over HTTP.
- * @param {{key?: string}} [options] Key the server asks for
- * @returns {http.Server & {mcp: ReturnType<typeof createMcpServer>, sessions: Set<string>, requests: {method: string, headers: object}[]}} Server
+ * @param {object} [options] How clients have to log in
+ * @param {string} [options.key] Key the server asks for
+ * @param {{accessTokens: Map<string, string[]>}} [options.login] Login server whose tokens are accepted, see mcp-login-server.js
+ * @returns {http.Server & {mcp: ReturnType<typeof createMcpServer>, sessions: Set<string>, requests: {method: string, url: string, headers: object}[], redirectTo: string, loginUrl: string, neededScope: string}} Server
  */
-export function createMcpHttpServer({ key = '' } = {}) {
+export function createMcpHttpServer({ key = '', login = null } = {}) {
     const mcp = createMcpServer();
     const sessions = new Set();
     const requests = [];
 
     const server = http.createServer(async (request, response) => {
-        requests.push({ method: request.method, headers: request.headers });
+        requests.push({ method: request.method, url: request.url, headers: request.headers });
         const answer = (status, body = '') => response.writeHead(status, { 'Content-Type': 'application/json' }).end(body);
         let body = '';
         for await (const chunk of request) body += chunk;
 
         if (request.url === '/moved') return response.writeHead(307, { Location: server.redirectTo }).end();
         if (key && request.headers.authorization !== `Bearer ${key}`) return answer(401);
+        if (login && !request.url.startsWith('/open')) {
+            const metadata = '/.well-known/oauth-protected-resource';
+            const origin = `http://${request.headers.host}`;
+            if (request.url === metadata) return answer(200, JSON.stringify({ resource: `${origin}/`, authorization_servers: [server.loginUrl] }));
+            const ask = (status, details) => response.setHeader('WWW-Authenticate', `Bearer resource_metadata="${origin}${metadata}"${details}`) && answer(status);
+            const scopes = login.accessTokens.get((request.headers.authorization ?? '').slice('Bearer '.length));
+            if (!scopes) return ask(401, '');
+            if (server.neededScope && !scopes.includes(server.neededScope)) return ask(403, `, error="insufficient_scope", scope="${server.neededScope}"`);
+        }
         if (request.url === '/leaky') return answer(500, `cannot handle ${request.headers.authorization}`);
         if (request.method === 'GET') return answer(405);
 
@@ -95,7 +106,7 @@ export function createMcpHttpServer({ key = '' } = {}) {
         // Answered as a stream, the way most servers do it.
         response.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(`event: message\ndata: ${JSON.stringify(result)}\n\n`);
     });
-    return Object.assign(server, { mcp, sessions, requests, redirectTo: '' });
+    return Object.assign(server, { mcp, sessions, requests, redirectTo: '', loginUrl: '', neededScope: '' });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
