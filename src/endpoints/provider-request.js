@@ -32,7 +32,7 @@ export class ProviderRequestError extends Error {
  * @param {any} auth Auth description from the request body
  * @returns {{mode: string, name: string, prefix: string}} Normalized auth description
  */
-function normalizeAuth(auth) {
+export function normalizeAuth(auth) {
     if (auth === undefined || auth === null) {
         return { mode: 'bearer', name: 'Authorization', prefix: 'Bearer ' };
     }
