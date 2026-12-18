@@ -1784,7 +1784,7 @@ export async function reloadCurrentChatUnsafe() {
 /**
  * Send the message currently typed into the chat box.
  * @param {object} [options] Send options
- * @param {number} [options.forceChId] In a group chat, the character ID of the member who replies, instead of the group's reply order
+ * @param {number} [options.forceChId] In a group chat, the character ID of the member who replies, instead of the group's reply order. Ignored if that character is not a member
  */
 export async function sendTextareaMessage({ forceChId } = {}) {
     // don't proceed during swipeGenerate()
@@ -1818,7 +1818,17 @@ export async function sendTextareaMessage({ forceChId } = {}) {
         await newAssistantChat({ temporary: false });
     }
 
-    const force_chid = selected_group && Number.isInteger(forceChId) ? forceChId : undefined;
+    // Generation trusts this ID, so only a member of the open group may get through.
+    let force_chid = undefined;
+    if (selected_group && forceChId !== undefined) {
+        const group = groups.find(x => x.id === selected_group);
+        if (Number.isInteger(forceChId) && group?.members?.includes(characters[forceChId]?.avatar)) {
+            force_chid = forceChId;
+        } else {
+            console.warn(`WARN: Character ${forceChId} is not a member of this group. Using the group's reply order.`);
+        }
+    }
+
     let generation = await Generate(generateType, { force_chid });
     showSwipeButtons();
     return generation;
@@ -1831,7 +1841,7 @@ const userInputGenerateMutex = new SimpleMutex(sendTextareaMessage);
  * and a generation starts. A send that is already running wins, so concurrent calls are ignored.
  * @param {string} [text] Text to put into the chat box first. Leave it out to send what is already typed.
  * @param {object} [options] Send options
- * @param {number} [options.forceChId] In a group chat, the character ID of the member who replies, instead of the group's reply order
+ * @param {number} [options.forceChId] In a group chat, the character ID of the member who replies, instead of the group's reply order. Ignored if that character is not a member
  * @returns {Promise<void>}
  */
 export async function sendChatInput(text, { forceChId } = {}) {
