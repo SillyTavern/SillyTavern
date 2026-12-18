@@ -8407,7 +8407,7 @@ export async function getSettings(initLoaderHandle = null) {
 export async function saveSettings(loopCounter = 0) {
     if (deferSettingsSaveForCustomConnection()) return;
     if (!settingsReady) {
-        console.warn('Settings not ready, scheduling another save');
+        console.debug('Settings not ready, scheduling another save');
         saveSettingsDebounced();
         return;
     }
