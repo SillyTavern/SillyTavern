@@ -2409,7 +2409,9 @@ export function initChatUtilities() {
         if (!power_user.click_to_edit) return;
         if (window.getSelection().toString()) return;
         if ($('.edit_textarea').length) return;
-        $(this).closest('.mes').find('.mes_edit').trigger('click');
+        const messageBlock = $(this).closest('.mes');
+        if (messageBlock.hasClass('last_mes') && (document.body.dataset.generating === 'true' || document.body.dataset.swiping === 'true')) return;
+        messageBlock.find('.mes_edit').trigger('click');
         if ($(event.target).closest('.mes_reasoning').length) {
             $('.reasoning_edit_textarea').trigger('focus');
         }
