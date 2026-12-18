@@ -341,6 +341,12 @@ export const power_user = {
     click_to_edit: false,
     media_display: MEDIA_DISPLAY.LIST,
     image_overswipe: IMAGE_OVERSWIPE.GENERATE,
+    mcp: {
+        /** @type {Record<string, string>} When the model gets the tools, by connection id */
+        states: {},
+        /** @type {Record<string, Record<string, string>>} How tools may run, by connection id and tool name */
+        rules: {},
+    },
 };
 
 let themes = [];
