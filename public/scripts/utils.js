@@ -1294,34 +1294,13 @@ export function getVideoThumbnail(videoUrl, maxWidth = null, maxHeight = null, t
  * @returns {{ thumbnailWidth: number, thumbnailHeight: number }} Thumbnail size
  */
 export function calculateThumbnailSize(width, height, maxWidth, maxHeight) {
-    // Calculate the thumbnail dimensions while maintaining the aspect ratio
-    const aspectRatio = width / height;
-    let thumbnailWidth = maxWidth;
-    let thumbnailHeight = maxHeight;
+    // The tighter limit decides. Media that already fits is not upscaled.
+    const scale = Math.min(1, (maxWidth ?? width) / width, (maxHeight ?? height) / height);
 
-    if (maxWidth === null) {
-        thumbnailWidth = width;
-        maxWidth = width;
-    }
-
-    if (maxHeight === null) {
-        thumbnailHeight = height;
-        maxHeight = height;
-    }
-
-    // Do not upscale if image is already smaller than max dimensions
-    if (width <= maxWidth && height <= maxHeight) {
-        thumbnailWidth = width;
-        thumbnailHeight = height;
-    } else {
-        if (width > height) {
-            thumbnailHeight = maxWidth / aspectRatio;
-        } else {
-            thumbnailWidth = maxHeight * aspectRatio;
-        }
-    }
-
-    return { thumbnailWidth: Math.round(thumbnailWidth), thumbnailHeight: Math.round(thumbnailHeight) };
+    return {
+        thumbnailWidth: Math.max(1, Math.round(width * scale)),
+        thumbnailHeight: Math.max(1, Math.round(height * scale)),
+    };
 }
 
 /**
