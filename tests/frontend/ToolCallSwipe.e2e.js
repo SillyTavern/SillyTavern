@@ -106,7 +106,7 @@ async function checkToolCallSwipe(page, stream) {
     expect(requests[3].messages).toEqual(expect.arrayContaining([
         expect.objectContaining({ role: 'tool', tool_call_id: call.id, content: expect.stringContaining('Sunny') }),
     ]));
-    expect(getToolResultIds(requests[3])).toEqual([call.id]);
+    expect.soft(getToolResultIds(requests[3]), 'swipe continuation prompt').toEqual([originalCall.id, call.id]);
 
     const result = await page.evaluate(() => SillyTavern.getContext().chat
         .filter(message => !message.is_user && !message.is_system)
@@ -126,8 +126,8 @@ async function checkToolCallSwipe(page, stream) {
     await expect(swiped.locator('.mes_swipe_tool_calls summary')).toHaveText('Tool calls: get_weather');
 
     await page.locator('#send_textarea').fill('What should I bring?');
+    await page.waitForFunction(() => SillyTavern.getContext().swipe.isAllowed());
     await page.locator('#send_but').click();
     await expect(page.locator('.mes_text').last()).toHaveText('Bring sunglasses.');
-    expect(requests[4].messages.filter(message => message.role === 'tool').map(message => message.tool_call_id))
-        .toEqual([call.id]);
+    expect(getToolResultIds(requests[4]), 'later prompt with the swipe in history').toEqual([originalCall.id, call.id]);
 }

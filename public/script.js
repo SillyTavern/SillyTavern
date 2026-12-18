@@ -4621,16 +4621,11 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     const canUseTools = ToolManager.isToolCallingSupported();
     const canPerformToolCalls = !dryRun && ToolManager.canPerformToolCalls(type) && depth < ToolManager.RECURSE_LIMIT;
     const coreMessages = [];
-    let skipOriginalToolCalls = false;
     for (let i = chat.length - 1; i >= 0; i--) {
         const message = chat[i];
         const isToolMessage = message.is_system && Array.isArray(message.extra?.tool_invocations);
-        if (isToolMessage && skipOriginalToolCalls) {
-            continue;
-        }
         const isSwipeTarget = type === 'swipe' && i === chat.length - 1;
         const swipeToolCalls = canUseTools && (!isSwipeTarget || depth) ? expandSwipeToolCalls(message) : [];
-        skipOriginalToolCalls = !message.is_user && !message.is_system && swipeToolCalls.length > 0;
         if (isSwipeTarget) {
             coreMessages.push(...swipeToolCalls.reverse());
         } else if (!message.is_system || (canUseTools && isToolMessage)) {
