@@ -44,7 +44,7 @@ Project maintainers will test and can change your code before merging. To keep o
 
 ### Make contributions small and testable
 
-To make sure that your contribution remains testable and reviewable, try not to exceed a soft limit of **200 lines of code** (both additions and deletions) per pull request. If you have more to contribute, split it into multiple pull requests.
+To make sure that your contribution remains testable and reviewable, try not to exceed a soft limit of **200 changed lines of code** per pull request. Added, deleted and replaced lines count, and a replaced line counts once. If you have more to contribute, split it into multiple pull requests.
 
 Only code that runs in SillyTavern and has to be maintained counts towards the limit. Tests of any kind, documentation, translations, and npm or build files do not count. [AGENTS.md](AGENTS.md#keep-it-reviewable) has practical advice on what is too big and where to split.
 

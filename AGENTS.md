@@ -136,7 +136,7 @@ For a change to the interface or to generation, also try it in a running SillyTa
 
 ## Keep it reviewable
 
-One pull request does one thing. The soft limit is **200 changed lines of code**, additions and deletions together. Only code that runs in SillyTavern and has to be maintained counts. Tests of any kind, documentation, translations, and npm or build files do not.
+One pull request does one thing. The soft limit is **200 changed lines of code**. Added, deleted and replaced lines count, and a replaced line counts once. Only code that runs in SillyTavern and has to be maintained counts. Tests of any kind, documentation, translations, and npm or build files do not.
 
 - **A bit over 200** is fine when it is still one thing.
 - **Around 500** is usually two or three changes. Split it.
