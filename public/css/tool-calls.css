@@ -167,6 +167,20 @@
     cursor: pointer;
 }
 
+/* What a tool shows to the user. Stays visible below the line of its call. */
+.tool_call_block {
+    margin: 4px 0 10px;
+    max-width: 100%;
+    overflow-x: auto;
+    font-size: var(--mainFontSize);
+}
+
+.tool_call_block img {
+    max-width: 100%;
+    max-height: 60vh;
+    border-radius: 8px;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .tool_call_line > summary > i {
         animation-duration: 3s !important;
