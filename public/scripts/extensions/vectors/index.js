@@ -407,7 +407,8 @@ async function summarizeOne(element, endpoint) {
 async function summarize(hashedMessages, endpoint = 'main', { skipOnFailure = false } = {}) {
     const maxAttempts = Math.max(1, Number(settings.summary_retries) || 1);
     for (const element of hashedMessages) {
-        const cachedSummary = cachedSummaries.get(element.hash);
+        const key = JSON.stringify([endpoint, settings.summary_prompt, element.hash]);
+        const cachedSummary = cachedSummaries.get(key);
         if (cachedSummary) {
             element.text = cachedSummary;
             continue;
@@ -433,7 +434,7 @@ async function summarize(hashedMessages, endpoint = 'main', { skipOnFailure = fa
 
             throw new Error(`Summarization failed after ${maxAttempts} attempt(s)`, { cause: 'summary_failed' });
         }
-        cachedSummaries.set(element.hash, element.text);
+        cachedSummaries.set(key, element.text);
     }
     return hashedMessages;
 }
@@ -461,13 +462,17 @@ async function synchronizeChat(batchSize = 5) {
         }
 
         /** @type {HashedMessage[]} */
-        const hashedMessages = context.chat.filter(x => settings.keep_hidden || !x.is_system).map(x => ({ text: String(substituteParams(x.mes)), hash: getStringHash(substituteParams(x.mes)), index: context.chat.indexOf(x) }));
-        const hashesInCollection = await getSavedHashes(chatId);
-
-        const newVectorItems = hashedMessages
-            .filter(x => !hashesInCollection.includes(x.hash))
-            .filter(x => !skippedHashes.has(x.hash));
-        const deletedHashes = hashesInCollection.filter(x => !hashedMessages.some(y => y.hash === x));
+        const hashedMessages = [];
+        for (const [index, message] of context.chat.entries()) {
+            if (!settings.keep_hidden && message.is_system) continue;
+            // A macro can be non-deterministic. Hash precisely what will be indexed.
+            const text = String(substituteParams(message.mes));
+            hashedMessages.push({ text, hash: getStringHash(text), index });
+        }
+        const hashesInCollection = new Set(await getSavedHashes(chatId));
+        const currentHashes = new Set(hashedMessages.map(x => x.hash));
+        const newVectorItems = hashedMessages.filter(x => !hashesInCollection.has(x.hash) && !skippedHashes.has(x.hash));
+        const deletedHashes = [...hashesInCollection].filter(hash => !currentHashes.has(hash));
 
         let batch = newVectorItems.slice(0, batchSize);
 
