@@ -4791,8 +4791,10 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             });
         }
         if (outletEntries && typeof outletEntries === 'object' && Object.keys(outletEntries).length > 0) {
-            Object.entries(outletEntries).forEach(([key, value]) => {
-                setExtensionPrompt(inject_ids.CUSTOM_WI_OUTLET(key), value.join('\n'), extension_prompt_types.NONE, 0);
+            Object.entries(outletEntries).forEach(([key, entries]) => {
+                const promptId = inject_ids.CUSTOM_WI_OUTLET(key);
+                setExtensionPrompt(promptId, entries.map(entry => entry.content).join('\n'), extension_prompt_types.NONE, 0);
+                extension_prompts[promptId].fragments = entries;
             });
         }
     } else {

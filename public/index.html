@@ -6960,6 +6960,17 @@
                             </small>
                             <input class="text_pole margin0" name="outletName" type="text" placeholder="Outlet Name" data-i18n="[placeholder]Outlet Name">
                         </div>
+                        <div class="world_entry_form_control flex1" title="Message role used when a preset splits this outlet into separate messages. Defaults to system." data-i18n="[title]Message role used when a preset splits this outlet into separate messages. Defaults to system.">
+                            <small class="textAlignCenter">
+                                <span data-i18n="Role">Role</span>
+                                <div class="fa-solid fa-circle-info opacity50p"></div>
+                            </small>
+                            <select name="outletRole" class="text_pole widthNatural margin0">
+                                <option value="0" data-i18n="System">System</option>
+                                <option value="1" data-i18n="User">User</option>
+                                <option value="2" data-i18n="AI Assistant">AI Assistant</option>
+                            </select>
+                        </div>
                         <div class="world_entry_form_control flex1">
                             <small class="textAlignCenter" data-i18n="Scan Depth">Scan Depth</small>
                             <input class="text_pole margin0" name="scanDepth" type="number" placeholder="Use global setting" data-i18n="[placeholder]Use global setting" max="1000">
@@ -7402,6 +7413,7 @@
                                     <option data-i18n="System" value="system">System</option>
                                     <option data-i18n="User" value="user">User</option>
                                     <option data-i18n="AI Assistant" value="assistant">AI Assistant</option>
+                                    <option data-i18n="Follow outlet" value="outlet">Follow outlet</option>
                                 </select>
                                 <div class="text_muted" data-i18n="To whom this message will be attributed.">To whom this message will be attributed.</div>
                             </div>
@@ -7469,6 +7481,13 @@
                                 <span id="completion_prompt_manager_popup_entry_source"></span>
                             </div>
                             <textarea id="completion_prompt_manager_popup_entry_form_prompt" class="text_pole" name="prompt" data-macros data-macros-autocomplete="always" data-macros-autocomplete-style="expanded" placeholder="The prompt to be sent." data-i18n="[placeholder]The prompt to be sent."></textarea>
+                        </div>
+                        <div id="completion_prompt_manager_outlet_merge_block" class="flex-container flexFlowColumn" style="display: none;">
+                            <label class="checkbox_label" for="completion_prompt_manager_popup_entry_form_outlet_merge" title="Join consecutive entries that share a role into one message. When off, each activated entry is its own message." data-i18n="[title]Join consecutive entries that share a role into one message. When off, each activated entry is its own message.">
+                                <input type="checkbox" id="completion_prompt_manager_popup_entry_form_outlet_merge" name="outlet_merge" checked />
+                                <span data-i18n="Merge consecutive identical roles">Merge consecutive identical roles</span>
+                            </label>
+                            <div class="text_muted" data-i18n="Squash system messages and custom prompt post-processing can still merge adjacent messages of the same role before they are sent.">Squash system messages and custom prompt post-processing can still merge adjacent messages of the same role before they are sent.</div>
                         </div>
                         <div class="completion_prompt_manager_popup_entry_form_footer">
                             <a id="completion_prompt_manager_popup_entry_form_close" title="Close" data-i18n="[title]close" class="fa-solid fa-close menu_button"></a>
