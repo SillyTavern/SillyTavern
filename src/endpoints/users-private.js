@@ -6,7 +6,7 @@ import storage from 'node-persist';
 import express from 'express';
 import { RateLimiterMemory, RateLimiterRes } from 'rate-limiter-flexible';
 
-import { getUserAvatar, toKey, getPasswordHash, getPasswordSalt, createBackupArchive, ensurePublicDirectoriesExist, toAvatarKey, getAccountVersion } from '../users.js';
+import { getUserAvatar, toKey, getPasswordHash, getPasswordSalt, createBackupArchive, ensurePublicDirectoriesExist, toAvatarKey, getAccountVersion, endAllUserSessions } from '../users.js';
 import { SETTINGS_FILE } from '../constants.js';
 import { checkForNewContent, CONTENT_TYPES } from './content-manager.js';
 import { color, Cache, getConfigValue } from '../util.js';
@@ -29,6 +29,14 @@ router.post('/logout', async (request, response) => {
         if (!request.session) {
             console.error('Session not available');
             return response.sendStatus(500);
+        }
+
+        // Logging out ends the user's sessions on all devices.
+        /** @type {import('../users.js').User} */
+        const user = await storage.getItem(toKey(request.user.profile.handle));
+        if (user) {
+            endAllUserSessions(user);
+            await storage.setItem(toKey(user.handle), user);
         }
 
         request.session.handle = null;
@@ -164,7 +172,7 @@ router.post('/backup', async (request, response) => {
 
         const handle = request.body.handle;
 
-        if (!handle) {
+        if (!handle || typeof handle !== 'string') {
             console.warn('Backup failed: Missing required fields');
             return response.status(400).json({ error: 'Missing required fields' });
         }
@@ -172,6 +180,11 @@ router.post('/backup', async (request, response) => {
         if (handle !== request.user.profile.handle && !request.user.profile.admin) {
             console.error('Backup failed: Unauthorized');
             return response.status(403).json({ error: 'Unauthorized' });
+        }
+
+        if (handle !== request.user.profile.handle && !(await storage.getItem(toKey(handle)))) {
+            console.warn('Backup failed: User not found');
+            return response.status(404).json({ error: 'User not found' });
         }
 
         await createBackupArchive(handle, response);

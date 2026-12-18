@@ -9,7 +9,7 @@ import {
     setOnlineStatus,
 } from '../script.js';
 import { SECRET_KEYS, writeSecret } from './secrets.js';
-import { delay } from './utils.js';
+import { delay, escapeHtml } from './utils.js';
 import { isMobile } from './RossAscends-mods.js';
 import { autoSelectInstructPreset } from './instruct-mode.js';
 import { t } from './i18n.js';
@@ -374,20 +374,18 @@ function getHordeModelTemplate(option) {
         return option.text;
     }
 
-    const strip = html => {
-        const tmp = document.createElement('DIV');
-        tmp.innerHTML = html || '';
-        return tmp.textContent || tmp.innerText || '';
-    };
+    // Parsed in a separate document, so the markup is only read for its text
+    const strip = html => new DOMParser().parseFromString(String(html || ''), 'text/html').body.textContent;
 
     // how much do we trust the metadata from the models repo? about this much
-    const displayName = strip(model.display_name || model.name).replace(/.*\//g, '');
-    const description = strip(model.description);
-    const tags = model.tags ? model.tags.map(strip) : [];
-    const url = strip(model.url);
-    const style = strip(model.style);
+    const displayName = escapeHtml(strip(model.display_name || model.name).replace(/.*\//g, ''));
+    const description = escapeHtml(strip(model.description));
+    const tags = model.tags ? model.tags.map(tag => escapeHtml(strip(tag))) : [];
+    const modelUrl = strip(model.url).trim();
+    const url = /^https?:\/\//i.test(modelUrl) ? escapeHtml(modelUrl) : '';
+    const style = escapeHtml(strip(model.style));
 
-    const workerInfo = hordeModelQueueStateString(model);
+    const workerInfo = escapeHtml(hordeModelQueueStateString(model));
     const isPopular = model.tags?.includes('popular');
     const descriptionDiv = description ? `<div class="horde-model-description">${description}</div>` : '';
     const tagSpans = tags.length > 0 &&

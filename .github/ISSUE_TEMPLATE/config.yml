@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 Questions and help
+    url: https://discord.gg/sillytavern
+    about: Setup and usage questions are best asked on our Discord server. Issues are for bugs and feature requests.
+  - name: 📕 Documentation
+    url: https://docs.sillytavern.app/
+    about: Installation guides, feature explanations and troubleshooting.
+  - name: 🔌 Adding a new API provider
+    url: https://docs.sillytavern.app/for-contributors/provider-integrations/
+    about: Most new providers work best as an extension. Please read this before opening an issue or PR for one.
+  - name: 🔒 Report a security vulnerability
+    url: https://github.com/SillyTavern/SillyTavern/security/advisories/new
+    about: Please report vulnerabilities privately here, not in a public issue.

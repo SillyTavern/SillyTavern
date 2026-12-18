@@ -134,7 +134,7 @@ class RegexPresetManager {
         const presetName = currentPreset ? currentPreset.name : t`Unknown Preset`;
 
         const choice = await Popup.show.confirm(
-            t`You have unsaved changes to the "${presetName}" preset.`,
+            t`You have unsaved changes to the "${escapeHtml(presetName)}" preset.`,
             t`Do you want to save them before switching?`,
             {
                 okButton: t`Save Changes`,
@@ -398,7 +398,9 @@ class RegexPresetManager {
         // Render the changes to the UI
         await loadRegexScripts();
         // Apply the changes to the current chat
-        await reloadCurrentChat();
+        if (getCurrentChatId()) {
+            await reloadCurrentChat();
+        }
     }
 
     /**
@@ -469,7 +471,7 @@ class RegexPresetManager {
         }
 
         const presetName = extension_settings.regex_presets[presetIndex].name;
-        const confirm = await Popup.show.confirm(t`Are you sure you want to delete this regex preset?`, presetName);
+        const confirm = await Popup.show.confirm(t`Are you sure you want to delete this regex preset?`, escapeHtml(presetName));
         if (!confirm) {
             return;
         }

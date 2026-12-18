@@ -135,6 +135,21 @@ function getPlaceholderImage(expression, isCustom = false) {
     };
 }
 
+/**
+ * Tells listeners which sprite a character shows now, so other views can follow the expression.
+ * @param {string} spriteFolderName - The sprite folder, the character name optionally followed by a subfolder
+ * @param {string?} expression - The expression that was set, empty when there was none to set
+ * @param {ExpressionImage?} spriteFile - The sprite shown, or null if the character has none for it
+ */
+async function emitExpressionUpdated(spriteFolderName, expression, spriteFile) {
+    await eventSource.emit(event_types.EXPRESSION_UPDATED, {
+        name: spriteFolderName.split('/')[0],
+        spriteFolderName,
+        expression: spriteFile?.expression ?? expression ?? '',
+        imageSrc: spriteFile?.imageSrc ?? null,
+    });
+}
+
 function isVisualNovelMode() {
     return Boolean(!isMobile() && power_user.waifuMode && getContext().groupId);
 }
@@ -176,7 +191,7 @@ async function visualNovelRemoveInactive(container) {
             const element = $(current);
             const avatar = element.data('avatar');
 
-            if (!group.members.includes(avatar) || group.disabled_members.includes(avatar)) {
+            if (!group.members.includes(avatar) || (group.disabled_members.includes(avatar) && hideMutedSprites)) {
                 element.fadeOut(250, () => {
                     element.remove();
                     resolve();
@@ -244,6 +259,7 @@ async function visualNovelSetCharacterSprites(vnContainer, spriteFolderName, exp
                 const path = spriteFile?.imageSrc || '';
                 img = expressionImage.find('img');
                 await setImage(img, path);
+                await emitExpressionUpdated(memberSpriteFolderName, expression, spriteFile);
             }
             expressionImage.toggleClass('hidden', !spriteFile);
         } else {
@@ -256,6 +272,7 @@ async function visualNovelSetCharacterSprites(vnContainer, spriteFolderName, exp
             template.toggleClass('hidden', !spriteFile);
             img = template.find('img');
             await setImage(img, spriteFile?.imageSrc || '');
+            await emitExpressionUpdated(memberSpriteFolderName, expression, spriteFile);
             const fadeInPromise = new Promise(resolve => {
                 template.fadeIn(250, () => resolve());
             });
@@ -1266,7 +1283,8 @@ async function validateImages(spriteFolderName, forceRedrawCached = false) {
  * @returns {ExpressionImage}
  */
 function getExpressionImageData(sprite) {
-    const fileName = sprite.path.split('/').pop().split('?')[0];
+    // The server encodes '#' and '?' in the path; the file name keeps them as they are on disk
+    const fileName = sprite.path.split('/').pop().split('?')[0].replace(/%23|%3F/g, decodeURIComponent);
     const fileNameWithoutExtension = fileName.replace(/\.[^/.]+$/, '');
     return {
         expression: sprite.label,
@@ -1620,6 +1638,7 @@ async function setExpression(spriteFolderName, expression, { force = false, over
                 .find(groupMember => groupMember && groupMember.name === memberName);
             if (groupMember) {
                 await setImage($(`.expression-holder[data-avatar="${groupMember.avatar}"] img`), spriteFile.imageSrc);
+                await emitExpressionUpdated(spriteFolderName, expression, spriteFile);
                 return;
             }
         }
@@ -1692,6 +1711,8 @@ async function setExpression(spriteFolderName, expression, { force = false, over
                     setDefaultEmojiForImage(img, expression);
                 }
             });
+
+            await emitExpressionUpdated(spriteFolderName, expression, spriteFile);
         }
 
         console.info('Expression set', { expression: spriteFile.expression, file: spriteFile.fileName });
@@ -1706,6 +1727,7 @@ async function setExpression(spriteFolderName, expression, { force = false, over
             setNoneForImage(img, expression);
         }
         console.debug('Expression unset - No sprite found', { expression: expression });
+        await emitExpressionUpdated(spriteFolderName, expression, null);
     }
 
     document.getElementById('expression-holder').style.display = '';
