@@ -136,7 +136,7 @@ export function redirectDeprecatedEndpoints(app) {
 
 /**
  * Setup the routers for the endpoints.
- * @param {import('express').Express} app The Express app to use
+ * @param {import('express').IRouter} app The Express app or router to use
  */
 export function setupPrivateEndpoints(app) {
     app.use('/', userDataRouter);
