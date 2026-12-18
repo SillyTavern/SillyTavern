@@ -74,6 +74,26 @@ test.describe('Actions', () => {
         });
     });
 
+    test('should list buttons anywhere around the chat input, without Quick Replies', async ({ page }) => {
+        const result = await page.evaluate(() => {
+            const { actions } = SillyTavern.getContext();
+            const before = new Set(actions.list('input').map(({ element }) => element));
+            const row = document.createElement('div');
+            row.innerHTML = `
+                <div class="interactable fa-solid fa-book" title="Guides"><span>0</span></div>
+                <div id="qr--bar"><div class="interactable">Quick Reply</div></div>`;
+            document.getElementById('nonQRFormItems').after(row);
+
+            try {
+                return actions.list('input').filter(({ element }) => !before.has(element)).map(({ id, label, icon }) => ({ id, label, icon }));
+            } finally {
+                row.remove();
+            }
+        });
+
+        expect(result).toEqual([{ id: null, label: 'Guides', icon: 'fa-solid fa-book' }]);
+    });
+
     test('should refuse an incomplete or duplicate action', async ({ page }) => {
         const errors = await page.evaluate(() => {
             const { actions } = SillyTavern.getContext();

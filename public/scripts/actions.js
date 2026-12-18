@@ -30,9 +30,11 @@
  * @property {() => void} run Uses the action, like a click on its button
  */
 
-/** Buttons beside the chat input that belong to SillyTavern. Extensions load after this module. */
-const INPUT_SELECTOR = '#leftSendForm > *, #rightSendForm > *';
-const ownInputButtons = new Set(document.querySelectorAll(INPUT_SELECTOR));
+const INPUT_SELECTOR = '#leftSendForm > *, #rightSendForm > *, #send_form .interactable';
+/** Everything around the chat input that belongs to SillyTavern. Extensions load after this module. */
+const ownInputElements = new Set(document.querySelectorAll('#send_form *'));
+/** Parts of the form whose buttons aren't actions: Quick Replies and attached files. */
+const OTHER_INPUT_PARTS = '#qr--bar, #file_form';
 
 /** @type {Map<string, ActionDefinition>} */
 const registeredActions = new Map();
@@ -103,7 +105,10 @@ function findButtons(place, messageId) {
         case 'message':
             return getShown(`#chat .mes[mesid="${Number(messageId)}"] .extraMesButtons`, ':scope > *');
         case 'input':
-            return getShown('#send_form', INPUT_SELECTOR).filter(element => !ownInputButtons.has(element) && element.id !== 'extensionsMenuButton');
+            return getShown('#send_form', INPUT_SELECTOR).filter(element => !ownInputElements.has(element)
+                && element.id !== 'extensionsMenuButton'
+                && !element.closest(OTHER_INPUT_PARTS)
+                && !element.querySelector('.interactable'));
         default:
             throw new Error(`Unknown action place "${place}".`);
     }
@@ -123,10 +128,11 @@ function getShown(menuSelector, buttonSelector) {
 
 /**
  * @param {HTMLElement} element Button
- * @returns {string} Its text, or its tooltip if it only has an icon
+ * @returns {string} Its text, or its tooltip if it only has an icon or a number, such as a counter
  */
 function getLabel(element) {
-    const label = element.textContent.trim() || element.title || element.getAttribute('aria-label') || '';
+    const text = element.textContent.trim();
+    const label = (/\p{L}/u.test(text) && text) || element.title || element.getAttribute('aria-label') || text;
     return label.trim().replace(/\s+/g, ' ');
 }
 
