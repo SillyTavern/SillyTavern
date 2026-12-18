@@ -120,3 +120,36 @@ test('propagates preset application failures before the command can return succe
     });
     expect(result).toEqual({ error: 'Preset reload failed', selected: 'preset-before' });
 });
+
+test('selecting a profile from a chat change handler does not lock up profile switching', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { eventSource, event_types } = await import('/script.js');
+        const { extension_settings } = await import('/scripts/extensions.js');
+        const { commands } = window.SillyTavern.getContext().SlashCommandParser;
+        const { profiles } = extension_settings.connectionManager;
+        const originalProfiles = [...profiles];
+        const originalSelected = extension_settings.connectionManager.selectedProfile;
+        profiles.push(
+            { id: 'regex-preset-profile', mode: 'cc', name: 'Regex preset profile', exclude: [], 'regex-preset': 'preset-after' },
+            { id: 'nested-profile', mode: 'cc', name: 'Nested profile', exclude: [] },
+        );
+        let nested = false;
+        const onChatChanged = async () => {
+            await commands.profile.callback({ timeout: '0' }, 'Nested profile');
+            nested = true;
+        };
+        // Listeners added with once() are not awaited by emit()
+        eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
+        try {
+            const applied = commands.profile.callback({ timeout: '0' }, 'Regex preset profile').then(() => true);
+            const finished = await Promise.race([applied, new Promise(resolve => setTimeout(() => resolve(false), 10000))]);
+            for (let i = 0; i < 100 && !nested; i++) await new Promise(resolve => setTimeout(resolve, 100));
+            return { finished, nested, preset: extension_settings.regex_presets.find(item => item.isSelected)?.id };
+        } finally {
+            eventSource.removeListener(event_types.CHAT_CHANGED, onChatChanged);
+            profiles.splice(0, profiles.length, ...originalProfiles);
+            extension_settings.connectionManager.selectedProfile = originalSelected;
+        }
+    });
+    expect(result).toEqual({ finished: true, nested: true, preset: 'preset-after' });
+});

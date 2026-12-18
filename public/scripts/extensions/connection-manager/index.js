@@ -458,6 +458,8 @@ async function applyConnectionProfile(profile, isCurrent, qualifyConnection) {
             }
             try {
                 const args = getNamedArguments({ ...(allowEmpty ? { force: 'true' } : {}), ...(transactional ? { connect: 'false', quiet: 'true' } : {}) });
+                // Applying a regex preset reloads the chat. A chat change handler that selects a profile would wait for this one forever.
+                if (command === 'regex-preset') args.await = 'false';
                 await SlashCommandParser.commands[command].callback(args, argument);
             } catch (error) { throw new Error(`Could not apply profile setting ${command}.`, { cause: error }); }
         }

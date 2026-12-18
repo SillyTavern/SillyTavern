@@ -275,7 +275,12 @@ class RegexPresetManager {
 
                     if (foundId) {
                         this.presetSelect.value = foundId;
-                        await this.selectPreset(foundId);
+                        const selection = this.selectPreset(foundId);
+                        if (isFalseBoolean(args?.await?.toString())) {
+                            void selection.catch(error => console.error('Could not apply the regex preset', error));
+                        } else {
+                            await selection;
+                        }
                         return foundId;
                     }
 
@@ -287,6 +292,13 @@ class RegexPresetManager {
             },
             returns: 'current preset ID',
             namedArgumentList: [
+                SlashCommandNamedArgument.fromProps({
+                    name: 'await',
+                    description: 'Wait for the preset to be applied and the chat to be reloaded before returning',
+                    typeList: [ARGUMENT_TYPE.BOOLEAN],
+                    defaultValue: 'true',
+                    enumList: commonEnumProviders.boolean('trueFalse')(),
+                }),
                 SlashCommandNamedArgument.fromProps({
                     name: 'quiet',
                     description: 'Suppress the toast message on preset change',
