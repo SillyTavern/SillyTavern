@@ -1,6 +1,7 @@
 // Move chat functions here from script.js (eventually)
 
 import { Popper, css, DOMPurify } from '../lib.js';
+import { messageToContentParts, setMessageContentParts } from './content-parts.js';
 import {
     addCopyToCodeBlocks,
     appendMediaToMessage,
@@ -225,6 +226,7 @@ export async function populateFileAttachment(message, inputId = 'file_form_input
                 message.extra.media.push(mediaAttachment);
                 message.extra.media_index = message.extra.media.length - 1;
                 message.extra.inline_image = true;
+                setMessageContentParts(message, messageToContentParts(message), { syncLegacyMes: false, syncLegacyMedia: false });
             } else {
                 const uniqueFileName = `${fileNamePrefix}.txt`;
 

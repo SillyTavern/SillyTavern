@@ -10,6 +10,7 @@ import { enumIcons } from './slash-commands/SlashCommandCommonEnumsProvider.js';
 import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { slashCommandReturnHelper } from './slash-commands/SlashCommandReturnHelper.js';
+import { normalizeToolResult } from './content-parts.js';
 import { isTrueBoolean } from './utils.js';
 
 /**
@@ -18,7 +19,8 @@ import { isTrueBoolean } from './utils.js';
  * @property {string} displayName - The display name of the tool.
  * @property {string} name - The name of the tool.
  * @property {string} parameters - The parameters for the tool invocation.
- * @property {string} result - The result of the tool invocation.
+ * @property {string} result - The text/JSON projection of the tool invocation result.
+ * @property {Array<object>} [result_parts] - Canonical multipart ContentPart[] returned by the tool (when structured/multimodal).
  * @property {string?} signature - The thought signature associated with the tool invocation.
  * @property {string?} reasoning - The plaintext reasoning associated with this tool call turn.
  * @property {boolean} [error] - Whether the tool invocation failed.
@@ -317,12 +319,12 @@ export class ToolManager {
     }
 
     /**
-     * Invokes a tool by name. Returns the result of the tool's action function.
+     * Invokes a tool by name and preserves structured/multimodal ContentPart[] results.
      * @param {string} name The name of the tool to invoke.
-     * @param {object} parameters Function parameters. For example, if the tool requires a "name" parameter, you would pass {name: "value"}.
-     * @returns {Promise<string|Error>} The result of the tool's action function. If an error occurs, null is returned. Non-string results are JSON-stringified.
+     * @param {object} parameters Function parameters.
+     * @returns {Promise<{ text: string, parts: Array<object>, hasMedia: boolean }|Error>}
      */
-    static async invokeFunctionTool(name, parameters) {
+    static async invokeFunctionToolStructured(name, parameters) {
         try {
             if (!this.#tools.has(name)) {
                 throw new Error(`No tool with the name "${name}" has been registered.`);
@@ -330,8 +332,8 @@ export class ToolManager {
 
             const invokeParameters = this.#parseParameters(parameters);
             const tool = this.#tools.get(name);
-            const result = await tool.invoke(invokeParameters);
-            return typeof result === 'string' ? result : JSON.stringify(result);
+            const raw = await tool.invoke(invokeParameters);
+            return normalizeToolResult(raw);
         } catch (error) {
             console.error(`[ToolManager] An error occurred while invoking the tool "${name}":`, error);
 
@@ -342,6 +344,18 @@ export class ToolManager {
 
             return new Error('Unknown error occurred while invoking the tool.', { cause: name });
         }
+    }
+
+    /**
+     * Invokes a tool by name. Returns the string projection of the tool's action function.
+     * @param {string} name The name of the tool to invoke.
+     * @param {object} parameters Function parameters. For example, if the tool requires a "name" parameter, you would pass {name: "value"}.
+     * @returns {Promise<string|Error>} The result of the tool's action function. Non-string results are normalized to string.
+     */
+    static async invokeFunctionTool(name, parameters) {
+        const res = await this.invokeFunctionToolStructured(name, parameters);
+        if (res instanceof Error) return res;
+        return res.text;
     }
 
     /**
@@ -809,13 +823,13 @@ export class ToolManager {
             const isStealth = ToolManager.isStealthTool(name);
             const message = await ToolManager.formatToolCallMessage(name, parameters);
             const toast = message && toastr.info(message, 'Tool Calling', { timeOut: 0 });
-            const toolResult = await ToolManager.invokeFunctionTool(name, parameters);
+            const structuredResult = await ToolManager.invokeFunctionToolStructured(name, parameters);
             toastr.clear(toast);
             console.log('[ToolManager] Function tool result:', result);
 
             // Handle tool errors — still create an invocation so the LLM sees the failure
-            if (toolResult instanceof Error) {
-                result.errors.push(toolResult);
+            if (structuredResult instanceof Error) {
+                result.errors.push(structuredResult);
                 if (isStealth) {
                     result.stealthCalls.push(name);
                 } else {
@@ -824,7 +838,7 @@ export class ToolManager {
                         displayName,
                         name,
                         parameters: stringify(parameters),
-                        result: toolResult.toString(),
+                        result: structuredResult.toString(),
                         error: true,
                         signature: toolCall.signature || null,
                         reasoning: reasoningText || null,
@@ -844,7 +858,8 @@ export class ToolManager {
                 displayName,
                 name,
                 parameters: stringify(parameters),
-                result: toolResult,
+                result: structuredResult.text,
+                ...(structuredResult.hasMedia ? { result_parts: structuredResult.parts } : {}),
                 error: false,
                 signature: toolCall.signature || null,
                 reasoning: reasoningText || null,
