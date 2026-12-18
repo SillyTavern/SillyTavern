@@ -15,7 +15,7 @@ declare global {
     type InstructSettings = typeof power_user.instruct;
     type ContextSettings = typeof power_user.context;
     type ReasoningSettings = typeof power_user.reasoning;
-    type ChatCompletionSettings = typeof oai_settings;
+    type ChatCompletionSettings = typeof oai_settings & { custom_provider_state?: import('./scripts/custom-providers.js').CustomProviderState };
     type TextCompletionSettings = typeof textgenerationwebui_settings;
     type WorldInfoSettings = ReturnType<typeof getWorldInfoSettings>;
     type MessageTimestamp = string | number | Date;
@@ -87,6 +87,14 @@ declare global {
         extra?: ChatMessageExtra;
     }
 
+    interface SwipeToolCall {
+        /** Text the model wrote before calling the tools */
+        text: string;
+        tool_invocations: ToolInvocation[];
+        api?: string;
+        model?: string;
+    }
+
     interface BaseMessageExtra {
         api?: string;
         model?: string;
@@ -98,6 +106,8 @@ declare global {
         display_text?: string;
         reasoning_display_text?: string;
         tool_invocations?: ToolInvocation[];
+        /** Tool calls made while generating the active swipe. Kept per swipe in `swipe_info[].extra`. */
+        swipe_tool_calls?: SwipeToolCall[];
         title?: string;
         isSmallSys?: boolean;
         token_count?: number;
