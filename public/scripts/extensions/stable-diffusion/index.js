@@ -60,6 +60,7 @@ import { commonEnumProviders } from '../../slash-commands/SlashCommandCommonEnum
 import { ToolManager } from '../../tool-calling.js';
 import { macros, MacroCategory } from '../../macros/macro-system.js';
 import { t, translate } from '../../i18n.js';
+import { fetchGeneration } from '../../resumable-fetch.js';
 import { oai_settings } from '../../openai.js';
 import { power_user } from '/scripts/power-user.js';
 import { MacrosParser } from '/scripts/macros.js';
@@ -3546,7 +3547,7 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateTogetherAIImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/sd/together/generate', {
+    const result = await fetchGeneration('/api/sd/together/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -3577,7 +3578,7 @@ async function generateTogetherAIImage(prompt, negativePrompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generatePollinationsImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/sd/pollinations/generate', {
+    const result = await fetchGeneration('/api/sd/pollinations/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -3812,7 +3813,7 @@ async function generateStabilityImage(prompt, negativePrompt, signal) {
     const PROMPT_LIMIT = 10000;
 
     try {
-        const response = await fetch('/api/sd/stability/generate', {
+        const response = await fetchGeneration('/api/sd/stability/generate', {
             method: 'POST',
             headers: getRequestHeaders(),
             signal: signal,
@@ -3854,7 +3855,7 @@ async function generateStabilityImage(prompt, negativePrompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateHordeImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/horde/generate-image', {
+    const result = await fetchGeneration('/api/horde/generate-image', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -3944,7 +3945,7 @@ async function generateAutoImage(prompt, negativePrompt, signal) {
     }
 
     // Make the fetch call with the payload
-    const result = await fetch('/api/sd/generate', {
+    const result = await fetchGeneration('/api/sd/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -3994,7 +3995,7 @@ async function generateSdcppImage(prompt, negativePrompt, signal) {
         payload.clip_skip = extension_settings.sd.clip_skip;
     }
 
-    const result = await fetch('/api/sd/sdcpp/generate', {
+    const result = await fetchGeneration('/api/sd/sdcpp/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4019,7 +4020,7 @@ async function generateSdcppImage(prompt, negativePrompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateDrawthingsImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/sd/drawthings/generate', {
+    const result = await fetchGeneration('/api/sd/drawthings/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4062,7 +4063,7 @@ async function generateDrawthingsImage(prompt, negativePrompt, signal) {
 async function generateNovelImage(prompt, negativePrompt, signal) {
     const { steps, width, height, sm, sm_dyn } = getNovelParams();
 
-    const result = await fetch('/api/novelai/generate-image', {
+    const result = await fetchGeneration('/api/novelai/generate-image', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4220,7 +4221,7 @@ async function generateOpenAiImage(prompt, signal) {
         width = aspectRatio >= 1 ? 1280 : 720;
         height = aspectRatio >= 1 ? 720 : 1280;
 
-        const videoResult = await fetch('/api/openai/generate-video', {
+        const videoResult = await fetchGeneration('/api/openai/generate-video', {
             method: 'POST',
             headers: getRequestHeaders(),
             signal: signal,
@@ -4240,7 +4241,7 @@ async function generateOpenAiImage(prompt, signal) {
         return { format, data };
     }
 
-    const result = await fetch('/api/openai/generate-image', {
+    const result = await fetchGeneration('/api/openai/generate-image', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4294,7 +4295,7 @@ async function generateAimlapiImage(prompt, signal) {
         body.style = extension_settings.sd.openai_style;
     }
 
-    const res = await fetch('/api/sd/aimlapi/generate-image', {
+    const res = await fetchGeneration('/api/sd/aimlapi/generate-image', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal,
@@ -4320,7 +4321,7 @@ async function generateCustomImage(prompt, signal) {
         custom_params: extension_settings.sd.custom_params,
     };
 
-    const res = await fetch('/api/sd/custom-openai/generate', {
+    const res = await fetchGeneration('/api/sd/custom-openai/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal,
@@ -4398,7 +4399,7 @@ async function generateComfyImageCommon(prompt, negativePrompt, signal, basePath
     console.log(`{
         "prompt": ${workflow}
     }`);
-    const promptResult = await fetch(`${basePath}/generate`, {
+    const promptResult = await fetchGeneration(`${basePath}/generate`, {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4465,7 +4466,7 @@ async function generateComfyRunPodImage(prompt, negativePrompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateHuggingFaceImage(prompt, signal) {
-    const result = await fetch('/api/sd/huggingface/generate', {
+    const result = await fetchGeneration('/api/sd/huggingface/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4492,7 +4493,7 @@ async function generateHuggingFaceImage(prompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateChutesImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/sd/chutes/generate', {
+    const result = await fetchGeneration('/api/sd/chutes/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4525,7 +4526,7 @@ async function generateChutesImage(prompt, negativePrompt, signal) {
 async function generateElectronHubImage(prompt, signal) {
     const size = await getClosestSize(extension_settings.sd.width, extension_settings.sd.height);
 
-    const result = await fetch('/api/sd/electronhub/generate', {
+    const result = await fetchGeneration('/api/sd/electronhub/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4554,7 +4555,7 @@ async function generateElectronHubImage(prompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateNanoGPTImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/sd/nanogpt/generate', {
+    const result = await fetchGeneration('/api/sd/nanogpt/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4588,7 +4589,7 @@ async function generateNanoGPTImage(prompt, negativePrompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateBflImage(prompt, signal) {
-    const result = await fetch('/api/sd/bfl/generate', {
+    const result = await fetchGeneration('/api/sd/bfl/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4636,7 +4637,7 @@ async function generateMinimaxImage(prompt, signal) {
         body.style_type = extension_settings.sd.minimax_style_type;
     }
 
-    const result = await fetch('/api/sd/minimax/generate', {
+    const result = await fetchGeneration('/api/sd/minimax/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4670,7 +4671,7 @@ async function generateXAIImage(prompt, _negativePrompt, signal) {
         resolution = use2kResolution ? '2k' : '1k';
     }
 
-    const result = await fetch('/api/sd/xai/generate', {
+    const result = await fetchGeneration('/api/sd/xai/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4699,7 +4700,7 @@ async function generateXAIImage(prompt, _negativePrompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateFalaiImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/sd/falai/generate', {
+    const result = await fetchGeneration('/api/sd/falai/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4737,7 +4738,7 @@ async function generateGoogleImage(prompt, negativePrompt, signal) {
     if (isVeo) {
         const aspectRatio = extension_settings.sd.width / extension_settings.sd.height;
         const maxPromptLength = 3000; // 1024 tokens approx.
-        const videoResult = await fetch('/api/google/generate-video', {
+        const videoResult = await fetchGeneration('/api/google/generate-video', {
             method: 'POST',
             headers: getRequestHeaders(),
             signal: signal,
@@ -4764,7 +4765,7 @@ async function generateGoogleImage(prompt, negativePrompt, signal) {
         return { format: 'mp4', data: data.video };
     }
 
-    const result = await fetch('/api/google/generate-image', {
+    const result = await fetchGeneration('/api/google/generate-image', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4810,7 +4811,7 @@ async function generateZaiImage(prompt, signal) {
             videoParams.aspect_ratio = getClosestAspectRatio(extension_settings.sd.width, extension_settings.sd.height, 'zai');
         }
 
-        const videoResult = await fetch('/api/sd/zai/generate-video', {
+        const videoResult = await fetchGeneration('/api/sd/zai/generate-video', {
             method: 'POST',
             headers: getRequestHeaders(),
             signal: signal,
@@ -4849,7 +4850,7 @@ async function generateZaiImage(prompt, signal) {
             }
         }
 
-        const result = await fetch('/api/sd/zai/generate', {
+        const result = await fetchGeneration('/api/sd/zai/generate', {
             method: 'POST',
             headers: getRequestHeaders(),
             signal: signal,
@@ -4878,7 +4879,7 @@ async function generateZaiImage(prompt, signal) {
  * @returns {Promise<{format: string, data: string}>}
  */
 async function generateOpenRouterImage(prompt, signal) {
-    const result = await fetch('/api/openrouter/image/generate', {
+    const result = await fetchGeneration('/api/openrouter/image/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4899,7 +4900,7 @@ async function generateOpenRouterImage(prompt, signal) {
 }
 
 async function generateWorkersAIImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/sd/workersai/generate', {
+    const result = await fetchGeneration('/api/sd/workersai/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
