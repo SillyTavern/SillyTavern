@@ -173,6 +173,14 @@ const OPENROUTER_PROVIDERS = [
  */
 const NANOGPT_PROVIDERS = [
     {
+        'id': 'aionlabs',
+        'label': 'Aion',
+    },
+    {
+        'id': 'aoru',
+        'label': 'Aoru AI',
+    },
+    {
         'id': 'akash',
         'label': 'Akash',
     },
@@ -185,8 +193,20 @@ const NANOGPT_PROVIDERS = [
         'label': 'Ambient',
     },
     {
+        'id': 'anthropic',
+        'label': 'Anthropic',
+    },
+    {
         'id': 'arliai',
         'label': 'ArliAI',
+    },
+    {
+        'id': 'aster',
+        'label': 'Aster',
+    },
+    {
+        'id': 'aster-fast',
+        'label': 'Aster Fast',
     },
     {
         'id': 'atlascloud',
@@ -217,16 +237,20 @@ const NANOGPT_PROVIDERS = [
         'label': 'Chutes',
     },
     {
-        'id': 'clarifai',
-        'label': 'Clarifai',
-    },
-    {
         'id': 'cloudflare',
         'label': 'Cloudflare',
     },
     {
+        'id': 'coreweave',
+        'label': 'CoreWeave',
+    },
+    {
         'id': 'crusoe',
         'label': 'Crusoe',
+    },
+    {
+        'id': 'decart',
+        'label': 'Decart',
     },
     {
         'id': 'dekallm',
@@ -237,28 +261,252 @@ const NANOGPT_PROVIDERS = [
         'label': 'DeepInfra',
     },
     {
+        'id': 'deepinfra-flex',
+        'label': 'DeepInfra Flex',
+    },
+    {
         'id': 'deepseek',
         'label': 'DeepSeek',
+    },
+    {
+        'id': 'darkbloom',
+        'label': 'Darkbloom',
+    },
+    {
+        'id': 'engy',
+        'label': 'EngyAI',
     },
     {
         'id': 'fireworks',
         'label': 'Fireworks',
     },
     {
+        'id': 'fireworks-fast',
+        'label': 'Fireworks Fast',
+    },
+    {
         'id': 'friendli',
         'label': 'Friendli',
+    },
+    {
+        'id': 'gerra',
+        'label': 'Gerra',
+    },
+    {
+        'id': 'ionos',
+        'label': 'IONOS',
+    },
+    {
+        'id': 'gonkaai',
+        'label': 'Gonka24',
+    },
+    {
+        'id': 'netra',
+        'label': 'Netra Runtime',
+    },
+    {
+        'id': 'hyperfusion',
+        'label': 'Hyperfusion',
+    },
+    {
+        'id': 'entrim',
+        'label': 'Entrim',
+    },
+    {
+        'id': 'unrestricted',
+        'label': 'Unrestricted',
+    },
+    {
+        'id': 'runanywhere',
+        'label': 'RunAnywhere (Wally)',
+    },
+    {
+        'id': 'runanywhere-fast',
+        'label': 'RunAnywhere Fast (Wally)',
+    },
+    {
+        'id': 'abliteratedllm',
+        'label': 'AbliteratedLLM',
+    },
+    {
+        'id': 'pearl',
+        'label': 'Pearl Research (direct ZDR)',
+    },
+    {
+        'id': 'creekside',
+        'label': 'Creekside Compute',
+    },
+    {
+        'id': 'coralbricks',
+        'label': 'CoralBricks',
+    },
+    {
+        'id': 'coralbricks-standard',
+        'label': 'CoralBricks Standard',
+    },
+    {
+        'id': 'coralbricks-value',
+        'label': 'CoralBricks Value',
+    },
+    {
+        'id': 'orcarouter',
+        'label': 'OrcaRouter',
+    },
+    {
+        'id': 'autoloops',
+        'label': 'Autoloops',
     },
     {
         'id': 'gmicloud',
         'label': 'GMICloud',
     },
     {
-        'id': 'lilac',
-        'label': 'Lilac',
+        'id': 'river',
+        'label': 'River',
+    },
+    {
+        'id': 'nex-agi',
+        'label': 'Nex AGI',
+    },
+    {
+        'id': 'anyscale',
+        'label': 'AnyScale',
+    },
+    {
+        'id': 'confidential-ai',
+        'label': 'Confidential AI',
+    },
+    {
+        'id': 'cohere',
+        'label': 'Cohere',
+    },
+    {
+        'id': 'makora',
+        'label': 'Makora',
+    },
+    {
+        'id': 'pearl-research',
+        'label': 'Pearl Research',
+    },
+    {
+        'id': 'inferact',
+        'label': 'Inferact',
+    },
+    {
+        'id': 'kt',
+        'label': 'KT',
+    },
+    {
+        'id': 'aptos',
+        'label': 'Aptos Labs',
+    },
+    {
+        'id': 'arnict',
+        'label': 'Arnict',
+    },
+    {
+        'id': 'kitani',
+        'label': 'Kitani',
+    },
+    {
+        'id': 'lucidity',
+        'label': 'Lucidity',
+    },
+    {
+        'id': 'sable',
+        'label': 'Sable',
+    },
+    {
+        'id': 'publicai',
+        'label': 'Public AI',
+    },
+    {
+        'id': 'munito',
+        'label': 'Munito',
+    },
+    {
+        'id': 'discretestack',
+        'label': 'DiscreteStack',
+    },
+    {
+        'id': 'mango',
+        'label': 'Mango Inference',
+    },
+    {
+        'id': 'asari',
+        'label': 'Asari AI',
+    },
+    {
+        'id': 'asari-flex',
+        'label': 'Asari AI Flex',
+    },
+    {
+        'id': 'cambrian',
+        'label': 'Cambrian',
+    },
+    {
+        'id': 'valfather',
+        'label': 'Valfather',
+    },
+    {
+        'id': 'qufas',
+        'label': 'Qufas AI',
+    },
+    {
+        'id': 'fiftyx',
+        'label': '50X',
+    },
+    {
+        'id': 'primaera',
+        'label': 'Prima Era',
+    },
+    {
+        'id': 'inworld',
+        'label': 'Inworld',
+    },
+    {
+        'id': 'routerhub',
+        'label': 'RouterHub',
+    },
+    {
+        'id': 'minima',
+        'label': 'Minima',
+    },
+    {
+        'id': 'openscale',
+        'label': 'OpenScale',
+    },
+    {
+        'id': 'empiriolabs',
+        'label': 'EmpirioLabs AI',
+    },
+    {
+        'id': 'heabsy',
+        'label': 'Heabsy',
+    },
+    {
+        'id': 'scx',
+        'label': 'SCX (Global)',
+    },
+    {
+        'id': 'scx-eu',
+        'label': 'SCX (EU only)',
+    },
+    {
+        'id': 'scx-fast',
+        'label': 'SCX Fast',
     },
     {
         'id': 'google',
-        'label': 'Google',
+        'label': 'Google Vertex',
+    },
+    {
+        'id': 'googlenative',
+        'label': 'Google AI Studio',
+    },
+    {
+        'id': 'greenference',
+        'label': 'Greenference',
     },
     {
         'id': 'groq',
@@ -277,6 +525,10 @@ const NANOGPT_PROVIDERS = [
         'label': 'Inceptron',
     },
     {
+        'id': 'inference-net',
+        'label': 'InferenceNet',
+    },
+    {
         'id': 'mancer',
         'label': 'Mancer',
     },
@@ -289,8 +541,28 @@ const NANOGPT_PROVIDERS = [
         'label': 'MegaNova',
     },
     {
+        'id': 'meta',
+        'label': 'Meta',
+    },
+    {
+        'id': 'mixlayer',
+        'label': 'Mixlayer',
+    },
+    {
         'id': 'minimax',
         'label': 'MiniMax',
+    },
+    {
+        'id': 'mistral',
+        'label': 'Mistral',
+    },
+    {
+        'id': 'modal',
+        'label': 'Modal',
+    },
+    {
+        'id': 'modal-fast',
+        'label': 'Modal Fast',
     },
     {
         'id': 'modelrun',
@@ -305,6 +577,10 @@ const NANOGPT_PROVIDERS = [
         'label': 'Morph',
     },
     {
+        'id': 'morph-fast',
+        'label': 'Morph Fast',
+    },
+    {
         'id': 'ncompass',
         'label': 'NCompass',
     },
@@ -317,8 +593,16 @@ const NANOGPT_PROVIDERS = [
         'label': 'NeuralWatt',
     },
     {
+        'id': 'neuralwatt-fast',
+        'label': 'NeuralWatt Fast',
+    },
+    {
+        'id': 'neuralwatt-flex',
+        'label': 'NeuralWatt Flex',
+    },
+    {
         'id': 'tensorix',
-        'label': 'Tensorix',
+        'label': 'TensorX',
     },
     {
         'id': 'nextbit',
@@ -329,16 +613,100 @@ const NANOGPT_PROVIDERS = [
         'label': 'Novita',
     },
     {
+        'id': 'openai',
+        'label': 'OpenAI',
+    },
+    {
+        'id': 'ollama',
+        'label': 'Ollama',
+    },
+    {
+        'id': 'particle',
+        'label': 'Particle AI',
+    },
+    {
         'id': 'parasail',
         'label': 'Parasail',
+    },
+    {
+        'id': 'parasail-fast',
+        'label': 'Parasail Fast',
+    },
+    {
+        'id': 'pareto',
+        'label': 'Pareto Inference',
+    },
+    {
+        'id': 'ormiston',
+        'label': 'Ormiston Special Computing',
+    },
+    {
+        'id': 'astorias',
+        'label': 'Astorias',
+    },
+    {
+        'id': 'tokenwatt',
+        'label': 'TokenWatt',
     },
     {
         'id': 'phala',
         'label': 'Phala',
     },
     {
+        'id': 'plubo',
+        'label': 'Plubo AI',
+    },
+    {
+        'id': 'primalabs',
+        'label': 'PrimaLabs',
+    },
+    {
+        'id': 'primeintellect',
+        'label': 'PrimeIntellect',
+    },
+    {
+        'id': 'pokee',
+        'label': 'Pokee',
+    },
+    {
+        'id': 'abliteration',
+        'label': 'Abliteration.ai',
+    },
+    {
         'id': 'redpill',
         'label': 'Redpill',
+    },
+    {
+        'id': 'reka',
+        'label': 'Reka',
+    },
+    {
+        'id': 'relace',
+        'label': 'Relace',
+    },
+    {
+        'id': 'runware',
+        'label': 'Runware',
+    },
+    {
+        'id': 'sailresearch-asap',
+        'label': 'Sail Research (ASAP)',
+    },
+    {
+        'id': 'sailresearch-priority',
+        'label': 'Sail Research (Priority)',
+    },
+    {
+        'id': 'sailresearch-standard',
+        'label': 'Sail Research (Standard)',
+    },
+    {
+        'id': 'nodecode',
+        'label': 'Nodecode',
+    },
+    {
+        'id': 'lyber',
+        'label': 'Lyber',
     },
     {
         'id': 'sambanova',
@@ -357,6 +725,10 @@ const NANOGPT_PROVIDERS = [
         'label': 'StreamLake',
     },
     {
+        'id': 'tencent',
+        'label': 'Tencent Cloud',
+    },
+    {
         'id': 'tinfoil',
         'label': 'Tinfoil',
     },
@@ -366,19 +738,27 @@ const NANOGPT_PROVIDERS = [
     },
     {
         'id': 'uomi',
-        'label': 'UOMI',
+        'label': 'Uomi',
     },
     {
         'id': 'venice',
         'label': 'Venice',
     },
     {
+        'id': 'wandb',
+        'label': 'Weights & Biases',
+    },
+    {
         'id': 'wafer',
         'label': 'Wafer',
     },
     {
-        'id': 'wandb',
-        'label': 'Weights & Biases',
+        'id': 'wafer-us',
+        'label': 'Wafer US',
+    },
+    {
+        'id': 'xai',
+        'label': 'SpaceXAI',
     },
     {
         'id': 'xiaomi',
@@ -387,6 +767,10 @@ const NANOGPT_PROVIDERS = [
     {
         'id': 'zai',
         'label': 'Z.AI',
+    },
+    {
+        'id': 'zenmux',
+        'label': 'ZenMux',
     },
 ];
 
