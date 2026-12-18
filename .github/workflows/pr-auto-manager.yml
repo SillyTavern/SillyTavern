@@ -108,7 +108,7 @@ jobs:
       - name: Apply Size Label
         # https://github.com/marketplace/actions/diffdevil
         # Reads the changed files through the API. Nothing from the pull request is checked out.
-        uses: Wolfsblvt/diffdevil@0827485c9d3795ef58a7934cd7a4b8b3fb5cc9c5 # v1.0.0
+        uses: Wolfsblvt/diffdevil@347fb3415984002aa4e2df3b1acc6a9b245cba45 # main after v1.0.0, works with more than 100 files
         with:
           github-token: ${{ steps.app.outputs.token }}
           policy: |
