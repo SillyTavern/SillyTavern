@@ -21,6 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     # A new branch or a deleted one has an all-zero `before` (or `after`) SHA, so there is no range to read
     if: >
+      github.repository == 'SillyTavern/SillyTavern' &&
       github.event.before != '0000000000000000000000000000000000000000' &&
       github.event.after != '0000000000000000000000000000000000000000'
 

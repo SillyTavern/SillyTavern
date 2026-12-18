@@ -4,7 +4,9 @@
 //
 // Config shape (see `.github/issues-auto-comments.json` and `.github/pr-auto-comments.json`):
 // { "labels": [ { "name": "<label>", "labeled": { "issue"|"pr": {
-//     "body": "<text>", "action": "close"|"open", "locking": "lock"|"unlock", "lock_reason": "<reason>" } } } ] }
+//     "body": "<text>", "action": "close"|"open", "close_reason": "completed"|"not_planned"|"duplicate",
+//     "locking": "lock"|"unlock", "lock_reason": "<reason>" } } } ] }
+// `close_reason` only applies to issues.
 //
 // Bodies may use `{{ issue.user.login }}`, `{{ pull_request.user.login }}` and `{{ sender.login }}`.
 // Nothing else from the event is ever inserted into a body.
@@ -12,6 +14,7 @@
 const fs = require('node:fs');
 
 const LOCK_REASONS = ['off-topic', 'too heated', 'resolved', 'spam'];
+const CLOSE_REASONS = ['completed', 'not_planned', 'duplicate'];
 
 /**
  * Replaces the supported placeholders. Logins only contain letters, digits, '-' and '[bot]'.
@@ -74,7 +77,8 @@ module.exports = async ({ github, context, core, configPath }) => {
     }
 
     if (entry.action === 'close' && item.state !== 'closed') {
-        await github.rest.issues.update({ ...target, state: 'closed' });
+        const reason = !isPullRequest && CLOSE_REASONS.includes(entry.close_reason) ? { state_reason: entry.close_reason } : {};
+        await github.rest.issues.update({ ...target, state: 'closed', ...reason });
         core.info('Closed.');
     } else if (entry.action === 'open' && item.state !== 'open') {
         await github.rest.issues.update({ ...target, state: 'open' });
