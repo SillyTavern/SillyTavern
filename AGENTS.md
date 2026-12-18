@@ -121,7 +121,7 @@ node server.js --configPath ./test-results/config.yaml --dataRoot ./test-results
 
 The folder has to exist before the first start. `test-results/` is ignored by Git.
 
-Some work is better with real data, such as an extension for long chats or big lorebooks. That is fine **when the person decides it**. Tell them first that you, and the service that runs you, will see what you read. Ask them to make a backup, read only what the task needs, and let them do the clicking in their own SillyTavern. Never run automated tests on real data, never open `secrets.json`, and never commit or upload anything from `data/` or `config.yaml`.
+Some work is better with real data, such as an extension for long chats or big lorebooks. That is fine **when the person decides it**. Tell them first that you, and the service that runs you, will see what you read. Ask them to make a backup, read only what the task needs, and let them do the clicking in their own SillyTavern. Never run automated tests on real data, never open `secrets.json`, and never commit or upload chats, characters, settings or other private files from `data/`, or `config.yaml`. An extension with its own repository in `data/<user>/extensions/` can be committed as usual, but keep copies of real data out of its folder.
 
 Unit tests have their own package:
 
