@@ -654,6 +654,9 @@ export let extension_prompts = {};
 export let main_api;// = "kobold";
 let abortController = new AbortController();
 
+/** Whether a reply is waiting for its tools */
+let isRunningTools = false;
+
 //css
 var css_send_form_display = $('<div id=send_form></div>').css('display');
 
@@ -5614,9 +5617,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 if (hasToolCalls && !shouldDeleteMessage) {
                     await streamingProcessor.finalizeIntermediaryMessage(streamingProcessor.messageId, getMessage, { unlockUI: false });
                 }
-                const invocationResult = await ToolManager.invokeFunctionTools(streamingProcessor.toolCalls, {
-                    reasoningText: streamingProcessor.reasoningHandler.reasoning,
-                });
+                const invocationResult = await runTools(streamingProcessor.toolCalls, streamingProcessor.reasoningHandler.reasoning);
                 const shouldStopGeneration = (!invocationResult.invocations.length && shouldDeleteMessage) || invocationResult.stealthCalls.length;
                 if (hasToolCalls) {
                     if (shouldStopGeneration) {
@@ -5629,7 +5630,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                     }
 
                     streamingProcessor = null;
-                    return followUpToolCalls(invocationResult.invocations);
+                    return followUpToolCalls(invocationResult);
                 }
             }
 
@@ -5649,13 +5650,40 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
     return finishGenerating().then(onSuccess, onError);
 
-    async function followUpToolCalls(invocations) {
+    /**
+     * Runs the tools that the model called, until they are done or the user stops the reply.
+     * @param {any} data Response data or streamed tool calls
+     * @param {string?} reasoningText Reasoning that came with the calls
+     * @returns {Promise<import('./scripts/tool-calling.js').ToolInvocationResult & { isStopped: boolean }>} Results
+     */
+    async function runTools(data, reasoningText) {
+        // A tool can generate text itself, which replaces the global abort controller
+        const toolAbortController = new AbortController();
+        const { signal } = toolAbortController;
+        const stopTools = () => toolAbortController.abort();
+        eventSource.on(event_types.GENERATION_STOPPED, stopTools);
+        isRunningTools = true;
+        try {
+            const result = await ToolManager.invokeFunctionTools(data, { reasoningText, signal });
+            return { ...result, isStopped: signal.aborted };
+        } finally {
+            isRunningTools = false;
+            eventSource.removeListener(event_types.GENERATION_STOPPED, stopTools);
+        }
+    }
+
+    async function followUpToolCalls({ invocations, isStopped }) {
         const swipeMessage = type === 'swipe' ? chat.at(-1) : null;
         await ToolManager.saveFunctionToolInvocations(invocations, swipeMessage);
         if (swipeMessage && invocations.length) {
             syncMesToSwipe();
             renderSwipeToolCalls(swipeMessage, chatElement.children('.mes').last());
             await eventSource.emit(event_types.TOOL_CALLS_RENDERED, invocations);
+        }
+        if (isStopped) {
+            await saveChatConditional();
+            unblockGeneration(type);
+            return;
         }
         return Generate(swipeMessage ? 'swipe' : 'normal', { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, depth: depth + 1 }, dryRun);
     }
@@ -5749,7 +5777,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             const hasToolCalls = ToolManager.hasToolCalls(data);
             const shouldDeleteMessage = type !== 'swipe' && ['', '...'].includes(getMessage) && !reasoning;
             hasToolCalls && shouldDeleteMessage && await deleteLastMessage();
-            const invocationResult = await ToolManager.invokeFunctionTools(data, { reasoningText: reasoning });
+            const invocationResult = await runTools(data, reasoning);
             const shouldStopGeneration = (!invocationResult.invocations.length && shouldDeleteMessage) || invocationResult.stealthCalls.length;
             if (hasToolCalls) {
                 if (shouldStopGeneration) {
@@ -5760,7 +5788,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                     return;
                 }
 
-                return followUpToolCalls(invocationResult.invocations);
+                return followUpToolCalls(invocationResult);
             }
         }
 
@@ -5896,8 +5924,8 @@ function flushWIInjections() {
  * @param {string} [type] Generation type (optional)
  */
 function unblockGeneration(type) {
-    // Don't unblock if a parallel stream is still running
-    if (type === 'quiet' && streamingProcessor && !streamingProcessor.isFinished) {
+    // Don't unblock if a parallel stream is still running, or if a tool of a reply generated this
+    if (type === 'quiet' && (isRunningTools || (streamingProcessor && !streamingProcessor.isFinished))) {
         return;
     }
 

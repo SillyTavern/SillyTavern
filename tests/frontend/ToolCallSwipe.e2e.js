@@ -35,6 +35,46 @@ test.describe('Swiping an assistant reply with a tool call', () => {
     }
 });
 
+test.describe('Stopping a reply while a tool runs', () => {
+    test.beforeEach(testSetup.goST);
+
+    for (const stream of [false, true]) {
+        test(`does not wait for the tool, run the next one or go on (streaming: ${stream})`, async ({ page }) => {
+            const requests = await setupToolCallChat(page, stream, [
+                { content: 'One moment.', tool_calls: [{ ...call, id: 'call_slow', function: { name: 'slow', arguments: '{}' } }, { ...call, id: 'call_next', index: 1, function: { name: 'next', arguments: '{}' } }] },
+                { content: 'Asked by the tool.' },
+                { content: 'Understood.' },
+            ]);
+            await page.evaluate(() => {
+                const { generateQuietPrompt, registerFunctionTool } = SillyTavern.getContext();
+                const tool = { description: 'Test tool.', parameters: { type: 'object', properties: {} } };
+                registerFunctionTool({
+                    ...tool, name: 'slow', action: async () => {
+                        window.toolAnswer = await generateQuietPrompt({ quietPrompt: 'Anything else?' });
+                        await new Promise(() => { });
+                    },
+                });
+                registerFunctionTool({ ...tool, name: 'next', action: () => { window.nextToolRan = true; } });
+            });
+
+            await page.locator('#send_textarea').fill('Go');
+            await page.locator('#send_but').click();
+            await page.waitForFunction(() => window.toolAnswer === 'Asked by the tool.');
+            expect(await page.evaluate(() => SillyTavern.getContext().swipe.isAllowed()), 'the reply is not done yet').toBe(false);
+            await page.locator('#mes_stop').click();
+
+            await page.waitForFunction(() => SillyTavern.getContext().swipe.isAllowed());
+            expect(requests, 'the reply does not go on').toHaveLength(2);
+            expect(await page.evaluate(() => window.nextToolRan)).toBeUndefined();
+
+            await page.locator('#send_textarea').fill('Never mind');
+            await page.locator('#send_but').click();
+            await expect(page.locator('.last_mes .mes_text')).toHaveText('Understood.');
+            expect(getToolResultIds(requests[2]), 'the model knows what happened to both calls').toEqual(['call_slow', 'call_next']);
+        });
+    }
+});
+
 const call = { index: 0, id: 'call_weather', type: 'function', function: { name: 'get_weather', arguments: '{}' } };
 const originalCall = { ...call, id: 'call_original' };
 
