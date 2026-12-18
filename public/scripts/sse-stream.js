@@ -153,10 +153,11 @@ async function* parseStreamData(json) {
             const isNotPrimary = json.candidates?.[0]?.index > 0;
             const hasToolCalls = json?.candidates?.[0]?.content?.parts?.some(p => p?.functionCall);
             const hasInlineData = json?.candidates?.[0]?.content?.parts?.some(p => p?.inlineData);
+            const hasEmptyTextSignature = json?.candidates?.[0]?.content?.parts?.some(p => p?.thoughtSignature && p?.text === '');
             if (isNotPrimary || json.candidates.length === 0) {
                 return null;
             }
-            if (hasToolCalls || hasInlineData) {
+            if (hasToolCalls || hasInlineData || hasEmptyTextSignature) {
                 yield { data: json, chunk: '' };
                 return;
             }
