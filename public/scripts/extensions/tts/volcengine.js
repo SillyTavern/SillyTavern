@@ -2,6 +2,7 @@ import { event_types, eventSource, getRequestHeaders } from '../../../script.js'
 import { SECRET_KEYS, secret_state } from '../../secrets.js';
 import { saveTtsProviderSettings, initVoiceMap } from './index.js';
 import { Popup } from '../../popup.js';
+import { escapeHtml } from '../../utils.js';
 export { VolcengineTtsProvider };
 
 class VolcengineTtsProvider {
@@ -268,7 +269,7 @@ class VolcengineTtsProvider {
             return;
         }
 
-        const confirm = await Popup.show.confirm(`Are you sure you want to delete the selected voice ${selectedVoiceName}?`);
+        const confirm = await Popup.show.confirm(`Are you sure you want to delete the selected voice ${escapeHtml(selectedVoiceName)}?`);
         if (!confirm) {
             return;
         }
