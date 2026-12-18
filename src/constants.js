@@ -189,34 +189,7 @@ export const VERTEX_SAFETY = [
     },
 ];
 
-export const CHAT_COMPLETION_SOURCES = {
-    OPENAI: 'openai',
-    CLAUDE: 'claude',
-    OPENROUTER: 'openrouter',
-    AI21: 'ai21',
-    MAKERSUITE: 'makersuite',
-    VERTEXAI: 'vertexai',
-    MISTRALAI: 'mistralai',
-    CUSTOM: 'custom',
-    COHERE: 'cohere',
-    PERPLEXITY: 'perplexity',
-    GROQ: 'groq',
-    CHUTES: 'chutes',
-    ELECTRONHUB: 'electronhub',
-    NANOGPT: 'nanogpt',
-    DEEPSEEK: 'deepseek',
-    AIMLAPI: 'aimlapi',
-    XAI: 'xai',
-    POLLINATIONS: 'pollinations',
-    MOONSHOT: 'moonshot',
-    FIREWORKS: 'fireworks',
-    COMETAPI: 'cometapi',
-    AZURE_OPENAI: 'azure_openai',
-    ZAI: 'zai',
-    SILICONFLOW: 'siliconflow',
-    MINIMAX: 'minimax',
-    WORKERS_AI: 'workers_ai',
-};
+export { CHAT_COMPLETION_SOURCES } from '../public/scripts/constants.js';
 
 /**
  * Path to multer file uploads under the data root.
