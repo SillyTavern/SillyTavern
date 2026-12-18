@@ -182,24 +182,214 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .tool_ask_place > .tool_ask {
+        animation: none;
+    }
+
     .tool_call_line > summary > i {
         animation-duration: 3s !important;
         transition: none !important;
     }
 }
 
-/* Question before a tool runs. */
-.tool_question > pre {
-    max-height: 40vh;
-    overflow: auto;
-    padding: 10px;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    background: var(--black30a);
-    border-radius: 5px;
-}
-
 /* Only the last reply can be written again, and only if it has tool calls to keep. */
 .mes:not(.last_mes:has(.mes_swipe_tool_calls > *)) .mes_swipe_after_tools {
     display: none;
+}
+
+/* What stays of a question: it belongs to the reply, so it is shown in full. */
+.tool_call_question {
+    padding: 2px 0;
+    color: var(--tool-call-color);
+}
+
+.tool_call_question > i {
+    font-size: 0.85em;
+}
+
+.tool_call_line[data-state="answered"] > summary {
+    display: block;
+}
+
+:is(.tool_call_question, .tool_call_line[data-state="answered"] > summary) > :is(.tool_call_title, .tool_call_hint) {
+    margin-left: 0.45em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+:is(.tool_call_question, .tool_call_line[data-state="answered"] > summary) > .tool_call_hint {
+    color: var(--SmartThemeBodyColor);
+}
+
+/* The reply waits for the user, not for the tool. */
+.tool_call_line[data-state="running"]:has(+ .tool_ask_place > .tool_ask) > summary > i:first-child {
+    animation: none;
+}
+
+/* Question of a tool to the user, in the message of the tool or above the input of the chat. */
+.tool_ask {
+    --tool-ask-line: color-mix(in srgb, var(--SmartThemeBodyColor) 18%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 55dvh;
+    padding: 10px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+    background-color: var(--SmartThemeBlurTintColor);
+    backdrop-filter: blur(var(--SmartThemeBlurStrength));
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-bottom: 0;
+    outline: none;
+}
+
+.tool_ask_place > .tool_ask {
+    margin: 4px 0 10px;
+    padding: 12px;
+    font-size: var(--mainFontSize);
+    background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 5%, transparent);
+    backdrop-filter: none;
+    border: 1px solid var(--tool-ask-line);
+    border-radius: 10px;
+    animation: tool-ask-in var(--animation-duration) ease-out;
+}
+
+@keyframes tool-ask-in {
+    from {
+        opacity: 0;
+        translate: 0 6px;
+    }
+}
+
+/* Leads back to a question that is out of view. */
+.tool_ask_hint {
+    display: block;
+    width: 100%;
+    min-height: 36px;
+    padding: 6px 12px;
+    font: inherit;
+    color: inherit;
+    background-color: var(--SmartThemeBlurTintColor);
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-bottom: 0;
+    cursor: pointer;
+}
+
+.tool_ask_hint[hidden] {
+    display: none;
+}
+
+.tool_ask .tool_ask_details {
+    flex: none;
+    max-height: 30dvh;
+    margin: 0;
+    padding: 10px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--black30a);
+    border: 0;
+    border-radius: 5px;
+}
+
+/* A long form scrolls, its buttons stay in view. The padding keeps the focus ring visible. */
+.tool_ask_content {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    padding: 2px;
+    overflow-y: auto;
+}
+
+.tool_ask :is(p, fieldset, legend, .text_pole, .menu_button) {
+    margin: 0;
+}
+
+.tool_ask .tool_ask_message {
+    white-space: pre-wrap;
+    text-wrap: pretty;
+}
+
+.tool_ask_quiet {
+    color: color-mix(in srgb, var(--SmartThemeBodyColor) 72%, transparent);
+    font-size: 0.93em;
+}
+
+.tool_ask_url {
+    font-family: var(--monoFontFamily);
+    font-size: 0.87em;
+}
+
+.tool_ask_field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+}
+
+.tool_ask_field legend {
+    padding: 4px 0;
+}
+
+.tool_ask_option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 6px 12px;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    background: none;
+    border: 1px solid var(--tool-ask-line);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background-color var(--animation-duration);
+}
+
+.tool_ask_option:is(:hover, :has(:checked)) {
+    background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent);
+}
+
+.tool_ask_option:is(:focus-visible, :has(:focus-visible)) {
+    outline: 2px solid var(--SmartThemeBodyColor);
+    outline-offset: -2px;
+}
+
+.tool_ask_option input {
+    flex: none;
+    margin: 0;
+}
+
+.tool_ask_option_text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.tool_ask .text_pole {
+    min-height: 40px;
+    padding: 8px 12px;
+}
+
+.tool_ask textarea {
+    max-height: 30dvh;
+    resize: none;
+    field-sizing: content;
+}
+
+.tool_ask_actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.tool_ask_actions .menu_button {
+    width: auto;
+    min-width: 5em;
 }

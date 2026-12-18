@@ -1,7 +1,7 @@
 import { saveSettingsDebounced } from '../script.js';
 import { t } from './i18n.js';
-import { Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { power_user } from './power-user.js';
+import { askUser } from './tool-questions.js';
 
 /** When the model gets a tool, or the tools of a connection. */
 export const TOOL_STATE = {
@@ -21,7 +21,8 @@ export const TOOL_RULE = {
 /** Name of the tool that looks up other tools. It is not listed, because it follows from the states of the others. */
 export const FIND_TOOLS = 'find_tools';
 
-const ALWAYS_ALLOW = POPUP_RESULT.CUSTOM1;
+/** Name of the tool with which the model asks the user something. It changes how the model replies, so it is off until the user turns it on. */
+export const ASK_USER = 'ask_user';
 
 /** Sends a "change" event when a tool, a connection or its access changed. */
 export const toolEvents = new EventTarget();
@@ -71,7 +72,7 @@ export function getToolAccess(name, connection = null) {
     }
     const { states, rules } = power_user.tools;
     const profile = getSelectedToolsProfile();
-    const defaultState = profile ? profile.states[entry] : connection ? TOOL_STATE.OFF : TOOL_STATE.ALWAYS;
+    const defaultState = profile ? profile.states[entry] : connection || name === ASK_USER ? TOOL_STATE.OFF : TOOL_STATE.ALWAYS;
     return {
         entry,
         tool,
@@ -138,30 +139,15 @@ export async function isAllowedToRun(access, { title, source, parameters }, sign
         return true;
     }
 
-    const content = document.createElement('div');
-    content.classList.add('tool_question');
-    const heading = document.createElement('h3');
-    heading.textContent = t`Run "${title}"?`;
-    const about = document.createElement('p');
-    about.textContent = source ? t`The model wants to use this tool of ${source} with:` : t`The model wants to use this tool with:`;
-    const input = document.createElement('pre');
-    input.textContent = JSON.stringify(parameters ?? {}, null, 2);
-    content.append(heading, about, input);
-
-    const popup = new Popup(content, POPUP_TYPE.CONFIRM, '', {
-        okButton: t`Run once`,
-        cancelButton: t`Don't run`,
-        customButtons: [{ text: t`Always allow`, result: ALWAYS_ALLOW }],
-        leftAlign: true,
-    });
-    const close = () => popup.completeCancelled();
-    signal.addEventListener('abort', close, { once: true });
-    const answer = await popup.show();
-    signal.removeEventListener('abort', close);
-    signal.throwIfAborted();
-
-    if (answer === ALWAYS_ALLOW) {
+    const { action, content } = await askUser({
+        message: t`Run "${title}"?`,
+        source,
+        details: Object.keys(parameters ?? {}).length ? JSON.stringify(parameters, null, 2) : '',
+        skipLabel: t`Don't run`,
+        actions: [{ value: 'always', label: t`Always allow` }, { value: 'once', label: t`Run once` }],
+    }, signal);
+    if (content?.action === 'always') {
         setToolRule(access.entry, access.tool, TOOL_RULE.FREE);
     }
-    return answer === ALWAYS_ALLOW || answer === POPUP_RESULT.AFFIRMATIVE;
+    return action === 'accept';
 }

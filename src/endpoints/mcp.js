@@ -1,5 +1,6 @@
 import express from 'express';
 import _ from 'lodash';
+import { McpCall } from '../mcp/calls.js';
 import { McpConnectionStore, McpInputError } from '../mcp/connections.js';
 import { finishSignIn, getRedirectUrl, startSignIn } from '../mcp/login.js';
 import { McpServerError } from '../mcp/requests.js';
@@ -60,6 +61,18 @@ function handle(action) {
     };
 }
 
+/**
+ * Waits for the result of a call, or for a question to the user.
+ * @param {McpCall} call The call
+ * @param {import('express').Response} response Response to the browser
+ * @returns {Promise<object>} Result or question
+ */
+function continueCall(call, response) {
+    // Stop closes the request of the browser, which cancels the call on the server.
+    response.once('close', () => response.writableFinished || call.cancel());
+    return call.next();
+}
+
 router.post('/list', handle(async ({ request, store }) => ({
     localPrograms: canUseLocalPrograms(request),
     redirectUrl: getRedirectUrl(request.headers.origin).redirectUrl,
@@ -99,10 +112,25 @@ router.post('/call', handle(async ({ request, response, store, sessions }) => {
         throw new McpInputError('The arguments must be an object.');
     }
 
-    // Stop closes the request of the browser, which cancels the call on the server.
-    const controller = new AbortController();
-    response.once('close', () => controller.abort());
-    return sessions.callTool(id, name, args ?? {}, controller.signal);
+    const call = new McpCall(request.user.profile.handle, context => sessions.callTool(id, name, args ?? {}, context));
+    return continueCall(call, response);
+}));
+
+// The user answered a question of a tool
+router.post('/call/answer', handle(async ({ request, response }) => {
+    const { callId, action, content } = request.body;
+    if (!['accept', 'decline'].includes(action)) {
+        throw new McpInputError('This kind of answer is not known.');
+    }
+    const call = McpCall.get(request.user.profile.handle, callId);
+    call.answer(action === 'accept' ? { action, content: content ?? {} } : { action });
+    return continueCall(call, response);
+}));
+
+// The user stopped the reply while a question was open
+router.post('/call/cancel', handle(async ({ request }) => {
+    McpCall.get(request.user.profile.handle, request.body.callId).cancel();
+    return {};
 }));
 
 router.post('/sign-in', handle(async ({ request, store }) => startSignIn(store, request.body.id, request.user.profile.handle, request.headers.origin)));

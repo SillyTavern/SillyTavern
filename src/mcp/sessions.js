@@ -1,4 +1,4 @@
-import { Client, SdkHttpError, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { Client, SdkError, SdkErrorCode, SdkHttpError, StreamableHTTPClientTransport, UrlElicitationRequiredError } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { getVersion } from '../util.js';
 import { createAuthProvider, rememberMissingRights } from './login.js';
@@ -10,11 +10,14 @@ import { serverFetch, toServerError } from './requests.js';
 /**
  * @typedef {object} McpSession
  * @property {Client} client Connected client
+ * @property {((question: object) => Promise<object>)[]} askers Ask the user for the calls that are running, the latest one last
  * @property {() => Promise<void>} close Ends the session
  */
 
 const CONNECT_TIMEOUT = 30 * 1000;
 const CALL_TIMEOUT = 5 * 60 * 1000;
+// The client always wants a limit. This is the longest one, for what is limited in another way.
+const NO_TIMEOUT = 2 ** 31 - 1;
 const CLOSE_TIMEOUT = 5 * 1000;
 // Where the key goes in the address. A URL turns the brackets in its path into codes.
 const KEY_PLACEHOLDER = /\{key\}|%7Bkey%7D/i;
@@ -76,9 +79,11 @@ async function openSession(store, connection, credentials, onClose) {
     const client = new Client({ name: 'SillyTavern', version: pkgVersion }, {
         // Uses the current protocol, and the older one for servers that do not know it yet.
         versionNegotiation: { mode: 'auto' },
-        // SillyTavern has no way yet to let a server ask the user something in the middle of a call.
-        inputRequired: { autoFulfill: false },
+        capabilities: { elicitation: { form: {}, url: {} } },
     });
+    // The question does not say which call it belongs to, so it goes to the one that started last
+    const askers = [];
+    client.setRequestHandler('elicitation/create', async ({ params }) => /** @type {any} */ (await askers.at(-1)?.(params)) ?? { action: 'cancel' });
 
     const close = async () => {
         if (transport instanceof StreamableHTTPClientTransport && transport.sessionId) {
@@ -90,10 +95,51 @@ async function openSession(store, connection, credentials, onClose) {
     client.onclose = onClose;
     try {
         await client.connect(transport, { timeout: CONNECT_TIMEOUT });
-        return { client, close };
+        return { client, askers, close };
     } catch (error) {
         await client.close().catch(() => { });
         throw toServerError(error, connection, store.getCredentials(connection.id), getProgramOutput());
+    }
+}
+
+/** Limits how long a call takes. The time the user needs for an answer does not count. */
+class CallTimer {
+    #timeout = new AbortController();
+    #timer;
+    #remaining = CALL_TIMEOUT;
+    #startedAt = 0;
+    #pauses = 0;
+
+    /** @param {AbortSignal} signal Cancels the call */
+    constructor(signal) {
+        this.signal = AbortSignal.any([signal, this.#timeout.signal]);
+        this.#start();
+    }
+
+    #start() {
+        this.#startedAt = Date.now();
+        this.#timer = setTimeout(() => this.#timeout.abort(new SdkError(SdkErrorCode.RequestTimeout, 'The call took too long.')), this.#remaining);
+    }
+
+    stop() {
+        clearTimeout(this.#timer);
+    }
+
+    /**
+     * @template T
+     * @param {Promise<T>} answer Answer of the user
+     * @returns {Promise<T>} The same answer
+     */
+    async pauseWhile(answer) {
+        if (this.#pauses++ === 0) {
+            this.stop();
+            this.#remaining -= Date.now() - this.#startedAt;
+        }
+        try {
+            return await answer;
+        } finally {
+            --this.#pauses === 0 && !this.signal.aborted && this.#start();
+        }
     }
 }
 
@@ -116,7 +162,7 @@ export class McpSessions {
      * @returns {Promise<import('@modelcontextprotocol/client').Tool[]>} Tools
      */
     async listTools(id) {
-        const { tools } = await this.#use(id, client => client.listTools({}, { cacheMode: 'refresh', timeout: CONNECT_TIMEOUT }));
+        const { tools } = await this.#use(id, ({ client }) => client.listTools({}, { cacheMode: 'refresh', timeout: CONNECT_TIMEOUT }));
         return tools;
     }
 
@@ -125,11 +171,37 @@ export class McpSessions {
      * @param {string} id Id of the connection
      * @param {string} name Name of the tool
      * @param {Record<string, unknown>} args Arguments of the tool
-     * @param {AbortSignal} signal Cancels the call
+     * @param {import('./calls.js').McpCallContext} context How to cancel the call and to ask the user
      * @returns {Promise<import('@modelcontextprotocol/client').CallToolResult>} Result of the tool
      */
-    async callTool(id, name, args, signal) {
-        return this.#use(id, client => client.callTool({ name, arguments: args }, { signal, timeout: CALL_TIMEOUT }));
+    async callTool(id, name, args, { signal, ask }) {
+        const timer = new CallTimer(signal);
+        const askUser = question => timer.pauseWhile(ask(question));
+        const call = client => client.callTool({ name, arguments: args }, { signal: timer.signal, timeout: NO_TIMEOUT });
+        try {
+            return await this.#use(id, async ({ client, askers }) => {
+                askers.push(askUser);
+                try {
+                    return await call(client);
+                } catch (error) {
+                    if (!(error instanceof UrlElicitationRequiredError)) {
+                        throw error;
+                    }
+                    // The tool did nothing yet. It can run after the user was on these pages.
+                    for (const page of error.elicitations) {
+                        const { action } = await askUser({ ...page, mode: 'url' });
+                        if (action !== 'accept') {
+                            throw error;
+                        }
+                    }
+                    return await call(client);
+                } finally {
+                    askers.splice(askers.indexOf(askUser), 1);
+                }
+            });
+        } finally {
+            timer.stop();
+        }
     }
 
     /**
@@ -155,16 +227,17 @@ export class McpSessions {
      * Does something with the session of a connection.
      * @template T
      * @param {string} id Id of the connection
-     * @param {(client: Client) => Promise<T>} action What to do
+     * @param {(session: McpSession) => Promise<T>} action What to do
      * @param {boolean} [isRetry] Whether this is the second attempt, with a new session
      * @returns {Promise<T>} Result of the action
      */
     async #use(id, action, isRetry = false) {
         const connection = this.store.get(id);
         const credentials = this.store.getCredentials(id);
-        const { client } = await this.#open(connection, credentials);
+        const session = await this.#open(connection, credentials);
+        const { client } = session;
         try {
-            return await action(client);
+            return await action(session);
         } catch (error) {
             const hadSession = client.transport instanceof StreamableHTTPClientTransport && !!client.transport.sessionId;
             const isForgotten = hadSession && error instanceof SdkHttpError && error.status === 404;

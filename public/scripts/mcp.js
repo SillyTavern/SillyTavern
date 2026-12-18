@@ -1,5 +1,6 @@
 import { getRequestHeaders } from '../script.js';
 import { t } from './i18n.js';
+import { createMcpQuestion } from './mcp-questions.js';
 import { forgetToolAccess, getToolAccess, setToolState, toolEvents, TOOL_STATE } from './tool-access.js';
 import { ToolManager, ToolResult } from './tool-calling.js';
 import { saveBase64AsFile } from './utils.js';
@@ -247,10 +248,9 @@ function registerTool(connection, tool) {
         description: tool.description ?? '',
         parameters: tool.inputSchema,
         connection: { id: connection.id, name: connection.name, tool: tool.name },
-        action: async (args, { signal }) => {
+        action: async (args, { signal, askForm }) => {
             try {
-                const result = await request('call', { id: connection.id, name: tool.name, args: args ?? {} }, signal);
-                return await createToolResult(result, tool);
+                return await createToolResult(await callTool(connection, tool.name, args ?? {}, signal, askForm), tool);
             } catch (error) {
                 // Some servers only ask for a login once a tool is used. The drawer then offers to sign in.
                 error.needsLogin && updateStatus(connection.id, { error });
@@ -259,6 +259,31 @@ function registerTool(connection, tool) {
         },
     });
     return name;
+}
+
+/**
+ * Runs a tool on its server. Shows the questions that the server has for the user in the meantime.
+ * @param {McpConnection} connection Connection the tool belongs to
+ * @param {string} name Name of the tool
+ * @param {object} args Arguments of the tool
+ * @param {AbortSignal} signal Cancels the call
+ * @param {import('./tool-calling.js').ToolCallContext['askForm']} askForm Asks the user
+ * @returns {Promise<any>} Result of the server
+ */
+async function callTool(connection, name, args, signal, askForm) {
+    let result = await request('call', { id: connection.id, name, args }, signal);
+    while (result.question) {
+        const { callId, question } = result;
+        let answer;
+        try {
+            answer = await askForm(createMcpQuestion(connection.name, question));
+        } catch (error) {
+            request('call/cancel', { callId }).catch(() => { });
+            throw error;
+        }
+        result = await request('call/answer', { callId, ...answer }, signal);
+    }
+    return result;
 }
 
 /**

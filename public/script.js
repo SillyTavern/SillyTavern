@@ -266,9 +266,11 @@ import { initSystemPrompts } from './scripts/sysprompt.js';
 import { registerExtensionSlashCommands as initExtensionSlashCommands } from './scripts/extensions-slashcommands.js';
 import { ToolManager } from './scripts/tool-calling.js';
 import { initMcp } from './scripts/mcp.js';
+import { initAskUserTool } from './scripts/tool-ask-user.js';
 import { initToolLookup } from './scripts/tool-lookup.js';
 import { initToolsDrawer } from './scripts/tools-drawer.js';
 import { createThoughtLine, createToolCallLines } from './scripts/tool-call-display.js';
+import { placeQuestion } from './scripts/tool-questions.js';
 import { addShowdownPatch } from './scripts/util/showdown-patch.js';
 import { applyBrowserFixes } from './scripts/browser-fixes.js';
 import { initServerHistory } from './scripts/server-history.js';
@@ -661,6 +663,12 @@ let abortController = new AbortController();
 /** Whether a reply is waiting for its tools */
 let isRunningTools = false;
 
+/**
+ * The calls that are running now and the message they belong to. They are not saved yet.
+ * @type {{message: ChatMessage, calls: (ToolInvocation|import('./scripts/tool-calling.js').PendingToolInvocation)[]}?}
+ */
+let runningToolCalls = null;
+
 //css
 var css_send_form_display = $('<div id=send_form></div>').css('display');
 
@@ -815,6 +823,7 @@ async function firstLoadInit() {
     initAccessibility();
     initSwipePicker();
     initToolLookup();
+    initAskUserTool();
     initToolsDrawer();
     initMcp();
     addDebugFunctions();
@@ -2149,6 +2158,9 @@ export function updateMessageBlock(messageId, message, { rerenderMessage = true 
     }
 
     updateReasoningUI(messageElement);
+    if (runningToolCalls?.message === message) {
+        renderSwipeToolCalls(message, messageElement);
+    }
 
     addCopyToCodeBlocks(messageElement);
     appendMediaToMessage(message, messageElement);
@@ -2676,9 +2688,9 @@ function expandSwipeToolCalls(message, includeCalls) {
  * Shows everything that came before the final text of a message, in the order it happened. Never runs a tool.
  * @param {ChatMessage} message Assistant message
  * @param {JQuery<HTMLElement>} messageElement Element of the message
- * @param {(ToolInvocation|import('./scripts/tool-calling.js').PendingToolInvocation)[]} [runningCalls] Calls of the current round that are not saved yet
  */
-function renderSwipeToolCalls(message, messageElement, runningCalls = []) {
+function renderSwipeToolCalls(message, messageElement) {
+    const runningCalls = runningToolCalls?.message === message ? runningToolCalls.calls : [];
     const container = messageElement.find('.mes_swipe_tool_calls').empty();
     const steps = getSwipeToolCalls(message).map(({ text, reasoning, tool_invocations }) => ({ text, reasoning, tool_invocations }));
     if (runningCalls.length) {
@@ -2696,6 +2708,7 @@ function renderSwipeToolCalls(message, messageElement, runningCalls = []) {
         }
         container.append(createToolCallLines(tool_invocations));
     }
+    placeQuestion();
 }
 
 /**
@@ -5716,11 +5729,13 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             reasoningText,
             signal: stopSignal,
             onProgress: message && (calls => {
-                renderSwipeToolCalls(message, getElement(), calls);
+                runningToolCalls = { message, calls };
+                renderSwipeToolCalls(message, getElement());
                 scrollChatToBottom({ waitForFrame: true });
             }),
         }).finally(() => {
             isRunningTools = false;
+            runningToolCalls = null;
             eventSource.removeListener(event_types.GENERATION_STOPPED, stopTools);
         });
 
