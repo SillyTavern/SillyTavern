@@ -303,12 +303,12 @@ async function createConnectionProfile(forceName = null) {
     }
     name = DOMPurify.sanitize(String(name));
     if (!name) {
-        toastr.error('Name cannot be empty.');
+        toastr.error(t`Name cannot be empty.`);
         return null;
     }
 
     if (isNameTaken(name) || name === NONE) {
-        toastr.error('A profile with the same name already exists.');
+        toastr.error(t`A profile with the same name already exists.`);
         return null;
     }
 
@@ -838,7 +838,7 @@ export async function init() {
             return;
         }
         try { await selectProfile(profile.id); } catch (error) { selectionError(error); return; }
-        toastr.success('Connection profile reloaded', '', { timeOut: 1500 });
+        toastr.success(t`Connection profile reloaded`, '', { timeOut: 1500 });
     });
 
     const createButton = document.getElementById('create_connection_profile');
@@ -870,7 +870,7 @@ export async function init() {
         saveSettingsDebounced();
         await eventSource.emit(event_types.CONNECTION_PROFILE_UPDATED, oldProfile, profile);
         await eventSource.emit(event_types.CONNECTION_PROFILE_LOADED, profile.name);
-        toastr.success('Connection profile updated', '', { timeOut: 1500 });
+        toastr.success(t`Connection profile updated`, '', { timeOut: 1500 });
     });
 
     const deleteButton = document.getElementById('delete_connection_profile');
@@ -919,12 +919,12 @@ export async function init() {
         }
         newName = DOMPurify.sanitize(String(newName));
         if (!newName) {
-            toastr.error('Name cannot be empty.');
+            toastr.error(t`Name cannot be empty.`);
             return;
         }
 
         if (profile.name !== newName && extension_settings.connectionManager.profiles.some(p => p.name === newName)) {
-            toastr.error('A profile with the same name already exists.');
+            toastr.error(t`A profile with the same name already exists.`);
             return;
         }
 
@@ -942,12 +942,12 @@ export async function init() {
             if (saveChanges) {
                 await updateConnectionProfile(profile);
             } else {
-                toastr.info('Press "Update" to record them into the profile.', 'Included settings list updated');
+                toastr.info(t`Press "Update" to record them into the profile.`, 'Included settings list updated');
             }
         }
 
         if (profile.name !== newName) {
-            toastr.success('Connection profile renamed.');
+            toastr.success(t`Connection profile renamed.`);
             profile.name = newName;
         }
 
@@ -1053,7 +1053,7 @@ export async function init() {
         ],
         callback: async (_args, name) => {
             if (!name || typeof name !== 'string') {
-                toastr.warning('Please provide a name for the new connection profile.');
+                toastr.warning(t`Please provide a name for the new connection profile.`);
                 return '';
             }
             const profile = await createConnectionProfile(name);
@@ -1077,7 +1077,7 @@ export async function init() {
             const selectedProfile = extension_settings.connectionManager.selectedProfile;
             const profile = extension_settings.connectionManager.profiles.find(p => p.id === selectedProfile);
             if (!profile) {
-                toastr.warning('No profile selected.');
+                toastr.warning(t`No profile selected.`);
                 return '';
             }
             const oldProfile = structuredClone(profile);

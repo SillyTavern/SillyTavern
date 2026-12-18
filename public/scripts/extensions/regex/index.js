@@ -775,7 +775,7 @@ async function onRegexEditorOpenClick(existingId, scriptType) {
             if (existingScript.scriptName) {
                 editorHtml.find('.regex_script_name').val(existingScript.scriptName);
             } else {
-                toastr.error('This script doesn\'t have a name! Please delete it.');
+                toastr.error(t`This script doesn\'t have a name! Please delete it.`);
                 return;
             }
 
@@ -1423,7 +1423,7 @@ function migrateSettings() {
  */
 function runRegexCallback(args, value) {
     if (!args.name) {
-        toastr.warning('No regex script name provided.');
+        toastr.warning(t`No regex script name provided.`);
         return value;
     }
 
@@ -1541,7 +1541,7 @@ async function onRegexImportObjectChange(regexScript, scriptType) {
  */
 async function onRegexImportFileChange(file, scriptType) {
     if (!file) {
-        toastr.error('No file provided.');
+        toastr.error(t`No file provided.`);
         return;
     }
 
@@ -1556,7 +1556,7 @@ async function onRegexImportFileChange(file, scriptType) {
         }
     } catch (error) {
         console.log(error);
-        toastr.error('Invalid JSON file.');
+        toastr.error(t`Invalid JSON file.`);
         return;
     }
 }
@@ -2075,7 +2075,7 @@ export async function init() {
         /** @param {object} _ @param {string} name */
         callback: (_, name) => {
             if (!name) {
-                toastr.warning('No regex script name provided.');
+                toastr.warning(t`No regex script name provided.`);
                 return '';
             }
 

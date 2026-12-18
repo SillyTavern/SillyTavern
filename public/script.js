@@ -8914,7 +8914,7 @@ async function displayChats(searchQuery, currentChat, displayName, avatarImg, se
         }
     } catch (error) {
         console.error('Error loading chats:', error);
-        toastr.error('Could not load chat data. Try reloading the page.');
+        toastr.error(t`Could not load chat data. Try reloading the page.`);
     }
 }
 
@@ -9888,7 +9888,7 @@ function updateAlternateGreetingsHintVisibility(root) {
 async function openCharacterWorldPopup() {
     const chid = $('#set_character_world').data('chid');
     if (menu_type != 'create' && chid === undefined) {
-        toastr.error('Does not have an Id for this character in world select menu.');
+        toastr.error(t`Does not have an Id for this character in world select menu.`);
         return;
     }
 
@@ -9959,7 +9959,7 @@ function openAlternateGreetings() {
     const chid = $('.open_alternate_greetings').data('chid');
 
     if (menu_type != 'create' && chid === undefined) {
-        toastr.error('Does not have an Id for this character in editor menu.');
+        toastr.error(t`Does not have an Id for this character in editor menu.`);
         return;
     } else {
         // If the character does not have alternate greetings, create an empty array
@@ -11761,7 +11761,7 @@ jQuery(async function () {
 
     $('#delete_button').on('click', async function () {
         if (this_chid === undefined || !characters[this_chid]) {
-            toastr.warning('No character selected.');
+            toastr.warning(t`No character selected.`);
             return;
         }
 
@@ -12166,7 +12166,7 @@ jQuery(async function () {
                 const messageId = $(this).closest('.mes').attr('mesid');
                 const text = chat[messageId].mes;
                 await copyText(text);
-                toastr.info('Copied!', '', { timeOut: 2000 });
+                toastr.info(t`Copied!`, '', { timeOut: 2000 });
             } catch (err) {
                 console.error('Failed to copy: ', err);
             }
@@ -12726,7 +12726,7 @@ jQuery(async function () {
                         window.open(url.href, '_blank');
                     }
                 } else {
-                    toastr.info('This character doesn\'t seem to have a source.');
+                    toastr.info(t`This character doesn\'t seem to have a source.`);
                 }
             } break;
             case 'replace_update': {
@@ -12756,7 +12756,7 @@ jQuery(async function () {
                         await processDroppedFiles([file], data);
                         await postReplace();
                     } catch {
-                        toastr.error('Failed to replace the character card.', 'Something went wrong');
+                        toastr.error(t`Failed to replace the character card.`, 'Something went wrong');
                     }
                 }
 

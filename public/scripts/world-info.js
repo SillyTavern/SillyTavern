@@ -1271,14 +1271,14 @@ function registerWorldInfoSlashCommands() {
         const entry = entries.find(x => String(x.uid) === String(uid));
 
         if (!entry) {
-            toastr.warning('Valid UID is required');
+            toastr.warning(t`Valid UID is required`);
             logSlashCommandWarn('getEntryFieldCallback: Valid UID is required', args, { uid });
             console.warn();
             return '';
         }
 
         if (!Object.hasOwn(newWorldInfoEntryDefinition, field)) {
-            toastr.warning('Valid field name is required');
+            toastr.warning(t`Valid field name is required`);
             logSlashCommandWarn('getEntryFieldCallback: Valid field name is required', args, { uid });
             return '';
         }
@@ -1291,19 +1291,19 @@ function registerWorldInfoSlashCommands() {
                 // Return raw JSON — don't go through substituteParams array path
                 return JSON.stringify(filterItems);
             case 'characterFilterNames':
-                toastr.warning('[WI] characterFilterNames is deprecated. Use characterFilter instead.');
+                toastr.warning(t`[WI] characterFilterNames is deprecated. Use characterFilter instead.`);
                 fieldValue = filterItems
                     .filter(f => f.type === CHARACTER_FILTER_TYPES.CHARACTER)
                     .map(f => f.name);
                 break;
             case 'characterFilterTags':
-                toastr.warning('[WI] characterFilterTags is deprecated. Use characterFilter instead.');
+                toastr.warning(t`[WI] characterFilterTags is deprecated. Use characterFilter instead.`);
                 fieldValue = tags
                     .filter(tag => filterItems.some(f => f.type === CHARACTER_FILTER_TYPES.TAG && f.name === tag.id))
                     .map(tag => tag.name);
                 break;
             case 'characterFilterExclude':
-                toastr.warning('[WI] characterFilterExclude is deprecated. Use characterFilter instead.');
+                toastr.warning(t`[WI] characterFilterExclude is deprecated. Use characterFilter instead.`);
                 // Return true if all items are excluded (backwards compat approximation)
                 fieldValue = filterItems.length > 0 && filterItems.every(f => f.state === CHARACTER_FILTER_STATES.EXCLUDED);
                 break;
@@ -1329,7 +1329,7 @@ function registerWorldInfoSlashCommands() {
         const data = await loadWorldInfo(file);
 
         if (!data || !('entries' in data)) {
-            toastr.warning('Valid World Info file name is required');
+            toastr.warning(t`Valid World Info file name is required`);
             logSlashCommandWarn('createEntryCallback: Valid World Info file name is required', args);
             return '';
         }
@@ -1366,7 +1366,7 @@ function registerWorldInfoSlashCommands() {
         };
 
         if (value === undefined) {
-            toastr.warning('Value is required');
+            toastr.warning(t`Value is required`);
             logSlashCommandWarn('setEntryFieldCallback: Value is required', args, { value });
             return '';
         }
@@ -1376,7 +1376,7 @@ function registerWorldInfoSlashCommands() {
         const data = await loadWorldInfo(file);
 
         if (!data || !('entries' in data)) {
-            toastr.warning('Valid World Info file name is required');
+            toastr.warning(t`Valid World Info file name is required`);
             logSlashCommandWarn('setEntryFieldCallback: Valid World Info file name is required', args, { value });
             return '';
         }
@@ -1384,13 +1384,13 @@ function registerWorldInfoSlashCommands() {
         const entry = data.entries[uid];
 
         if (!entry) {
-            toastr.warning('Valid UID is required');
+            toastr.warning(t`Valid UID is required`);
             logSlashCommandWarn('setEntryFieldCallback: Valid UID is required', args, { value });
             return '';
         }
 
         if (!Object.hasOwn(newWorldInfoEntryDefinition, field)) {
-            toastr.warning('Valid field name is required');
+            toastr.warning(t`Valid field name is required`);
             logSlashCommandWarn('setEntryFieldCallback: Valid field name is required', args, { value });
             return '';
         }
@@ -1412,7 +1412,7 @@ function registerWorldInfoSlashCommands() {
                 try {
                     const parsed = JSON.parse(value);
                     if (!Array.isArray(parsed)) {
-                        toastr.warning('characterFilter must be a JSON array');
+                        toastr.warning(t`characterFilter must be a JSON array`);
                         return '';
                     }
                     entry.characterFilter = parsed.filter(item =>
@@ -1422,7 +1422,7 @@ function registerWorldInfoSlashCommands() {
                         Object.values(CHARACTER_FILTER_STATES).includes(item.state),
                     );
                 } catch {
-                    toastr.warning('characterFilter must be valid JSON');
+                    toastr.warning(t`characterFilter must be valid JSON`);
                     return '';
                 }
                 warnCharacterFilterSingletonConflicts(entry.characterFilter);
@@ -1430,7 +1430,7 @@ function registerWorldInfoSlashCommands() {
                 break;
             }
             case 'characterFilterNames': {
-                toastr.warning('[WI] characterFilterNames is deprecated. Use characterFilter instead.');
+                toastr.warning(t`[WI] characterFilterNames is deprecated. Use characterFilter instead.`);
                 ensureCharacterFilterArray(entry);
                 charNames = parseStringArray(value);
                 const resolvedNames = charNames
@@ -1446,7 +1446,7 @@ function registerWorldInfoSlashCommands() {
                 break;
             }
             case 'characterFilterTags': {
-                toastr.warning('[WI] characterFilterTags is deprecated. Use characterFilter instead.');
+                toastr.warning(t`[WI] characterFilterTags is deprecated. Use characterFilter instead.`);
                 ensureCharacterFilterArray(entry);
                 tagNames = parseStringArray(value);
                 const tagIds = tags.filter((tag) => tagNames.includes(tag.name)).map((tag) => tag.id);
@@ -1459,7 +1459,7 @@ function registerWorldInfoSlashCommands() {
                 break;
             }
             case 'characterFilterExclude': {
-                toastr.warning('[WI] characterFilterExclude is deprecated. Use characterFilter instead.');
+                toastr.warning(t`[WI] characterFilterExclude is deprecated. Use characterFilter instead.`);
                 ensureCharacterFilterArray(entry);
                 const excludeValue = isTrueBoolean(value);
                 // Set state on all existing filter items (backwards compat: global toggle)
@@ -1510,7 +1510,7 @@ function registerWorldInfoSlashCommands() {
         const entry = structuredClone(entries.find(x => String(x.uid) === String(uid)));
 
         if (!entry) {
-            toastr.warning('Valid UID is required');
+            toastr.warning(t`Valid UID is required`);
             logSlashCommandWarn('getTimedEffectCallback: Valid UID is required', args, { uid });
             return '';
         }
@@ -1520,7 +1520,7 @@ function registerWorldInfoSlashCommands() {
         const timedEffects = new WorldInfoTimedEffects(chat, [entry]);
 
         if (!timedEffects.isValidEffectType(effect)) {
-            toastr.warning('Valid effect type is required');
+            toastr.warning(t`Valid effect type is required`);
             logSlashCommandWarn('getTimedEffectCallback: Valid effect type is required', args, { uid });
             return '';
         }
@@ -1544,7 +1544,7 @@ function registerWorldInfoSlashCommands() {
         const effect = args.effect;
 
         if (value === undefined) {
-            toastr.warning('New state is required');
+            toastr.warning(t`New state is required`);
             logSlashCommandWarn('setTimedEffectCallback: New state is required', args, { value });
             return '';
         }
@@ -1559,7 +1559,7 @@ function registerWorldInfoSlashCommands() {
         const entry = structuredClone(entries.find(x => String(x.uid) === String(uid)));
 
         if (!entry) {
-            toastr.warning('Valid UID is required');
+            toastr.warning(t`Valid UID is required`);
             logSlashCommandWarn('setTimedEffectCallback: Valid UID is required', args, { value });
             return '';
         }
@@ -1569,13 +1569,13 @@ function registerWorldInfoSlashCommands() {
         const timedEffects = new WorldInfoTimedEffects(chat, [entry]);
 
         if (!timedEffects.isValidEffectType(effect)) {
-            toastr.warning('Valid effect type is required');
+            toastr.warning(t`Valid effect type is required`);
             logSlashCommandWarn('setTimedEffectCallback: Valid effect type is required', args, { value });
             return '';
         }
 
         if (!entry[effect]) {
-            toastr.warning('This entry does not have the selected effect. Configure it in the editor first.');
+            toastr.warning(t`This entry does not have the selected effect. Configure it in the editor first.`);
             logSlashCommandWarn('setTimedEffectCallback: This entry does not have the selected effect', args, { value });
             return '';
         }
@@ -2274,7 +2274,7 @@ export function sortWorldInfoEntries(data, { customSort = null } = {}) {
 }
 
 function nullWorldInfo() {
-    toastr.info('Create or import a new World Info file first.', 'World Info is not set', { timeOut: 10000, preventDuplicates: true });
+    toastr.info(t`Create or import a new World Info file first.`, 'World Info is not set', { timeOut: 10000, preventDuplicates: true });
 }
 
 /** @type {Select2Option[]} Cache all keys as selectable dropdown option */
@@ -3972,7 +3972,7 @@ export async function getWorldEntry(name, data, entry) {
             const value = Number($(this).val());
             if (value < 0) {
                 $(this).val(0).trigger('input');
-                toastr.warning('Scan depth cannot be negative');
+                toastr.warning(t`Scan depth cannot be negative`);
                 return;
             }
             if (value > MAX_SCAN_DEPTH) {
@@ -5959,7 +5959,7 @@ export function checkEmbeddedWorld(chid) {
                 callGenericPopup(html, POPUP_TYPE.CONFIRM, '', { okButton: 'Yes' }).then(checkResult);
             } else {
                 toastr.info(
-                    'To import and use it, select "Import Card Lore" in the "More..." dropdown menu on the character panel.',
+                    t`To import and use it, select "Import Card Lore" in the "More..." dropdown menu on the character panel.`,
                     `${characters[chid].name} has an embedded World/Lorebook`,
                     { timeOut: 5000, extendedTimeOut: 10000 },
                 );
