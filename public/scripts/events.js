@@ -119,6 +119,10 @@ export const event_types = {
     ITEMIZED_PROMPTS_LOADED: 'itemized_prompts_loaded',
     ITEMIZED_PROMPTS_SAVED: 'itemized_prompts_saved',
     ITEMIZED_PROMPTS_DELETED: 'itemized_prompts_deleted',
+    /** A popup is open, before its opening animation. Receives the `Popup`. Answer it with `popup.complete()`. */
+    POPUP_OPENED: 'popup_opened',
+    /** A popup was answered and is gone. Receives the `Popup`, with its `result` and `value`. */
+    POPUP_CLOSED: 'popup_closed',
 };
 
 export const eventSource = new EventEmitter([event_types.APP_READY, event_types.APP_INITIALIZED]);
