@@ -4397,6 +4397,14 @@ function removeLastMessage() {
  * @property {JsonSchema} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
  */
 
+function canContinueMessage() {
+    if (chat.length && chat.length - 1 === this_edit_mes_id) {
+        toastr.warning(t`Finish the edit before starting a generation.`, t`You cannot continue the message you are editing.`);
+        return false;
+    }
+    return true;
+}
+
 /**
  * MARK:Generate()
  * Runs a generation using the current chat context.
@@ -4457,6 +4465,11 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             unblockGeneration(type);
             toastr.error(t`Verify that the server is running and accessible.`, t`ST Server cannot be reached`);
             throw new Error('Server unreachable');
+        }
+
+        if (type === 'continue' && !canContinueMessage()) {
+            unblockGeneration(type);
+            return;
         }
 
         // Hide swipes if not in a dry run.
@@ -11999,8 +12012,7 @@ jQuery(async function () {
                 toastr.warning(t`Confirm the edit to start a generation.`, t`You cannot send a message during a swipe-edit.`);
                 return;
             }
-            if (chat.length && chat.length - 1 === this_edit_mes_id) {
-                toastr.warning(t`Finish the edit before starting a generation.`, t`You cannot continue the message you are editing.`);
+            if (!canContinueMessage()) {
                 return;
             }
 
