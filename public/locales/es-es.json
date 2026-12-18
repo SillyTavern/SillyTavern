@@ -4260,5 +4260,12 @@
     "Voice not selected, please select one.": "Voz no seleccionada, por favor selecciona una.",
     "Voice removed successfully": "Voz eliminada con éxito",
     "Working, please wait...": "Trabajando, por favor espera...",
-    "You can edit character CFG values in their respective character chats.": "Puedes editar los valores de CFG del personaje en sus chats de personaje respectivos."
+    "You can edit character CFG values in their respective character chats.": "Puedes editar los valores de CFG del personaje en sus chats de personaje respectivos.",
+    "Allow {{char}}: in bot messages": "Permitir {{char}}: en los mensajes del bot",
+    "Allow {{user}}: in bot messages": "Permitir {{user}}: en los mensajes del bot",
+    "Example: [{{user}} is a 28-year-old Romanian cat girl.]": "Ejemplo: [{{user}} es una chica gata rumana de 28 años.]",
+    "When 'Join character cards' is selected, all respective fields of the characters are being joined together.This means that in the story string for example all character descriptions will be joined to one big text.If you want those fields to be separated, you can define a prefix or suffix here.This value supports normal macros and will also replace {{char}} with the relevant char's name and <FIELDNAME> with the name of the part (e.g.: description, personality, scenario, etc.)": "Cuando se selecciona «Unir tarjetas de personaje», todos los campos correspondientes de los personajes se unen entre sí. Esto significa que, por ejemplo, en la cadena de la historia todas las descripciones de los personajes se unirán en un solo texto grande. Si quieres que esos campos queden separados, puedes definir aquí un prefijo o un sufijo. Este valor admite macros normales y también reemplazará {{char}} por el nombre del personaje correspondiente y <FIELDNAME> por el nombre de la parte (p. ej.: description, personality, scenario, etc.)",
+    "Insert {{original}} into either box to include the respective default prompt from system settings.": "Inserta {{original}} en cualquiera de los cuadros para incluir el prompt predeterminado correspondiente de la configuración del sistema.",
+    "For more information on the new macro engine, visit the <br />${0}.": "Para obtener más información sobre el nuevo motor de macros, visita <br />${0}.",
+    "You can enable the engine any time under:<br />${0} → ${1}": "Puedes activar el motor en cualquier momento en:<br />${0} → ${1}"
 }
