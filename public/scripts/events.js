@@ -108,9 +108,14 @@ export const event_types = {
     PERSONA_UPDATED: 'persona_updated',
     PERSONA_RENAMED: 'persona_renamed',
     PERSONA_DELETED: 'persona_deleted',
+    /** A persona was locked to or unlocked from a chat, a character/group, or as the default. Payload: { type } */
+    PERSONA_LOCK_CHANGED: 'persona_lock_changed',
+    /** Several personas fit the opened chat. Set `selected` in the payload to answer instead of the popup. */
+    PERSONA_SELECTION_REQUESTED: 'persona_selection_requested',
     TTS_JOB_STARTED: 'tts_job_started',
     TTS_AUDIO_READY: 'tts_audio_ready',
     TTS_JOB_COMPLETE: 'tts_job_complete',
+    EXPRESSION_UPDATED: 'expression_updated',
     ITEMIZED_PROMPTS_LOADED: 'itemized_prompts_loaded',
     ITEMIZED_PROMPTS_SAVED: 'itemized_prompts_saved',
     ITEMIZED_PROMPTS_DELETED: 'itemized_prompts_deleted',

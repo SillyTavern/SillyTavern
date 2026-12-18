@@ -454,7 +454,8 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
     const toolNameMap = {};
 
     // https://ai.google.dev/gemini-api/docs/latest-model#prefilled-model-turn-validation
-    const noPrefillModel = /gemini-3\.[678]-flash|gemini-3\.5-flash-lite/.test(model);
+    const isGemini4 = /^gemini-(?:4|helium)(?:-|$)/.test(model);
+    const noPrefillModel = isGemini4 || /gemini-3\.[678]-flash|gemini-3\.5-flash-lite/.test(model);
 
     const contents = [];
     messages.forEach((message, index) => {
@@ -573,8 +574,21 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
         });
 
         // https://ai.google.dev/gemini-api/docs/gemini-3#migrating_from_other_models
-        // Inject stored thought signatures, or fall back to bypass magic for Gemini 3
-        if (/gemini-3/.test(model) || /gemini-2\.5/.test(model)) {
+        // Inject stored thought signatures, or fall back to bypass magic for Gemini 3 / Gemini 4
+        if (isGemini4) {
+            const skipSignatureMagic = 'skip_thought_signature_validator';
+            if (enableThoughtSignatures && message.role === 'model' && message.signature) {
+                const signedPart = parts.findLast(part => typeof part.text === 'string');
+                if (signedPart) {
+                    signedPart.thoughtSignature = message.signature;
+                }
+            }
+            parts.forEach((part) => {
+                if (part.functionCall && !part.thoughtSignature) {
+                    part.thoughtSignature = skipSignatureMagic;
+                }
+            });
+        } else if (/gemini-3/.test(model) || /gemini-2\.5/.test(model)) {
             const skipSignatureMagic = 'skip_thought_signature_validator';
             const textSignature = message.signature;
 
@@ -1269,9 +1283,12 @@ export function calculateGoogleBudgetTokens(maxTokens, reasoningEffort, model) {
         return budgetTokens;
     }
 
-    function getGemini3FlashBudget() {
+    function getGeminiThinkingLevel() {
         // https://ai.google.dev/gemini-api/docs/models/gemini-3.7-flash
-        const noMinimalThinking = /gemini-3\.[78]-flash/.test(model);
+        const isHelium = /^gemini-helium(?:-|$)/.test(model);
+        const isGemini4 = /^gemini-4(?:-|$)/.test(model);
+        const supportsXHigh = isHelium || /^gemini-4-(?:hydrogen|neon)(?:-|$)/.test(model);
+        const noMinimalThinking = isGemini4 || /gemini-3\.[78]-flash/.test(model);
         switch (reasoningEffort) {
             case REASONING_EFFORT.auto:
                 return null;
@@ -1284,7 +1301,7 @@ export function calculateGoogleBudgetTokens(maxTokens, reasoningEffort, model) {
             case REASONING_EFFORT.high:
                 return 'high';
             case REASONING_EFFORT.max:
-                return 'high';
+                return supportsXHigh ? 'xhigh' : 'high';
         }
 
         return null;
@@ -1313,8 +1330,8 @@ export function calculateGoogleBudgetTokens(maxTokens, reasoningEffort, model) {
         return getGemini3ProBudget();
     }
 
-    if (/gemini-3[.\d]*-flash/.test(model)) {
-        return getGemini3FlashBudget();
+    if (/^gemini-(?:4|helium)(?:-|$)/.test(model) || /gemini-3[.\d]*-flash/.test(model)) {
+        return getGeminiThinkingLevel();
     }
 
     if (/flash-lite/.test(model)) {
