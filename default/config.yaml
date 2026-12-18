@@ -424,6 +424,11 @@ mcp:
   # MCP servers with a web address work without this.
   # Requires a server restart after changing.
   allowLocalPrograms: false
+# -- SKILLS CONFIGURATION --
+skills:
+  # Let admins add skills from folders on this computer without copying them.
+  # Requires a server restart after changing.
+  allowFolders: true
 # -- SERVER PLUGIN CONFIGURATION --
 enableServerPlugins: false
 # Attempt to automatically update server plugins on startup
