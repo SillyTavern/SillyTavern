@@ -33,7 +33,7 @@ Some changes are usually declined, however good the code is. If the task is one 
 | A new named API provider, router, reseller, gateway or aggregator | It belongs in a provider extension or uses **Custom (OpenAI-compatible)**. See [Integrating an External Provider](https://docs.sillytavern.app/for-contributors/provider-integrations/) and the [example extension](https://github.com/SillyTavern/Extension-ProviderExample). |
 | A new first-party model provider, TTS, image, search or embedding service | Open an issue first. Maintainers accept these rarely. |
 | A change to macro syntax, the macro engine, or a new core macro | The macro system follows one plan, kept by its maintainer. Open an issue and agree on the idea first. Bug fixes with a test are welcome, and extensions can register their own macros freely. |
-| A big feature, a rewrite, or anything that will pass about 1000 changed lines | Open an issue, agree on the shape, then split it. See [Keep it reviewable](#keep-it-reviewable). |
+| A big feature, a rewrite, or anything that will pass about 1000 changed lines of code | Open an issue, agree on the shape, then split it. See [Keep it reviewable](#keep-it-reviewable). |
 | A new dependency or framework, or a new build step | Open an issue first. |
 | A personal preset, prompt or theme as default content | Share it with the community instead. |
 | A security problem | Report it privately, as described in [SECURITY.md](SECURITY.md). Never in an issue, pull request or commit message. |
@@ -123,7 +123,7 @@ For a change to the interface or to generation, also try it in a running SillyTa
 
 ## Keep it reviewable
 
-One pull request does one thing. The soft limit is **200 changed lines**, additions and deletions together. Translations, unit tests, and npm or build files do not count.
+One pull request does one thing. The soft limit is **200 changed lines of code**, additions and deletions together. Only code that runs in SillyTavern and has to be maintained counts. Tests of any kind, documentation, translations, and npm or build files do not.
 
 - **A bit over 200** is fine when it is still one thing.
 - **Around 500** is usually two or three changes. Split it.
