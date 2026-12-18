@@ -927,28 +927,21 @@ export function trimToEndSentence(input) {
     return characters.slice(0, last + 1).join('').trimEnd();
 }
 
+/**
+ * Removes everything up to the end of the first sentence, so the text starts with the next one.
+ * A sentence ends with a line break or with `.`, `!`, `?` or their full-width forms, including closing quotes or brackets after it.
+ * @param {string} input Text to trim
+ * @returns {string} Text from the start of the second sentence, or the input if no sentence ends in it
+ */
 export function trimToStartSentence(input) {
     if (!input) {
         return '';
     }
 
-    let p1 = input.indexOf('.');
-    let p2 = input.indexOf('!');
-    let p3 = input.indexOf('?');
-    let p4 = input.indexOf('\n');
-    let first = p1;
-    let skip1 = false;
-    if (p2 > 0 && p2 < first) { first = p2; }
-    if (p3 > 0 && p3 < first) { first = p3; }
-    if (p4 > 0 && p4 < first) { first = p4; skip1 = true; }
-    if (first > 0) {
-        if (skip1) {
-            return input.substring(first + 1);
-        } else {
-            return input.substring(first + 2);
-        }
-    }
-    return input;
+    // Skip the first character, so that leading punctuation or a leading line break doesn't count as a sentence
+    const sentenceEnd = /(?:[.!?。！？]+["'*”’」)）\]】]*|\n)\s*/g;
+    sentenceEnd.lastIndex = 1;
+    return sentenceEnd.test(input) ? input.slice(sentenceEnd.lastIndex) : input;
 }
 
 /**
