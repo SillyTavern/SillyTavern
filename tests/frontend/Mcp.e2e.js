@@ -34,15 +34,16 @@ test.describe('Tools of an MCP server', () => {
      * @returns {Promise<string>} Id of the connection
      */
     const connect = (page, rules = {}) => page.evaluate(async ({ url, key, rules, name }) => {
-        const { refreshMcpTools, saveMcpConnection, setMcpRule } = await import('./scripts/mcp.js');
+        const { refreshMcpTools, saveMcpConnection } = await import('./scripts/mcp.js');
+        const { setToolRule } = await import('./scripts/tool-access.js');
         const { id } = await saveMcpConnection({ name, type: 'http', url, auth: { mode: 'bearer' }, key });
-        Object.entries(rules).forEach(([tool, rule]) => setMcpRule(id, tool, rule));
+        Object.entries(rules).forEach(([tool, rule]) => setToolRule(id, tool, rule));
         await refreshMcpTools(id);
         return id;
     }, { url, key: KEY, rules, name: `Test harbour ${url}` });
 
     const offeredTools = request => (request.tools ?? []).map(tool => tool.function.name);
-    const question = page => page.locator('dialog[open]').filter({ has: page.locator('.mcp_question') });
+    const question = page => page.locator('dialog[open]').filter({ has: page.locator('.tool_question') });
 
     test('are offered to the model and run after the user allowed it', async ({ page }) => {
         const requests = await setupToolCallChat(page, true, [
@@ -131,7 +132,7 @@ test.describe('Tools of an MCP server', () => {
         await setupToolCallChat(page, true, []);
         await connect(page);
         const getTools = () => page.evaluate(async () => (await import('./scripts/tool-calling.js')).ToolManager.tools.map(x => x.toFunctionOpenAI().function.name));
-        const setState = state => page.evaluate(({ state, name }) => SillyTavern.getContext().executeSlashCommandsWithOptions(`/mcp-state state=${state} ${name}`).then(x => x.pipe), { state, name: `Test harbour ${url}` });
+        const setState = state => page.evaluate(({ state, name }) => SillyTavern.getContext().executeSlashCommandsWithOptions(`/tools-state state=${state} ${name}`).then(x => x.pipe), { state, name: `Test harbour ${url}` });
 
         expect(await getTools()).toContain('echo');
         expect(await setState('off')).toBe('off');

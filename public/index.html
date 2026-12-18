@@ -44,6 +44,7 @@
     <link rel="stylesheet" type="text/css" href="css/mobile-styles.css">
     <link rel="stylesheet" type="text/css" href="css/macros.css">
     <link rel="stylesheet" type="text/css" href="css/tool-calls.css">
+    <link rel="stylesheet" type="text/css" href="css/tools-drawer.css">
     <link rel="stylesheet" type="text/css" href="css/user.css">
     <link rel="icon" type="image/x-icon" href="favicon.ico">
     <!-- Scripts are loaded at the end of the body to improve page load speed -->
@@ -5864,6 +5865,14 @@
                 <button id="bg-scroll-top" type="button" class="menu_button menu_button_icon" title="Scroll backgrounds to top" data-i18n="[title]Scroll backgrounds to top">
                     <i class="fa-solid fa-chevron-up" aria-hidden="true"></i>
                 </button>
+            </div>
+        </div>
+        <div id="tools-settings-button" class="drawer">
+            <div class="drawer-toggle">
+                <div class="drawer-icon fa-solid fa-screwdriver-wrench fa-fw closedIcon" title="Tools" data-i18n="[title]Tools"></div>
+            </div>
+            <div id="tools_settings_block" class="drawer-content closedDrawer">
+                <div id="tools_drawer"></div>
             </div>
         </div>
         <div id="extensions-settings-button" class="drawer">

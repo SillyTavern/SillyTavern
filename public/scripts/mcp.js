@@ -1,12 +1,6 @@
-import { getRequestHeaders, saveSettingsDebounced } from '../script.js';
+import { getRequestHeaders } from '../script.js';
 import { t } from './i18n.js';
-import { Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
-import { power_user } from './power-user.js';
-import { SlashCommand } from './slash-commands/SlashCommand.js';
-import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
-import { enumIcons } from './slash-commands/SlashCommandCommonEnumsProvider.js';
-import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
-import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
+import { forgetToolAccess, getToolAccess, setToolState, TOOL_STATE } from './tool-access.js';
 import { ToolManager, ToolResult } from './tool-calling.js';
 import { saveBase64AsFile } from './utils.js';
 
@@ -15,6 +9,20 @@ import { saveBase64AsFile } from './utils.js';
  * @property {string} id Unique id
  * @property {string} name Name shown to the user
  * @property {'http'|'stdio'} type Server with a web address, or program on the computer that runs SillyTavern
+ * @property {string} [url] Address of the server
+ * @property {{mode: string, name?: string, prefix?: string}} [auth] How the key is sent
+ * @property {boolean} [hasKey] Whether a key is stored
+ * @property {string} [command] Program to start
+ * @property {string[]} [args] Arguments of the program
+ * @property {string} [cwd] Folder the program runs in
+ * @property {string[]} [env] Names of the stored environment variables
+ */
+
+/**
+ * @typedef {object} McpStatus
+ * @property {McpTool[]} tools Tools the server offered last
+ * @property {(Error & {needsLogin?: boolean})|null} error Why the server cannot be used
+ * @property {boolean} isLoading Whether the server is being asked for its tools
  */
 
 /**
@@ -25,20 +33,6 @@ import { saveBase64AsFile } from './utils.js';
  * @property {object} inputSchema Parameters of the tool
  */
 
-/** When the tools of a connection are given to the model. */
-export const MCP_STATE = {
-    ALWAYS: 'always',
-    OFF: 'off',
-};
-
-/** How a tool may run. */
-export const MCP_RULE = {
-    FREE: 'free',
-    ASK: 'ask',
-    BLOCKED: 'blocked',
-};
-
-const ALWAYS_ALLOW = POPUP_RESULT.CUSTOM1;
 const IMAGE_FOLDER = 'mcp';
 // What the model providers accept as the name of a tool.
 const INVALID_TOOL_NAME_CHARACTERS = /[^a-zA-Z0-9_-]/g;
@@ -46,6 +40,13 @@ const MAX_TOOL_NAME_LENGTH = 64;
 
 /** @type {McpConnection[]} */
 let connections = [];
+let canUseLocalPrograms = false;
+
+/** @type {Map<string, McpStatus>} */
+const statuses = new Map();
+
+/** Sends a "change" event when a connection or what is known about its server changed. */
+export const mcpEvents = new EventTarget();
 
 /**
  * Names under which the tools of the connections are registered.
@@ -64,7 +65,7 @@ async function request(route, body = {}, signal = undefined) {
     const response = await fetch(`/api/mcp/${route}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body), signal });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
-        throw new Error(result.error || t`The MCP request failed.`);
+        throw Object.assign(new Error(result.error || t`The MCP request failed.`), { needsLogin: !!result.needsLogin });
     }
     return result;
 }
@@ -78,45 +79,29 @@ export function getMcpConnections() {
 }
 
 /**
- * Gets when the tools of a connection are given to the model.
- * @param {string} id Id of the connection
- * @returns {string} One of MCP_STATE
+ * Whether the user can add programs on the computer that runs SillyTavern.
+ * @returns {boolean} Whether it is allowed
  */
-export function getMcpState(id) {
-    return power_user.mcp.states[id] ?? MCP_STATE.OFF;
+export function areLocalProgramsAllowed() {
+    return canUseLocalPrograms;
 }
 
 /**
- * Gets how a tool may run. A tool the user has not decided about yet asks first.
+ * Gets what is known about the server of a connection.
  * @param {string} id Id of the connection
- * @param {string} tool Name of the tool on the server
- * @returns {string} One of MCP_RULE
+ * @returns {McpStatus} Status
  */
-export function getMcpRule(id, tool) {
-    return power_user.mcp.rules[id]?.[tool] ?? MCP_RULE.ASK;
+export function getMcpStatus(id) {
+    return statuses.get(id) ?? { tools: [], error: null, isLoading: false };
 }
 
 /**
- * Changes how a tool may run.
  * @param {string} id Id of the connection
- * @param {string} tool Name of the tool on the server
- * @param {string} rule One of MCP_RULE
+ * @param {Partial<McpStatus>} changes What changed
  */
-export function setMcpRule(id, tool, rule) {
-    power_user.mcp.rules[id] = { ...power_user.mcp.rules[id], [tool]: rule };
-    saveSettingsDebounced();
-}
-
-/**
- * Turns the tools of a connection on or off.
- * @param {string} id Id of the connection
- * @param {string} state One of MCP_STATE
- * @returns {Promise<void>} Resolves when the tools are ready, rejects when the server cannot be used
- */
-export async function setMcpState(id, state) {
-    power_user.mcp.states[id] = state;
-    saveSettingsDebounced();
-    await refreshMcpTools(id);
+function updateStatus(id, changes) {
+    statuses.set(id, { ...getMcpStatus(id), ...changes });
+    mcpEvents.dispatchEvent(new Event('change'));
 }
 
 /**
@@ -129,8 +114,7 @@ export async function saveMcpConnection(details) {
     const index = connections.findIndex(x => x.id === connection.id);
     if (index === -1) {
         connections.push(connection);
-        power_user.mcp.states[connection.id] = MCP_STATE.ALWAYS;
-        saveSettingsDebounced();
+        setToolState(connection.id, TOOL_STATE.ALWAYS);
     } else {
         connections[index] = connection;
     }
@@ -145,27 +129,50 @@ export async function deleteMcpConnection(id) {
     await request('delete', { id });
     unregisterTools(id);
     connections = connections.filter(x => x.id !== id);
-    delete power_user.mcp.states[id];
-    delete power_user.mcp.rules[id];
-    saveSettingsDebounced();
+    forgetToolAccess(id);
+    statuses.delete(id);
+    mcpEvents.dispatchEvent(new Event('change'));
+}
+
+/**
+ * Whether the model gets the tools of a connection.
+ * @param {string} id Id of the connection
+ * @returns {boolean} Whether the connection is on
+ */
+function isOn(id) {
+    return getToolAccess('', { id, name: '', tool: '' }).state !== TOOL_STATE.OFF;
 }
 
 /**
  * Asks the server for its current tools and gives them to the model, if the connection is on.
+ * Ends the session with the server if the connection is off.
  * @param {string} id Id of the connection
  */
 export async function refreshMcpTools(id) {
     const connection = connections.find(x => x.id === id);
-    if (!connection || getMcpState(id) === MCP_STATE.OFF) {
+    if (!connection || !isOn(id)) {
+        const wasUsed = statuses.delete(id);
         unregisterTools(id);
+        mcpEvents.dispatchEvent(new Event('change'));
+        wasUsed && await request('disconnect', { id });
         return;
     }
 
-    const { tools } = await request('tools', { id });
-    // It may have been turned off or removed while the server was answering
-    unregisterTools(id);
-    if (connections.includes(connection) && getMcpState(id) !== MCP_STATE.OFF) {
-        registeredTools.set(id, tools.map(tool => registerTool(connection, tool)));
+    updateStatus(id, { isLoading: true, error: null });
+    try {
+        const { tools } = await request('tools', { id });
+        // It may have been turned off, changed or removed while the server was answering
+        if (connections.includes(connection) && isOn(id)) {
+            unregisterTools(id);
+            registeredTools.set(id, tools.map(tool => registerTool(connection, tool)));
+            updateStatus(id, { tools, isLoading: false });
+        }
+    } catch (error) {
+        if (connections.includes(connection) && isOn(id)) {
+            unregisterTools(id);
+            updateStatus(id, { tools: [], error, isLoading: false });
+            throw error;
+        }
     }
 }
 
@@ -190,58 +197,13 @@ function registerTool(connection, tool) {
         displayName: tool.title || tool.name,
         description: tool.description ?? '',
         parameters: tool.inputSchema,
-        shouldRegister: () => getMcpRule(connection.id, tool.name) !== MCP_RULE.BLOCKED,
+        connection: { id: connection.id, name: connection.name, tool: tool.name },
         action: async (args, { signal }) => {
-            if (!await isAllowedToRun(connection, tool, args, signal)) {
-                return new ToolResult('The user did not allow this tool to run. It was not run.', { isError: true });
-            }
             const result = await request('call', { id: connection.id, name: tool.name, args: args ?? {} }, signal);
             return createToolResult(result, tool);
         },
     });
     return name;
-}
-
-/**
- * Checks the rule of a tool and asks the user if needed.
- * @param {McpConnection} connection Connection the tool belongs to
- * @param {McpTool} tool The tool
- * @param {object} args Arguments the model chose
- * @param {AbortSignal} signal Closes the question when the reply is stopped
- * @returns {Promise<boolean>} Whether the tool may run
- */
-async function isAllowedToRun(connection, tool, args, signal) {
-    const rule = getMcpRule(connection.id, tool.name);
-    if (rule !== MCP_RULE.ASK) {
-        return rule === MCP_RULE.FREE;
-    }
-
-    const content = document.createElement('div');
-    content.classList.add('mcp_question');
-    const title = document.createElement('h3');
-    title.textContent = t`Run "${tool.title || tool.name}"?`;
-    const source = document.createElement('p');
-    source.textContent = t`The model wants to use this tool of ${connection.name} with:`;
-    const input = document.createElement('pre');
-    input.textContent = JSON.stringify(args ?? {}, null, 2);
-    content.append(title, source, input);
-
-    const popup = new Popup(content, POPUP_TYPE.CONFIRM, '', {
-        okButton: t`Run once`,
-        cancelButton: t`Don't run`,
-        customButtons: [{ text: t`Always allow`, result: ALWAYS_ALLOW }],
-        leftAlign: true,
-    });
-    const close = () => popup.completeCancelled();
-    signal.addEventListener('abort', close, { once: true });
-    const answer = await popup.show();
-    signal.removeEventListener('abort', close);
-    signal.throwIfAborted();
-
-    if (answer === ALWAYS_ALLOW) {
-        setMcpRule(connection.id, tool.name, MCP_RULE.FREE);
-    }
-    return answer === ALWAYS_ALLOW || answer === POPUP_RESULT.AFFIRMATIVE;
 }
 
 /**
@@ -293,71 +255,10 @@ async function saveImage({ data, mimeType }) {
 }
 
 /**
- * Finds a connection by its name or id.
- * @param {string} text Name or id
- * @returns {McpConnection|undefined} The connection
- */
-function findConnection(text) {
-    const search = text.trim().toLowerCase();
-    return connections.find(x => x.id === search) ?? connections.find(x => x.name.toLowerCase() === search);
-}
-
-function registerSlashCommands() {
-    const connectionEnumProvider = () => connections.map(x => new SlashCommandEnumValue(x.name, getMcpState(x.id), enumTypes.enum, enumIcons.server));
-    const states = Object.values(MCP_STATE);
-
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'mcp-state',
-        returns: t`the state of the connection, always or off`,
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'state',
-                description: t`when the model gets the tools of the connection`,
-                typeList: [ARGUMENT_TYPE.STRING],
-                enumList: states,
-                forceEnum: true,
-            }),
-        ],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: t`name of the connection`,
-                typeList: [ARGUMENT_TYPE.STRING],
-                isRequired: true,
-                enumProvider: connectionEnumProvider,
-                forceEnum: true,
-            }),
-        ],
-        helpString: `
-            <div>${t`Gets or sets when the model gets the tools of an MCP connection.`}</div>
-            <div>
-                <strong>${t`Example:`}</strong>
-                <ul><li><pre><code class="language-stscript">/mcp-state state=off Story notes</code></pre></li></ul>
-            </div>
-        `,
-        callback: async (args, value) => {
-            const connection = findConnection(String(value));
-            if (!connection) {
-                toastr.warning(t`There is no MCP connection with the name "${value}".`);
-                return '';
-            }
-            if (args.state !== undefined) {
-                const state = String(args.state).toLowerCase();
-                if (!states.includes(state)) {
-                    toastr.warning(t`The state must be one of: ${states.join(', ')}.`);
-                    return '';
-                }
-                await setMcpState(connection.id, state).catch(error => showConnectionError(connection, error));
-            }
-            return getMcpState(connection.id);
-        },
-    }));
-}
-
-/**
  * @param {McpConnection} connection Connection with the problem
  * @param {Error} error The problem
  */
-function showConnectionError(connection, error) {
+export function showConnectionError(connection, error) {
     console.error(`[MCP] ${connection.name}:`, error);
     toastr.error(error.message, connection.name);
 }
@@ -367,9 +268,9 @@ function showConnectionError(connection, error) {
  * A server that cannot be reached does not hold up anything else.
  */
 export async function initMcp() {
-    registerSlashCommands();
     try {
-        ({ connections } = await request('list'));
+        ({ connections, localPrograms: canUseLocalPrograms } = await request('list'));
+        mcpEvents.dispatchEvent(new Event('change'));
     } catch (error) {
         console.error('[MCP] Could not load the connections:', error);
         return;

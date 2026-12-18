@@ -12,6 +12,7 @@ import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { slashCommandReturnHelper } from './slash-commands/SlashCommandReturnHelper.js';
 import { getCallingExtension, isTrueBoolean } from './utils.js';
 import { t } from './i18n.js';
+import { getToolAccess, isAllowedToRun, TOOL_RULE, TOOL_STATE } from './tool-access.js';
 
 /**
  * @typedef {object} ToolInvocation
@@ -78,6 +79,14 @@ export class ToolResult {
  * @property {function} [formatMessage] - A function to format the tool call message.
  * @property {function} [shouldRegister] - A function to determine if the tool should be registered.
  * @property {boolean} [stealth] - A tool call result will not be shown in the chat. No follow-up generation will be performed.
+ * @property {ToolConnection} [connection] - The MCP connection that offers the tool. Extensions do not set this.
+ */
+
+/**
+ * @typedef {object} ToolConnection
+ * @property {string} id - Id of the connection.
+ * @property {string} name - Name of the connection.
+ * @property {string} tool - Name of the tool on the server.
  */
 
 /**
@@ -205,6 +214,12 @@ class ToolDefinition {
     #extension;
 
     /**
+     * The MCP connection that offers the tool. Null for all other tools.
+     * @type {ToolConnection?}
+     */
+    #connection;
+
+    /**
      * Creates a new ToolDefinition.
      * @param {string} name A unique name for the tool.
      * @param {string} displayName A user-friendly display name for the tool.
@@ -215,8 +230,9 @@ class ToolDefinition {
      * @param {function} shouldRegister A function that will be called to determine if the tool should be registered.
      * @param {boolean} stealth A tool call result will not be shown in the chat. No follow-up generation will be performed.
      * @param {import('./utils.js').ExtensionSource?} extension The extension that registered the tool. Null if no extension did.
+     * @param {ToolConnection?} connection The MCP connection that offers the tool. Null for all other tools.
      */
-    constructor(name, displayName, description, parameters, action, formatMessage, shouldRegister, stealth, extension = null) {
+    constructor(name, displayName, description, parameters, action, formatMessage, shouldRegister, stealth, extension = null, connection = null) {
         this.#name = name;
         this.#displayName = displayName;
         this.#description = description;
@@ -226,6 +242,7 @@ class ToolDefinition {
         this.#shouldRegister = shouldRegister;
         this.#stealth = stealth;
         this.#extension = extension;
+        this.#connection = connection;
     }
 
     /**
@@ -273,8 +290,37 @@ class ToolDefinition {
             : true;
     }
 
+    get name() {
+        return this.#name;
+    }
+
     get displayName() {
         return this.#displayName;
+    }
+
+    get description() {
+        return this.#description;
+    }
+
+    get connection() {
+        return this.#connection;
+    }
+
+    /**
+     * What the user set for this tool.
+     * @returns {import('./tool-access.js').ToolAccess} Access
+     */
+    get access() {
+        return getToolAccess(this.#name, this.#connection);
+    }
+
+    /**
+     * Whether the model gets this tool with the current settings.
+     * @returns {Promise<boolean>} Whether the tool is offered
+     */
+    async isOffered() {
+        const { state, rule } = this.access;
+        return state !== TOOL_STATE.OFF && rule !== TOOL_RULE.BLOCKED && await this.shouldRegister();
     }
 
     get stealth() {
@@ -316,7 +362,7 @@ export class ToolManager {
      * Registers a new tool with the tool registry.
      * @param {ToolRegistration} tool The tool to register.
      */
-    static registerFunctionTool({ name, displayName, description, parameters, action, formatMessage, shouldRegister, stealth }) {
+    static registerFunctionTool({ name, displayName, description, parameters, action, formatMessage, shouldRegister, stealth, connection }) {
         // Convert WIP arguments
         if (typeof arguments[0] !== 'object') {
             [name, description, parameters, action] = arguments;
@@ -336,6 +382,7 @@ export class ToolManager {
             shouldRegister,
             stealth,
             getCallingExtension(),
+            connection,
         );
         this.#tools.set(name, definition);
         console.log('[ToolManager] Registered function tool:', definition);
@@ -402,7 +449,13 @@ export class ToolManager {
 
             const invokeParameters = this.#parseParameters(parameters);
             const tool = this.#tools.get(name);
-            const result = await Promise.race([tool.invoke(invokeParameters, context), stopped]);
+            const run = async () => {
+                const details = { title: tool.displayName || name, source: tool.connection?.name, parameters: invokeParameters };
+                return await isAllowedToRun(tool.access, details, context.signal)
+                    ? await tool.invoke(invokeParameters, context)
+                    : new ToolResult('The user did not allow this tool to run. It was not run.', { isError: true });
+            };
+            const result = await Promise.race([run(), stopped]);
             return result instanceof ToolResult ? result : new ToolResult(result);
         } catch (error) {
             console.error(`[ToolManager] An error occurred while invoking the tool "${name}":`, error);
@@ -484,7 +537,7 @@ export class ToolManager {
         const tools = [];
 
         for (const tool of ToolManager.tools) {
-            const register = await tool.shouldRegister();
+            const register = await tool.isOffered();
             if (!register) {
                 console.log('[ToolManager] Skipping tool registration:', tool);
                 continue;
