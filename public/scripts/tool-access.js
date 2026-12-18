@@ -25,6 +25,7 @@ export const FIND_TOOLS = 'find_tools';
 export const SKILL_TOOLS = {
     LOAD: 'load_skill',
     READ: 'read_skill_file',
+    RUN: 'run_skill_script',
 };
 
 /**
@@ -85,13 +86,14 @@ function getAccess(entry, tool, isOn, defaultRule) {
 }
 
 /**
- * Gets the access of a skill. Skills of extensions and in local folders are on right away.
+ * Gets the access of a skill, or of something it can run. Skills of extensions and in local folders are on right away.
  * One that was added from outside has a source. It is turned on when the user allows it.
  * @param {{id: string, source?: object}} skill The skill
+ * @param {'scripts'|'code'} [tool] What it can run: its own scripts, or code the model writes for it
  * @returns {ToolAccess} Access
  */
-export function getSkillAccess({ id, source }) {
-    return getAccess(`skill:${id}`, id, !source, TOOL_RULE.FREE);
+export function getSkillAccess({ id, source }, tool = 'scripts') {
+    return getAccess(`skill:${id}`, tool, !source, TOOL_RULE.ASK);
 }
 
 /**

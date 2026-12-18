@@ -27,11 +27,13 @@ test.describe('Skills', () => {
     const getTools = request => Object.fromEntries((request.tools ?? []).map(tool => [tool.function.name, tool.function.description]));
     const openDrawer = page => page.locator('#tools-settings-button .drawer-toggle').click();
     const entry = page => page.locator('.tools_entry').filter({ has: page.locator('.tools_name', { hasText: name }) });
-    const addSkill = page => page.evaluate(async folder => {
+    const addSkill = (page, rules = {}) => page.evaluate(async ({ folder, rules }) => {
         const { addSkills, findSkills } = await import('./scripts/skills.js');
+        const { setToolRule } = await import('./scripts/tool-access.js');
         const { token, skills } = await findSkills(folder);
-        await addSkills(token, skills.map(x => x.root));
-    }, folder);
+        const [skill] = await addSkills(token, skills.map(x => x.root));
+        Object.entries(rules).forEach(([tool, rule]) => setToolRule(`skill:${skill.id}`, tool, rule));
+    }, { folder, rules });
 
     test.beforeEach(async ({ page }) => {
         folder = fs.mkdtempSync(path.join(os.tmpdir(), 'st-skill-'));
@@ -188,6 +190,47 @@ test.describe('Skills', () => {
         await send(page, 'Second');
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('Two.');
         expect(getSystemPrompt(requests[1])).not.toContain('Read table.md.');
+    });
+
+    test('run their scripts after a question, and give the user new files', async ({ page }) => {
+        write({
+            'SKILL.md': getSkill('Run make.js.'),
+            'make.js': `const fs = require('fs'); fs.writeFileSync('tide table.csv', 'noon;high'); fs.writeFileSync('chart.png', Buffer.from('${PIXEL.toString('base64')}', 'base64')); console.log('made', process.argv[2]);`,
+        });
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'load_skill', { skill: name })] },
+            { tool_calls: [toolCall('call_2', 'run_skill_script', { skill: name, script: 'make.js', args: ['two'] })] },
+            { tool_calls: [toolCall('call_3', 'run_skill_script', { skill: name, script: 'count.js', is_own_code: true, files: { 'count.js': 'console.log(require("fs").readFileSync("tide table.csv", "utf8").length)' } })] },
+            { content: 'Here it is.' },
+        ]);
+        await addSkill(page, { code: 'free' });
+        await send(page, 'Make the table.');
+        await expect(page.locator('.tool_ask')).toContainText('Run "make.js"?');
+        await page.locator('.tool_ask').getByRole('button', { name: 'Run once' }).click();
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Here it is.');
+        // The chart follows as an image in a message of its own
+        expect(getPrompt(requests[2]).at(-2)).toMatch(/Exit code: 0\n\nOutput:\nmade two\n\nNew files, shown to the user:\nchart\.png .+\ntide table\.csv/);
+        expect(getPrompt(requests[3]).at(-1)).toContain('Output:\n9');
+
+        await expect(page.locator('.last_mes .tool_call_block img')).toHaveCount(1);
+        const download = page.waitForEvent('download');
+        await page.locator('.last_mes .tool_call_file').click();
+        expect((await download).suggestedFilename()).toBe('tide table.csv');
+        expect(fs.readFileSync(await (await download).path(), 'utf8')).toBe('noon;high');
+    });
+
+    test('do not run what the user refuses', async ({ page }) => {
+        write({ 'SKILL.md': getSkill('Run make.js.'), 'make.js': 'console.log("ran")' });
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'load_skill', { skill: name })] },
+            { tool_calls: [toolCall('call_2', 'run_skill_script', { skill: name, script: 'make.js' })] },
+            { content: 'All right.' },
+        ]);
+        await addSkill(page);
+        await send(page, 'Make the table.');
+        await page.locator('.tool_ask').getByRole('button', { name: 'Don\'t run' }).click();
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('All right.');
+        expect(getPrompt(requests[2]).at(-1)).toContain('did not allow');
     });
 
     test('of extensions are on, marked, and belong to the tools profiles', async ({ page }) => {

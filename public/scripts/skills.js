@@ -5,7 +5,7 @@ import { getSkillTools } from './skill-tools.js';
 import { forgetToolAccess, getSkillAccess, SKILL_TOOLS, setToolState, toolEvents, TOOL_STATE } from './tool-access.js';
 import { ToolManager } from './tool-calling.js';
 import { isToolFound } from './tool-lookup.js';
-import { hideMacros } from './utils.js';
+import { hideMacros, uuidv4 } from './utils.js';
 
 /**
  * @typedef {object} Skill A folder with instructions for the model, and files that belong to them.
@@ -33,9 +33,12 @@ const PROMPT_KEY = 'skills';
 const METADATA_KEY = 'skills';
 const MAX_NAME_LENGTH = 64;
 const MAX_LISTED_FILES = 200;
+/** Files that the server can run, see src/skills/scripts.js */
+const SCRIPT_FILE = /\.(py|[mc]?js|sh|bash|ps1|rb)$/i;
 
 /** @type {Skill[]} */
 let skills = [];
+let canRunScripts = false;
 let canUseFolders = false;
 
 /**
@@ -85,7 +88,7 @@ function addModelNames(list) {
 export async function refreshSkills() {
     const result = await requestSkills('list');
     skills = addModelNames(result.skills);
-    canUseFolders = result.canUseFolders;
+    ({ canRunScripts, canUseFolders } = result);
     onChanged();
 }
 
@@ -165,6 +168,17 @@ export function unloadSkill(skill) {
 }
 
 /**
+ * Gets the id of the folder in which the scripts of this chat work.
+ * @returns {string} Id
+ */
+export function getWorkspace() {
+    if (!chat_metadata[METADATA_KEY]?.workspace) {
+        changeMetadata({ workspace: uuidv4() });
+    }
+    return chat_metadata[METADATA_KEY].workspace;
+}
+
+/**
  * Creates the text with the instructions of the skills in use.
  * @returns {string} Text for the prompt, empty if there are none
  */
@@ -202,11 +216,27 @@ export async function addSkillsToPrompt(isDryRun) {
 /** Registers the tools with which the model uses the skills. Their descriptions name the skills, so this runs when something changed. */
 function registerSkillTools() {
     const offered = getOfferedSkills();
-    for (const tool of getSkillTools(offered)) {
+    for (const tool of getSkillTools(offered, canRunScripts)) {
         ToolManager.unregisterFunctionTool(tool.name);
         // Without skills there are no tools for them
         offered.length && ToolManager.registerFunctionTool(tool);
     }
+}
+
+/**
+ * Gets what a skill can do on the computer that runs SillyTavern. Empty if scripts are not allowed there.
+ * @param {Skill} skill The skill
+ * @returns {import('./tool-entries.js').ToolRow[]} Rows for the list
+ */
+export function getSkillRows(skill) {
+    if (!canRunScripts || skill.error) {
+        return [];
+    }
+    const scripts = skill.files.map(file => file.path).filter(name => SCRIPT_FILE.test(name));
+    return [
+        ...(scripts.length ? [{ tool: /** @type {const} */ ('scripts'), title: t`Run its scripts`, about: scripts.join(', ') }] : []),
+        { tool: /** @type {const} */ ('code'), title: t`Run code the model writes`, about: t`For example Python, when the instructions ask for it.` },
+    ].map(row => ({ ...row, rule: getSkillAccess(skill, row.tool).rule }));
 }
 
 /**

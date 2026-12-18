@@ -15,6 +15,8 @@ import { USER_DIRECTORY_TEMPLATE } from '../src/constants.js';
 import { setConfigFilePath } from '../src/util.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
+process.env.SILLYTAVERN_SKILLS_ALLOWSCRIPTS = 'true';
+process.env.ST_TEST_UNRELATED = 'belongs to SillyTavern';
 
 /** Answers of websites by their address. Anything else is not there. */
 const web = new Map();
@@ -29,6 +31,7 @@ jest.unstable_mockModule('node-fetch', () => ({
 const { router } = await import('../src/endpoints/skills.js');
 
 const getSkill = (name, text = 'Do it well.', more = '') => `---\nname: ${name}\ndescription: Helps with ${name}.\n${more}---\n\n${text}\n`;
+const WORKSPACE = '11111111-2222-4333-8444-555555555555';
 const GITHUB = 'https://api.github.com/repos/harbour/skills/commits/';
 const folders = [];
 let root;
@@ -298,5 +301,59 @@ describe('Skills in other folders', () => {
         const skills = (await ask('list')).skills.filter(skill => skill.extension === 'third-party/Harbour');
         expect(skills).toEqual([expect.objectContaining({ name: 'tides', kind: 'extension' })]);
         expect((await ask('remove', { id: skills[0].id })).error).toMatch(/belongs to an extension/);
+    });
+});
+
+describe('Scripts of a skill', () => {
+    const run = (details, options) => ask('run', { id: 'tides', workspace: WORKSPACE, args: [], ...details }, options);
+    beforeEach(() => write(root, {
+        'skills/tides/SKILL.md': getSkill('tides'),
+        'skills/tides/template.txt': 'Tide: ',
+        'skills/tides/scripts/make.mjs': `import fs from 'node:fs';
+            const [template, input, output] = process.argv.slice(2);
+            fs.writeFileSync(output, fs.readFileSync(template, 'utf8') + fs.readFileSync(input, 'utf8'));
+            fs.writeFileSync('chart.png', 'image');
+            console.log('done', process.env.ST_TEST_UNRELATED ?? 'nothing known');`,
+        'skills/tides/scripts/fail.js': 'console.error("no water"); process.exit(3);',
+        'skills/tides/scripts/wait.js': 'require("fs").writeFileSync("started", ""); setTimeout(() => require("fs").writeFileSync("finished", ""), 3000);',
+        'skills/tides/scripts/old.pl': 'print 1',
+        'user/files/123.txt': 'high',
+    }));
+
+    test('get the files of the user and return new ones', async () => {
+        const result = await run({ script: 'scripts/make.mjs', args: ['{skill}/template.txt', 'input/water.txt', 'out/tide #1.txt'], files: { 'out/keep.txt': '' }, attachments: [{ name: 'water.txt', url: '/user/files/123.txt' }, { name: 'secret.txt', url: '/user/files/../../secrets.json' }] });
+        expect(result).toMatchObject({ exitCode: 0, output: 'done nothing known\n', errors: '', skipped: [] });
+        expect(result.created.map(file => [file.name, file.isImage])).toEqual([['chart.png', true], ['out/tide #1.txt', false]]);
+        expect(result.created[0].url).toMatch(/^\/user\/images\/skills\/.+\.png$/);
+        expect(fs.readFileSync(path.join(root, result.created[1].url), 'utf8')).toBe('Tide: high');
+        expect(fs.existsSync(path.join(root, '_cache/skills/someone', WORKSPACE, 'input/secret.txt'))).toBe(false);
+    });
+
+    test('can be written by the model', async () => {
+        const result = await run({ script: 'count.js', isOwnCode: true, files: { 'count.js': 'console.log(require("fs").readFileSync("a.txt", "utf8").length)', 'a.txt': 'four' } });
+        expect(result).toMatchObject({ exitCode: 0, output: '4\n', created: [] });
+        expect((await run({ script: 'count.js' })).error).toMatch(/There is no file/);
+        expect((await run({ script: 'a.js', isOwnCode: true, files: { '../a.js': '' } })).error).toMatch(/not allowed/);
+    });
+
+    test('tell what went wrong', async () => {
+        expect(await run({ script: 'scripts/fail.js' })).toMatchObject({ exitCode: 3, errors: 'no water\n' });
+        expect((await run({ script: 'scripts/old.pl' })).error).toMatch(/cannot run/);
+    });
+
+    test('stop when the user stops the reply', async () => {
+        const controller = new AbortController();
+        const result = run({ script: 'scripts/wait.js' }, { signal: controller.signal });
+        const folder = path.join(root, '_cache/skills/someone', WORKSPACE);
+        while (!fs.existsSync(path.join(folder, 'started'))) await new Promise(resolve => setTimeout(resolve, 50));
+        controller.abort();
+        await expect(result).rejects.toThrow();
+        await new Promise(resolve => setTimeout(resolve, 4000));
+        expect(fs.existsSync(path.join(folder, 'finished'))).toBe(false);
+    });
+
+    test('are only for admins', async () => {
+        admin = false;
+        expect((await run({ script: 'scripts/fail.js' })).error).toMatch(/admin/);
     });
 });

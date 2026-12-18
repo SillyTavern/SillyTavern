@@ -1,6 +1,7 @@
+import { chat } from '../script.js';
 import { t } from './i18n.js';
-import { getOfferedSkills, isSkillLoaded, loadSkill, requestSkills } from './skills.js';
-import { SKILL_TOOLS } from './tool-access.js';
+import { getOfferedSkills, getWorkspace, isSkillLoaded, loadSkill, requestSkills } from './skills.js';
+import { getSkillAccess, isAllowedToRun, SKILL_TOOLS, TOOL_RULE } from './tool-access.js';
 import { ToolResult } from './tool-calling.js';
 import { humanFileSize } from './utils.js';
 
@@ -20,6 +21,17 @@ function findSkill(name) {
     return skill;
 }
 
+/**
+ * Gets the files of the chat, for scripts that work with them.
+ * @returns {{name: string, url: string}[]} Files
+ */
+function getChatFiles() {
+    const getList = value => Array.isArray(value) ? value : [];
+    return chat.flatMap(({ extra }) => [...getList(extra?.files), ...getList(extra?.media)])
+        .filter(file => typeof file?.url === 'string')
+        .map(file => ({ name: file.name || file.url.split('/').pop(), url: file.url }));
+}
+
 async function runLoadTool({ skill: name }) {
     const skill = findSkill(name);
     if (isSkillLoaded(skill)) {
@@ -35,18 +47,47 @@ async function runReadTool({ skill: name, path, start }, { signal }) {
         return new ToolResult(`The image "${path}", shown to the user.`, { blocks: [{ type: 'image', url: result.url, title: path }] });
     }
     if (result.kind === 'binary') {
-        return `"${path}" is no text (${humanFileSize(result.size)}).`;
+        return `"${path}" is no text (${humanFileSize(result.size)}). Only a script can work with it.`;
     }
     return result.next === null ? result.text : `${result.text}\n\n[This is not all. Read on with start: ${result.next}. The file has ${result.length} characters.]`;
 }
 
 /**
+ * Turns the result of a script into text for the model and blocks for the user.
+ * @param {{exitCode: number?, output: string, errors: string, isTimeout: boolean, created: {name: string, url: string, size: number, isImage: boolean}[], skipped: string[]}} result Result of the server
+ * @returns {ToolResult} Tool result
+ */
+function createScriptResult({ exitCode, output, errors, isTimeout, created, skipped }) {
+    const text = [
+        isTimeout ? 'The script took too long and was stopped.' : `Exit code: ${exitCode}`,
+        output.trim() && `Output:\n${output.trim()}`,
+        errors.trim() && `Errors:\n${errors.trim()}`,
+        created.length && `New files, shown to the user:\n${created.map(file => `${file.name} (${humanFileSize(file.size)})`).join('\n')}`,
+        skipped.length && `New files that the user does not see, because they are too many or too large:\n${skipped.join('\n')}`,
+    ].filter(Boolean).join('\n\n');
+    /** @type {import('./tool-calling.js').ToolResultBlock[]} */
+    const blocks = created.map(({ name, url, size, isImage }) => isImage ? { type: 'image', url, title: name } : { type: 'file', url, name, size });
+    return new ToolResult(text, { blocks, isError: exitCode !== 0 });
+}
+
+async function runScriptTool({ skill: name, script, is_own_code: isOwnCode, args = [], files = {} }, { signal }) {
+    const skill = findSkill(name);
+    const details = { title: isOwnCode ? t`Code of the model` : script, source: skill.name, parameters: { script, ...(args.length ? { args } : {}), ...files } };
+    if (!await isAllowedToRun(getSkillAccess(skill, isOwnCode ? 'code' : 'scripts'), details, signal)) {
+        return new ToolResult('The user did not allow this. It was not run.', { isError: true });
+    }
+    return createScriptResult(await requestSkills('run', { id: skill.id, script, isOwnCode, args, files, attachments: getChatFiles(), workspace: getWorkspace() }, signal));
+}
+
+/**
  * Creates the tools with which the model uses skills.
  * @param {Skill[]} offered Skills that the model knows about
+ * @param {boolean} canRunScripts Whether scripts are allowed on the server
  * @returns {import('./tool-calling.js').ToolRegistration[]} Tools
  */
-export function getSkillTools(offered) {
+export function getSkillTools(offered, canRunScripts) {
     const catalog = offered.map(skill => `- ${skill.modelName}: ${skill.description.replace(/\s+/g, ' ')}`).join('\n');
+    const isRunnable = skill => /** @type {const} */ (['scripts', 'code']).some(tool => getSkillAccess(skill, tool).rule !== TOOL_RULE.BLOCKED);
     const loaded = offered.filter(isSkillLoaded);
     const skill = { type: 'string', description: 'Name of the skill' };
     return [
@@ -75,6 +116,25 @@ export function getSkillTools(offered) {
             formatMessage: () => t`Reading a file of a skill`,
             shouldRegister: async () => loaded.some(x => x.files.length > 1),
             action: runReadTool,
+        },
+        {
+            name: SKILL_TOOLS.RUN,
+            displayName: t`Run a script of a skill`,
+            description: 'Run a script that belongs to a skill in use, or one that you write for it. It runs in a work folder that stays the same in this chat. The files of the chat are in its folder "input". New files are shown to the user. Nobody can answer questions of the script.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    skill,
+                    script: { type: 'string', description: 'Path of the script in the skill, or of your own script in the work folder. Python, JavaScript, Bash, PowerShell or Ruby.' },
+                    is_own_code: { type: 'boolean', description: 'Whether it is a script that you wrote with "files"' },
+                    args: { type: 'array', items: { type: 'string' }, description: 'Arguments. {skill} stands for the folder of the skill.' },
+                    files: { type: 'object', additionalProperties: { type: 'string' }, description: 'Text files to write into the work folder first, by path' },
+                },
+                required: ['skill', 'script'],
+            },
+            formatMessage: () => t`Running a script`,
+            shouldRegister: async () => canRunScripts && loaded.some(isRunnable),
+            action: runScriptTool,
         },
     ];
 }
