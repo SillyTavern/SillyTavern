@@ -2611,27 +2611,35 @@ function getMessageTextHTML(message, { messageId = chat.indexOf(message) }) {
     );
 }
 
-function getSwipeToolCallMessages(message) {
+/**
+ * Gets the tool calls that belong to the active swipe of a message.
+ * @param {ChatMessage} message Assistant message
+ * @returns {SwipeToolCall[]} Tool calls in the order they were made
+ */
+function getSwipeToolCalls(message) {
     const calls = message?.extra?.swipe_tool_calls;
-    return Array.isArray(calls) ? calls.filter(call => Array.isArray(call?.extra?.tool_invocations)) : [];
+    return Array.isArray(calls) ? calls.filter(call => Array.isArray(call?.tool_invocations)) : [];
 }
 
+/**
+ * Builds the prompt messages for the tool calls of the active swipe: the text written before each call, then the call itself.
+ * @param {ChatMessage} message Assistant message
+ * @returns {ChatMessage[]} Messages that go before the swipe in the prompt
+ */
 function expandSwipeToolCalls(message) {
-    return getSwipeToolCallMessages(message).flatMap(call => {
-        const toolMessage = { ...call, mes: '' };
-        return call.mes && call.mes !== '...'
-            ? [{ ...message, mes: call.mes, extra: { api: call.extra.api, model: call.extra.model } }, toolMessage]
-            : [toolMessage];
+    return getSwipeToolCalls(message).flatMap(({ text, tool_invocations, api, model }) => {
+        const toolMessage = { name: systemUserName, is_system: true, is_user: false, mes: '', extra: { tool_invocations, api, model } };
+        return text ? [{ ...message, mes: text, extra: { api, model } }, toolMessage] : [toolMessage];
     });
 }
 
 function renderSwipeToolCalls(message, messageElement) {
     const container = messageElement.find('.mes_swipe_tool_calls').empty();
-    for (const call of getSwipeToolCallMessages(message)) {
-        if (call.mes && call.mes !== '...') {
-            container.append(messageFormatting(call.mes, message.name, false, false, -1));
+    for (const call of getSwipeToolCalls(message)) {
+        if (call.text) {
+            container.append(messageFormatting(call.text, message.name, false, false, -1));
         }
-        container.append(ToolManager.formatToolInvocationMessage(call.extra.tool_invocations));
+        container.append(ToolManager.formatToolInvocationMessage(call.tool_invocations));
     }
 }
 

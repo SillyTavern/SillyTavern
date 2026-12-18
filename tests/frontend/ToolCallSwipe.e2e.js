@@ -113,6 +113,13 @@ async function checkToolCallSwipe(page, stream) {
         .map(({ mes, swipes, swipe_id }) => ({ mes, swipes, swipe_id })));
     expect(result).toEqual([{ mes: 'It is sunny.', swipes: ['Original greeting', 'It is sunny.'], swipe_id: 1 }]);
 
+    const stored = await page.evaluate(() => SillyTavern.getContext().chat.at(-1).swipe_info.map(info => info.extra?.swipe_tool_calls));
+    expect(stored[0], 'the original swipe has no tool calls of its own').toBeUndefined();
+    expect(stored[1]).toHaveLength(1);
+    expect(Object.keys(stored[1][0]).sort()).toEqual(['api', 'model', 'text', 'tool_invocations']);
+    expect(stored[1][0].text).toBe('');
+    expect(stored[1][0].tool_invocations[0].id).toBe(call.id);
+
     const swiped = page.locator('.last_mes');
     await expect(swiped.locator('.swipes-counter')).toHaveText('2/2');
     await expect(swiped.locator('.mes_swipe_tool_calls summary')).toHaveText('Tool calls: get_weather');
@@ -130,4 +137,13 @@ async function checkToolCallSwipe(page, stream) {
     await page.locator('#send_but').click();
     await expect(page.locator('.mes_text').last()).toHaveText('Bring sunglasses.');
     expect(getToolResultIds(requests[4]), 'later prompt with the swipe in history').toEqual([originalCall.id, call.id]);
+
+    const afterDelete = await page.evaluate(async () => {
+        const { chat, deleteSwipe } = await import('./script.js');
+        const messageId = chat.findIndex(message => message.swipes?.length === 2);
+        await deleteSwipe(1, messageId);
+        const { mes, swipes, extra, swipe_info } = chat[messageId];
+        return { mes, swipes, active: extra?.swipe_tool_calls, stored: swipe_info.map(info => info.extra?.swipe_tool_calls) };
+    });
+    expect(afterDelete, 'deleting the swipe removes its tool calls').toEqual({ mes: 'Original greeting', swipes: ['Original greeting'], active: undefined, stored: [undefined] });
 }

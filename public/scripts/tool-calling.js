@@ -901,12 +901,25 @@ export class ToolManager {
         if (!Array.isArray(invocations) || invocations.length === 0) {
             return;
         }
+        if (swipeMessage) {
+            swipeMessage.extra ??= {};
+            swipeMessage.extra.swipe_tool_calls ??= [];
+            swipeMessage.extra.swipe_tool_calls.push({
+                // '...' is the placeholder shown while nothing has been written yet
+                text: swipeMessage.mes === '...' ? '' : swipeMessage.mes,
+                tool_invocations: invocations,
+                api: getGeneratingApi(),
+                model: getGeneratingModel(),
+            });
+            await eventSource.emit(event_types.TOOL_CALLS_PERFORMED, invocations);
+            return;
+        }
         const message = {
             name: systemUserName,
             force_avatar: system_avatar,
             is_system: true,
             is_user: false,
-            mes: swipeMessage ? swipeMessage.mes : ToolManager.formatToolInvocationMessage(invocations),
+            mes: ToolManager.formatToolInvocationMessage(invocations),
             extra: {
                 isSmallSys: true,
                 tool_invocations: invocations,
@@ -914,13 +927,6 @@ export class ToolManager {
                 model: getGeneratingModel(),
             },
         };
-        if (swipeMessage) {
-            swipeMessage.extra ??= {};
-            swipeMessage.extra.swipe_tool_calls ??= [];
-            swipeMessage.extra.swipe_tool_calls.push(message);
-            await eventSource.emit(event_types.TOOL_CALLS_PERFORMED, invocations);
-            return;
-        }
         chat.push(message);
         await eventSource.emit(event_types.TOOL_CALLS_PERFORMED, invocations);
         addOneMessage(message);
