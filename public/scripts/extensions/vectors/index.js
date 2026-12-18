@@ -68,6 +68,7 @@ const settings = {
     cohere_model: 'embed-english-v3.0',
     ollama_model: 'mxbai-embed-large',
     ollama_keep: false,
+    llamacpp_model: '',
     vllm_model: '',
     webllm_model: '',
     google_model: 'text-embedding-005',
@@ -670,30 +671,57 @@ async function ingestDataBankAttachments(source) {
 }
 
 /**
+ * Gets the extension prompt text of the Data Bank files.
+ * @param {string} queryText Text to query
+ * @param {string[]} collectionIds File collection IDs
+ * @returns {Promise<string>} Extension prompt for Data Bank files
+ */
+async function getDataBankChunks(queryText, collectionIds) {
+    try {
+        const queryResults = await queryMultipleCollections(collectionIds, queryText, settings.chunk_count_db, settings.score_threshold);
+        let textResult = '';
+
+        console.debug(`Vectors: Retrieved ${collectionIds.length} Data Bank collections`, queryResults);
+
+        for (const collectionId in queryResults) {
+            console.debug(`Vectors: Processing Data Bank collection ${collectionId}`, queryResults[collectionId]);
+
+            const metadata = queryResults[collectionId].metadata
+                ?.filter(x => x.text)
+                ?.sort((a, b) => a.index - b.index)
+                ?.map(x => x.text)
+                ?.filter(onlyUnique) || [];
+
+            textResult += metadata.join('\n') + '\n\n';
+        }
+
+        if (!textResult) {
+            console.debug('Vectors: No Data Bank chunks found');
+            return '';
+        }
+
+        return substituteParamsExtended(settings.file_template_db, { text: textResult }) || '';
+    } catch (error) {
+        console.error(error);
+        return '';
+    }
+}
+
+/**
  * Inserts file chunks from the Data Bank into the prompt.
  * @param {string} queryText Text to query
  * @param {string[]} collectionIds File collection IDs
  * @returns {Promise<void>}
  */
 async function injectDataBankChunks(queryText, collectionIds) {
+    if (settings.file_position_db === extension_prompt_types.NONE) return;
+
     try {
-        const queryResults = await queryMultipleCollections(collectionIds, queryText, settings.chunk_count_db, settings.score_threshold);
-        console.debug(`Vectors: Retrieved ${collectionIds.length} Data Bank collections`, queryResults);
-        let textResult = '';
+        const prompt = await getDataBankChunks(queryText, collectionIds);
 
-        for (const collectionId in queryResults) {
-            console.debug(`Vectors: Processing Data Bank collection ${collectionId}`, queryResults[collectionId]);
-            const metadata = queryResults[collectionId].metadata?.filter(x => x.text)?.sort((a, b) => a.index - b.index)?.map(x => x.text)?.filter(onlyUnique) || [];
-            textResult += metadata.join('\n') + '\n\n';
-        }
+        if (!prompt) return;
 
-        if (!textResult) {
-            console.debug('Vectors: No Data Bank chunks found');
-            return;
-        }
-
-        const insertedText = substituteParamsExtended(settings.file_template_db, { text: textResult });
-        setExtensionPrompt(EXTENSION_PROMPT_TAG_DB, insertedText, settings.file_position_db, settings.file_depth_db, settings.include_wi, settings.file_depth_role_db);
+        setExtensionPrompt(EXTENSION_PROMPT_TAG_DB, prompt, settings.file_position_db, settings.file_depth_db, settings.include_wi, settings.file_depth_role_db);
     } catch (error) {
         console.error('Vectors: Failed to insert Data Bank chunks', error);
     }
@@ -816,11 +844,12 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
         }
 
         // Get the most relevant messages, excluding the last few
-        const queryResults = await queryCollection(chatId, queryText, settings.insert);
+        const protectCount = Math.max(0, settings.protect);
+        const queryResults = await queryCollection(chatId, queryText, settings.insert + protectCount);
         const queryHashes = queryResults.hashes.filter(onlyUnique);
         const queriedMessages = [];
         const insertedHashes = new Set();
-        const retainMessages = chat.slice(-settings.protect);
+        const retainMessages = protectCount > 0 ? chat.slice(-protectCount) : [];
 
         for (const message of chat) {
             if (retainMessages.includes(message) || !message.mes) {
@@ -837,10 +866,15 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
         // Order is reversed because more relevant are at the lower indices
         queriedMessages.sort((a, b) => queryHashes.indexOf(getStringHash(substituteParams(b.mes))) - queryHashes.indexOf(getStringHash(substituteParams(a.mes))));
 
+        if (queriedMessages.length > settings.insert) {
+            queriedMessages.splice(0, queriedMessages.length - settings.insert);
+        }
+
         // Remove queried messages from the original chat array
-        for (const message of chat) {
-            if (queriedMessages.includes(message)) {
-                chat.splice(chat.indexOf(message), 1);
+        for (const message of queriedMessages) {
+            const index = chat.indexOf(message);
+            if (index !== -1) {
+                chat.splice(index, 1);
             }
         }
 
@@ -957,6 +991,7 @@ function getVectorsRequestBody(args = {}) {
             break;
         case 'llamacpp':
             body.apiUrl = settings.use_alt_endpoint ? settings.alt_endpoint_url : textgenerationwebui_settings.server_urls[textgen_types.LLAMACPP];
+            body.model = extension_settings.vectors.llamacpp_model;
             break;
         case 'vllm':
             body.apiUrl = settings.use_alt_endpoint ? settings.alt_endpoint_url : textgenerationwebui_settings.server_urls[textgen_types.VLLM];
@@ -1824,6 +1859,11 @@ export async function init() {
         Object.assign(extension_settings.vectors, settings);
         saveSettingsDebounced();
     });
+    $('#vectors_llamacpp_model').val(settings.llamacpp_model).on('input', () => {
+        settings.llamacpp_model = String($('#vectors_llamacpp_model').val());
+        Object.assign(extension_settings.vectors, settings);
+        saveSettingsDebounced();
+    });
     $('#vectors_vllm_model').val(settings.vllm_model).on('input', () => {
         settings.vllm_model = String($('#vectors_vllm_model').val());
         Object.assign(extension_settings.vectors, settings);
@@ -2320,6 +2360,46 @@ export async function init() {
                 .trigger('input');
 
             return String(settings.enabled_files);
+        },
+    }));
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'vector-files-prompt',
+        helpString: 'Get the prompt from Data Bank vectorized files used during normal text generation.',
+        returns: 'digested data bank prompt if file vectorization is enabled',
+        namedArgumentList: [
+            SlashCommandNamedArgument.fromProps({
+                name: 'source',
+                description: 'Optional filter to only build the prompt with attachments from a certain source.',
+                typeList: ARGUMENT_TYPE.STRING,
+                enumList: ['global', 'character', 'chat'],
+            }),
+        ],
+        callback: async (_args, value) => {
+            if (!settings.enabled_files) {
+                toastr.warning('File vectorization is not enabled in extension settings.', 'Vector Storage');
+                return '';
+            }
+
+            try {
+                const { source } = _args;
+
+                const dataBankCollectionIds = await ingestDataBankAttachments(String(source || ''));
+
+                if (!dataBankCollectionIds.length) {
+                    return '';
+                }
+
+                // Hidden messages are not part of the query during normal generations
+                const chat = getContext().chat.filter(x => !x.is_system);
+                const queryText = await getQueryText(chat, 'file');
+                const dataBankChunks = await getDataBankChunks(queryText, dataBankCollectionIds);
+
+                return dataBankChunks;
+            } catch (error) {
+                console.error(error);
+                return '';
+            }
         },
     }));
 

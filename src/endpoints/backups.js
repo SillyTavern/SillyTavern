@@ -34,7 +34,11 @@ router.post('/chat/delete', async (request, response) => {
         const { name } = request.body;
         const filePath = path.join(request.user.directories.backups, sanitize(name));
 
-        if (!path.parse(filePath).base.startsWith(CHAT_BACKUPS_PREFIX)) {
+        // Only ever delete a file that is unambiguously a chat backup:
+        // `chat_` prefix AND `.jsonl` extension. This makes it impossible to remove
+        // settings snapshots or unrelated files that merely start with the prefix.
+        const baseName = path.basename(filePath);
+        if (!baseName.startsWith(CHAT_BACKUPS_PREFIX) || path.extname(baseName) !== '.jsonl') {
             console.warn('Attempt to delete non-chat backup file:', name);
             return response.sendStatus(400);
         }
@@ -56,7 +60,8 @@ router.post('/chat/download', async (request, response) => {
         const { name } = request.body;
         const filePath = path.join(request.user.directories.backups, sanitize(name));
 
-        if (!path.parse(filePath).base.startsWith(CHAT_BACKUPS_PREFIX)) {
+        const baseName = path.basename(filePath);
+        if (!baseName.startsWith(CHAT_BACKUPS_PREFIX) || path.extname(baseName) !== '.jsonl') {
             console.warn('Attempt to download non-chat backup file:', name);
             return response.sendStatus(400);
         }

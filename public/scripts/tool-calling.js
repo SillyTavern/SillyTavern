@@ -619,9 +619,9 @@ export class ToolManager {
             return false;
         }
 
-        // GPT-6 Astra supports tool calling only through the Responses API.
+        // GPT-6 Astra requires Responses for tools. Sol and Luna allow Chat Completions tools only without reasoning.
         if ([chat_completion_sources.OPENAI, chat_completion_sources.AZURE_OPENAI].includes(settings.chat_completion_source)
-            && /^gpt-6-astra/.test(model)) {
+            && (/^gpt-(?:6-astra|6\.1-(?:sol|terra))/.test(model) || (/^gpt-6-(sol|luna)/.test(model) && settings.reasoning_effort !== 'min'))) {
             return false;
         }
 
@@ -873,7 +873,7 @@ export class ToolManager {
      * @param {ToolInvocation[]} invocations Tool invocations.
      * @returns {string} Formatted message with tool invocations.
      */
-    static #formatToolInvocationMessage(invocations) {
+    static formatToolInvocationMessage(invocations) {
         const data = structuredClone(invocations);
         const detailsElement = document.createElement('details');
         const summaryElement = document.createElement('summary');
@@ -893,11 +893,25 @@ export class ToolManager {
     }
 
     /**
-     * Saves function tool invocations to the last user chat message extra metadata.
+     * Saves function tool invocations to the chat or to the active swipe.
      * @param {ToolInvocation[]} invocations Successful tool invocations
+     * @param {ChatMessage?} swipeMessage Assistant message whose active swipe owns these invocations
      */
-    static async saveFunctionToolInvocations(invocations) {
+    static async saveFunctionToolInvocations(invocations, swipeMessage = null) {
         if (!Array.isArray(invocations) || invocations.length === 0) {
+            return;
+        }
+        if (swipeMessage) {
+            swipeMessage.extra ??= {};
+            swipeMessage.extra.swipe_tool_calls ??= [];
+            swipeMessage.extra.swipe_tool_calls.push({
+                // '...' is the placeholder shown while nothing has been written yet
+                text: swipeMessage.mes === '...' ? '' : swipeMessage.mes,
+                tool_invocations: invocations,
+                api: getGeneratingApi(),
+                model: getGeneratingModel(),
+            });
+            await eventSource.emit(event_types.TOOL_CALLS_PERFORMED, invocations);
             return;
         }
         const message = {
@@ -905,7 +919,7 @@ export class ToolManager {
             force_avatar: system_avatar,
             is_system: true,
             is_user: false,
-            mes: ToolManager.#formatToolInvocationMessage(invocations),
+            mes: ToolManager.formatToolInvocationMessage(invocations),
             extra: {
                 isSmallSys: true,
                 tool_invocations: invocations,
