@@ -15,6 +15,7 @@ const oai_settings = { chat_completion_source: 'custom' };
 const Generate = jest.fn();
 const swipe = jest.fn();
 const trackRequest = jest.fn();
+const emit = jest.fn();
 const handlers = {};
 
 jest.unstable_mockModule('../public/script.js', () => ({
@@ -34,8 +35,8 @@ jest.unstable_mockModule('../public/script.js', () => ({
 }));
 jest.unstable_mockModule('../public/scripts/constants.js', () => ({ SWIPE_DIRECTION: { RIGHT: 'right' }, SWIPE_SOURCE: { SLASH_COMMAND: 'slash_command' } }));
 jest.unstable_mockModule('../public/scripts/events.js', () => ({
-    event_types: { CHAT_CHANGED: 'chat', ONLINE_STATUS_CHANGED: 'online' },
-    eventSource: { on: (type, handler) => { handlers[type] = handler; } },
+    event_types: { CHAT_CHANGED: 'chat', ONLINE_STATUS_CHANGED: 'online', PENDING_REPLIES_CHANGED: 'pending' },
+    eventSource: { on: (type, handler) => { handlers[type] = handler; }, emit },
 }));
 jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({ get selected_group() { return groups.selected_group; } }));
 jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: (strings) => strings.join('') }));
@@ -47,12 +48,13 @@ jest.unstable_mockModule('../public/scripts/utils.js', () => ({
 }));
 
 let trackReply;
+let getPendingReplies;
 
 /** Loads SillyTavern afresh. The stand-ins above pass on the state as it is now. */
 async function openPage() {
     jest.resetModules();
     const module = await import('../public/scripts/reply-recovery.js');
-    trackReply = module.trackReply;
+    ({ trackReply, getPendingReplies } = module);
     module.initReplyRecovery();
 }
 
@@ -125,6 +127,24 @@ describe('replies whose page is gone', () => {
         expect(notes()['request-1']).toMatchObject({ chatId: 'Ana - 1', owner: 'ana.png', kind: 'reply', length: 2 });
         tracker.onEnd('request-1', true);
         expect(notes()).toEqual({});
+    });
+
+    test('tells which replies the page waits for', async () => {
+        groups.selected_group = 'group-1';
+        script.this_chid = 1;
+        await openPage();
+        trackReply('normal', new AbortController().signal);
+        const tracker = trackRequest.mock.lastCall[1];
+        expect(getPendingReplies()).toEqual([]);
+
+        tracker.onSend('request-1');
+        const pending = [{ id: 'request-1', chatId: 'Ana - 1', groupId: 'group-1', avatar: 'ben.png', kind: 'reply', date: expect.any(Number) }];
+        expect(getPendingReplies()).toEqual(pending);
+        expect(emit.mock.lastCall).toEqual(['pending', pending]);
+
+        tracker.onEnd('request-1', true);
+        expect(getPendingReplies()).toEqual([]);
+        expect(emit.mock.lastCall).toEqual(['pending', []]);
     });
 
     test('requests that write nothing into the chat are not noted', () => {
