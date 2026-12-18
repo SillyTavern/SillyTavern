@@ -49,12 +49,14 @@ jest.unstable_mockModule('../public/scripts/utils.js', () => ({
 
 let trackReply;
 let getPendingReplies;
+let trackPending;
+let registerRecovery;
 
 /** Loads SillyTavern afresh. The stand-ins above pass on the state as it is now. */
 async function openPage() {
     jest.resetModules();
     const module = await import('../public/scripts/reply-recovery.js');
-    ({ trackReply, getPendingReplies } = module);
+    ({ trackReply, getPendingReplies, trackPending, registerRecovery } = module);
     module.initReplyRecovery();
 }
 
@@ -275,6 +277,81 @@ describe('replies whose page is gone', () => {
         await requestAndVanish('normal');
         jest.advanceTimersByTime(25 * HOUR);
         await openPage();
+        expect(notes()).toEqual({});
+    });
+});
+
+describe('images and the like whose page is gone', () => {
+    /** Requests an image, then loses the page, so nobody waits for the image any longer. */
+    async function requestImageAndVanish(id = 'image-1') {
+        await openPage();
+        trackPending(new AbortController().signal, 'image', { prompt: 'a lighthouse' });
+        const tracker = trackRequest.mock.lastCall[1];
+        tracker.onSend(id);
+        tracker.onEnd(id, false);
+    }
+
+    /** Opens the chat in a new page, where the extension starts later than the chat. */
+    async function openChatWith(recover) {
+        await openPage();
+        handlers.chat();
+        await jest.advanceTimersByTimeAsync(1000);
+        registerRecovery('image', recover);
+        await jest.advanceTimersByTimeAsync(1000);
+    }
+
+    test('an image is listed with the pending replies', () => {
+        trackPending(new AbortController().signal, 'image', { prompt: 'a lighthouse' });
+        trackRequest.mock.lastCall[1].onSend('image-1');
+        expect(getPendingReplies()).toEqual([{ id: 'image-1', chatId: 'Ana - 1', groupId: null, avatar: 'ana.png', kind: 'image', date: expect.any(Number) }]);
+    });
+
+    test('opening the chat hands the note to its recovery, without an API and without generating a reply', async () => {
+        await requestImageAndVanish();
+        script.online_status = 'no_connection';
+        const recover = jest.fn(async (note) => {
+            trackPending(new AbortController().signal, 'image', note.data, note);
+            const tracker = trackRequest.mock.lastCall[1];
+            tracker.onSend(tracker.resumeId);
+            tracker.onEnd(tracker.resumeId, true);
+        });
+        await openChatWith(recover);
+        expect(recover).toHaveBeenCalledTimes(1);
+        expect(recover.mock.lastCall[0]).toMatchObject({ id: 'image-1', data: { prompt: 'a lighthouse' } });
+        expect(trackRequest.mock.lastCall[1].resumeId).toBe('image-1');
+        expect(Generate).not.toHaveBeenCalled();
+        expect(notes()).toEqual({});
+    });
+
+    test('a reply and several images come back side by side', async () => {
+        await requestImageAndVanish('image-1');
+        await requestImageAndVanish('image-2');
+        await requestAndVanish('normal');
+        const recover = jest.fn(() => new Promise(() => { }));
+        await openChatWith(recover);
+        handlers.chat();
+        await jest.advanceTimersByTimeAsync(1000);
+        expect(recover.mock.calls.map(([note]) => note.id).sort()).toEqual(['image-1', 'image-2']);
+        expect(Generate).toHaveBeenCalled();
+    });
+
+    test('an image the chat has no place for is dropped, at the server too', async () => {
+        await requestImageAndVanish();
+        await openChatWith(async () => false);
+        expect(serverRequests).toEqual(['status', 'release']);
+        expect(notes()).toEqual({});
+    });
+
+    test('waits for the right chat, and goes away if the server has nothing', async () => {
+        await requestImageAndVanish();
+        const recover = jest.fn();
+        script.chatId = 'Ana - 2';
+        await openChatWith(recover);
+        expect(serverRequests).toEqual([]);
+        script.chatId = 'Ana - 1';
+        serverKnows = false;
+        await openChatWith(recover);
+        expect(recover).not.toHaveBeenCalled();
         expect(notes()).toEqual({});
     });
 });
