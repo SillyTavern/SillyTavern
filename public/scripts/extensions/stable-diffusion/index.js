@@ -5647,6 +5647,8 @@ function registerFunctionTool() {
             if (!args) throw new Error('Missing arguments');
             if (!args.prompt) throw new Error('Missing prompt');
             const url = await generatePicture(initiators.tool, {}, args.prompt);
+            // Most failures are only shown to the user, so the model has to be told
+            if (!url) throw new Error('No image was generated. The generation failed or was stopped.');
             return encodeURI(url);
         },
     });
