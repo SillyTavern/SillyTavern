@@ -68,6 +68,11 @@ import {
     scrollOnMediaLoad,
     getOneCharacter,
     getCharacterSource,
+    sendChatInput,
+    isGenerating,
+    attachFiles,
+    clearPendingFileAttachments,
+    getPendingFileAttachments,
 } from '../script.js';
 import {
     extension_settings,
@@ -87,6 +92,7 @@ import { hideLoader, showLoader } from './loader.js';
 import { loader } from './action-loader.js';
 import { MacrosParser } from './macros.js';
 import { getActiveCustomProviderId, getChatCompletionModel, oai_settings, selectCustomProvider } from './openai.js';
+import { PROVIDER_REQUEST_API_VERSION, createProviderKeyButton, getProviderKeyName, hasProviderKey, sendProviderRequest } from './provider-requests.js';
 import { CUSTOM_PROVIDER_API_VERSION, CUSTOM_PROVIDER_CONTROLS, registerCustomProvider, getCustomProvider, listCustomProviders } from './custom-providers.js';
 import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { power_user, registerDebugFunction } from './power-user.js';
@@ -139,6 +145,11 @@ export function getContext() {
          * @type {import('./custom-providers.js').CustomProvidersApi}
          */
         customProviders: { apiVersion: CUSTOM_PROVIDER_API_VERSION, register: registerCustomProviderFromContext, get: getCustomProvider, list: listCustomProviders, select: selectCustomProvider, active: getActiveCustomProviderId, controls: CUSTOM_PROVIDER_CONTROLS },
+        /**
+         * Keyed provider requests: lets an extension call the API of a provider with a key the user saved for its host.
+         * The key stays on the server.
+         */
+        providerRequests: { apiVersion: PROVIDER_REQUEST_API_VERSION, send: sendProviderRequest, hasKey: hasProviderKey, getKeyName: getProviderKeyName, createKeyButton: createProviderKeyButton },
         accountStorage,
         chat,
         characters,
@@ -166,6 +177,7 @@ export function getContext() {
         deleteLastMessage,
         deleteMessage,
         generate: Generate,
+        isGenerating,
         sendStreamingRequest,
         sendGenerationRequest,
         stopGeneration,
@@ -270,6 +282,13 @@ export function getContext() {
         macros,
         messageFormatter: MessageFormatter,
         loader,
+        /** The chat box: send a message and manage the files that go out with it. */
+        chatInput: {
+            send: sendChatInput,
+            attachFiles,
+            getFiles: getPendingFileAttachments,
+            clearFiles: clearPendingFileAttachments,
+        },
         swipe: {
             left: swipe_left,
             right: swipe_right,

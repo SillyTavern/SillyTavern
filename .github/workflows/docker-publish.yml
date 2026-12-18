@@ -14,6 +14,11 @@ on:
     branches:
       - release
 
+# Read the code and push the image to the GitHub package registry; nothing else.
+permissions:
+  contents: read
+  packages: write
+
 env:
   # This should allow creation of docker images even in forked repositories
   REPO: ${{ github.repository }}
