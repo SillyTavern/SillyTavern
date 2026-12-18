@@ -335,7 +335,10 @@ export function resolveLegacyCustomConnection(settings, profile, preset = {}, le
         if (preset[field] !== undefined && !excluded.includes('preset')) snapshot.settings[field] = text(preset[field], field);
     }
     for (const [command, field] of [['api-url', 'custom_url'], ['model', 'custom_model'], ['prompt-post-processing', 'custom_prompt_post_processing']]) {
-        if (!excluded.includes(command) && profile[command] !== undefined) snapshot.settings[field] = text(profile[command], command);
+        if (excluded.includes(command) || profile[command] === undefined) continue;
+        // Older profiles hold "none" instead of an empty post-processing value
+        const value = command === 'prompt-post-processing' && profile[command] === 'none' ? '' : profile[command];
+        snapshot.settings[field] = text(value, command);
     }
     if (!excluded.includes('secret-id') && profile['secret-id']) snapshot.credential = { mode: 'legacy-custom', id: profile['secret-id'] };
     else if (snapshot.credential.mode === 'reference' || snapshot.credential.mode === 'legacy-custom' && snapshot.credential.id !== null) {
