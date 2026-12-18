@@ -36,6 +36,43 @@ test.describe('Swiping a reply in a chat where earlier tool calls are a message 
     }
 });
 
+for (const stream of [false, true]) {
+    test(`Writing only the answer again keeps the tool calls (streaming: ${stream})`, async ({ page }) => {
+        await testSetup.goST({ page });
+        const requests = await setupToolCallChat(page, stream, [
+            { content: 'Let me look.', tool_calls: [call] },
+            { content: 'It is sunny.' },
+            { content: 'Bring sunglasses.' },
+            { content: 'Wear a hat.' },
+        ]);
+        await page.locator('#send_textarea').fill('How is the weather?');
+        await page.locator('#send_but').click();
+        const reply = page.locator('.last_mes');
+        await expect(reply.locator('.mes_text')).toHaveText('It is sunny.');
+        await page.waitForFunction(() => SillyTavern.getContext().swipe.isAllowed());
+
+        await reply.locator('.extraMesButtonsHint').click();
+        await reply.locator('.mes_swipe_after_tools').click();
+        await expect(reply.locator('.mes_text')).toHaveText('Bring sunglasses.');
+        await expect(reply.locator('.swipes-counter')).toHaveText('2/2');
+        await expect(reply.locator('.mes_swipe_tool_calls')).toContainText(/Let me look\.\s*get_weather/);
+        expect(requests[2].messages).toEqual(requests[1].messages);
+
+        // Also from a swipe that is not the last one
+        await page.waitForFunction(() => SillyTavern.getContext().swipe.isAllowed());
+        await reply.locator('.swipe_left').click();
+        await expect(reply.locator('.mes_text')).toHaveText('It is sunny.');
+        await page.waitForFunction(() => SillyTavern.getContext().swipe.isAllowed());
+        await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/swipe keepTools=true await=true'));
+        await expect(reply.locator('.mes_text')).toHaveText('Wear a hat.');
+        await expect(reply.locator('.swipes-counter')).toHaveText('3/3');
+
+        expect(await page.evaluate(() => window['toolRuns'])).toBe(1);
+        const stored = await page.evaluate(() => SillyTavern.getContext().chat.at(-1).swipe_info.map(info => info.extra.swipe_tool_calls?.length));
+        expect(stored).toEqual([1, 1, 1]);
+    });
+}
+
 function getToolResultIds(request) {
     return request.messages.filter(message => message.role === 'tool').map(message => message.tool_call_id);
 }
