@@ -1,6 +1,8 @@
 import fetch from 'node-fetch';
 import { SECRET_KEYS, readSecret } from '../endpoints/secrets.js';
+import { NANOGPT_HOST } from '../nanogpt-host.js';
 import { OPENROUTER_HEADERS } from '../constants.js';
+import { isValidHostLabel } from '../util.js';
 
 const SOURCES = {
     'togetherai': {
@@ -49,7 +51,7 @@ const SOURCES = {
     },
     'nanogpt': {
         secretKey: SECRET_KEYS.NANOGPT,
-        url: 'https://nano-gpt.com/api/v1',
+        url: `${NANOGPT_HOST}/api/v1`,
         model: 'text-embedding-3-small',
         headers: {},
         processBody: () => {},
@@ -95,6 +97,10 @@ export async function getOpenAIBatchVector(texts, source, directories, model = '
     }
 
     const modelName = model || config.model;
+    const modelIsHostPart = !urlOverride && config.url?.includes('{{MODEL}}');
+    if (modelIsHostPart && !isValidHostLabel(modelName)) {
+        throw new Error(`Model name is not valid for source ${source}`);
+    }
     const url = urlOverride || config.url?.replace('{{MODEL}}', modelName);
 
     if (!url) {

@@ -14,6 +14,7 @@ import { enumIcons } from '../slash-commands/SlashCommandCommonEnumsProvider.js'
 import { ValidFlagSymbols } from '../macros/engine/MacroFlags.js';
 import { MACRO_VARIABLE_SHORTHAND_PATTERN } from '../macros/engine/MacroLexer.js';
 import { onboardingExperimentalMacroEngine } from '../macros/engine/MacroDiagnostics.js';
+import { escapeHtml } from '../utils.js';
 
 /** @typedef {import('../macros/engine/MacroRegistry.js').MacroDefinition} MacroDefinition */
 
@@ -815,7 +816,7 @@ export class VariableNameAutoCompleteOption extends AutoCompleteOption {
 
             const warningText = document.createElement('p');
             warningText.style.cssText = 'margin: 0 0 8px 0;';
-            warningText.innerHTML = `The name <code>${this.#varName}</code> cannot be used with variable shorthand syntax.`;
+            warningText.innerHTML = `The name <code>${escapeHtml(this.#varName)}</code> cannot be used with variable shorthand syntax.`;
             warningBox.append(warningText);
 
             const rulesText = document.createElement('p');
@@ -831,8 +832,8 @@ export class VariableNameAutoCompleteOption extends AutoCompleteOption {
         // Header
         const header = document.createElement('h3');
         header.innerHTML = this.#isNewVariable
-            ? `<code>${prefix}${this.#varName}</code> (New ${scopeLabel} Variable)`
-            : `<code>${prefix}${this.#varName}</code> ${scopeLabel} Variable`;
+            ? `<code>${prefix}${escapeHtml(this.#varName)}</code> (New ${scopeLabel} Variable)`
+            : `<code>${prefix}${escapeHtml(this.#varName)}</code> ${scopeLabel} Variable`;
         details.append(header);
 
         // Description
@@ -873,7 +874,8 @@ export class VariableNameAutoCompleteOption extends AutoCompleteOption {
         ];
         for (const ex of examples) {
             const li = document.createElement('li');
-            li.innerHTML = `<code>${ex.split(' - ')[0]}</code> - ${ex.split(' - ')[1]}`;
+            const [usage, meaning] = ex.split(' - ');
+            li.innerHTML = `<code>${escapeHtml(usage)}</code> - ${escapeHtml(meaning)}`;
             usageList.append(li);
         }
         details.append(usageList);
@@ -1133,7 +1135,7 @@ export class VariableValueContextAutoCompleteOption extends AutoCompleteOption {
         // Current value being typed
         if (this.#currentValue) {
             const currentNote = document.createElement('p');
-            currentNote.innerHTML = `<em>Currently typing:</em> <code>${this.#currentValue}</code>`;
+            currentNote.innerHTML = `<em>Currently typing:</em> <code>${escapeHtml(this.#currentValue)}</code>`;
             details.append(currentNote);
         }
 
