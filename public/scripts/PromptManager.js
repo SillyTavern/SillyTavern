@@ -8,6 +8,7 @@ import { Message, MessageCollection, TokenHandler } from './openai.js';
 import { power_user } from './power-user.js';
 import { debounce, waitUntilCondition, escapeHtml, uuidv4 } from './utils.js';
 import { debounce_timeout } from './constants.js';
+import { parseOutletKeys, promptFollowsOutlet } from './outlet-split.js';
 import { renderTemplateAsync } from './templates.js';
 import { Popup } from './popup.js';
 import { t } from './i18n.js';
@@ -579,6 +580,7 @@ class PromptManager {
                 const sourceName = this.promptSources[promptId];
                 entrySource.textContent = sourceName;
             }
+            this.syncOutletRoleOption();
         };
 
         // Append prompt to selected character
@@ -917,6 +919,9 @@ class PromptManager {
         prompt.injection_order = Number(injectionOrderField.value);
         prompt.injection_trigger = Array.from(injectionTriggerField.selectedOptions).map(option => option.value);
         prompt.forbid_overrides = forbidOverridesField.checked;
+
+        const outletMergeField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_outlet_merge'));
+        prompt.outlet_merge = outletMergeField.checked;
     }
 
     /**
@@ -1277,6 +1282,10 @@ class PromptManager {
     preparePrompt(prompt, original = null) {
         const groupMembers = this.getActiveGroupCharacters();
         const preparedPrompt = new Prompt(prompt);
+        const followsOutlet = promptFollowsOutlet(prompt);
+        const outletKeys = followsOutlet && prompt.injection_position !== INJECTION_POSITION.ABSOLUTE
+            ? parseOutletKeys(prompt.content)
+            : null;
 
         if (typeof original === 'string') {
             if (0 < groupMembers.length) preparedPrompt.content = substituteParams(prompt.content ?? '', { original, groupOverride: groupMembers.join(', ') });
@@ -1284,6 +1293,13 @@ class PromptManager {
         } else {
             if (0 < groupMembers.length) preparedPrompt.content = substituteParams(prompt.content ?? '', { groupOverride: groupMembers.join(', ') });
             else preparedPrompt.content = substituteParams(prompt.content);
+        }
+
+        if (outletKeys) {
+            preparedPrompt.outletKeys = outletKeys;
+            preparedPrompt.outlet_merge = prompt.outlet_merge !== false;
+        } else if (followsOutlet) {
+            preparedPrompt.role = 'system';
         }
 
         return preparedPrompt;
@@ -1351,6 +1367,30 @@ class PromptManager {
     }
 
     /**
+     * Shows Follow outlet only for relative prompts, and the merge checkbox only while it is selected.
+     * Switching to in-chat clears a selected Follow outlet role back to system.
+     */
+    syncOutletRoleOption() {
+        const prefix = this.configuration.prefix;
+        const roleField = /** @type {HTMLSelectElement} */(document.getElementById(prefix + 'prompt_manager_popup_entry_form_role'));
+        const promptField = /** @type {HTMLTextAreaElement} */(document.getElementById(prefix + 'prompt_manager_popup_entry_form_prompt'));
+        const injectionPositionField = /** @type {HTMLSelectElement} */(document.getElementById(prefix + 'prompt_manager_popup_entry_form_injection_position'));
+        const outletMergeBlock = /** @type {HTMLDivElement} */(document.getElementById(prefix + 'prompt_manager_outlet_merge_block'));
+        const outletOption = /** @type {HTMLOptionElement|null} */(roleField.querySelector('option[value="outlet"]'));
+        const isRelative = Number(injectionPositionField.value) !== INJECTION_POSITION.ABSOLUTE;
+
+        if (outletOption) {
+            outletOption.hidden = !isRelative;
+        }
+        if (!isRelative && roleField.value === 'outlet') {
+            roleField.value = 'system';
+        }
+
+        const isMarkerPrompt = promptField.disabled;
+        outletMergeBlock.style.display = !isMarkerPrompt && roleField.value === 'outlet' ? '' : 'none';
+    }
+
+    /**
      * Loads a given prompt into the edit form fields.
      * @param {Partial<Prompt>} prompt - Prompt object with properties 'name', 'role', 'content', and 'system_prompt'
      */
@@ -1371,9 +1411,16 @@ class PromptManager {
         const isPulledPrompt = Object.keys(this.promptSources).includes(prompt.identifier);
 
         nameField.value = prompt.name ?? '';
+        const outletOption = /** @type {HTMLOptionElement|null} */(roleField.querySelector('option[value="outlet"]'));
+        if (outletOption) {
+            outletOption.hidden = false;
+        }
         roleField.value = prompt.role || 'system';
         promptField.value = prompt.content ?? '';
         promptField.disabled = prompt.marker ?? false;
+        const outletMergeField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_outlet_merge'));
+        outletMergeField.checked = prompt.outlet_merge !== false;
+        roleField.onchange = () => this.syncOutletRoleOption();
         injectionPositionField.value = (prompt.injection_position ?? INJECTION_POSITION.RELATIVE).toString();
         injectionDepthField.value = (prompt.injection_depth ?? DEFAULT_DEPTH).toString();
         injectionOrderField.value = (prompt.injection_order ?? DEFAULT_ORDER).toString();
@@ -1383,6 +1430,7 @@ class PromptManager {
         injectionTriggerField.dispatchEvent(new Event('change', { bubbles: true }));
         injectionDepthBlock.style.visibility = prompt.injection_position === INJECTION_POSITION.ABSOLUTE ? 'visible' : 'hidden';
         injectionOrderBlock.style.visibility = prompt.injection_position === INJECTION_POSITION.ABSOLUTE ? 'visible' : 'hidden';
+        this.syncOutletRoleOption();
         injectionPositionField.removeAttribute('disabled');
         forbidOverridesField.checked = prompt.forbid_overrides ?? false;
         forbidOverridesBlock.style.visibility = this.overridablePrompts.includes(prompt.identifier) ? 'visible' : 'hidden';
@@ -1419,6 +1467,7 @@ class PromptManager {
             injectionDepthBlock.style.visibility = 'hidden';
             injectionOrderBlock.style.visibility = 'hidden';
         }
+        this.syncOutletRoleOption();
     }
 
     /**
@@ -1497,6 +1546,10 @@ class PromptManager {
         forbidOverridesField.checked = false;
         entrySourceBlock.style.display = 'none';
         entrySource.textContent = '';
+
+        const outletMergeField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_outlet_merge'));
+        outletMergeField.checked = true;
+        this.syncOutletRoleOption();
 
         roleField.disabled = false;
     }
@@ -1732,6 +1785,7 @@ class PromptManager {
             const promptRoles = {
                 assistant: { roleIcon: 'fa-robot', roleTitle: 'Prompt will be sent as Assistant' },
                 user: { roleIcon: 'fa-user', roleTitle: 'Prompt will be sent as User' },
+                outlet: { roleIcon: 'fa-right-long', roleTitle: 'Prompt follows outlet entry roles' },
             };
             const roleIcon = promptRoles[iconLookup]?.roleIcon || '';
             const roleTitle = promptRoles[iconLookup]?.roleTitle || '';
