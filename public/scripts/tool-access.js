@@ -6,6 +6,8 @@ import { power_user } from './power-user.js';
 /** When the model gets a tool, or the tools of a connection. */
 export const TOOL_STATE = {
     ALWAYS: 'always',
+    /** The model has to look it up first, see tool-lookup.js */
+    DEMAND: 'demand',
     OFF: 'off',
 };
 
@@ -16,7 +18,33 @@ export const TOOL_RULE = {
     BLOCKED: 'blocked',
 };
 
+/** Name of the tool that looks up other tools. It is not listed, because it follows from the states of the others. */
+export const FIND_TOOLS = 'find_tools';
+
 const ALWAYS_ALLOW = POPUP_RESULT.CUSTOM1;
+
+/** Sends a "change" event when a tool, a connection or its access changed. */
+export const toolEvents = new EventTarget();
+
+function onAccessChanged() {
+    saveSettingsDebounced();
+    toolEvents.dispatchEvent(new Event('change'));
+}
+
+/**
+ * @typedef {object} ToolsProfile What is on and off, saved under a name.
+ * @property {string} id Unique id
+ * @property {string} name Name shown to the user
+ * @property {Record<string, string>} states One of TOOL_STATE by the id of the entry
+ */
+
+/**
+ * @returns {ToolsProfile|null} The selected tools profile, or null if there is none
+ */
+export function getSelectedToolsProfile() {
+    const { profiles, selectedProfile } = power_user.tools;
+    return profiles.find(profile => profile.id === selectedProfile) ?? null;
+}
 
 /**
  * What decides whether a tool may be used. Tools of one connection share their entry.
@@ -30,6 +58,7 @@ const ALWAYS_ALLOW = POPUP_RESULT.CUSTOM1;
 /**
  * Gets the access of a tool. What an extension adds works right away, like it always did.
  * What a connection offers comes from outside, so it is off until the user turns the connection on, and asks first.
+ * While a tools profile is selected, everything it does not know is off.
  * @param {string} name Name of the tool
  * @param {import('./tool-calling.js').ToolConnection?} connection Connection the tool belongs to
  * @returns {ToolAccess} Access
@@ -37,13 +66,26 @@ const ALWAYS_ALLOW = POPUP_RESULT.CUSTOM1;
 export function getToolAccess(name, connection = null) {
     const entry = connection?.id ?? `tool:${name}`;
     const tool = connection?.tool ?? name;
+    if (name === FIND_TOOLS && !connection) {
+        return { entry, tool, state: TOOL_STATE.ALWAYS, rule: TOOL_RULE.FREE };
+    }
     const { states, rules } = power_user.tools;
+    const profile = getSelectedToolsProfile();
+    const defaultState = profile ? profile.states[entry] : connection ? TOOL_STATE.OFF : TOOL_STATE.ALWAYS;
     return {
         entry,
         tool,
-        state: states[entry] ?? (connection ? TOOL_STATE.OFF : TOOL_STATE.ALWAYS),
+        state: states[entry] ?? defaultState ?? TOOL_STATE.OFF,
         rule: rules[entry]?.[tool] ?? (connection ? TOOL_RULE.ASK : TOOL_RULE.FREE),
     };
+}
+
+/**
+ * Gets all states that were set, also those of tools that are not there right now.
+ * @returns {Record<string, string>} States by the id of the entry
+ */
+export function getToolStates() {
+    return { ...power_user.tools.states };
 }
 
 /**
@@ -53,7 +95,7 @@ export function getToolAccess(name, connection = null) {
  */
 export function setToolState(entry, state) {
     power_user.tools.states[entry] = state;
-    saveSettingsDebounced();
+    onAccessChanged();
 }
 
 /**
@@ -64,7 +106,7 @@ export function setToolState(entry, state) {
  */
 export function setToolRule(entry, tool, rule) {
     power_user.tools.rules[entry] = { ...power_user.tools.rules[entry], [tool]: rule };
-    saveSettingsDebounced();
+    onAccessChanged();
 }
 
 /**
@@ -74,7 +116,8 @@ export function setToolRule(entry, tool, rule) {
 export function forgetToolAccess(entry) {
     delete power_user.tools.states[entry];
     delete power_user.tools.rules[entry];
-    saveSettingsDebounced();
+    power_user.tools.profiles.forEach(profile => delete profile.states[entry]);
+    onAccessChanged();
 }
 
 /**

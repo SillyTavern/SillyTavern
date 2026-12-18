@@ -13,6 +13,7 @@ import { slashCommandReturnHelper } from './slash-commands/SlashCommandReturnHel
 import { getCallingExtension, isTrueBoolean } from './utils.js';
 import { t } from './i18n.js';
 import { getToolAccess, isAllowedToRun, TOOL_RULE, TOOL_STATE } from './tool-access.js';
+import { isToolFound } from './tool-lookup.js';
 
 /**
  * @typedef {object} ToolInvocation
@@ -320,7 +321,8 @@ class ToolDefinition {
      */
     async isOffered() {
         const { state, rule } = this.access;
-        return state !== TOOL_STATE.OFF && rule !== TOOL_RULE.BLOCKED && await this.shouldRegister();
+        const isActive = state === TOOL_STATE.ALWAYS || (state === TOOL_STATE.DEMAND && isToolFound(this.#name));
+        return isActive && rule !== TOOL_RULE.BLOCKED && await this.shouldRegister();
     }
 
     get stealth() {

@@ -346,6 +346,10 @@ export const power_user = {
         states: {},
         /** @type {Record<string, Record<string, string>>} How tools may run, by entry and tool name */
         rules: {},
+        /** @type {import('./tool-access.js').ToolsProfile[]} */
+        profiles: [],
+        /** Id of the selected tools profile, empty for none */
+        selectedProfile: '',
     },
 };
 

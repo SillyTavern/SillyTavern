@@ -45,6 +45,32 @@
     text-wrap: pretty;
 }
 
+.tools_profile {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin-bottom: 12px;
+}
+
+.tools_profile_pick,
+.tools_profile_actions,
+.tools_profile_note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.tools_profile_pick > span {
+    white-space: nowrap;
+}
+
+#tools_drawer .tools_profile_pick > .tools_select {
+    flex: 0 1 auto;
+    max-width: 18em;
+}
+
 .tools_quiet,
 #tools_drawer .tool_call_source {
     color: var(--tools-quiet);
