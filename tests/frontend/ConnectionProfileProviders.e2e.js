@@ -44,13 +44,18 @@ test('connection profiles restore independent OpenRouter provider selections', a
             await commands.profile.callback({ timeout: '0' }, names[0]);
             const updated = [...oai_settings.openrouter_providers];
 
+            await commands.api.callback({ quiet: 'true' }, 'deepseek');
+            const otherName = `PROVIDER_TEST_${crypto.randomUUID()}_OTHER`;
+            await commands['profile-create'].callback({}, otherName);
+            const otherHasProviders = Object.hasOwn(profiles.find(p => p.name === otherName), 'openrouter-providers');
+
             service.processRequest = async payload => payload;
             const saved = profiles.find(p => p.name === names[1]);
             oai_settings.openrouter_providers = ['Novita'];
             const payload = await ConnectionManagerRequestService.sendRequest(saved.id, 'Test', 1);
             delete saved['openrouter-providers'];
             const legacyPayload = await ConnectionManagerRequestService.sendRequest(saved.id, 'Test', 1);
-            return { stored, restored, updated, provider: payload.provider, legacyHasProvider: Object.hasOwn(legacyPayload, 'provider') };
+            return { stored, restored, updated, otherHasProviders, provider: payload.provider, legacyHasProvider: Object.hasOwn(legacyPayload, 'provider') };
         } finally {
             service.processRequest = originalProcess;
             profiles.splice(0, profiles.length, ...originalProfiles);
@@ -63,6 +68,7 @@ test('connection profiles restore independent OpenRouter provider selections', a
     expect(result.restored).toEqual([['Novita'], ['OpenInference'], []]);
     expect(result.stored).toEqual(['["Novita"]', '["OpenInference"]', '[]']);
     expect(result.updated).toEqual(['OpenInference']);
+    expect(result.otherHasProviders).toBe(false);
     expect(result.provider).toEqual(['OpenInference']);
     expect(result.legacyHasProvider).toBe(false);
 });
