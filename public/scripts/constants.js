@@ -31,6 +31,40 @@ export const IGNORE_SYMBOL = Symbol.for('ignore');
 export const VIDEO_EXTENSIONS = ['mp4', 'avi', 'mov', 'wmv', 'flv', 'webm', '3gp', 'mkv', 'mpg'];
 
 /**
+ * Shared Chat Completion source identifiers used by both client and server code.
+ * @readonly
+ * @enum {string}
+ */
+export const CHAT_COMPLETION_SOURCES = {
+    OPENAI: 'openai',
+    CLAUDE: 'claude',
+    OPENROUTER: 'openrouter',
+    AI21: 'ai21',
+    MAKERSUITE: 'makersuite',
+    VERTEXAI: 'vertexai',
+    MISTRALAI: 'mistralai',
+    CUSTOM: 'custom',
+    COHERE: 'cohere',
+    PERPLEXITY: 'perplexity',
+    GROQ: 'groq',
+    ELECTRONHUB: 'electronhub',
+    CHUTES: 'chutes',
+    NANOGPT: 'nanogpt',
+    DEEPSEEK: 'deepseek',
+    AIMLAPI: 'aimlapi',
+    XAI: 'xai',
+    POLLINATIONS: 'pollinations',
+    MOONSHOT: 'moonshot',
+    FIREWORKS: 'fireworks',
+    COMETAPI: 'cometapi',
+    AZURE_OPENAI: 'azure_openai',
+    ZAI: 'zai',
+    SILICONFLOW: 'siliconflow',
+    WORKERS_AI: 'workers_ai',
+    MINIMAX: 'minimax',
+};
+
+/**
  * Known generation triggers that can be passed to Generate function.
  */
 export const GENERATION_TYPE_TRIGGERS = [
