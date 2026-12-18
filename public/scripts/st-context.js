@@ -70,6 +70,9 @@ import {
     getCharacterSource,
     sendChatInput,
     isGenerating,
+    attachFiles,
+    clearPendingFileAttachments,
+    getPendingFileAttachments,
 } from '../script.js';
 import {
     extension_settings,
@@ -174,7 +177,6 @@ export function getContext() {
         deleteLastMessage,
         deleteMessage,
         generate: Generate,
-        sendChatInput,
         isGenerating,
         sendStreamingRequest,
         sendGenerationRequest,
@@ -280,6 +282,13 @@ export function getContext() {
         macros,
         messageFormatter: MessageFormatter,
         loader,
+        /** The chat box: send a message and manage the files that go out with it. */
+        chatInput: {
+            send: sendChatInput,
+            attachFiles,
+            getFiles: getPendingFileAttachments,
+            clearFiles: clearPendingFileAttachments,
+        },
         swipe: {
             left: swipe_left,
             right: swipe_right,
