@@ -1148,7 +1148,11 @@ export async function getExpressionLabel(text, expressionsApi = extension_settin
 
                 const expressionsList = await getExpressionsList({ filterAvailable: filterAvailable });
                 const prompt = substituteParamsExtended(customPrompt, { labels: expressionsList }) || await getLlmPrompt(expressionsList);
-                eventSource.once(event_types.TEXT_COMPLETION_SETTINGS_READY, onTextGenSettingsReady);
+                const applySettings = args => {
+                    eventSource.removeListener(event_types.TEXT_COMPLETION_SETTINGS_READY, applySettings);
+                    onTextGenSettingsReady(args);
+                };
+                eventSource.on(event_types.TEXT_COMPLETION_SETTINGS_READY, applySettings);
 
                 let emotionResponse;
                 try {
@@ -1162,6 +1166,7 @@ export async function getExpressionLabel(text, expressionsApi = extension_settin
                             break;
                     }
                 } finally {
+                    eventSource.removeListener(event_types.TEXT_COMPLETION_SETTINGS_READY, applySettings);
                     inApiCall = false;
                 }
                 return parseLlmResponse(emotionResponse, expressionsList);
