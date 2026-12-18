@@ -53,7 +53,7 @@
       "name": "🟥 ⬤⬤⬤⬤⬤",
       "labeled": {
         "pr": {
-          "body": "⚠️ This PR is over 1000 lines, which is larger than recommended.\nPlease make sure that it only addresses a single issue - PRs this large are hard to test and may be rejected.\n"
+          "body": "⚠️ This PR changes over 1000 lines of code, which is larger than recommended. Tests, documentation, translations and build files are not counted.\nPlease make sure that it only addresses a single issue - PRs this large are hard to test and may be rejected.\n"
         }
       }
     }
