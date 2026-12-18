@@ -27,6 +27,7 @@ import {
     name2,
     online_status,
     openCharacterChat,
+    processDroppedFiles,
     reloadCurrentChat,
     renameChat,
     saveChatConditional,
@@ -289,6 +290,11 @@ export function getContext() {
             attachFiles,
             getFiles: getPendingFileAttachments,
             clearFiles: clearPendingFileAttachments,
+        },
+        /** Character cards as files: import them like files dropped on the page, and get the new avatar file names. */
+        characterCards: {
+            /** @param {File[]} files Card files: PNG, JSON, YAML, CHARX or BYAF */
+            import: (files) => processDroppedFiles(files),
         },
         /** Actions in the wand menu, on a message and beside the chat input: add your own, or list what is there. */
         actions: {
