@@ -58,11 +58,23 @@ export function segmentTextInElement(htmlElement, htmlContent, granularity = 'wo
 }
 
 /**
+ * Messages longer than this are rendered without the per-word fade-in effect.
+ * Segmenting the whole message on every stream frame is O(n^2) in the message
+ * length and creates one DOM node per word per frame.
+ */
+const MAX_FADE_IN_HTML_LENGTH = 3000;
+
+/**
  * Apply stream fade-in effect to the given message text element by morphing its content.
  * @param {HTMLElement} messageTextElement Message text element
  * @param {string} htmlContent New HTML content to apply
  */
 export function applyStreamFadeIn(messageTextElement, htmlContent) {
+    if (typeof htmlContent !== 'string' || htmlContent.length > MAX_FADE_IN_HTML_LENGTH) {
+        messageTextElement.innerHTML = htmlContent;
+        return;
+    }
+
     const targetElement = /** @type {HTMLElement} */ (messageTextElement.cloneNode());
     segmentTextInElement(targetElement, htmlContent);
     morphdom(messageTextElement, targetElement);
