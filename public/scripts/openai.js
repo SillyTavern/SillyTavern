@@ -17,6 +17,7 @@ import {
     getCurrentChatId,
     getExtensionPrompt,
     getExtensionPromptMaxDepth,
+    getCharacterAvatar,
     getMediaDisplay,
     getMediaIndex,
     getRequestHeaders,
@@ -388,6 +389,7 @@ export const settingsToUpdate = {
     vertexai_express_project_id: ['#vertexai_express_project_id', 'vertexai_express_project_id', false, true],
     squash_system_messages: ['#squash_system_messages', 'squash_system_messages', true, false],
     media_inlining: ['#openai_media_inlining', 'media_inlining', true, false],
+    send_avatar_image: ['#openai_send_avatar_image', 'send_avatar_image', true, false],
     inline_image_quality: ['#openai_inline_image_quality', 'inline_image_quality', false, false],
     continue_prefill: ['#continue_prefill', 'continue_prefill', true, false],
     continue_postfix: ['#continue_postfix', 'continue_postfix', false, false],
@@ -500,6 +502,7 @@ const default_settings = {
     vertexai_express_project_id: '',
     squash_system_messages: false,
     media_inlining: true,
+    send_avatar_image: true,
     inline_image_quality: 'auto',
     bypass_status_check: false,
     continue_prefill: false,
@@ -958,6 +961,13 @@ async function populateChatHistory(messages, prompts, chatCompletion, type = nul
         prompt.identifier = `chatHistory-${messages.length - index}`;
         const chatMessage = await Message.fromPromptAsync(promptManager.preparePrompt(prompt));
 
+        // Inline the character avatar into the first message so the model can see how they look
+        if (index === chatPool.length - 1 && imageInlining && oai_settings.send_avatar_image && !selected_group && this_chid !== undefined) {
+            const avatarUrl = getCharacterAvatar(this_chid);
+            if (avatarUrl) {
+                await chatMessage.addImage(avatarUrl);
+            }
+        }
         if (promptManager.serviceSettings.names_behavior === character_names_behavior.COMPLETION && prompt.name) {
             const messageName = promptManager.isValidName(prompt.name) ? prompt.name : promptManager.sanitizeName(prompt.name);
             await chatMessage.setName(messageName);
@@ -7665,6 +7675,11 @@ export function initOpenAI() {
     $('#openai_media_inlining').on('input', function () {
         oai_settings.media_inlining = !!$(this).prop('checked');
         updateFeatureSupportFlags();
+        saveSettingsDebounced();
+    });
+
+    $('#openai_send_avatar_image').on('input', function () {
+        oai_settings.send_avatar_image = !!$(this).prop('checked');
         saveSettingsDebounced();
     });
 

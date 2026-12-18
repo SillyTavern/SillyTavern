@@ -2123,6 +2123,15 @@
                                                     <option data-i18n="openai_inline_image_quality_high" value="high">High</option>
                                                 </select>
                                             </div>
+                                            <label for="openai_send_avatar_image" class="checkbox_label widthFreeExpand"
+                                                title="Sends the character avatar along with the first message so vision-capable models can see how they look."
+                                            >
+                                                <input id="openai_send_avatar_image" type="checkbox" />
+                                                <span data-i18n="Send avatar as image">Send avatar as image</span>
+                                            </label>
+                                            <div class="toggle-description justifyLeft">
+                                                <span data-i18n="send_avatar_image_hint">Sends the character avatar to vision-capable models with the first message of each chat.</span>
+                                            </div>
                                         </div>
                                     </div>
                                     <div id="request_images_block" class="range-block" data-source="makersuite,vertexai">
