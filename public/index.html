@@ -2129,7 +2129,16 @@
                                                 <input id="openai_send_avatar_image" type="checkbox" />
                                                 <span data-i18n="Send avatar as image">Send avatar as image</span>
                                             </label>
-                                            <div class="toggle-description justifyLeft">
+                                            <div class="flex-container oneline-dropdown" id="openai_group_avatar_mode_block" style="display:none;">
+                                            <label for="openai_group_avatar_mode" data-i18n="Group Avatar Mode">
+                                                Group Avatar Mode
+                                            </label>
+                                            <select id="openai_group_avatar_mode">
+                                                <option data-i18n="Group Avatar" value="composite">Group Avatar</option>
+                                                <option data-i18n="All Member Avatars" value="members">All Member Avatars</option>
+                                            </select>
+                                        </div>
+                                        <div class="toggle-description justifyLeft">
                                                 <span data-i18n="send_avatar_image_hint">Sends the character avatar to vision-capable models with the first message of each chat.</span>
                                             </div>
                                         </div>

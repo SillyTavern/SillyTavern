@@ -34,7 +34,7 @@ import {
     system_message_types,
     this_chid,
 } from '../script.js';
-import { getGroupNames, selected_group } from './group-chats.js';
+import { getGroupAvatarUrl, getGroupMembers, getGroupNames, selected_group } from './group-chats.js';
 
 import {
     chatCompletionDefaultPrompts,
@@ -390,6 +390,7 @@ export const settingsToUpdate = {
     squash_system_messages: ['#squash_system_messages', 'squash_system_messages', true, false],
     media_inlining: ['#openai_media_inlining', 'media_inlining', true, false],
     send_avatar_image: ['#openai_send_avatar_image', 'send_avatar_image', true, false],
+    group_avatar_mode: ['#openai_group_avatar_mode', 'group_avatar_mode', false, false],
     inline_image_quality: ['#openai_inline_image_quality', 'inline_image_quality', false, false],
     continue_prefill: ['#continue_prefill', 'continue_prefill', true, false],
     continue_postfix: ['#continue_postfix', 'continue_postfix', false, false],
@@ -503,6 +504,7 @@ const default_settings = {
     squash_system_messages: false,
     media_inlining: true,
     send_avatar_image: true,
+    group_avatar_mode: 'composite',
     inline_image_quality: 'auto',
     bypass_status_check: false,
     continue_prefill: false,
@@ -962,10 +964,23 @@ async function populateChatHistory(messages, prompts, chatCompletion, type = nul
         const chatMessage = await Message.fromPromptAsync(promptManager.preparePrompt(prompt));
 
         // Inline the character avatar into the first message so the model can see how they look
-        if (index === chatPool.length - 1 && imageInlining && oai_settings.send_avatar_image && !selected_group && this_chid !== undefined) {
-            const avatarUrl = getCharacterAvatar(this_chid);
-            if (avatarUrl) {
-                await chatMessage.addImage(avatarUrl);
+        if (index === chatPool.length - 1 && imageInlining && oai_settings.send_avatar_image) {
+            if (selected_group) {
+                if (oai_settings.group_avatar_mode === 'members') {
+                    for (const member of getGroupMembers()) {
+                        await chatMessage.addImage(getCharacterAvatar(member.avatar));
+                    }
+                } else {
+                    const groupAvatar = getGroupAvatarUrl();
+                    if (groupAvatar) {
+                        await chatMessage.addImage(groupAvatar);
+                    }
+                }
+            } else if (this_chid !== undefined) {
+                const avatarUrl = getCharacterAvatar(this_chid);
+                if (avatarUrl) {
+                    await chatMessage.addImage(avatarUrl);
+                }
             }
         }
         if (promptManager.serviceSettings.names_behavior === character_names_behavior.COMPLETION && prompt.name) {
@@ -7682,6 +7697,19 @@ export function initOpenAI() {
         oai_settings.send_avatar_image = !!$(this).prop('checked');
         saveSettingsDebounced();
     });
+
+    $('#openai_group_avatar_mode').on('input', function () {
+        oai_settings.group_avatar_mode = String($(this).val());
+        saveSettingsDebounced();
+    });
+
+    function updateGroupAvatarModeVisibility() {
+        const show = !!selected_group && oai_settings.send_avatar_image;
+        $('#openai_group_avatar_mode_block').toggle(show);
+    }
+
+    $('#openai_send_avatar_image').on('input', updateGroupAvatarModeVisibility);
+    $(document).on('chatChanged', updateGroupAvatarModeVisibility);
 
     $('#openai_inline_image_quality').on('input', function () {
         oai_settings.inline_image_quality = String($(this).val());
