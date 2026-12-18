@@ -102,7 +102,7 @@ export function createSkillDetails({ skill, state }) {
             !skill.error && createAction(skill, t`View`, 'view', () => showSkill(skill)),
             skill.source?.url && createAction(skill, t`Update`, 'update', update),
             skill.canRestore && createAction(skill, t`Back to the version before`, 'restore', () => restoreSkill(skill)),
-            createAction(skill, t`Remove`, 'remove', () => confirmRemove(skill))),
+            skill.kind !== 'extension' && createAction(skill, t`Remove`, 'remove', () => confirmRemove(skill))),
     };
 }
 

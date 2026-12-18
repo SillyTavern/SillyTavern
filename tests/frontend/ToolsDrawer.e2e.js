@@ -189,4 +189,36 @@ test.describe('Tools drawer', () => {
         await page.locator('#tools_drawer').getByLabel('Search tools').fill('nothing like this');
         await expect(page.locator('#tools_drawer')).toContainText('Nothing matches "nothing like this".');
     });
+
+    test('shows the connections of extensions, which cannot be removed', async ({ page }) => {
+        await page.route('**/api/mcp/list', async route => {
+            const response = await route.fetch();
+            const json = await response.json();
+            json.connections.push({ id: 'third-party/Harbour/tides', name: 'Tide tables', type: 'http', url: 'https://tides.example/mcp', auth: { mode: 'key' }, extension: 'third-party/Harbour', hasKey: false, env: [], headers: [] });
+            await route.fulfill({ json });
+        });
+        await page.goto('/');
+        await setupToolCallChat(page, true, []);
+        await page.locator('#tools-settings-button .drawer-toggle').click();
+        const entry = page.locator('.tools_entry').filter({ hasText: 'Tide tables' });
+        await expect(entry.locator('.tool_call_source.isThirdParty')).toHaveText('Harbour');
+        await expect(entry).toHaveAttribute('data-state', 'off');
+        await entry.locator('.tools_toggle').click();
+        await expect(entry.getByRole('button', { name: 'Remove' })).toHaveCount(0);
+
+        // Only the login can be changed
+        await entry.getByRole('button', { name: 'Edit' }).click();
+        const form = page.locator('.tools_form');
+        await expect(form.getByLabel('Address')).toHaveJSProperty('readOnly', true);
+        await expect(form.getByLabel('Name')).toHaveCount(0);
+        await expect(form.locator('[name=key]')).toBeFocused();
+
+        await page.evaluate(async () => {
+            const { extension_settings } = await import('./scripts/extensions.js');
+            const { toolEvents } = await import('./scripts/tool-access.js');
+            extension_settings.disabledExtensions.push('third-party/Harbour');
+            toolEvents.dispatchEvent(new Event('change'));
+        });
+        await expect(entry).toHaveCount(0);
+    });
 });

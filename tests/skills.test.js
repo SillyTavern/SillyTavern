@@ -75,7 +75,7 @@ const install = async (address, roots = ['']) => {
     // The user is the one who says yes, see skills-panel.js
     return (await ask('install', { token, roots, isAllowed: needsPermission })).ids;
 };
-const getSkills = async () => (await ask('list')).skills;
+const getSkills = async () => (await ask('list')).skills.filter(skill => skill.kind !== 'extension');
 
 beforeAll(async () => {
     const server = express();
@@ -291,5 +291,12 @@ describe('Skills in other folders', () => {
         write(folder, { 'SKILL.md': getSkill('one') });
         admin = false;
         expect((await ask('find', { address: folder })).error).toMatch(/admin/);
+    });
+
+    test('can belong to an extension', async () => {
+        write(root, { 'extensions/Harbour/manifest.json': JSON.stringify({ display_name: 'Harbour', skills: ['skills/tides', '../../secrets'] }), 'extensions/Harbour/skills/tides/SKILL.md': getSkill('tides'), 'secrets/SKILL.md': getSkill('secrets') });
+        const skills = (await ask('list')).skills.filter(skill => skill.extension === 'third-party/Harbour');
+        expect(skills).toEqual([expect.objectContaining({ name: 'tides', kind: 'extension' })]);
+        expect((await ask('remove', { id: skills[0].id })).error).toMatch(/belongs to an extension/);
     });
 });

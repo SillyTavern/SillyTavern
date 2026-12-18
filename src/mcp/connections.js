@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { SecretManager } from '../endpoints/secrets.js';
+import { listExtensionManifests } from '../extension-manifests.js';
 import { uuidv4 } from '../util.js';
 
 /**
@@ -11,6 +12,7 @@ import { uuidv4 } from '../util.js';
  * @property {'http'} type Kind of connection
  * @property {string} url Address of the server
  * @property {McpAuth} auth How SillyTavern logs in
+ * @property {string} [extension] Extension that brings the connection
  */
 
 /**
@@ -32,6 +34,7 @@ import { uuidv4 } from '../util.js';
  * @property {string} command Program to start
  * @property {string[]} args Arguments of the program
  * @property {string} cwd Folder the program runs in, empty for the folder of SillyTavern
+ * @property {undefined} [extension] Extensions cannot bring programs
  */
 
 /** @typedef {McpHttpConnection|McpLocalConnection} McpConnection */
@@ -42,6 +45,8 @@ import { uuidv4 } from '../util.js';
  * @property {Record<string, string>} env Environment variables of a local program
  * @property {Record<string, string>} headers Additional headers for a server that is reached over the network
  * @property {McpLoginData} login What belongs to a login in the browser or with a client ID
+ * @property {string} [server] For the connection of an extension: server that the values belong to
+ * @property {McpAuth} [auth] For the connection of an extension: how the user wants to log in
  */
 
 /**
@@ -187,6 +192,29 @@ export class McpConnectionStore {
     constructor(directories) {
         this.filePath = path.join(directories.root, CONNECTIONS_FILE);
         this.secrets = new SecretManager(directories);
+        this.directories = directories;
+    }
+
+    /** @returns {McpConnection[]} Connections that the user added */
+    #listOwn() {
+        if (!fs.existsSync(this.filePath)) {
+            return [];
+        }
+        return JSON.parse(fs.readFileSync(this.filePath, 'utf8')).connections;
+    }
+
+    /** @returns {McpHttpConnection[]} Connections that extensions name in their manifest */
+    #listOfExtensions() {
+        return listExtensionManifests(this.directories).flatMap(({ extension, manifest }) => Object.entries(manifest.mcp_servers ?? {}).flatMap(([key, server]) => {
+            try {
+                const name = readText(server.name || key, 'The name').slice(0, MAX_NAME_LENGTH);
+                const auth = { mode: server.login, clientId: server.client_id, scope: server.scope };
+                return [{ id: `${extension}/${key}`, name, ...readHttpConnection({ url: server.url, auth }), extension }];
+            } catch (error) {
+                console.warn(`The MCP server "${key}" of the extension ${extension} cannot be used:`, error.message);
+                return [];
+            }
+        }));
     }
 
     /**
@@ -194,10 +222,19 @@ export class McpConnectionStore {
      * @returns {McpConnection[]} Connections
      */
     list() {
-        if (!fs.existsSync(this.filePath)) {
-            return [];
-        }
-        return JSON.parse(fs.readFileSync(this.filePath, 'utf8')).connections;
+        const ofExtensions = this.#listOfExtensions().map(connection => ({ ...connection, auth: this.#readStored(connection)?.auth ?? connection.auth }));
+        return [...this.#listOwn(), ...ofExtensions];
+    }
+
+    /**
+     * Gets what is stored for the connection of an extension. When an update of the extension leads
+     * to another server, the values of the user do not go there.
+     * @param {McpHttpConnection} connection The connection
+     * @returns {McpCredentials|null} Stored values
+     */
+    #readStored(connection) {
+        const stored = JSON.parse(this.secrets.readSecret(SECRET_PREFIX + connection.id, null) || 'null');
+        return stored?.server === getServer(connection) ? stored : null;
     }
 
     /**
@@ -219,8 +256,11 @@ export class McpConnectionStore {
      * @returns {McpCredentials} Credentials, must not be sent to the browser
      */
     getCredentials(id) {
-        const stored = this.secrets.readSecret(SECRET_PREFIX + id, null);
-        return { ...createCredentials(), ...(stored ? JSON.parse(stored) : {}) };
+        const connection = this.#listOfExtensions().find(x => x.id === id);
+        const stored = connection
+            ? this.#readStored(connection)
+            : JSON.parse(this.secrets.readSecret(SECRET_PREFIX + id, null) || 'null');
+        return { ...createCredentials(), ...stored };
     }
 
     /**
@@ -241,12 +281,17 @@ export class McpConnectionStore {
     }
 
     /**
-     * Adds a connection, or changes the one with the same id.
+     * Adds a connection, or changes the one with the same id. Of the connection of an extension, only the login can be changed.
      * @param {any} input Connection sent by the browser. Secret values that are not sent stay as they are.
      * @returns {McpConnection} The stored connection
      */
     save(input) {
         const previous = input.id ? this.get(input.id) : null;
+        if (previous?.extension) {
+            const connection = { ...previous, ...readHttpConnection({ ...input, url: previous.url }) };
+            this.#saveInput(connection, previous, input);
+            return connection;
+        }
         const name = readText(input.name, 'The name').slice(0, MAX_NAME_LENGTH);
         const details = input.type === 'stdio' ? readLocalConnection(input) : readHttpConnection(input);
         /** @type {McpConnection} */
@@ -254,8 +299,8 @@ export class McpConnectionStore {
 
         this.#saveInput(connection, previous, input);
         this.#write(previous
-            ? this.list().map(x => x.id === connection.id ? connection : x)
-            : [...this.list(), connection]);
+            ? this.#listOwn().map(x => x.id === connection.id ? connection : x)
+            : [...this.#listOwn(), connection]);
         return connection;
     }
 
@@ -264,9 +309,11 @@ export class McpConnectionStore {
      * @param {string} id Id of the connection
      */
     delete(id) {
-        this.get(id);
+        if (this.get(id).extension) {
+            throw new McpInputError('This connection belongs to an extension. Turn it off, or remove the extension.');
+        }
         this.secrets.deleteSecret(SECRET_PREFIX + id, null);
-        this.#write(this.list().filter(x => x.id !== id));
+        this.#write(this.#listOwn().filter(x => x.id !== id));
     }
 
     /**
@@ -322,7 +369,7 @@ export class McpConnectionStore {
     #writeCredentials(connection, credentials) {
         const secretKey = SECRET_PREFIX + connection.id;
         // Values that are not set are left out
-        const value = JSON.stringify(credentials);
+        const value = JSON.stringify(connection.extension ? { ...credentials, server: getServer(connection), auth: connection.auth } : credentials);
         this.secrets.deleteSecret(secretKey, null);
         if (value !== JSON.stringify(createCredentials())) {
             this.secrets.writeSecret(secretKey, value, connection.name);

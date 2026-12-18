@@ -85,7 +85,7 @@ function getAccess(entry, tool, isOn, defaultRule) {
 }
 
 /**
- * Gets the access of a skill. Skills in local folders are on right away.
+ * Gets the access of a skill. Skills of extensions and in local folders are on right away.
  * One that was added from outside has a source. It is turned on when the user allows it.
  * @param {{id: string, source?: object}} skill The skill
  * @returns {ToolAccess} Access
