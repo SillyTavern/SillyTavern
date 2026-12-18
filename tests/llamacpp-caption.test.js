@@ -26,8 +26,12 @@ jest.unstable_mockModule('../public/scripts/extensions.js', () => ({
 }));
 jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: strings => strings[0] }));
 jest.unstable_mockModule('../public/scripts/openai.js', () => ({
-    oai_settings: {}, proxies: [], ZAI_ENDPOINT: {}, POLLINATIONS_ENDPOINT: {},
+    oai_settings: {}, proxies: [], ZAI_ENDPOINT: {}, POLLINATIONS_ENDPOINT: {}, isCustomConnectionTransition: () => false,
 }));
+jest.unstable_mockModule('../public/scripts/custom-providers.js', () => ({
+    getCustomAuth: jest.fn(), getProfileCustomConnection: jest.fn(), resolveLegacyCustomConnection: jest.fn(),
+}));
+jest.unstable_mockModule('../public/scripts/preset-manager.js', () => ({ getPresetManager: jest.fn() }));
 jest.unstable_mockModule('../public/scripts/secrets.js', () => ({ SECRET_KEYS: {}, secret_state: {} }));
 jest.unstable_mockModule('../public/scripts/textgen-settings.js', () => ({
     textgen_types: { LLAMACPP: 'llamacpp' },
