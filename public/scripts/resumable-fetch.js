@@ -22,6 +22,25 @@ const QUIET_TIME = 3000;
 let recoveryOverride = null;
 
 /**
+ * @typedef {object} RequestTracker
+ * @property {string} [resumeId] ID of an earlier request. Its answer is picked up from the start, and nothing new is sent.
+ * @property {(id: string) => void} onSend Called before the request is sent
+ * @property {(id: string, isOver: boolean) => void} onEnd Called at the end. If it isn't over, the server may still have the answer.
+ */
+
+/** @type {WeakMap<AbortSignal, RequestTracker>} */
+const trackers = new WeakMap();
+
+/**
+ * Follows the next generation request that uses a signal, however deep in the code it is sent.
+ * @param {AbortSignal} signal Signal of the request
+ * @param {RequestTracker} tracker What to do with it
+ */
+export function trackRequest(signal, tracker) {
+    trackers.set(signal, tracker);
+}
+
+/**
  * Turns the recovery of interrupted replies on or off for this page, whatever the user's setting says.
  * The setting itself stays as it is. For apps that show SillyTavern and know that they lose the connection often.
  * @param {boolean|null} enabled Null goes back to the user's setting
@@ -77,9 +96,11 @@ class ResumableRequest {
     /**
      * @param {string} url URL
      * @param {RequestInit} init Options for fetch
+     * @param {RequestTracker} [tracker] Follows the request
      */
-    constructor(url, init) {
-        this.id = uuidv4();
+    constructor(url, init, tracker) {
+        this.id = tracker?.resumeId ?? uuidv4();
+        this.tracker = tracker;
         this.url = url;
         this.init = init;
         this.signal = init.signal ?? this.#ended.signal;
@@ -97,8 +118,10 @@ class ResumableRequest {
         document.addEventListener('visibilitychange', this.#onReturn);
 
         try {
+            this.tracker?.onSend(this.id);
             let response;
             try {
+                if (this.tracker?.resumeId) throw new Error('The server does not have the interrupted reply any longer.');
                 response = await this.#connect(this.url, { ...this.init, headers: { ...this.headers, [RESUMABLE_HEADER]: this.id } });
             } catch (error) {
                 response = await this.#reconnect(error);
@@ -106,7 +129,7 @@ class ResumableRequest {
 
             if (!response.headers.has(RESUMABLE_HEADER)) {
                 // An older server, or an error that left nothing to resume
-                this.#finish();
+                this.#finish(true);
                 return response;
             }
             if (!response.body) {
@@ -239,12 +262,15 @@ class ResumableRequest {
     /** Tells the server that the answer isn't needed any longer. That also stops a generation. */
     #release() {
         if (this.#finished) return;
-        this.#finish();
+        this.#finish(true);
         fetch('/api/resumable/release', { ...this.#post({ id: this.id }), keepalive: true }).catch(() => { });
     }
 
-    #finish() {
+    /** @param {boolean} isOver Whether nothing is left on the server */
+    #finish(isOver = false) {
+        if (this.#finished) return;
         this.#finished = true;
+        this.tracker?.onEnd(this.id, isOver);
         this.signal.removeEventListener('abort', this.#onAbort);
         window.removeEventListener('online', this.#onReturn);
         window.removeEventListener('pagehide', this.#onPageHide);
@@ -268,5 +294,8 @@ class ResumableRequest {
  * @returns {Promise<Response>} Response
  */
 export async function fetchGeneration(url, init) {
-    return isReplyRecoveryEnabled() ? await new ResumableRequest(url, init).start() : await fetch(url, init);
+    const tracker = trackers.get(init.signal);
+    trackers.delete(init.signal);
+    const isResumable = isReplyRecoveryEnabled() || tracker?.resumeId;
+    return isResumable ? await new ResumableRequest(url, init, tracker).start() : await fetch(url, init);
 }

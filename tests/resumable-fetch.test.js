@@ -28,7 +28,7 @@ global.fetch = async (url, init) => {
     return outage ? outage() : networkFetch(base + url, init);
 };
 
-const { fetchGeneration, isReplyRecoveryEnabled, overrideReplyRecovery } = await import('../public/scripts/resumable-fetch.js');
+const { fetchGeneration, isReplyRecoveryEnabled, overrideReplyRecovery, trackRequest } = await import('../public/scripts/resumable-fetch.js');
 
 const unreachable = () => Promise.reject(new TypeError('Failed to fetch'));
 const cut = () => sockets.forEach(socket => socket.destroy());
@@ -219,6 +219,28 @@ describe('fetchGeneration', () => {
         await until(() => countOf('/api/resumable/attach'), 'the dead connection was not left');
         route.response.end('three');
         expect(await rest).toBe('two three');
+    });
+
+    test('picks up the answer to an earlier request without asking again', async () => {
+        const events = [];
+        const follow = (resumeId) => {
+            const { signal } = new AbortController();
+            trackRequest(signal, { resumeId, onSend: (id) => events.push(['send', id]), onEnd: (id, isOver) => events.push(['end', id, isOver]) });
+            return signal;
+        };
+
+        const first = await startReply(follow());
+        const id = requests[0].id;
+        outage = async () => new Response('Not Found', { status: 404 });
+        cut();
+        expect(await first.rest().catch(error => error.name)).toBe('TypeError');
+        outage = null;
+        route.response.end('two');
+
+        power_user.recover_replies = false;
+        expect(await (await generate(follow(id))).text()).toBe('one two');
+        expect(countOf('/generate')).toBe(1);
+        expect(events).toEqual([['send', id], ['end', id, false], ['send', id], ['end', id, true]]);
     });
 
     test('a server without support behaves as before', async () => {
