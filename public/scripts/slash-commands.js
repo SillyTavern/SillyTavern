@@ -7189,9 +7189,9 @@ export async function executeSlashCommandsOnChatInput(text, options = {}) {
                 /**@type {SlashCommandExecutionError}*/
                 const ex = e;
                 const toast = `
-                    <div>${ex.message}</div>
+                    <div>${escapeHtml(ex.message)}</div>
                     <div>${t`Line`}: ${ex.line} ${t`Column`}: ${ex.column}</div>
-                    <pre style="text-align:left;">${ex.hint}</pre>
+                    <pre style="text-align:left;">${escapeHtml(ex.hint)}</pre>
                     `;
                 const clickHint = `<p>${t`Click to see details`}</p>`;
                 toastr.error(
@@ -7246,9 +7246,9 @@ async function executeSlashCommandsWithOptions(text, options = {}) {
             /**@type {SlashCommandParserError}*/
             const ex = e;
             const toast = `
-                <div>${ex.message}</div>
+                <div>${escapeHtml(ex.message)}</div>
                 <div>${t`Line`}: ${ex.line} ${t`Column`}: ${ex.column}</div>
-                <pre style="text-align:left;">${ex.hint}</pre>
+                <pre style="text-align:left;">${escapeHtml(ex.hint)}</pre>
                 `;
             const clickHint = `<p>${t`Click to see details`}</p>`;
             toastr.error(
@@ -7276,9 +7276,9 @@ async function executeSlashCommandsWithOptions(text, options = {}) {
                 /**@type {SlashCommandExecutionError}*/
                 const ex = e;
                 const toast = `
-                    <div>${ex.message}</div>
+                    <div>${escapeHtml(ex.message)}</div>
                     <div>Line: ${ex.line} Column: ${ex.column}</div>
-                    <pre style="text-align:left;">${ex.hint}</pre>
+                    <pre style="text-align:left;">${escapeHtml(ex.hint)}</pre>
                     `;
                 const clickHint = '<p>Click to see details</p>';
                 toastr.error(
