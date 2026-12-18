@@ -108,7 +108,11 @@ Never store API keys in settings. Every extension can read them. Use `providerRe
 
 ## When something is missing
 
-Do not patch core functions or watch the DOM to guess a state. Propose the missing event or context function to core, with the use case, in a small pull request.
+Do not patch core functions or watch the DOM to guess a state. A missing event, hook, context function or translation is a good reason for a small change in the core, and we like to get those.
+
+Tell the person what is missing and offer to prepare it: in their fork, on a branch of its own, for them to read and try. Open the pull request only after they say yes. The steps are in [When something is missing](../../../AGENTS.md#when-something-is-missing-help-to-add-it).
+
+The extension should also work without it for now. Check that the new part exists before you use it, and raise `minimum_client_version` only when you cannot do without it.
 
 ## Check
 

@@ -30,7 +30,7 @@ The fourth line runs only the files whose name matches.
 
 ## Run browser tests
 
-**Never run browser tests against someone's real data.** Tests create, change and delete things.
+**Never run browser tests against someone's real data**, even if the person works with you on their own SillyTavern. Tests create, change and delete things.
 
 Start the server from a fresh clone or a new `git worktree`, not from the folder of someone's own SillyTavern. On start, the server moves files from older versions out of the checkout, even with a separate data folder. In one terminal:
 

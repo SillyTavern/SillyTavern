@@ -25,7 +25,8 @@ Extensions by the SillyTavern team that live in their own repositories are looke
 
 ## Your own extension
 
-- Do not edit core files to make an extension work. That change is gone on the next update. If something is missing, propose an event or a context function for core. Such pull requests are welcome.
+- An extension has to work with an unchanged SillyTavern. Edits to core files on one computer are gone with the next update, and nobody else has them.
+- If an event, a hook, a context function or a translation is missing, do not work around it. **Offer to prepare a small change for the core**, as described in [When something is missing](../../../AGENTS.md#when-something-is-missing-help-to-add-it). Such pull requests are very welcome.
 - Keep everything under one unique name: settings key, CSS classes, HTML ids, events and commands.
 - `extensionSettings` is for small settings only. Put large data into files.
 - Clean up after yourself with the `disable`, `delete` and `clean` hooks.

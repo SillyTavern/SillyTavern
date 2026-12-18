@@ -40,6 +40,17 @@ Some changes are usually declined, however good the code is. If the task is one 
 
 Fixes and updates for providers that SillyTavern already supports are welcome as normal pull requests.
 
+## When something is missing, help to add it
+
+Small, well-made additions to the core are very welcome, above all when they help extensions: a new event, more data in an existing one, a hook, a function in the context, text that cannot be translated yet, or a fix for a bug you ran into. If you need one of these, **do not build a workaround** that replaces functions, watches the page, or copies core code. Suggest the proper change:
+
+1. **Tell the person you work for** what is missing, what the workaround would cost, and how small the change in the core would be. Ask whether they want to contribute it.
+2. If they agree, **build it in their fork**, on its own branch from `staging`, apart from their extension. Make it useful for others too, not only for this one case, and keep it as small as it can be.
+3. **Show them the result.** Explain the diff, and let them read it and try it out.
+4. **Open the pull request only after they clearly say yes.** Never open one in the background, or as a side effect of another task.
+
+Until it is released, the extension can check whether the new part exists, and do without it if not.
+
 ## How SillyTavern works, and stays
 
 These are product decisions. Work with them.
@@ -99,7 +110,7 @@ npm ci
 npm run lint
 ```
 
-To try something in a running server, use a checkout that nobody uses for real: a fresh clone, or a new `git worktree`. **Never start a test server in the folder of someone's own SillyTavern.** On start, the server moves files from older versions, such as `public/css/user.css`, out of the checkout and into the data folder. A separate data folder alone does not protect them.
+To try something in a running server, use a checkout that nobody uses for real: a fresh clone, or a new `git worktree`. **Do not start a test server in the folder of someone's own SillyTavern.** On start, the server moves files from older versions, such as `public/css/user.css`, out of the checkout and into the data folder. A separate data folder alone does not protect them.
 
 In that fresh checkout, after `npm ci`:
 
@@ -108,7 +119,9 @@ mkdir test-results
 node server.js --configPath ./test-results/config.yaml --dataRoot ./test-results/data --port 8011 --listen false --browserLaunchEnabled false
 ```
 
-The folder has to exist before the first start. `test-results/` is ignored by Git. Never read, print, commit or upload a real user's `data/` folder, `config.yaml` or `secrets.json`.
+The folder has to exist before the first start. `test-results/` is ignored by Git.
+
+Some work is better with real data, such as an extension for long chats or big lorebooks. That is fine **when the person decides it**. Tell them first that you, and the service that runs you, will see what you read. Ask them to make a backup, read only what the task needs, and let them do the clicking in their own SillyTavern. Never run automated tests on real data, never open `secrets.json`, and never commit or upload anything from `data/` or `config.yaml`.
 
 Unit tests have their own package:
 
@@ -160,4 +173,4 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md). Then:
 - [ ] The description says why, what changed, and how to test it. Short and in your own words.
 - [ ] It says honestly what was tested, and what was not.
 
-The person who opens the pull request is responsible for the code and has to be able to explain it. Open one only when they asked you to, and do not answer reviewers on their behalf without them reading it first.
+The person who opens the pull request is responsible for the code and has to be able to explain it. Suggest one when it makes sense, but open it only after they have seen the final change and said yes. Do not answer reviewers on their behalf without them reading it first.
