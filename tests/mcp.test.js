@@ -1,5 +1,5 @@
 /* eslint-disable playwright/no-standalone-expect, playwright/expect-expect -- Jest test.each is not recognized by the shared Playwright rule. */
-import { afterAll, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -191,6 +191,49 @@ describe('MCP servers over HTTP', () => {
     test('that cannot be reached give an error', async () => {
         const id = await addServer({ url: 'http://127.0.0.1:9' });
         expect((await ask('/tools', { id })).status).toBe(502);
+    });
+});
+
+describe('Pages of an MCP server', () => {
+    const html = '<!DOCTYPE html><p>Board</p>';
+    beforeEach(() => server.mcp.app = { html, meta: { csp: { connectDomains: ['https://api.example.com'] } } });
+    afterEach(() => server.mcp.app = null);
+    const getPolicy = async csp => {
+        const response = await fetch(`${base}/app-frame?csp=${encodeURIComponent(JSON.stringify(csp))}`);
+        return Object.fromEntries(response.headers.get('content-security-policy').split('; ').map(x => [x.split(' ')[0], x.split(' ').slice(1)]));
+    };
+
+    test('are announced, and come with their tools', async () => {
+        const id = await addServer({ auth: { mode: 'key' }, key: KEY });
+        const { tools } = await ask('/tools', { id });
+        expect(server.mcp.capabilities.extensions).toEqual({ 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } });
+        expect(tools.find(x => x.name === 'board')._meta.ui.resourceUri).toBe('ui://test/board');
+        const { contents: [page] } = await ask('/resource', { id, uri: 'ui://test/board' });
+        expect(page).toMatchObject({ text: html, _meta: { ui: { csp: { connectDomains: ['https://api.example.com'] } } } });
+    });
+
+    test('run in a frame that blocks everything by default', async () => {
+        for (const policy of [await getPolicy({}), await getPolicy(null), await getPolicy({ connectDomains: 'https://a.example' })]) {
+            expect(policy).toMatchObject({ 'default-src': ['\'none\''], 'connect-src': ['\'none\''], 'frame-src': ['\'none\''], 'base-uri': ['\'none\''], 'sandbox': ['allow-scripts', 'allow-forms'] });
+            expect(policy['script-src'].join()).not.toMatch(/self|http/);
+        }
+    });
+
+    test('can use the addresses they declared', async () => {
+        const policy = await getPolicy({ connectDomains: ['https://api.example.com', 'wss://live.example.com:8443'], resourceDomains: ['https://*.example.org'], frameDomains: ['https://video.example.com'] });
+        expect(policy['connect-src']).toEqual(['https://api.example.com', 'wss://live.example.com:8443']);
+        expect(policy['script-src']).toContain('https://*.example.org');
+        expect(policy['img-src']).toContain('https://*.example.org');
+        expect(policy['frame-src']).toEqual(['https://video.example.com']);
+    });
+
+    test('cannot change the policy or declare SillyTavern itself', async () => {
+        const { port } = new URL(base);
+        const policy = await getPolicy({
+            connectDomains: ['*', 'https:', '\'self\'', 'https://a.example; script-src *', 'https://a.example https://b.example', `http://localhost:${port}`, 'http://127.0.0.1', 'http://localhost:*', null, {}],
+        });
+        expect(policy['connect-src']).toEqual(['\'none\'']);
+        expect(policy['sandbox']).not.toContain('allow-same-origin');
     });
 });
 

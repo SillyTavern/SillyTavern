@@ -111,12 +111,32 @@ export function setToolRule(entry, tool, rule) {
 }
 
 /**
+ * Gets whether the pages of a connection may load from other websites.
+ * @param {string} connection Id of the connection
+ * @returns {string} One of TOOL_RULE. The user is asked only once, the answer replaces "ask".
+ */
+export function getPageRule(connection) {
+    return power_user.tools.pageRules?.[connection] ?? TOOL_RULE.ASK;
+}
+
+/**
+ * Changes whether the pages of a connection may load from other websites.
+ * @param {string} connection Id of the connection
+ * @param {string} rule One of TOOL_RULE
+ */
+export function setPageRule(connection, rule) {
+    power_user.tools.pageRules = { ...power_user.tools.pageRules, [connection]: rule };
+    onAccessChanged();
+}
+
+/**
  * Forgets everything that was set for an entry.
  * @param {string} entry Id of the entry
  */
 export function forgetToolAccess(entry) {
     delete power_user.tools.states[entry];
     delete power_user.tools.rules[entry];
+    delete power_user.tools.pageRules?.[entry];
     power_user.tools.profiles.forEach(profile => delete profile.states[entry]);
     onAccessChanged();
 }

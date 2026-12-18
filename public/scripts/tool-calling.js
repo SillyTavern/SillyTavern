@@ -1,6 +1,7 @@
 import { DOMPurify } from '../lib.js';
 
 import { addOneMessage, chat, event_types, eventSource, getGeneratingApi, getGeneratingModel, main_api, saveChatConditional, system_avatar, systemUserName } from '../script.js';
+import { isExternalMediaAllowed, isExternalUrl } from './chats.js';
 import { chat_completion_sources, custom_prompt_post_processing_types, getChatCompletionModel, model_list, oai_settings } from './openai.js';
 import { Popup } from './popup.js';
 import { SlashCommand } from './slash-commands/SlashCommand.js';
@@ -33,7 +34,7 @@ import { askForAnswer, askUser, getAnsweredQuestion } from './tool-questions.js'
 
 /**
  * Something a tool shows to the user. HTML is sanitized like the HTML of a message.
- * @typedef {{ type: 'html', html: string } | { type: 'image', url: string, title?: string }} ToolResultBlock
+ * @typedef {{ type: 'html', html: string } | { type: 'image', url: string, title?: string } | import('./mcp-apps.js').AppBlock} ToolResultBlock
  */
 
 /**
@@ -49,6 +50,26 @@ import { askForAnswer, askUser, getAnsweredQuestion } from './tool-questions.js'
  * A tool call that is still running. Only used for display, never saved.
  * @typedef {ToolInvocation & { pending: true, message: string }} PendingToolInvocation
  */
+
+/**
+ * Gets the result of a tool call for the prompt. An app the user worked with adds what it told about its current state.
+ * @param {ToolInvocation} invocation Tool call
+ * @returns {string} Text for the model
+ */
+export function getToolResultForPrompt({ result, blocks = [] }) {
+    const states = blocks.filter(block => block.type === 'app' && block.context).map(block => `[What the user sees on the page of this tool now:]\n${/** @type {import('./mcp-apps.js').AppBlock} */ (block).context}`);
+    return [result || '[No content]', ...states].join('\n\n');
+}
+
+/**
+ * Gets the images that a tool returned, for models that can see them. Like in the chat, images of other websites are left out if the user blocks them.
+ * @param {ToolInvocation} invocation Tool call
+ * @returns {string[]} Addresses of the images
+ */
+export function getToolResultImages({ blocks = [] }) {
+    const isAllowed = url => url && (isExternalMediaAllowed() || !isExternalUrl(url));
+    return blocks.filter(block => block.type === 'image').map(block => /** @type {{url: string}} */ (block).url).filter(isAllowed);
+}
 
 /**
  * A tool result that shows more to the user than text. A tool that returns anything else still works as before.

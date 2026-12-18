@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { isForModel } from './mcp-apps.js';
 import { getMcpConnections, getMcpStatus, refreshMcpTools, showConnectionError } from './mcp.js';
 import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
@@ -39,7 +40,12 @@ export function getToolEntries() {
             title: connection.name,
             icon: connection.type === 'stdio' ? 'fa-terminal' : 'fa-globe',
             state: getAccess('').state,
-            tools: getMcpStatus(connection.id).tools.map(({ name, title, description }) => ({ tool: name, title: title || name, about: description ?? '', rule: getAccess(name).rule })),
+            tools: getMcpStatus(connection.id).tools.map(tool => ({
+                tool: tool.name,
+                title: tool.title || tool.name,
+                about: [isForModel(tool) ? '' : t`Only for the pages of this server.`, tool.description].filter(Boolean).join(' '),
+                rule: getAccess(tool.name).rule,
+            })),
             connection,
         };
     });

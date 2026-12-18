@@ -1,5 +1,6 @@
 import express from 'express';
 import _ from 'lodash';
+import { APP_FRAME, createAppPolicy } from '../mcp/app-frame.js';
 import { McpCall } from '../mcp/calls.js';
 import { McpConnectionStore, McpInputError } from '../mcp/connections.js';
 import { finishSignIn, getRedirectUrl, startSignIn } from '../mcp/login.js';
@@ -101,6 +102,27 @@ router.post('/tools', handle(async ({ request, store, sessions }) => {
     checkAllowed(request, store.get(request.body.id));
     return { tools: await sessions.listTools(request.body.id) };
 }));
+
+router.post('/resource', handle(async ({ request, store, sessions }) => {
+    const { id, uri } = request.body;
+    checkAllowed(request, store.get(id));
+    if (typeof uri !== 'string' || !uri) {
+        throw new McpInputError('The address of the resource is missing.');
+    }
+    return sessions.readResource(id, uri);
+}));
+
+// The frame for a page of a server. The page itself comes from the browser, see app-frame.js
+router.get('/app-frame', (request, response) => {
+    let declared = null;
+    try {
+        declared = JSON.parse(String(request.query.csp));
+    } catch {
+        // Nothing is allowed then
+    }
+    const policy = createAppPolicy(declared, { hostname: request.hostname, port: String(request.socket.localPort) });
+    response.set({ 'Content-Security-Policy': policy, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).type('html').send(APP_FRAME);
+});
 
 router.post('/call', handle(async ({ request, response, store, sessions }) => {
     const { id, name, args } = request.body;
