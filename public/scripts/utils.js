@@ -3121,6 +3121,27 @@ export function addLongPressEvent(selector, callback, delay = 500) {
     }
 }
 
+// Never stands for anything, so no text has it on its own
+const MACRO_BREAK = '\uFDD0';
+
+/**
+ * Changes a text so that nothing in it is replaced as a macro. `showMacros` brings the original back.
+ * @param {string} text Text
+ * @returns {string} Text without macros
+ */
+export function hideMacros(text) {
+    return text.replace(/\{(?=\{)|\\(?=[{}])|<(?=(?:USER|BOT|CHAR|GROUP|CHARIFNOTGROUP)>)/gi, match => match + MACRO_BREAK);
+}
+
+/**
+ * Brings back what `hideMacros` changed.
+ * @param {string} text Text, for example a prompt with hidden macros
+ * @returns {string} Original text
+ */
+export function showMacros(text) {
+    return text.replaceAll(MACRO_BREAK, '');
+}
+
 /**
  * @typedef {object} ExtensionSource
  * @property {string} name Folder name of the extension

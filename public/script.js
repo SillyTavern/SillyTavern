@@ -186,6 +186,7 @@ import {
     clamp,
     shakeElement,
     createTimeout,
+    showMacros,
 } from './scripts/utils.js';
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
 
@@ -266,6 +267,7 @@ import { initSystemPrompts } from './scripts/sysprompt.js';
 import { registerExtensionSlashCommands as initExtensionSlashCommands } from './scripts/extensions-slashcommands.js';
 import { ToolManager } from './scripts/tool-calling.js';
 import { initMcp } from './scripts/mcp.js';
+import { addSkillsToPrompt, initSkills } from './scripts/skills.js';
 import { initAskUserTool } from './scripts/tool-ask-user.js';
 import { initToolLookup } from './scripts/tool-lookup.js';
 import { initToolsDrawer } from './scripts/tools-drawer.js';
@@ -826,6 +828,7 @@ async function firstLoadInit() {
     initAskUserTool();
     initToolsDrawer();
     initMcp();
+    initSkills();
     addDebugFunctions();
     doDailyExtensionUpdatesCheck();
     await eventSource.emit(event_types.APP_INITIALIZED);
@@ -4820,6 +4823,8 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         }
     }
 
+    await addSkillsToPrompt(dryRun);
+
     // Determine token limit
     let this_max_context = getMaxPromptTokens();
 
@@ -5501,7 +5506,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         return !data.combinedPrompt ? combine() : data.combinedPrompt;
     }
 
-    let finalPrompt = await getCombinedPrompt(false);
+    let finalPrompt = showMacros(await getCombinedPrompt(false));
 
     const eventData = { prompt: finalPrompt, dryRun: dryRun };
     await eventSource.emit(event_types.GENERATE_AFTER_COMBINE_PROMPTS, eventData);

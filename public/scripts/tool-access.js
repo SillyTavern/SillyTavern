@@ -21,6 +21,19 @@ export const TOOL_RULE = {
 /** Name of the tool that looks up other tools. It is not listed, because it follows from the states of the others. */
 export const FIND_TOOLS = 'find_tools';
 
+/** Names of the tools with which the model uses skills. They are not listed either, because they follow from the states of the skills. */
+export const SKILL_TOOLS = {
+    LOAD: 'load_skill',
+    READ: 'read_skill_file',
+};
+
+/**
+ * Whether a tool follows from the states of others, so that the user cannot change it.
+ * @param {string} name Name of the tool
+ * @returns {boolean} Whether it does
+ */
+export const isInternalTool = name => [FIND_TOOLS, ...Object.values(SKILL_TOOLS)].includes(name);
+
 /** Name of the tool with which the model asks the user something. It changes how the model replies, so it is off until the user turns it on. */
 export const ASK_USER = 'ask_user';
 
@@ -57,9 +70,33 @@ export function getSelectedToolsProfile() {
  */
 
 /**
+ * Gets the access of a tool in an entry. While a tools profile is selected, everything it does not know is off.
+ * @param {string} entry Id of the entry
+ * @param {string} tool Name of the tool in this entry
+ * @param {boolean} isOn Whether the entry is on as long as the user did not change it
+ * @param {string} defaultRule How the tool may run as long as the user did not change it, one of TOOL_RULE
+ * @returns {ToolAccess} Access
+ */
+function getAccess(entry, tool, isOn, defaultRule) {
+    const { states, rules } = power_user.tools;
+    const profile = getSelectedToolsProfile();
+    const defaultState = profile ? profile.states[entry] : isOn ? TOOL_STATE.ALWAYS : TOOL_STATE.OFF;
+    return { entry, tool, state: states[entry] ?? defaultState ?? TOOL_STATE.OFF, rule: rules[entry]?.[tool] ?? defaultRule };
+}
+
+/**
+ * Gets the access of a skill. Skills in local folders are on right away.
+ * One that was added from outside has a source. It is turned on when the user allows it.
+ * @param {{id: string, source?: object}} skill The skill
+ * @returns {ToolAccess} Access
+ */
+export function getSkillAccess({ id, source }) {
+    return getAccess(`skill:${id}`, id, !source, TOOL_RULE.FREE);
+}
+
+/**
  * Gets the access of a tool. What an extension adds works right away, like it always did.
  * What a connection offers comes from outside, so it is off until the user turns the connection on, and asks first.
- * While a tools profile is selected, everything it does not know is off.
  * @param {string} name Name of the tool
  * @param {import('./tool-calling.js').ToolConnection?} connection Connection the tool belongs to
  * @returns {ToolAccess} Access
@@ -67,18 +104,10 @@ export function getSelectedToolsProfile() {
 export function getToolAccess(name, connection = null) {
     const entry = connection?.id ?? `tool:${name}`;
     const tool = connection?.tool ?? name;
-    if (name === FIND_TOOLS && !connection) {
+    if (!connection && isInternalTool(name)) {
         return { entry, tool, state: TOOL_STATE.ALWAYS, rule: TOOL_RULE.FREE };
     }
-    const { states, rules } = power_user.tools;
-    const profile = getSelectedToolsProfile();
-    const defaultState = profile ? profile.states[entry] : connection || name === ASK_USER ? TOOL_STATE.OFF : TOOL_STATE.ALWAYS;
-    return {
-        entry,
-        tool,
-        state: states[entry] ?? defaultState ?? TOOL_STATE.OFF,
-        rule: rules[entry]?.[tool] ?? (connection ? TOOL_RULE.ASK : TOOL_RULE.FREE),
-    };
+    return getAccess(entry, tool, !connection && name !== ASK_USER, connection ? TOOL_RULE.ASK : TOOL_RULE.FREE);
 }
 
 /**
