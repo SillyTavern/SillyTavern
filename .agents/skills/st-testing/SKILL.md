@@ -30,7 +30,9 @@ The fourth line runs only the files whose name matches.
 
 ## Run browser tests
 
-Start a server with throwaway data in one terminal. **Never run browser tests against someone's real data.** Tests create, change and delete things.
+**Never run browser tests against someone's real data.** Tests create, change and delete things.
+
+Start the server from a fresh clone or a new `git worktree`, not from the folder of someone's own SillyTavern. On start, the server moves files from older versions out of the checkout, even with a separate data folder. In one terminal:
 
 ```sh
 mkdir test-results
@@ -86,7 +88,7 @@ The helper file really is spelled `frontent-test-utils.js`.
 - A change in styling or a label does not need one.
 - Do not add tests for the sake of the number, and do not rework the test setup on the side.
 
-Tests do not count towards the size limit of a pull request.
+Unit tests do not count towards the size limit of a pull request. Browser tests do, so keep them focused.
 
 ## Report
 

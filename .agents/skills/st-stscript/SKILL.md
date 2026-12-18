@@ -55,7 +55,7 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
 
 ## Rules
 
-- **Return a string, always.** The default is the empty string `''`. Never return `undefined`, `null`, a number, `false` or an object. Booleans are the strings `'true'` and `'false'`. Lists and objects are JSON text.
+- **Return a string.** The default is the empty string `''`. The only other valid result is a closure, for commands that are made to pass one on, like `/pass`. Never return `undefined`, `null`, a number, `false` or an object. Booleans are the strings `'true'` and `'false'`. Lists and objects are JSON text.
 - **A failed or cancelled command also returns `''`**, unless its help says otherwise. The return value goes into the pipe, and the next command uses it.
 - Arguments arrive as strings, or as closures. Convert them with `isTrueBoolean()`, `isFalseBoolean()` or `Number()`, and check the result. The declared types only help the autocomplete. They do not validate.
 - Named argument names may use letters, digits and `_`. **No hyphens.** Command names may have hyphens.

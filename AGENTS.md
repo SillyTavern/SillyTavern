@@ -46,7 +46,7 @@ These are product decisions. Work with them.
 
 - **No API is the main one.** Chat Completion and Text Completion are equally important, and so is every provider. A feature should work with all of them where it makes sense. A setting that exists only for one provider needs a strong reason.
 - **STscript and the event system are the public API.** The long-term goal is that a script can do almost everything the interface can. When you add a feature, consider which commands, macros and events belong to it.
-- **The context is a promise.** Everything that `SillyTavern.getContext()` returns stays compatible. Extensions also import other exported functions directly, so treat those signatures with the same care.
+- **The context is a promise.** Everything that `SillyTavern.getContext()` returns stays compatible. Extensions also import other exported functions directly. That is not a promise, but we try not to break those either.
 - **World Info is a free-form prompt tool.** People use it for far more than lore, with thousands of entries. So are regex scripts: hundreds at once, on displayed text and on prompts, is normal use.
 - **There are already too many toggles.** Add a setting only if many users need to choose. Often a slash command is enough for the few who do.
 - **User accounts are separate profiles, not a security boundary for a public service.** Hosting for many users is not supported. Several browser windows on the same account are not supported either; fixes for that are fine when they are simple.
@@ -71,8 +71,9 @@ Search for every caller and every sibling `case` before you edit, not after a re
 
 ## Compatibility
 
-- Do not rename, remove or reorder the parameters of an exported function. Add optional behaviour through an options object: `doThing(text, { trim = false } = {})`.
-- If a signature must change, keep the old form working with a small shim that converts the old arguments. `saveReply()` in `public/script.js` is an example. Mark it `@deprecated` and name the replacement.
+- Members of `getContext()` keep their names, parameters and results. This is a promise.
+- For other exported functions, try hard not to rename, remove or reorder parameters, because extensions import many of them. Add optional behaviour through an options object: `doThing(text, { trim = false } = {})`.
+- If a signature has to change, keep the old form working where you can, with a small shim that converts the old arguments. `saveReply()` in `public/script.js` is an example. Mark it `@deprecated` and name the replacement.
 - Keep event names and payloads, slash command names, arguments and return values, macro names, HTML ids and classes that extensions use, server routes, and saved data formats.
 - If an extension or another module needs to know about something, add an event for it. Do not add globals or special cases for one extension.
 - When you replace a saved field, read the old one too, and never drop data you do not recognise.
@@ -98,7 +99,9 @@ npm ci
 npm run lint
 ```
 
-Run the server with a throwaway data folder, so you never touch someone's real chats, characters or keys:
+To try something in a running server, use a checkout that nobody uses for real: a fresh clone, or a new `git worktree`. **Never start a test server in the folder of someone's own SillyTavern.** On start, the server moves files from older versions, such as `public/css/user.css`, out of the checkout and into the data folder. A separate data folder alone does not protect them.
+
+In that fresh checkout, after `npm ci`:
 
 ```sh
 mkdir test-results

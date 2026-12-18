@@ -64,6 +64,7 @@ export function onClean() {
 
 **Start-up**
 - Do the setup in the `activate` hook, not at the top level of the module. Make it safe to run twice.
+- Turning an extension off or on takes effect when the page reloads, so listeners do not have to be removed by hand. Use the `disable` hook for things that would stay behind after a reload.
 - Hooks are exported functions, get no arguments, and have 5 seconds. Put slow work behind the `APP_READY` event and do not make it wait for you.
 - Set `minimum_client_version` to the first version that has the functions you use.
 - `dependencies` names other extensions. `requires` and `optional` are for the old Extras server.
