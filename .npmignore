@@ -14,3 +14,5 @@ access.log
 /public/scripts/extensions/third-party
 /colab
 .gemini
+.agents
+.claude
