@@ -36,7 +36,7 @@ describe('NovelAI TTS', () => {
         await new Promise(resolve => server.close(resolve));
     });
 
-    test('requests speech from text.novelai.net, where TTS moved from api.novelai.net', async () => {
+    test('posts the speech request to text.novelai.net', async () => {
         const audio = new Uint8Array([1, 2, 3]);
         upstream.mockResolvedValue({
             ok: true,
@@ -53,12 +53,10 @@ describe('NovelAI TTS', () => {
         expect(new Uint8Array(await response.arrayBuffer())).toEqual(audio);
 
         const [url, options] = upstream.mock.calls[0];
-        const requested = new URL(url);
-        expect(requested.origin).toBe('https://text.novelai.net');
-        expect(requested.pathname).toBe('/ai/generate-voice');
-        expect(requested.searchParams.get('text')).toBe('Hi & bye?');
-        expect(requested.searchParams.get('seed')).toBe('Ligeia Seed');
-        expect(requested.searchParams.get('version')).toBe('v2');
+        expect(url).toBe('https://text.novelai.net/ai/generate-voice');
+        expect(options.method).toBe('POST');
+        expect(options.headers['Content-Type']).toBe('application/json');
+        expect(JSON.parse(options.body)).toEqual({ text: 'Hi & bye?', voice: -1, seed: 'Ligeia Seed', opus: false, version: 'v2' });
         expect(options.headers.Authorization).toBe('Bearer synthetic-token');
     });
 });
