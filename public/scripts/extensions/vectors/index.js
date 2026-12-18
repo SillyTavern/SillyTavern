@@ -2378,9 +2378,15 @@ export async function init() {
             try {
                 const { source } = _args;
 
-                const chat = SillyTavern.getContext().chat;
-                const queryText = await getQueryText(chat, 'file');
                 const dataBankCollectionIds = await ingestDataBankAttachments(String(source || ''));
+
+                if (!dataBankCollectionIds.length) {
+                    return '';
+                }
+
+                // Hidden messages are not part of the query during normal generations
+                const chat = getContext().chat.filter(x => !x.is_system);
+                const queryText = await getQueryText(chat, 'file');
                 const dataBankChunks = await getDataBankChunks(queryText, dataBankCollectionIds);
 
                 return dataBankChunks;
