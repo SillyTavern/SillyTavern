@@ -158,6 +158,9 @@ const objectStore = localforage.createInstance({ name: 'SillyTavern_ChatCompleti
 
 let tokenCache = {};
 
+// Keep in-flight work out of persistent storage and detach it on cache reset.
+const pendingCounts = new WeakMap();
+
 /**
  * Guesstimates the token count for a string.
  * @param {string} str String to tokenize.
@@ -410,14 +413,14 @@ function callTokenizer(type, str) {
  * @returns {Promise<number>} Token count.
  */
 function callTokenizerAsync(type, str) {
-    return new Promise(resolve => {
+    return new Promise((resolve, reject) => {
         if (type === tokenizers.NONE) {
             return resolve(guesstimate(str));
         }
 
         switch (type) {
             case tokenizers.API_CURRENT:
-                return callTokenizerAsync(currentRemoteTokenizerAPI(), str).then(resolve);
+                return callTokenizerAsync(currentRemoteTokenizerAPI(), str).then(resolve, reject);
             case tokenizers.API_KOBOLD:
                 return countTokensFromKoboldAPI(str, resolve);
             case tokenizers.API_TEXTGENERATIONWEBUI:
@@ -428,7 +431,7 @@ function callTokenizerAsync(type, str) {
                     console.warn('Unknown tokenizer type', type);
                     return resolve(apiFailureTokenCount(str));
                 }
-                return countTokensFromServer(endpointUrl, str, resolve);
+                return countTokensFromServer(endpointUrl, str, resolve, reject);
             }
         }
     });
@@ -478,7 +481,25 @@ export async function getTokenCountAsync(str, padding = undefined) {
         return cacheObject[cacheKey];
     }
 
-    const result = (await callTokenizerAsync(tokenizerType, str)) + padding;
+    // Only share fixed server tokenizers. Remote APIs can change models.
+    const fixed = TOKENIZER_URLS[tokenizerType]?.count && ![tokenizers.API_CURRENT, tokenizers.API_KOBOLD, tokenizers.API_TEXTGENERATIONWEBUI].includes(tokenizerType);
+    let request;
+    if (fixed) {
+        if (!pendingCounts.has(cacheObject)) pendingCounts.set(cacheObject, new Map());
+        const pending = pendingCounts.get(cacheObject);
+        const entry = pending.get(cacheKey);
+        if (entry && entry.text === str) {
+            request = entry.request;
+        } else {
+            request = callTokenizerAsync(tokenizerType, str).finally(() => {
+                if (pending.get(cacheKey)?.request === request) pending.delete(cacheKey);
+            });
+            pending.set(cacheKey, { text: str, request });
+        }
+    } else {
+        request = callTokenizerAsync(tokenizerType, str);
+    }
+    const result = (await request) + padding;
 
     if (isNaN(result)) {
         console.warn('Token count calculation returned NaN');
@@ -914,10 +935,11 @@ function getTokenCacheObject() {
  * Count tokens using the server API.
  * @param {string} endpoint API endpoint.
  * @param {string} str String to tokenize.
- * @param {function} [resolve] Promise resolve function.s
+ * @param {function} [resolve] Promise resolve function.
+ * @param {function} [reject] Promise reject function.
  * @returns {number} Token count.
  */
-function countTokensFromServer(endpoint, str, resolve) {
+function countTokensFromServer(endpoint, str, resolve, reject = undefined) {
     const isAsync = typeof resolve === 'function';
     let tokenCount = 0;
 
@@ -928,6 +950,7 @@ function countTokensFromServer(endpoint, str, resolve) {
         data: JSON.stringify({ text: str }),
         dataType: 'json',
         contentType: 'application/json',
+        error: () => reject?.(new Error('Tokenizer request failed')),
         success: function (data) {
             if (typeof data.count === 'number') {
                 tokenCount = data.count;
