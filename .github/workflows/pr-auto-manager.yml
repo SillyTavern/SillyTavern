@@ -138,11 +138,13 @@ jobs:
                   - '.eslintrc.cjs'
                   - 'webpack.config.js'
             metrics:
+              # A replaced line counts once
               code:
-                measure: raw.churn
+                measure: lines.changed
             bands:
               size:
-                value: metrics.code
+                # GitHub leaves out the lines of very large files. The lowest certain count is always known
+                value: lowerBound(metrics.code)
                 minimum: 0
                 ranges:
                   - { id: xs, lt: 20 }
