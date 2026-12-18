@@ -4248,7 +4248,7 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
             data = await sendOpenAIRequest('quiet', generateData, abortController.signal, { jsonSchema });
         } else {
             const generateUrl = getGenerateUrl(api);
-            const response = await fetch(generateUrl, {
+            const response = await fetchGeneration(generateUrl, {
                 method: 'POST',
                 headers: getRequestHeaders(),
                 cache: 'no-cache',
