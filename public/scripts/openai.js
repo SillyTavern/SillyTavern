@@ -7106,7 +7106,7 @@ function customConnectionChanged(reason, { oldProviderId = oai_settings.custom_p
         customConnectionRevision++;
         cancelStatusCheck();
         $('#custom_provider_error').text('');
-        if (main_api === 'openai' && oai_settings.chat_completion_source === 'custom') setOnlineStatus('no_connection');
+        if (main_api === 'openai' && oai_settings.chat_completion_source === chat_completion_sources.CUSTOM) setOnlineStatus('no_connection');
         resultCheckStatus();
     }
     if (clearModels) {
