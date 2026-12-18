@@ -123,6 +123,9 @@ import {
     nai_settings,
     adjustNovelInstructionPrompt,
     parseNovelAILogprobs,
+    parseNovelAIOaLogprobs,
+    getNovelOaMaxContextTokens,
+    isNovelOaModel,
     novelai_settings,
     novelai_setting_names,
     initNovelAISettings,
@@ -6057,6 +6060,12 @@ export function getMaxContextTokens() {
     }
     if (main_api == 'novel') {
         let this_max_context = Number(max_context);
+        const oaMaxContext = getNovelOaMaxContextTokens();
+        if (typeof oaMaxContext === 'number') {
+            // GLM-4.6 and Xialong, with the message scaffold already subtracted. Keep a margin because
+            // SillyTavern can only approximate the GLM-4.5 tokenizer locally.
+            return Math.min(this_max_context, Math.floor(oaMaxContext * 0.95));
+        }
         if (nai_settings.model_novel.includes('clio')) {
             this_max_context = Math.min(max_context, 8192);
         }
@@ -6136,7 +6145,8 @@ function parseTokenCounts(counts, thisPromptBits) {
 }
 
 function addChatsPreamble(mesSendString) {
-    return main_api === 'novel'
+    // The style tag preamble is for Kayra and Erato; GLM-4.6 and Xialong get a system prompt instead
+    return main_api === 'novel' && !isNovelOaModel()
         ? substituteParams(nai_settings.preamble) + '\n' + mesSendString
         : mesSendString;
 }
@@ -6363,8 +6373,13 @@ function parseAndSaveLogprobs(data, continueFrom) {
 
     switch (main_api) {
         case 'novel':
-            // parser only handles one token/logprob pair at a time
-            logprobs = data.logprobs?.map(parseNovelAILogprobs) || null;
+            if (Array.isArray(data?.choices)) {
+                // GLM-4.6 and Xialong: OpenAI-style text completion logprobs
+                logprobs = parseNovelAIOaLogprobs(data.choices[0]?.logprobs);
+            } else {
+                // parser only handles one token/logprob pair at a time
+                logprobs = data.logprobs?.map(parseNovelAILogprobs) || null;
+            }
             break;
         case 'openai':
             // OAI and other chat completion APIs must handle this earlier in
