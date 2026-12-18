@@ -10902,7 +10902,7 @@ export async function swipe_right(event = null, { source, repeated, message } = 
  * Imports supported files dropped into the app window.
  * @param {File[]} files Array of files to process
  * @param {Map<File, string>} [data] Extra data to pass to the import function
- * @returns {Promise<void>}
+ * @returns {Promise<string[]>} Avatar file names of the imported characters. Files that could not be imported are left out.
  */
 export async function processDroppedFiles(files, data = new Map()) {
     const allowedMimeTypes = [
@@ -10937,6 +10937,8 @@ export async function processDroppedFiles(files, data = new Map()) {
         await importCharactersTags(avatarFileNames);
         selectImportedChar(avatarFileNames[avatarFileNames.length - 1]);
     }
+
+    return avatarFileNames;
 }
 
 /**
