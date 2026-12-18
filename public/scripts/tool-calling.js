@@ -782,9 +782,12 @@ export class ToolManager {
     /**
      * Check for function tool calls in the response data and invoke them.
      * @param {any} data Reply data
+     * @param {object} [options] Options
+     * @param {string?} [options.reasoningText] Reasoning that came with the tool calls
+     * @param {AbortSignal?} [options.signal] When aborted, the running tool is not waited for and the rest is skipped
      * @returns {Promise<ToolInvocationResult>} Successful tool invocations
      */
-    static async invokeFunctionTools(data, { reasoningText = null } = {}) {
+    static async invokeFunctionTools(data, { reasoningText = null, signal = null } = {}) {
         /** @type {ToolInvocationResult} */
         const result = {
             invocations: [],
@@ -797,6 +800,10 @@ export class ToolManager {
             return result;
         }
 
+        const stopped = new Promise(resolve => signal?.addEventListener('abort', () => {
+            resolve(new Error('The user stopped this tool before it was done. It may still have taken effect.'));
+        }, { once: true }));
+
         for (const toolCall of toolCalls) {
             if (!toolCall || !toolCall.function || typeof toolCall.function !== 'object') {
                 continue;
@@ -808,15 +815,18 @@ export class ToolManager {
             const name = toolCall.function.name;
             const displayName = ToolManager.getDisplayName(name);
             const isStealth = ToolManager.isStealthTool(name);
-            const message = await ToolManager.formatToolCallMessage(name, parameters);
+            const message = !signal?.aborted && await ToolManager.formatToolCallMessage(name, parameters);
             const toast = message && toastr.info(message, 'Tool Calling', { timeOut: 0 });
-            const toolResult = await ToolManager.invokeFunctionTool(name, parameters);
-            toastr.clear(toast);
+            // The model needs a result for every call, also for those that never ran
+            const toolResult = signal?.aborted
+                ? new Error('The user stopped the reply, so this tool was not run.')
+                : await Promise.race([ToolManager.invokeFunctionTool(name, parameters), stopped]);
+            toast && toastr.clear(toast);
             console.log('[ToolManager] Function tool result:', result);
 
             // Handle tool errors — still create an invocation so the LLM sees the failure
             if (toolResult instanceof Error) {
-                result.errors.push(toolResult);
+                !signal?.aborted && result.errors.push(toolResult);
                 if (isStealth) {
                     result.stealthCalls.push(name);
                 } else {
