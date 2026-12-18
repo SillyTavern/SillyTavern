@@ -118,6 +118,7 @@ import { updateReasoningUI, parseReasoningFromString, getReasoningTemplateByName
 import { IGNORE_SYMBOL } from './constants.js';
 import { macros } from './macros/macro-system.js';
 import { MessageFormatter } from './message-formatter.js';
+import { listActions, registerAction } from './actions.js';
 
 /**
  * Registers a Custom provider for the extension the call comes from.
@@ -288,6 +289,11 @@ export function getContext() {
             attachFiles,
             getFiles: getPendingFileAttachments,
             clearFiles: clearPendingFileAttachments,
+        },
+        /** Actions in the wand menu, on a message and beside the chat input: add your own, or list what is there. */
+        actions: {
+            register: registerAction,
+            list: listActions,
         },
         swipe: {
             left: swipe_left,
