@@ -101,20 +101,14 @@ router.post('/verify', async (request, response) => {
 });
 
 router.post('/list', async (request, response) => {
-    // Request a list of files stored in the user's files/ directory. Optionally passing a prefix to filter for.
     try {
-        const prefix = request.body?.prefix ?? '';
-
-        // Read all files from the user files directory
-        const files = await fs.readdirSync(request.user.directories.files, {
-            withFileTypes: true,
-        });
-
-        // filter for files that match the prefix and map to file names
-        const filenames = files.filter(f => f.isFile() && f.name.startsWith(prefix)).map(f => f.name);
-        return response.send(filenames);
+        // Only names that start with the prefix are returned. Without a prefix, all files are
+        const prefix = String(request.body?.prefix ?? '');
+        const entries = await fs.promises.readdir(request.user.directories.files, { withFileTypes: true });
+        const fileNames = entries.filter(entry => entry.isFile() && entry.name.startsWith(prefix)).map(entry => entry.name);
+        return response.send(fileNames);
     } catch (error) {
-        console.error(error);
+        console.error('Failed to list user files:', error);
         return response.sendStatus(500);
     }
 });
