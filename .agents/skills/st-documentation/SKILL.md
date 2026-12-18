@@ -25,7 +25,7 @@ Merging to `main` publishes the page. If it describes something that is only on 
 
 ## Where it goes
 
-Extend an existing page. Add a new page only after asking the maintainers, because the site has a limit on pages.
+Extend an existing page if one fits. Add a new page only for a subject of its own, and suggest it to the maintainers first.
 
 | Subject | Page |
 | --- | --- |
