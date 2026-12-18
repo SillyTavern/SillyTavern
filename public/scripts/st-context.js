@@ -177,11 +177,7 @@ export function getContext() {
         deleteLastMessage,
         deleteMessage,
         generate: Generate,
-        sendChatInput,
         isGenerating,
-        attachFiles,
-        getPendingFileAttachments,
-        clearPendingFileAttachments,
         sendStreamingRequest,
         sendGenerationRequest,
         stopGeneration,
@@ -286,6 +282,13 @@ export function getContext() {
         macros,
         messageFormatter: MessageFormatter,
         loader,
+        /** The chat box: send a message and manage the files that go out with it. */
+        chatInput: {
+            send: sendChatInput,
+            attachFiles,
+            getFiles: getPendingFileAttachments,
+            clearFiles: clearPendingFileAttachments,
+        },
         swipe: {
             left: swipe_left,
             right: swipe_right,
