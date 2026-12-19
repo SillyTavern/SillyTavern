@@ -151,6 +151,15 @@ describe('MCP connections of extensions', () => {
         expect(await getConnection()).toMatchObject({ auth: { mode: 'auto' }, hasKey: false });
     });
 
+    test('do not use the session of the server they had before', async () => {
+        addExtension({ tides: { url: `${url}/open` } });
+        await ask('/save', { id: ID, auth: { mode: 'key' }, key: KEY });
+        expect((await ask('/tools', { id: ID })).status).toBe(200);
+        addExtension({ tides: { url: server.redirectTo } });
+        expect((await ask('/tools', { id: ID })).status).toBe(200);
+        expect(other.mcp.seen).toContain('tools/list');
+    });
+
     test('do not end up among those of the user, and cannot be deleted', async () => {
         addExtension({ tides: { url } });
         const own = await addServer();

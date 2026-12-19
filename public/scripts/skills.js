@@ -86,6 +86,7 @@ function addModelNames(list) {
 export async function refreshSkills() {
     const result = await requestSkills('list');
     skills = addModelNames(result.skills);
+    canUseFolders = result.canUseFolders;
     // What the user allowed counts only as long as the files are the same
     skills.filter(skill => !skill.error).forEach(skill => checkPermissions(getSkillAccess(skill).entry, skill.revision));
     onChanged();
