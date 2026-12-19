@@ -681,6 +681,25 @@ input[type="checkbox"].cpm-switch:checked::before {
     gap: 3px;
 }
 
+.cpm-option {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.cpm-option > input {
+    flex-shrink: 0;
+    margin: 0;
+}
+
+.cpm-quick-row > select {
+    width: auto;
+    max-width: 55%;
+    margin: 0;
+}
+
 .cpm-field-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));

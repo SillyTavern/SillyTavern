@@ -36,6 +36,9 @@ import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.j
  * @property {(path: string, enabled: boolean) => Promise<void>} [setEnabled] Turns a switch or overlay on or off for now
  * @property {(profileId: string, draft: SwitchDraft) => Promise<void>} [saveSwitch] Creates a switch, or changes it when the draft has an id
  * @property {(profileId: string, switchId: string) => Promise<void>} [removeSwitch] Deletes a switch
+ * @property {(path: string, optionId: string) => Promise<void>} [setChoice] Chooses the option of a group for now. Empty goes back to what the profile says: its default, or a decision for each reply.
+ * @property {(profileId: string, group: ProfileGroup) => Promise<void>} [saveGroup] Creates a group, or replaces the one with the same id
+ * @property {(profileId: string, groupId: string) => Promise<void>} [removeGroup] Deletes a group. What is in it stays in the profile.
  * @property {(profileId: string, includedId: string) => Promise<void>} [include] Links a profile into another one
  * @property {(path: string) => Promise<void>} [removeEntry] Removes an included profile or an overlay
  * @property {(path: string, offset: number) => Promise<void>} [moveEntry] Moves an entry earlier (-1) or later (1)
@@ -54,6 +57,8 @@ import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.j
  */
 
 /** @typedef {import('../../../connection-profiles/composition.js').CompositionEntry} StackEntry */
+/** @typedef {import('../../../connection-profiles/composition.js').CompositionGroup} StackGroup */
+/** @typedef {import('../../../connection-profiles/composition.js').ProfileGroup} ProfileGroup */
 /** @typedef {import('../../../connection-profiles/composition.js').ResolvedComposition} ResolvedStack */
 /** @typedef {import('../../../connection-profiles/composition.js').TemporaryLayers} TemporaryLayers */
 

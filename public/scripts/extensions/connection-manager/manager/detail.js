@@ -69,7 +69,7 @@ function getTabs(manager, profile) {
  * @returns {boolean} Whether the profile has several parts, or can get them
  */
 function hasStack({ operations }, profile) {
-    return Boolean(operations.resolve && (operations.saveSwitch || operations.include || profile.includes?.length || profile.switches?.length));
+    return Boolean(operations.resolve && (operations.saveSwitch || operations.include || profile.includes?.length || profile.switches?.length || profile.groups?.length));
 }
 
 /**

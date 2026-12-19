@@ -1,4 +1,4 @@
-import { isCompletionProfile } from './model.js';
+import { getProfileDescription, isCompletionProfile } from './model.js';
 
 /**
  * Resolves what a composed Connection Profile amounts to: included profiles, its own settings, switches, temporary overlays and manual changes.
@@ -7,14 +7,34 @@ import { isCompletionProfile } from './model.js';
  * From lowest to highest priority: included profiles in their order, each with everything it brings along, then the settings of the profile,
  * its switches that are on, overlays, and manual changes. For every setting the last one that says something about it wins.
  *
+ * A group holds switches and included profiles of which at most one is on. The user chooses it, or a decision model does for each reply.
+ * A choice changes what is on, never the order.
+ *
  * Profiles saved by older versions have none of the fields below, and resolve to themselves.
  */
+
+/** Choice of a group in which nothing is on. Also the id of that option in a decision. */
+export const NO_OPTION = 'none';
+
+export const DEFAULT_GROUP_INSTRUCTION = 'Choose the option that fits the next reply best. Go by the description of each option.';
 
 /**
  * @typedef {object} CompositionFields What a completion profile can have in addition to its saved settings
  * @property {ProfileInclude[]} [includes] Profiles that are loaded before this one, in this order
  * @property {ProfileSwitch[]} [switches] Groups of settings that can be turned on and off
+ * @property {ProfileGroup[]} [groups] Switches and included profiles of which only one is on at a time
  * @property {Record<string, any>} [values] Own generation settings, which older versions do not save in a profile
+ */
+
+/**
+ * @typedef {object} ProfileGroup
+ * @property {string} id Id within the profile
+ * @property {string} name Name
+ * @property {{entryId: string, description?: string}[]} options Ids of switches and includes of the same profile, and when to use each. Without a description, an included profile uses its own.
+ * @property {string} [defaultId] Option that is on without a choice. Missing: none.
+ * @property {boolean} [isOptional] Whether none of them is a choice too
+ * @property {boolean} [byDecision] Whether a decision model chooses for each reply
+ * @property {string} [instruction] What to decide. Missing: the built-in instruction.
  */
 
 /**
@@ -35,6 +55,7 @@ import { isCompletionProfile } from './model.js';
 /**
  * @typedef {object} TemporaryLayers What is in use, but not saved in the profile
  * @property {Record<string, boolean>} [enabled] Switches that were turned on or off, by path
+ * @property {Record<string, string>} [choices] Option for each group by path, or `NO_OPTION`. In what is in use, it is the choice of the user, and no decision is made.
  * @property {{id: string, profileId: string, enabled?: boolean}[]} [overlays] Profiles on top, in this order
  * @property {Record<string, any>} [values] Manual changes by setting
  * @property {'cc'|'tc'} [mode] Mode of the API, if the manual changes choose one
@@ -58,6 +79,7 @@ import { isCompletionProfile } from './model.js';
  * @property {string} [profileId] The profile it stands for, or that holds the switch
  * @property {string} [switchId] Id of the switch
  * @property {boolean} [onByDefault] Whether a switch is on when the profile is loaded
+ * @property {string} [groupPath] Group it belongs to
  * @property {'active'|'partial'|'overridden'|'disabled'|'missing'|'incompatible'} status Effect on the result
  * @property {number} active Number of values in effect. Included profiles and overlays count everything they bring along.
  * @property {number} total Number of values, counted the same way
@@ -67,9 +89,26 @@ import { isCompletionProfile } from './model.js';
  */
 
 /**
+ * One group in a resolved stack.
+ * @typedef {object} CompositionGroup
+ * @property {string} path Identifies this place in the stack
+ * @property {string} profileId Profile that holds the group
+ * @property {string} id Id within the profile
+ * @property {string} name Name
+ * @property {{id: string, path: string, name: string, description: string, isUsable: boolean}[]} options Options in the order of the group. Not usable means that it does not exist or cannot write text.
+ * @property {string} chosenId Option that is on, or `NO_OPTION`
+ * @property {'attempt'|'live'|'default'} chosenBy Whether it was chosen for one reply, by the user, or by nobody
+ * @property {boolean} isOptional Whether none of them is a choice too
+ * @property {boolean} byDecision Whether a decision model chooses for each reply
+ * @property {string} instruction What to decide
+ * @property {boolean} isReachable Whether it can matter: the profile that holds it is on, or a decision can still turn it on
+ */
+
+/**
  * @typedef {object} ResolvedComposition
  * @property {CompositionEntry[]} entries Entries from lowest to highest priority
  * @property {Record<string, {value: any, path: string, overridden: {value: any, path: string}[]}>} fields For each setting the value in effect, its origin, and the values below it from highest to lowest. A missing setting follows the current setup.
+ * @property {CompositionGroup[]} groups All groups, also of included profiles
  * @property {CompositionIssue[]} issues All issues of entries that are on
  * @property {boolean} isUsable False if something is missing or broken, so that it must not be used automatically
  * @property {any} profile The result as one flat profile in the saved format. Omitted settings are missing. Generation settings are in `values`.
@@ -197,14 +236,18 @@ class StackReader {
     layers = [];
     /** @type {CompositionIssue[]} */
     issues = [];
+    /** @type {CompositionGroup[]} */
+    groups = [];
 
     /**
      * @param {any[]} profiles All saved profiles
-     * @param {Record<string, boolean>} enabled Switches that were turned on or off, by path
+     * @param {TemporaryLayers} live What is in use on top of the saved profile
+     * @param {TemporaryLayers} [attempt] What is added for a single reply
      */
-    constructor(profiles, enabled) {
+    constructor(profiles, live, attempt = {}) {
         this.profiles = new Map(profiles.map(profile => [profile.id, profile]));
-        this.enabled = enabled;
+        this.enabled = { ...live.enabled, ...attempt.enabled };
+        this.choices = { live: live.choices ?? {}, attempt: attempt.choices ?? {} };
     }
 
     /**
@@ -233,9 +276,10 @@ class StackReader {
      * @param {'profile'|'include'|'overlay'} kind What it is
      * @param {boolean} isOn Whether it has an effect
      * @param {string[]} parents Profiles it is in
+     * @param {boolean} [isReachable] Whether it is on, or a decision can still turn it on
      * @returns {CompositionEntry} Entry with everything it brings along
      */
-    readProfile(profileId, path, kind, isOn, parents) {
+    readProfile(profileId, path, kind, isOn, parents, isReachable = isOn) {
         const profile = this.profiles.get(profileId);
         const entry = createEntry(path, kind, profile?.name ?? '', isOn, { profileId });
         const code = !profile ? 'profile_missing' : parents.includes(profileId) ? 'profile_cycle' : !isCompletionProfile(profile) ? 'profile_kind' : null;
@@ -246,19 +290,62 @@ class StackReader {
         }
 
         const chain = [...parents, profileId];
+        const groups = (profile.groups ?? []).map(group => this.readGroup(profile, group, path, chain, isReachable));
+        const findGroup = (id) => groups.find(group => group.options.some(option => option.id === id));
         for (const link of profile.includes ?? []) {
-            entry.children.push(this.readProfile(link.profileId, `${path}/${link.id}`, 'include', isOn, chain));
+            const group = findGroup(link.id);
+            const isChosen = !group || group.chosenId === link.id;
+            const child = this.readProfile(link.profileId, `${path}/${link.id}`, 'include', isOn && isChosen, chain, isReachable && (isChosen || isOpen(group)));
+            if (group) child.groupPath = group.path;
+            entry.children.push(child);
         }
         entry.values = getOwnValues(profile);
         this.addLayer(entry, getProfileMode(profile), profile);
         for (const item of profile.switches ?? []) {
             const switchPath = `${path}/${item.id}`;
-            const child = createEntry(switchPath, 'switch', item.name, isOn && (this.enabled[switchPath] ?? item.onByDefault ?? false), { profileId, switchId: item.id, onByDefault: item.onByDefault ?? false });
+            const group = findGroup(item.id);
+            const isSwitchedOn = group ? group.chosenId === item.id : this.enabled[switchPath] ?? item.onByDefault ?? false;
+            const child = createEntry(switchPath, 'switch', item.name, isOn && isSwitchedOn, {
+                profileId, switchId: item.id, onByDefault: item.onByDefault ?? false, ...(group ? { groupPath: group.path } : {}),
+            });
             child.values = getEffectiveValues(item.values);
             entry.children.push(child);
             this.addLayer(child, item.mode ?? null);
         }
         return entry;
+    }
+
+    /**
+     * @param {any} profile Profile that holds the group
+     * @param {ProfileGroup} group Group
+     * @param {string} parentPath Place of the profile in the stack
+     * @param {string[]} chain Profiles that cannot be included here, because they would include themselves
+     * @param {boolean} isReachable Whether the profile is on, or a decision can still turn it on
+     * @returns {CompositionGroup} Group with the option that is on
+     */
+    readGroup(profile, group, parentPath, chain, isReachable) {
+        const path = `${parentPath}/${group.id}`;
+        const options = (group.options ?? []).map(({ entryId, description }) => {
+            const item = profile.switches?.find(x => x.id === entryId);
+            const target = this.profiles.get(profile.includes?.find(x => x.id === entryId)?.profileId);
+            return {
+                id: entryId,
+                path: `${parentPath}/${entryId}`,
+                name: item?.name ?? target?.name ?? '',
+                description: description?.trim() || getProfileDescription(target),
+                isUsable: Boolean(item || (target && isCompletionProfile(target) && !chain.includes(target.id))),
+            };
+        });
+        const isValid = (id) => id === NO_OPTION || options.some(option => option.id === id);
+        const chosenBy = /** @type {const} */ (['attempt', 'live']).find(layer => isValid(this.choices[layer][path])) ?? 'default';
+        const saved = isValid(group.defaultId) ? group.defaultId : NO_OPTION;
+        const result = {
+            path, profileId: profile.id, id: group.id, name: group.name, options,
+            chosenId: chosenBy === 'default' ? saved : this.choices[chosenBy][path], chosenBy,
+            isOptional: group.isOptional ?? false, byDecision: group.byDecision ?? false, instruction: group.instruction?.trim() || DEFAULT_GROUP_INSTRUCTION, isReachable,
+        };
+        this.groups.push(result);
+        return result;
     }
 
     /**
@@ -280,6 +367,26 @@ class StackReader {
         }
         return entries;
     }
+}
+
+/**
+ * @param {CompositionGroup} group Group
+ * @returns {{id: string, label: string, description: string}[]} What a decision model can choose from. Options without a description cannot be offered.
+ */
+function getDecisionOptions({ options, isOptional }) {
+    const usable = options.filter(option => option.isUsable && option.description);
+    return [
+        ...usable.map(({ id, name, description }) => ({ id, label: name, description })),
+        ...(isOptional && usable.length ? [{ id: NO_OPTION, label: 'None of these', description: 'None of the other options fits.' }] : []),
+    ];
+}
+
+/**
+ * @param {CompositionGroup} group Group
+ * @returns {boolean} Whether a decision has to be made for it
+ */
+function isOpen(group) {
+    return group.byDecision && group.chosenBy === 'default' && getDecisionOptions(group).length > 1;
 }
 
 /**
@@ -378,6 +485,7 @@ function toFlatProfile(root, layers, fields, mode) {
     const result = structuredClone(root ?? {});
     delete result.includes;
     delete result.switches;
+    delete result.groups;
     // Nothing from elsewhere: the saved profile is the result, with all its peculiarities.
     const rootLayer = layers.find(layer => layer.profile === root && layer.entry.kind === 'profile');
     if (root && Object.values(fields).every(field => field.path === rootLayer?.entry.path)) return result;
@@ -419,13 +527,13 @@ function toFlatProfile(root, layers, fields, mode) {
  * @returns {ResolvedComposition} The result, and where every value comes from
  */
 export function resolveComposition({ profiles, profileId = null, live = {}, attempt = {} }) {
-    const reader = new StackReader(profiles, { ...live.enabled, ...attempt.enabled });
+    const reader = new StackReader(profiles, live, attempt);
     const entries = [
         ...(profileId ? [reader.readProfile(profileId, profileId, 'profile', true, [])] : []),
         ...reader.readTemporary(live, ''),
         ...reader.readTemporary(attempt, 'attempt:'),
     ];
-    const { layers, issues } = reader;
+    const { layers, issues, groups } = reader;
     const root = profiles.find(profile => profile.id === profileId) ?? null;
     const startMode = root ? getProfileMode(root) : null;
     const connections = trackConnections(layers, startMode);
@@ -447,7 +555,7 @@ export function resolveComposition({ profiles, profileId = null, live = {}, atte
     });
     entries.forEach(entry => summarize(entry, fields));
 
-    return { entries, fields, issues, isUsable: !issues.some(issue => issue.blocking), profile: toFlatProfile(root, layers, fields, final.mode) };
+    return { entries, fields, groups, issues, isUsable: !issues.some(issue => issue.blocking), profile: toFlatProfile(root, layers, fields, final.mode) };
 }
 
 /**
@@ -472,4 +580,45 @@ export function findIncludeCycle(profiles, parentId, childId) {
         return null;
     };
     return search(childId, [parentId]);
+}
+
+/**
+ * Finds the groups for which a decision model has to choose before a reply is written. A group in which the user chose something is not one of them.
+ * Groups of profiles that another decision may turn on are included, so that one request is enough.
+ * Pass the answers to `resolveComposition()` as `attempt.choices`. A group without a valid answer uses its default.
+ * @param {object} input Input. Nothing in it is changed.
+ * @param {any[]} input.profiles All saved profiles
+ * @param {string|null} [input.profileId] Profile that writes the reply. Null: only the overlays.
+ * @param {TemporaryLayers} [input.live] What is in use on top of the saved profile
+ * @returns {{path: string, name: string, instruction: string, options: {id: string, label: string, description: string}[]}[]} One question for each group
+ */
+export function getDecisionGroups({ profiles, profileId = null, live = {} }) {
+    return resolveComposition({ profiles, profileId, live }).groups
+        .filter(group => group.isReachable && isOpen(group))
+        .map(group => ({ path: group.path, name: group.name, instruction: group.instruction, options: getDecisionOptions(group) }));
+}
+
+/**
+ * Checks a group. Run it before saving.
+ * @param {ProfileGroup} group Group
+ * @param {any} profile Profile that holds it
+ * @param {any[]} profiles All saved profiles
+ * @returns {{code: string, message: string}[]} What is wrong. Empty if the group can be saved.
+ */
+export function validateGroup(group, profile, profiles) {
+    const ids = group.options.map(option => option.entryId);
+    const own = new Set([...(profile.switches ?? []), ...(profile.includes ?? [])].map(entry => entry.id));
+    const others = (profile.groups ?? []).filter(other => other.id !== group.id).flatMap(other => other.options.map(option => option.entryId));
+    const hasDescription = ({ entryId, description }) => {
+        const target = profile.includes?.find(link => link.id === entryId);
+        return Boolean(description?.trim() || getProfileDescription(profiles.find(x => x.id === target?.profileId)));
+    };
+    return [
+        !group.name?.trim() && { code: 'name_missing', message: 'The group has no name.' },
+        ids.length < 2 && { code: 'options_missing', message: 'A group needs at least two options.' },
+        (new Set(ids).size !== ids.length || ids.some(id => others.includes(id))) && { code: 'option_twice', message: 'An option can only be in one group, and only once.' },
+        ids.some(id => !own.has(id)) && { code: 'option_missing', message: 'An option is not part of the profile anymore.' },
+        group.defaultId && !ids.includes(group.defaultId) && { code: 'default_missing', message: 'The option to start with is not in the group.' },
+        group.byDecision && !group.options.every(hasDescription) && { code: 'description_missing', message: 'The decision model needs to know when to use each option.' },
+    ].filter(Boolean);
 }

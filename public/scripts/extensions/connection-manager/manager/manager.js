@@ -14,7 +14,7 @@ import { readLiveSetup, revertToProfile, setGenerationValue } from './live.js';
 import { readAssistAnswer } from './assist.js';
 import { findDependents } from './dependents.js';
 import { chooseProfile, editSwitch } from './dialogs.js';
-import { chooseExport, confirmImpact, editDecision, editDescription, editRoute } from './editors.js';
+import { chooseExport, confirmImpact, editDecision, editDescription, editGroup, editRoute } from './editors.js';
 import { findSuggestions } from './organize.js';
 import { confirmAssistance, renderOrganize } from './organize-view.js';
 import { confirmLiveTest } from './special.js';
@@ -293,9 +293,16 @@ export class ConnectionProfileManager {
      * @param {string|undefined} key Control that had the focus
      */
     #restoreFocus(key) {
-        if (!key || !this.#root || this.#root.contains(document.activeElement)) return;
-        const control = /** @type {HTMLElement|null} */(this.#root.querySelector(`[data-key="${CSS.escape(key)}"]`));
-        (control ?? this.#root).focus({ preventScroll: true });
+        if (key && !this.#root?.contains(document.activeElement)) this.#focus(key);
+    }
+
+    /**
+     * Moves the focus to where the user goes on after a dialog, also if the button that opened the dialog has it again.
+     * @param {string} key Control
+     */
+    #focus(key) {
+        const control = /** @type {HTMLElement|null} */(this.#root?.querySelector(`[data-key="${CSS.escape(key)}"]`));
+        (control ?? this.#root)?.focus({ preventScroll: true });
     }
 
     /**
@@ -310,6 +317,28 @@ export class ConnectionProfileManager {
         if (draft && await this.run(() => this.operations.saveSwitch(profileId, draft))) {
             this.#announce(t`Switch "${draft.name}" saved.`);
         }
+    }
+
+    /**
+     * @param {Record<string, any>} profile Profile that holds the group
+     * @param {string} [groupId] Existing group. Without it, a new one is created.
+     */
+    async editGroup(profile, groupId) {
+        const group = await editGroup(this.operations.list(), profile, groupId);
+        if (group && await this.run(() => this.operations.saveGroup(profile.id, group))) {
+            this.#focus(groupId ? `edit:${profile.id}/${groupId}` : 'new-group');
+            this.#announce(t`Group "${group.name}" saved.`);
+        }
+    }
+
+    /**
+     * @param {Record<string, any>} profile Profile that holds the group
+     * @param {import('./operations.js').StackGroup} group Group
+     */
+    async removeGroup(profile, group) {
+        const text = t`Its switches and included profiles stay in "${profile.name}". Each of them works on its own again.`;
+        if (!await confirmImpact({ title: t`Delete the group "${group.name}"?`, text, dependents: [], okButton: t`Delete` })) return;
+        if (await this.run(() => this.operations.removeGroup(profile.id, group.id))) this.#focus('new-group');
     }
 
     /** @returns {ReturnType<typeof findSuggestions>} What could be organized, without what the user dismissed */
@@ -423,7 +452,7 @@ export class ConnectionProfileManager {
             this.routeTest = null;
             this.tab = kind === 'decision' ? 'decision' : 'route';
             this.view(id);
-            this.#restoreFocus('edit');
+            this.#focus('edit');
             this.#announce(t`"${draft.name}" saved.`);
         }
     }
@@ -453,7 +482,7 @@ export class ConnectionProfileManager {
             if (!await confirmImpact({ title: t`Delete "${profile.name}"?`, text, dependents, okButton: t`Delete` })) return;
         }
         if (isWriter) this.operations.remove();
-        else if (await this.run(() => this.operations.removeById(profile.id))) this.#restoreFocus('favorite');
+        else if (await this.run(() => this.operations.removeById(profile.id))) this.#focus('favorite');
     }
 
     /** Saves the live setup into the selected profile, after showing which other profiles change with it. */

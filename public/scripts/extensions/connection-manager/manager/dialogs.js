@@ -36,7 +36,8 @@ export async function editSwitch(manager, entry) {
             create('span', {}, [create('strong', { text: getFieldLabel(key) }), ' ', create('span', { text: formatValue(key, value) })]),
         ]))),
         !boxes.length && create('p', { class: 'cpm-empty', text: t`Nothing is changed in the live setup. Change a setting first.` }),
-        create('label', { class: 'checkbox_label' }, [onByDefault, create('span', { text: t`On when the profile is loaded` })]),
+        // In a group, the group decides which one is on
+        !entry?.groupPath && create('label', { class: 'checkbox_label' }, [onByDefault, create('span', { text: t`On when the profile is loaded` })]),
         create('p', { text: t`Name of the switch:` }),
     ]);
 

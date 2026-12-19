@@ -1,5 +1,5 @@
-import { getProfileMode } from '../../../connection-profiles/composition.js';
-import { getProfileDescription, isCompletionProfile, normalizeProfile, PROFILE_KINDS, validateProfile } from '../../../connection-profiles/model.js';
+import { DEFAULT_GROUP_INSTRUCTION, getProfileMode, NO_OPTION, validateGroup } from '../../../connection-profiles/composition.js';
+import { DECISION_PROTOCOLS, getProfileDescription, isCompletionProfile, normalizeProfile, PROFILE_KINDS, validateProfile } from '../../../connection-profiles/model.js';
 import { DEFAULT_SELECTION_INSTRUCTION } from '../../../decisions/candidates.js';
 import { t, translate } from '../../../i18n.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../popup.js';
@@ -7,6 +7,7 @@ import { uuidv4 } from '../../../utils.js';
 import { button, create, dropdown, redraw } from './dom.js';
 import { getSubtitle } from './library.js';
 import { getLimitLabel } from './special.js';
+import { summarizeValues } from './stack.js';
 
 /** Forms for what the Connection Profiles drawer cannot edit. They return what to save, and save nothing themselves. */
 
@@ -32,11 +33,12 @@ function textField({ key, label, target, property, placeholder, rows = 1, type =
 /**
  * Shows a form until its content is valid or the user cancels, so nothing that was typed is lost.
  * @param {HTMLElement} content Form
- * @param {() => Record<string, any>} read Gets the profile from the form
- * @param {Record<string, any>[]} profiles All profiles
- * @returns {Promise<Record<string, any>|null>} Valid profile, or null
+ * @template {Record<string, any>} T
+ * @param {() => T} read Gets what to save from the form
+ * @param {(value: T) => {message: string}[]} validate Finds out what is wrong with it
+ * @returns {Promise<T|null>} Valid value, or null
  */
-async function showForm(content, read, profiles) {
+async function showForm(content, read, validate) {
     const problems = create('div', { class: 'cpm-problems', role: 'alert' });
     content.append(problems);
     content.querySelector('[data-key="name"]').setAttribute('autofocus', '');
@@ -48,7 +50,7 @@ async function showForm(content, read, profiles) {
         allowVerticalScrolling: true,
         onClosing: (closing) => {
             if (closing.result !== POPUP_RESULT.AFFIRMATIVE) return true;
-            const issues = validateProfile(read(), profiles);
+            const issues = validate(read());
             problems.replaceChildren(...issues.map(({ message }) => create('p', { class: 'cpm-problem', text: translate(message) })));
             problems.scrollIntoView({ block: 'nearest' });
             return !issues.length;
@@ -70,12 +72,32 @@ export async function editDecision(profiles, profile) {
         limits: Object.fromEntries(Object.entries(limits).filter(([, value]) => value !== '').map(([key, value]) => [key, Number(value)])),
     });
 
+    const protocols = {
+        [DECISION_PROTOCOLS.SYSTEM_ONE]: { label: t`System One, such as Jev`, url: 'https://example.com/v1/systemone' },
+        [DECISION_PROTOCOLS.OPENAI]: { label: t`OpenAI Decisions`, url: t`Empty: the address of OpenAI`, model: 'gpt-6-luna' },
+    };
+    const protocol = draft.protocol || DECISION_PROTOCOLS.SYSTEM_ONE;
+    const url = textField({ key: 'url', label: t`Address`, target: draft, property: 'url', type: 'url' });
+    const model = textField({ key: 'model', label: t`Model`, target: draft, property: 'model' });
+    const setProtocol = (id) => {
+        draft.protocol = id;
+        url.querySelector('input').placeholder = protocols[id]?.url ?? '';
+        model.querySelector('input').placeholder = protocols[id]?.model ?? '';
+    };
+    setProtocol(protocol);
+
     const content = create('div', { class: 'cpm-dialog' }, [
         create('h3', { text: profile ? t`Edit decision model` : t`New decision model` }),
         create('p', { class: 'cpm-hint', text: t`A decision model answers questions, such as which connection fits the next reply. It never writes one.` }),
         textField({ key: 'name', label: t`Name`, target: draft, property: 'name' }),
-        textField({ key: 'url', label: t`Address`, target: draft, property: 'url', type: 'url', placeholder: 'https://example.com/v1/systemone' }),
-        textField({ key: 'model', label: t`Model`, target: draft, property: 'model' }),
+        create('label', { class: 'cpm-field' }, [create('span', { text: t`Type` }), dropdown({
+            key: 'protocol', value: protocol,
+            // A type of a newer version stays as it is
+            choices: [...new Set([...Object.keys(protocols), protocol])].map(id => ({ value: id, label: protocols[id]?.label ?? id })),
+            onChange: setProtocol,
+        })]),
+        url,
+        model,
         create('details', { open: Object.keys(limits).length > 0 }, [
             create('summary', { text: t`Limits of this server` }),
             create('p', { class: 'cpm-hint', text: t`Leave a field empty to use the usual limit.` }),
@@ -83,7 +105,72 @@ export async function editDecision(profiles, profile) {
                 .map(key => textField({ key: `limit:${key}`, label: getLimitLabel(key), target: limits, property: key, type: 'number' }))),
         ]),
     ]);
-    return showForm(content, read, profiles);
+    return showForm(content, read, value => validateProfile(value, profiles));
+}
+
+/**
+ * @param {Record<string, any>[]} profiles All profiles
+ * @param {Record<string, any>} profile Profile that holds the group
+ * @param {string} [groupId] Existing group
+ * @returns {Promise<import('./operations.js').ProfileGroup|null>} Group to save, or null if it was canceled
+ */
+export async function editGroup(profiles, profile, groupId) {
+    const draft = { name: '', instruction: '', byDecision: false, isOptional: false, defaultId: '', options: [], ...structuredClone(profile.groups?.find(group => group.id === groupId) ?? { id: uuidv4() }) };
+    const taken = new Set((profile.groups ?? []).filter(group => group.id !== draft.id).flatMap(group => group.options.map(option => option.entryId)));
+    const getTarget = (link) => profiles.find(x => x.id === link.profileId);
+    const entries = [
+        ...(profile.switches ?? []).map(item => ({ id: item.id, name: item.name, about: summarizeValues(item.values), placeholder: '' })),
+        ...(profile.includes ?? []).map(link => ({ id: link.id, name: getTarget(link)?.name ?? t`Missing profile`, about: t`Included profile`, placeholder: getProfileDescription(getTarget(link)) })),
+    ].filter(entry => !taken.has(entry.id));
+    const listed = new Set(draft.options.map(option => option.entryId));
+    const descriptions = Object.fromEntries(draft.options.map(option => [option.entryId, option.description ?? '']));
+    const read = () => {
+        const { defaultId, instruction, ...rest } = draft;
+        return {
+            ...rest,
+            name: draft.name.trim(),
+            // An option that does not exist anymore is left out
+            options: entries.filter(entry => listed.has(entry.id)).map(({ id }) => ({ entryId: id, ...(descriptions[id]?.trim() ? { description: descriptions[id].trim() } : {}) })),
+            ...(listed.has(defaultId) ? { defaultId } : {}),
+            ...(instruction.trim() ? { instruction: instruction.trim() } : {}),
+        };
+    };
+
+    const body = create('div', { class: 'cpm-dialog' });
+    const checkbox = (key, text, checked, onChange) => {
+        const box = create('input', { type: 'checkbox', 'data-key': key, on: { change: () => { onChange(box.checked); draw(); } } });
+        box.checked = checked;
+        return create('label', { class: 'checkbox_label' }, [box, typeof text === 'string' ? create('span', { text }) : text]);
+    };
+    const draw = () => redraw(body, [
+        create('h3', { text: groupId ? t`Edit group` : t`New group` }),
+        create('p', { class: 'cpm-hint', text: t`Only one option of a group is on at a time.` }),
+        textField({ key: 'name', label: t`Name`, target: draft, property: 'name', placeholder: t`Example: Mood` }),
+
+        checkbox('by-decision', t`Let a decision model choose for each reply`, draft.byDecision, checked => { draft.byDecision = checked; }),
+        draft.byDecision && create('p', { class: 'cpm-hint', text: t`The default decision profile gets recent messages, this instruction, and when to use each option. Your settings stay as they are.` }),
+        draft.byDecision && textField({ key: 'instruction', label: t`Instruction`, target: draft, property: 'instruction', placeholder: DEFAULT_GROUP_INSTRUCTION, rows: 2 }),
+
+        create('h4', { class: 'cpm-section-title', text: t`Options` }),
+        entries.length > 0 && create('div', { class: 'cpm-card' }, entries.map(entry => create('div', { class: 'cpm-choice' }, [
+            checkbox(`option:${entry.id}`, create('span', {}, [create('strong', { text: entry.name }), ' ', create('small', { text: entry.about })]), listed.has(entry.id), checked => {
+                if (checked) listed.add(entry.id);
+                else listed.delete(entry.id);
+            }),
+            listed.has(entry.id) && textField({ key: `when:${entry.id}`, label: t`When to use it`, target: descriptions, property: entry.id, rows: 2, placeholder: entry.placeholder || t`Example: Slow, quiet scenes` }),
+        ]))),
+        entries.length < 2 && create('p', { class: 'cpm-empty', text: t`A group needs at least two switches or included profiles that are not in another group. Add them to the profile first.` }),
+
+        checkbox('optional', t`Allow choosing none of them`, draft.isOptional, checked => { draft.isOptional = checked; }),
+        create('label', { class: 'cpm-field' }, [create('span', { text: draft.byDecision ? t`Without a decision` : t`On when the profile is loaded` }), dropdown({
+            key: 'default', value: listed.has(draft.defaultId) ? draft.defaultId : NO_OPTION,
+            choices: [{ value: NO_OPTION, label: t`None of them` }, ...entries.filter(entry => listed.has(entry.id)).map(entry => ({ value: entry.id, label: entry.name }))],
+            onChange: (id) => { draft.defaultId = id; },
+        })]),
+    ]);
+
+    draw();
+    return showForm(create('div', {}, [body]), read, group => validateGroup(group, profile, profiles));
 }
 
 /**
@@ -204,7 +291,7 @@ export async function editRoute(profiles, deciders, profile) {
     }
 
     draw();
-    return showForm(create('div', {}, [body]), read, profiles);
+    return showForm(create('div', {}, [body]), read, value => validateProfile(value, profiles));
 }
 
 /**

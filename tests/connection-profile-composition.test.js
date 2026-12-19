@@ -1,5 +1,5 @@
 import { test, expect } from '@jest/globals';
-import { findIncludeCycle, getSettingEffect, resolveComposition } from '../public/scripts/connection-profiles/composition.js';
+import { findIncludeCycle, getDecisionGroups, getSettingEffect, resolveComposition, validateGroup } from '../public/scripts/connection-profiles/composition.js';
 
 /** The cases agreed in the design: A to D are profiles, S is a switch. */
 
@@ -188,4 +188,65 @@ test('temporary layers resolve without a profile', () => {
 
 test('generation settings count as set when they are off or zero', () => {
     expect([getSettingEffect({ streaming: false }, 'streaming'), getSettingEffect({ temperature: 0 }, 'temperature'), getSettingEffect({}, 'temperature')]).toEqual(['set', 'set', 'keep']);
+});
+
+const setOf = (id, temperature) => ({ id, name: `Set ${id}`, values: { temperature } });
+const moods = (more = {}) => ({ id: 'mood', name: 'Mood', options: [{ entryId: 'calm', description: 'Quiet scenes' }, { entryId: 'wild', description: 'Fights' }], defaultId: 'calm', ...more });
+const temperature = (result) => result.fields.temperature?.value;
+
+test('only one option of a group is on: the one of this reply, then that of the user, then the default', () => {
+    const profiles = [chat('A', { switches: [{ ...setOf('calm', 0.5), onByDefault: true }, { ...setOf('wild', 1.5), onByDefault: true }], groups: [moods()] })];
+    const choose = (id) => ({ choices: { 'A/mood': id } });
+    expect(temperature(resolve(profiles))).toBe(0.5);
+    expect(temperature(resolve(profiles, { live: choose('wild') }))).toBe(1.5);
+    expect(temperature(resolve(profiles, { live: choose('wild'), attempt: choose('calm') }))).toBe(0.5);
+    expect(temperature(resolve(profiles, { live: choose('none') }))).toBeUndefined();
+    // A switch in a group is not turned on by itself, and an answer that is not an option does not count
+    expect(temperature(resolve(profiles, { live: { enabled: { 'A/wild': true } } }))).toBe(0.5);
+    expect(temperature(resolve(profiles, { live: choose('wild'), attempt: choose('/api koboldcpp') }))).toBe(1.5);
+    expect(resolve(profiles, { live: choose('wild') }).groups[0]).toMatchObject({ path: 'A/mood', chosenId: 'wild', chosenBy: 'live' });
+    expect(resolve(profiles).profile).toEqual({ id: 'A', name: 'Profile A', mode: 'cc', exclude: [], values: { temperature: 0.5 } });
+});
+
+test('whole profiles can be options too, and one that is not chosen does not block anything', () => {
+    const profiles = [chat('A', { includes: include('B', 'X'), groups: [{ id: 'g', name: 'G', options: [{ entryId: 'to-B' }, { entryId: 'to-X' }], defaultId: 'to-B' }] }), chat('B', { model: 'b' })];
+    const result = resolve(profiles);
+    expect([values(result), result.isUsable, status(result, 'A/to-X')]).toEqual([{ model: 'b' }, true, 'disabled']);
+    expect(resolve(profiles, { live: { choices: { 'A/g': 'to-X' } } }).isUsable).toBe(false);
+});
+
+test('a decision is only needed for groups that can matter and that the user left open', () => {
+    const profiles = [
+        chat('A', {
+            includes: include('B', 'C'), switches: [setOf('calm', 0.5), setOf('wild', 1.5)],
+            groups: [moods({ byDecision: true, isOptional: true, instruction: 'Pick the mood' }), { id: 'who', name: 'Who', byDecision: true, options: [{ entryId: 'to-B' }, { entryId: 'to-C', description: 'Short replies' }], defaultId: 'to-C' }],
+        }),
+        chat('B', { description: 'Long scenes', switches: [setOf('calm', 0.6), setOf('wild', 1.6)], groups: [moods({ byDecision: true })] }),
+        chat('C', { switches: [setOf('calm', 0.7), setOf('wild', 1.7)], groups: [moods()] }),
+    ];
+    const ask = (live) => getDecisionGroups({ profiles, profileId: 'A', live });
+    expect(ask()).toEqual([
+        { path: 'A/mood', name: 'Mood', instruction: 'Pick the mood', options: [{ id: 'calm', label: 'Set calm', description: 'Quiet scenes' }, { id: 'wild', label: 'Set wild', description: 'Fights' }, { id: 'none', label: 'None of these', description: expect.any(String) }] },
+        { path: 'A/who', name: 'Who', instruction: expect.any(String), options: [{ id: 'to-B', label: 'Profile B', description: 'Long scenes' }, { id: 'to-C', label: 'Profile C', description: 'Short replies' }] },
+        { path: 'A/to-B/mood', name: 'Mood', instruction: expect.any(String), options: [expect.objectContaining({ id: 'calm' }), expect.objectContaining({ id: 'wild' })] },
+    ]);
+    // The user chose the other profile, so the group of this one cannot matter
+    expect(ask({ choices: { 'A/who': 'to-C' } }).map(x => x.path)).toEqual(['A/mood']);
+    expect(ask({ choices: { 'A/who': 'to-B', 'A/mood': 'none', 'A/to-B/mood': 'calm' } })).toEqual([]);
+});
+
+test('a decision model is only offered options that exist and are described', () => {
+    const profiles = (more) => [chat('A', { includes: include('X'), switches: [setOf('calm', 0.5), setOf('wild', 1.5)], groups: [moods({ byDecision: true, ...more })] })];
+    const options = [{ entryId: 'calm', description: 'Quiet scenes' }, { entryId: 'wild' }, { entryId: 'to-X', description: 'Deleted' }, { entryId: 'gone', description: 'Deleted' }];
+    expect(getDecisionGroups({ profiles: profiles({ options }), profileId: 'A' })).toEqual([]);
+    expect(getDecisionGroups({ profiles: profiles({ options, isOptional: true }), profileId: 'A' })[0].options.map(x => x.id)).toEqual(['calm', 'none']);
+});
+
+test('a group is checked before it is saved', () => {
+    const profile = chat('A', { includes: include('B'), switches: [setOf('calm', 0.5), setOf('wild', 1.5), setOf('other', 1)], groups: [moods(), { id: 'g', name: 'G', options: [{ entryId: 'other' }, { entryId: 'to-B' }] }] });
+    const check = (more) => validateGroup(moods(more), profile, [profile, chat('B')]).map(x => x.code);
+    expect(check()).toEqual([]);
+    expect(check({ name: ' ', options: [] })).toEqual(['name_missing', 'options_missing', 'default_missing']);
+    expect(check({ options: [{ entryId: 'calm' }, { entryId: 'other' }], byDecision: true })).toEqual(['option_twice', 'description_missing']);
+    expect(check({ options: [{ entryId: 'calm' }, { entryId: 'gone' }] })).toEqual(['option_missing']);
 });

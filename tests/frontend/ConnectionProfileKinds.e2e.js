@@ -178,6 +178,21 @@ test('a decision model is edited and deleted, after showing what uses it', async
     await page.evaluate(() => { SillyTavern.getContext().powerUserSettings.decisions.worldInfo.profileId = ''; });
 });
 
+test('a decision model of OpenAI needs no address, and an older one keeps its type', async () => {
+    await page.getByRole('button', { name: 'New decision model' }).click();
+    await dialog().getByLabel('Name', { exact: true }).fill('Luna');
+    await dialog().getByLabel('Type').selectOption('OpenAI Decisions');
+    await dialog().getByLabel('Model').fill('gpt-6-luna');
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('.cpm-name')).toHaveText('Luna');
+    await expect(page.locator('.cpm-detail .manage-api-keys')).toHaveAttribute('data-key', 'api_key_openai');
+    expect(await saved('Luna')).toMatchObject({ protocol: 'openai', url: 'https://api.openai.com/v1/decisions', model: 'gpt-6-luna' });
+
+    await row('Jev').click();
+    await page.getByRole('button', { name: 'Edit this profile' }).click();
+    await expect(dialog().getByLabel('Type')).toHaveValue('systemone');
+});
+
 test('a copy and an imported file arrive in the old dropdown too, without keys', async () => {
     const options = () => page.locator('#connection_profiles option').allTextContents();
     await row('Fast').click();

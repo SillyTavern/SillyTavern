@@ -2,12 +2,12 @@ import { event_types, eventSource } from '../../../../script.js';
 import { debounce_timeout } from '../../../constants.js';
 import { t } from '../../../i18n.js';
 import { debounce } from '../../../utils.js';
-import { button, create, redraw, toggle } from './dom.js';
+import { button, create, dropdown, redraw, toggle } from './dom.js';
 import { countChanges, readLiveSetup } from './live.js';
 import { ConnectionProfileManager } from './manager.js';
 import { drawerOperations } from './operations.js';
 import { getScopeNames } from './special.js';
-import { summarizeValues } from './stack.js';
+import { getGroupChoices, summarizeValues } from './stack.js';
 import { addSwipeWith } from './writer.js';
 
 /**
@@ -36,7 +36,7 @@ export function mountProfileManager(operations = drawerOperations) {
                 changes > 0 && create('small', { class: 'cpm-changed', text: t`Changed since loading: ${changes}`, title: t`These changes are in use, but not saved in the profile.` }),
             ]),
             ...renderWriter(manager, update),
-            ...renderSwitches(manager, update),
+            ...renderStackControls(manager, update),
         ]);
     };
 
@@ -86,31 +86,42 @@ function renderWriter({ operations }, update) {
 }
 
 /**
- * The switches of the selected profile, for quick access.
+ * The groups and switches of the selected profile, for quick access.
  * @param {ConnectionProfileManager} manager The manager
  * @param {() => Promise<void>} update Draws the section again
  * @returns {Node[]} Rows
  */
-function renderSwitches({ operations }, update) {
+function renderStackControls({ operations }, update) {
     const selectedId = operations.getSelectedId();
     if (!operations.resolve || !operations.setEnabled || !selectedId) return [];
-    const root = operations.resolve(selectedId).entries.find(entry => entry.kind === 'profile');
-    const switches = root?.children.filter(entry => entry.kind === 'switch') ?? [];
-    return switches.map(entry => create('label', { class: 'cpm-quick-row' }, [
+    const { entries, groups } = operations.resolve(selectedId);
+    const root = entries.find(entry => entry.kind === 'profile');
+    const switches = root?.children.filter(entry => entry.kind === 'switch' && !entry.groupPath) ?? [];
+    const apply = async (action) => {
+        try {
+            await action();
+        } catch (error) {
+            toastr.error(error.message, t`Connection Profiles`);
+        }
+        await update();
+    };
+    const choices = operations.setChoice ? groups.filter(group => group.isReachable).map(group => create('label', { class: 'cpm-quick-row' }, [
+        create('span', { class: 'cpm-row-text' }, [create('span', { class: 'cpm-row-name', text: group.name })]),
+        dropdown({
+            key: group.path,
+            value: getGroupChoices(group).find(choice => choice.isChosen)?.id ?? '',
+            choices: getGroupChoices(group).map(({ id, name }) => ({ value: id, label: name })),
+            onChange: (id) => apply(() => operations.setChoice(group.path, id)),
+        }),
+    ])) : [];
+    return [...choices, ...switches.map(entry => create('label', { class: 'cpm-quick-row' }, [
         create('span', { class: 'cpm-row-text' }, [
             create('span', { class: 'cpm-row-name', text: entry.name }),
             create('small', { text: summarizeValues(entry.values) }),
         ]),
         toggle({
             key: entry.path, label: entry.name, checked: entry.status !== 'disabled',
-            onChange: async (on) => {
-                try {
-                    await operations.setEnabled(entry.path, on);
-                } catch (error) {
-                    toastr.error(error.message, t`Connection Profiles`);
-                }
-                await update();
-            },
+            onChange: (on) => apply(() => operations.setEnabled(entry.path, on)),
         }),
-    ]));
+    ]))];
 }

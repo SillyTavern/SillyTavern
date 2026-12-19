@@ -64,7 +64,7 @@ test.beforeAll(async ({ browser }) => {
                         ],
                     }),
                 ],
-                fields: {},
+                fields: {}, groups: [],
             }),
             setEnabled: async (path, on) => {
                 await record('setEnabled')(path, on);

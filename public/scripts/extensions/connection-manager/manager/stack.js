@@ -1,3 +1,4 @@
+import { NO_OPTION } from '../../../connection-profiles/composition.js';
 import { t, translate } from '../../../i18n.js';
 import { button, create, icon, toggle } from './dom.js';
 import { SETUP_FIELDS } from './fields.js';
@@ -61,7 +62,8 @@ export function renderStack(manager, profile) {
     const isSelected = operations.getSelectedId() === profile.id;
     const stack = operations.resolve(profile.id, isSelected && manager.live ? getManualLayer(profile, manager.live) : undefined);
     const root = stack.entries.find(entry => entry.kind === 'profile');
-    const switches = root?.children.filter(entry => entry.kind === 'switch') ?? [];
+    const switches = root?.children.filter(entry => entry.kind === 'switch' && !entry.groupPath) ?? [];
+    const groups = stack.groups.filter(group => group.isReachable);
     const included = root?.children.filter(entry => entry.kind === 'include') ?? [];
     const overlays = stack.entries.filter(entry => entry.kind === 'overlay');
 
@@ -70,6 +72,13 @@ export function renderStack(manager, profile) {
         switches.length
             ? create('div', { class: 'cpm-card' }, switches.map((entry, index) => renderSwitch(manager, entry, isSelected, index === 0)))
             : create('p', { class: 'cpm-empty', text: t`A switch turns a few settings on and off together. Change something in the live setup, then make it a switch.` }),
+
+        ...(groups.length || operations.saveGroup ? [
+            renderSectionTitle(t`Groups`, operations.saveGroup && button({ key: 'new-group', icon: 'fa-plus', text: t`New group`, class: 'cpm-link-button', disabled: manager.busy, onClick: () => manager.editGroup(profile) })),
+            ...(groups.length
+                ? groups.map(group => renderGroup(manager, profile, group, stack, isSelected))
+                : [create('p', { class: 'cpm-empty', text: t`A group keeps only one of its switches or included profiles on. You choose which one, or a decision model does for each reply.` })]),
+        ] : []),
 
         renderSectionTitle(t`Included profiles`, operations.include && button({ key: 'include', icon: 'fa-link', text: t`Include profile`, class: 'cpm-link-button', onClick: () => manager.chooseProfile('include') })),
         included.length
@@ -107,6 +116,86 @@ function renderSectionTitle(title, action) {
  */
 function renderStatus(entry) {
     return create('span', { class: `cpm-entry-status cpm-entry-${entry.status}`, text: describeStatus(entry), title: describeIssues(entry) || undefined });
+}
+
+/**
+ * @param {StackEntry[]} entries Entries of a stack
+ * @param {string} path Path
+ * @returns {StackEntry|undefined} Entry at this place, however deep
+ */
+function findEntry(entries, path) {
+    for (const entry of entries) {
+        const found = entry.path === path ? entry : findEntry(entry.children, path);
+        if (found) return found;
+    }
+}
+
+/**
+ * What can be chosen in a group by hand. An empty id leaves the choice to the profile.
+ * @param {import('./operations.js').StackGroup} group Group
+ * @returns {{id: string, name: string, isChosen: boolean}[]} Choices
+ */
+export function getGroupChoices(group) {
+    const isAutomatic = group.byDecision && group.chosenBy === 'default';
+    const isChosen = (id) => !isAutomatic && group.chosenId === id;
+    return [
+        ...(group.byDecision ? [{ id: '', name: t`Decide for each reply`, isChosen: isAutomatic }] : []),
+        ...group.options.map(({ id, name }) => ({ id, name: name || t`Missing profile`, isChosen: isChosen(id) })),
+        ...(group.isOptional || isChosen(NO_OPTION) ? [{ id: NO_OPTION, name: t`None of them`, isChosen: isChosen(NO_OPTION) }] : []),
+    ];
+}
+
+/**
+ * @param {import('./manager.js').ConnectionProfileManager} manager The manager
+ * @param {Record<string, any>} profile Viewed profile
+ * @param {import('./operations.js').StackGroup} group Group of this profile, or of one that it includes
+ * @param {import('./operations.js').ResolvedStack} stack Resolved stack
+ * @param {boolean} isLive Whether the group belongs to the setup in use
+ * @returns {HTMLElement} Card with the options
+ */
+function renderGroup(manager, profile, group, stack, isLive) {
+    const { operations } = manager;
+    const isOwn = group.path === `${profile.id}/${group.id}`;
+    const owner = operations.list().find(x => x.id === group.profileId);
+    const canChoose = isLive && Boolean(operations.setChoice);
+    const about = [
+        group.byDecision ? t`A decision model chooses for each reply` : t`You choose`,
+        !isOwn && t`Belongs to "${owner?.name}"`,
+    ].filter(Boolean).join(' · ');
+
+    return create('div', { class: 'cpm-card cpm-group', role: 'radiogroup', 'aria-label': group.name }, [
+        create('div', { class: 'cpm-entry' }, [
+            icon(group.byDecision ? 'fa-wand-magic-sparkles' : 'fa-list-check', 'cpm-entry-icon'),
+            create('div', { class: 'cpm-row-text' }, [
+                create('strong', { class: 'cpm-row-name', text: group.name }),
+                create('small', { text: about }),
+                group.byDecision && create('small', { class: 'cpm-quiet', text: group.instruction }),
+            ]),
+            isOwn && operations.saveGroup && button({ key: `edit:${group.path}`, icon: 'fa-pencil', title: t`Edit "${group.name}"`, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.editGroup(profile, group.id) }),
+            isOwn && operations.removeGroup && button({ key: `delete:${group.path}`, icon: 'fa-trash-can', title: t`Delete the group "${group.name}"`, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.removeGroup(profile, group) }),
+        ]),
+        ...getGroupChoices(group).map(({ id, name, isChosen }) => {
+            const option = group.options.find(x => x.id === id);
+            const entry = option && findEntry(stack.entries, option.path);
+            const radio = canChoose && create('input', { type: 'radio', name: group.path, 'data-key': `choose:${group.path}:${id}`, disabled: manager.busy, on: { change: () => manager.run(() => operations.setChoice(group.path, id)) } });
+            if (radio) radio.checked = isChosen;
+            const isDefault = group.byDecision && id !== '' && group.chosenBy === 'default' && group.chosenId === id;
+            return create('div', { class: 'cpm-entry' }, [
+                create('label', { class: 'cpm-option' }, [
+                    radio,
+                    create('span', { class: 'cpm-row-text' }, [
+                        create('span', { class: 'cpm-row-name', text: name }),
+                        option?.description && create('small', { text: t`When: ${option.description}` }),
+                        entry && create('small', { class: 'cpm-quiet', text: describeIssues(entry) || summarizeValues(entry.values) }),
+                    ]),
+                ]),
+                isDefault && create('small', { text: t`Without a decision` }),
+                !canChoose && isChosen && create('small', { text: t`On when loaded` }),
+                entry && entry.status !== 'disabled' && entry.status !== 'active' && renderStatus(entry),
+                isOwn && entry?.kind === 'switch' && operations.saveSwitch && button({ key: `edit:${entry.path}`, icon: 'fa-pencil', title: t`Edit "${entry.name}"`, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.editSwitch(entry.profileId, entry) }),
+            ]);
+        }),
+    ]);
 }
 
 /**
