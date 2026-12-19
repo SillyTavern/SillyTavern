@@ -3,7 +3,7 @@
  *
  * No imports from the app on purpose: this module is unit tested in Node.js.
  */
-import { getRepositoryKey } from './catalog.js';
+import { getRepositoryKey, getRepositoryOwner, getRepositoryPage } from './catalog.js';
 
 /** @typedef {import('./catalog.js').Listing} Listing */
 /** @typedef {import('./catalog.js').LibraryTag} LibraryTag */
@@ -109,15 +109,15 @@ export function buildInventory({ states, listings, entries, signals, isOfficial 
         const installed = matches.get(entry) ?? null;
         const own = installed ? withAuthor(listings[installed.name]) : null;
         // A list may claim any former address, so an installed copy is judged by the one it really has
-        const key = getRepositoryKey(installed?.url) || entry.key;
-        const url = key === entry.key ? entry.url : `https://${key}`;
+        const page = getRepositoryPage(installed?.url);
+        const url = !page || getRepositoryKey(page) === entry.key ? entry.url : page;
         return {
             ...empty, ...(own ? fill(entry, own) : entry),
             // Nobody knows this better than the author of the version that is installed
             touches: own?.touches ?? entry.touches,
             id: entry.key,
             origin: isOfficial(url) ? 'official' : 'third',
-            url, owner: key === entry.key ? entry.owner : key.split('/')[1],
+            url, owner: getRepositoryOwner(url),
             listed: true, installed,
             conflict: installed ? null : external.find(x => usesFolderOf(entry, x)) ?? null,
             signals: signals[entry.key] ?? {},
@@ -126,15 +126,15 @@ export function buildInventory({ states, listings, entries, signals, isOfficial 
 
     const local = states.filter(x => !matched.has(x)).map(state => {
         const isCore = state.type === 'system';
-        const key = getRepositoryKey(state.url);
+        const url = getRepositoryPage(state.url);
         return {
             ...empty, ...fill(withAuthor(listings[state.name]) ?? {}, fromManifest(state)),
             id: state.name,
             origin: isCore ? 'core' : isOfficial(state.url) ? 'official' : 'third',
-            url: key ? `https://${key}` : '',
-            owner: key ? key.split('/')[1] : String(state.manifest.author ?? ''),
+            url,
+            owner: url ? getRepositoryOwner(url) : String(state.manifest.author ?? ''),
             listed: false, installed: state, conflict: null,
-            signals: signals[key] ?? {},
+            signals: signals[getRepositoryKey(url)] ?? {},
         };
     });
 

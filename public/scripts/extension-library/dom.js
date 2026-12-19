@@ -1,4 +1,6 @@
 /** Small helpers to build the library out of elements. */
+import { power_user } from '../power-user.js';
+import { timestampToMoment } from '../utils.js';
 
 /**
  * Creates an element. Text is always added as text, never as HTML.
@@ -40,24 +42,24 @@ export const prose = text => text.split(/(`[^`]+`|\*\*[^*]+\*\*)/).map((part, i)
 const numbers = new Intl.NumberFormat();
 export const formatNumber = value => numbers.format(value);
 
-export const formatDate = value => new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+export const formatDate = value => timestampToMoment(value).format('ll');
 
 /**
  * @param {string|number} value A date in the past
  * @returns {string} For example "3 days ago"
  */
-export function formatAge(value) {
-    const days = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / (24 * 60 * 60 * 1000)));
-    const format = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
-    if (days < 45) return format.format(-days, 'day');
-    return days < 540 ? format.format(-Math.round(days / 30.4), 'month') : format.format(-Math.round(days / 365), 'year');
-}
+export const formatAge = value => timestampToMoment(value).fromNow();
 
 /**
  * Whether something may move. An animation that starts on an element that is not displayed
  * stays at its first frame in Chromium and Firefox, so it could leave it invisible.
  * @param {Element} element
  */
-export const canAnimate = element => !matchMedia('(prefers-reduced-motion: reduce)').matches && element.getClientRects().length > 0;
+export const canAnimate = element => !power_user.reduced_motion && element.getClientRects().length > 0;
+
+export const fadeIn = (element, duration = 180) => element.animate([{ opacity: 0 }, { opacity: 1 }], { duration });
+
+/** Whether a file is on this SillyTavern server, as the pictures of installed extensions are. */
+export const isOwnFile = src => src.startsWith(`${location.origin}/`);
 
 export const isNarrow = () => matchMedia('(max-width: 760px)').matches;

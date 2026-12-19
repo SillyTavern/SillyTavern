@@ -1,7 +1,7 @@
 /** The window of the extension library. */
 import { saveSettings } from '../../script.js';
 import {
-    confirmExtensionDeletion, disableExtension, enableExtension, getExtensionStates, installExtension, isOfficialExtension, openThirdPartyExtensionMenu,
+    confirmExtensionDeletion, disableExtension, enableExtension, getExtensionFolder, getExtensionStates, installExtension, isOfficialExtension, openThirdPartyExtensionMenu,
 } from '../extensions.js';
 import { t, translate } from '../i18n.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../popup.js';
@@ -12,7 +12,7 @@ import { flashHighlight, toggleDrawer } from '../utils.js';
 import { getListName, joinTags, readListing } from './catalog.js';
 import { createChips, createMarker, sortTags } from './chips.js';
 import { createCover, createTile } from './covers.js';
-import { button, canAnimate, formatAge, formatNumber, h, icon, isNarrow } from './dom.js';
+import { button, canAnimate, fadeIn, formatAge, formatNumber, h, icon, isNarrow, isOwnFile } from './dom.js';
 import { buildInventory, findItems, getPossibleOrders, isInScope } from './inventory.js';
 import { createPage, isPending } from './page.js';
 import { downloadList, downloadPictures, getLibrarySettings, getListUrl, getStoredCopy, shouldRefresh, updateLibrarySettings } from './source.js';
@@ -137,7 +137,7 @@ function updateItems() {
  * @returns {string} An address on this computer, or an empty string if there is no picture yet
  */
 function getPictureUrl(src) {
-    if (!src || src.startsWith(`${location.origin}/`)) return src;
+    if (!src || isOwnFile(src)) return src;
     const blob = state.copy?.pictures[src];
     if (!(blob instanceof Blob)) return '';
     if (!pictureUrls.has(blob)) pictureUrls.set(blob, URL.createObjectURL(blob));
@@ -149,7 +149,7 @@ function addRegisteredCommands(item) {
     const { installed, commands: written } = item;
     if (!installed?.active || written.length) return;
     const isThirdParty = installed.type !== 'system';
-    const folder = installed.name.replace(/^third-party\//, '');
+    const folder = getExtensionFolder(installed.name);
     const commands = Object.values(SlashCommandParser.commands).filter(x => x.isExtension && x.isThirdParty === isThirdParty && x.source === folder);
     item.commands = [...new Set(commands.map(x => `/${x.name}`))].sort();
 }
@@ -259,7 +259,7 @@ function glide(change) {
         if (now.bottom < frame.top || now.top > frame.bottom) continue;
         if (!old || old.bottom < frame.top - 200 || old.top > frame.bottom + 200) {
             // Coming from far outside would only be a blur, so it fades in where it belongs
-            element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
+            fadeIn(element);
         } else if (old.top !== now.top || old.left !== now.left) {
             element.animate([{ transform: `translate(${old.left - now.left}px, ${old.top - now.top}px)` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
         }
@@ -365,7 +365,7 @@ function showPane(name, id = null) {
     // The button that was pressed may be gone now. Without focus, the keyboard would no longer reach the window
     if (popup && document.activeElement === document.body) pane.focus({ preventScroll: true });
     if (!canAnimate(pane)) return;
-    for (const element of pane.children) element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140 });
+    for (const element of pane.children) fadeIn(element, 140);
 }
 
 const createError = () => state.error ? h('p', { class: 'extlib-warn', role: 'alert' }, t`The list could not be downloaded: ${state.error}`) : null;
@@ -488,7 +488,7 @@ function createPageActions() {
             await onExtensionsChanged();
         },
         async remove(item) {
-            await confirmExtensionDeletion(item.installed.name.replace(/^third-party/, ''));
+            await confirmExtensionDeletion(item.installed.name);
         },
         async manage() {
             await popup.complete(POPUP_RESULT.CANCELLED);
@@ -512,7 +512,7 @@ async function openSettings(selector) {
     const settings = section.length ? section : $(selector);
     // The panel needs a moment to open
     setTimeout(() => {
-        settings[0].scrollIntoView({ block: 'start', behavior: 'smooth' });
+        settings[0].scrollIntoView({ block: 'start', behavior: canAnimate(settings[0]) ? 'smooth' : 'auto' });
         flashHighlight(settings);
     }, 300);
 }
@@ -535,7 +535,7 @@ function setView(name) {
     drawRows();
     rows.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' });
     if (!canAnimate(rows)) return;
-    for (const element of rows.children) element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
+    for (const element of rows.children) fadeIn(element);
 }
 
 function drawView() {
@@ -654,7 +654,7 @@ export async function openExtensionLibrary({ listUrl = '' } = {}) {
         order: accountStorage.getItem(ORDER_KEY) ?? 'stars',
     });
     // On a phone, focusing the field would open the keyboard
-    popup = new Popup(root, POPUP_TYPE.DISPLAY, '', { wide: true, large: true, leftAlign: true, onOpen: () => { if (!isNarrow()) search.focus(); } });
+    popup = new Popup(root, POPUP_TYPE.DISPLAY, '', { wide: true, leftAlign: true, onOpen: () => { if (!isNarrow()) search.focus(); } });
     // The popup is made from a template and belongs to its inactive document until it is shown. Firefox refuses stored pictures there
     document.adoptNode(popup.dlg);
     popup.dlg.classList.add('extlib-popup');
