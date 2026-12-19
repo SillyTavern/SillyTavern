@@ -5,7 +5,7 @@ import { APP_SELECTOR, createAppBlock, isAppRunning } from './mcp-apps.js';
 import { ASK_USER } from './tool-access.js';
 import { ToolManager } from './tool-calling.js';
 import { QUESTION_PLACE } from './tool-questions.js';
-import { copyText } from './utils.js';
+import { copyText, humanFileSize } from './utils.js';
 
 /** @typedef {import('./tool-calling.js').ToolInvocation} ToolInvocation */
 /** @typedef {import('./tool-calling.js').PendingToolInvocation} PendingToolInvocation */
@@ -179,6 +179,30 @@ function createCallLine(invocation) {
 const isAnswered = invocation => invocation.name === ASK_USER && !('pending' in invocation) && invocation.questions?.length > 0;
 
 /**
+ * Creates the link to a file that a tool made.
+ * @param {{url: string, name: string, size: number}} file The file
+ * @returns {HTMLElement?} The block, or null if it is not one of the files of the user
+ */
+function createFileBlock({ url, name, size }) {
+    const { origin, pathname } = new URL(String(url ?? ''), window.location.origin);
+    if (origin !== window.location.origin || !pathname.startsWith('/user/files/')) {
+        return null;
+    }
+    const link = document.createElement('a');
+    link.classList.add('tool_call_file');
+    link.href = pathname;
+    link.download = String(name).split('/').pop();
+    const title = document.createElement('span');
+    title.classList.add('tool_call_title');
+    title.textContent = name;
+    const hint = document.createElement('span');
+    hint.classList.add('tool_call_hint');
+    hint.textContent = humanFileSize(Number(size) || 0);
+    link.append(createIcon('fa-file-arrow-down'), title, hint);
+    return createBlock('tool_call_block', link);
+}
+
+/**
  * @param {import('./tool-calling.js').ToolResultBlock} block What a tool shows to the user
  * @param {ToolInvocation|PendingToolInvocation} invocation The tool call
  * @returns {HTMLElement?} The block, or null if nothing of it may be shown
@@ -186,6 +210,9 @@ const isAnswered = invocation => invocation.name === ASK_USER && !('pending' in 
 function createResultBlock(block, invocation) {
     if (block?.type === 'app') {
         return createAppBlock(block, parseValue(invocation.parameters));
+    }
+    if (block?.type === 'file') {
+        return createFileBlock(block);
     }
     let html = '';
     if (block?.type === 'html') {

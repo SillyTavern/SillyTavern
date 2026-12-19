@@ -181,6 +181,24 @@
     border-radius: 8px;
 }
 
+/* A file that a tool made. */
+.tool_call_file {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.6em;
+    max-width: 100%;
+    padding: 8px 14px;
+    color: var(--SmartThemeBodyColor);
+    text-decoration: none;
+    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor) 22%, transparent);
+    border-radius: 8px;
+    transition: background-color var(--animation-duration);
+}
+
+.tool_call_file:hover {
+    background: color-mix(in srgb, var(--SmartThemeBodyColor) 8%, transparent);
+}
+
 @media (prefers-reduced-motion: reduce) {
     .tool_ask_place > .tool_ask {
         animation: none;
@@ -395,6 +413,12 @@ tool-call-app:popover-open > iframe {
 
 .tool_ask_hint[hidden] {
     display: none;
+}
+
+.tool_ask .tool_ask_detail_title {
+    font-size: calc(var(--mainFontSize) * 0.9);
+    opacity: 0.7;
+    overflow-wrap: anywhere;
 }
 
 .tool_ask .tool_ask_details {
