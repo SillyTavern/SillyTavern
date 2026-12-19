@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import fetch from 'node-fetch';
 import { createAgentSelector } from '../private-request-filter.js';
-import { isArchive, MAX_UNPACKED_SIZE, unpack } from './archives.js';
+import { checkPath, isArchive, MAX_UNPACKED_SIZE, unpack } from './archives.js';
 import { SKILL_FILE, SkillError } from './skill-file.js';
 
 /** @typedef {import('./archives.js').PackageFiles} PackageFiles */
@@ -225,11 +225,12 @@ async function loadIndexedSkill({ type, url, digest }, base, download) {
 async function loadListedSkill({ name, files }, base, download) {
     const content = new Map();
     for (const file of Array.isArray(files) ? files : [SKILL_FILE]) {
-        const address = new URL(`${encodeURIComponent(name)}/${file.split('/').map(encodeURIComponent).join('/')}`, base);
-        if (file.split('/').includes('..') || address.origin !== base.origin) {
+        const filePath = checkPath(String(file));
+        const address = new URL(`${encodeURIComponent(name)}/${filePath.split('/').map(encodeURIComponent).join('/')}`, base);
+        if (address.origin !== base.origin) {
             throw new SkillError(`The address of a file is not allowed: ${file}`);
         }
-        content.set(file, (await download(address)).data);
+        content.set(filePath, (await download(address)).data);
     }
     return content;
 }
