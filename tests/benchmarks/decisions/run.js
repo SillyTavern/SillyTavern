@@ -16,6 +16,8 @@ Options
   --live                 Ask a real connection. Costs money with a paid provider.
   --url, --model         Address and model of the connection. Use a fixed model version, not an alias.
   --protocol             systemone (default) or completion (chat completions with a JSON schema)
+  --body                 completion: fields to add to every request, as JSON. null removes a field.
+                         OpenAI: {"max_tokens":null,"max_completion_tokens":2048,"reasoning_effort":"none"}
   --price                USD for 1 million input tokens, to estimate the cost. Default: 0.042
   --max-cost             Most USD to spend. Required with --live. Nothing is sent if the estimate is above it.
   --yes                  Send the live requests. Without it, only the estimate is shown.
@@ -37,6 +39,7 @@ const { values: options, positionals: [command] } = parseArgs({
         url: { type: 'string' },
         model: { type: 'string' },
         protocol: { type: 'string', default: 'systemone' },
+        body: { type: 'string', default: '{}' },
         price: { type: 'string', default: '0.042' },
         'max-cost': { type: 'string' },
         runs: { type: 'string' },
@@ -63,10 +66,12 @@ const spend = { requests: 0, tokens: 0, limit: options.live ? Number(options['ma
 function createAdapter(url, model) {
     const isNative = options.protocol === 'systemone';
     const key = options.live ? process.env.DECISION_API_KEY : undefined;
+    const extra = JSON.parse(options.body);
     const buildBody = (state, questions) => {
         if (isNative) return buildSystemOneRequest(model, state, questions);
         const { name, strict, value } = buildDecisionSchema(questions);
-        return { model, messages: buildDecisionMessages(state, questions), max_tokens: 1024 + 32 * questions.length, response_format: { type: 'json_schema', json_schema: { name, strict, schema: value } } };
+        const body = { model, messages: buildDecisionMessages(state, questions), max_tokens: 1024 + 32 * questions.length, response_format: { type: 'json_schema', json_schema: { name, strict, schema: value } }, ...extra };
+        return Object.fromEntries(Object.entries(body).filter(([, x]) => x !== null));
     };
     return {
         key: url,
@@ -243,7 +248,7 @@ async function main() {
         console.log(mock ? 'MOCK SERVER: batching, requests and token counts are real. The answers and the time of the model are made up.' : 'LIVE');
         const result = await (command === 'scale' ? runScale(adapter) : runAccuracy(adapter));
         if (result && options.out) {
-            const { runs, conditions, states, context, threshold, price, protocol, model } = options;
+            const { runs, conditions, states, context, threshold, price, protocol, model, body } = options;
             await writeFile(options.out, JSON.stringify({
                 command,
                 isMock: Boolean(mock),
@@ -251,7 +256,7 @@ async function main() {
                 node: process.version,
                 platform: process.platform,
                 host: mock ? 'mock' : new URL(options.url).host,
-                settings: { runs, conditions, states, context, threshold, price, protocol, model },
+                settings: { runs, conditions, states, context, threshold, price, protocol, model, body },
                 spend: mock ? null : { requests: spend.requests, estimatedInputTokens: spend.tokens, estimatedUsd: toCost(spend.tokens) },
                 result,
             }, null, 2));
