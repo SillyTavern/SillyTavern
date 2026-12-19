@@ -27,13 +27,15 @@ import { playMessageSound } from './power-user.js';
  * @property {number} [maxItems] For several picks: how many at most
  */
 
+/** @typedef {{title: string, text: string}} QuestionDetail Plain text with a title */
+
 /**
  * @typedef {object} Question
  * @property {string} message What the user is asked
  * @property {string} [source] Who asks
  * @property {QuestionField[]} [fields] What the user can answer
  * @property {string} [url] Page that the user has to open
- * @property {string} [details] Plain text that the question is about, for example the parameters of a call
+ * @property {string|QuestionDetail[]} [details] Plain text that the question is about, for example the parameters of a call
  * @property {QuestionOption[]} [actions] Buttons that answer the question, instead of a button to send the fields. The answer has the value as "action".
  * @property {string} [skipLabel] Text of the button that skips the question
  */
@@ -160,6 +162,16 @@ function createInput({ type, name, label, description, required = false, value, 
 }
 
 /**
+ * Creates what a question is about. A text cannot look like the title of another one, because each has an element of its own.
+ * @param {string|QuestionDetail} detail Plain text, or one with a title
+ * @returns {HTMLElement[]} Elements
+ */
+function createDetail(detail) {
+    const createText = text => create('pre', { className: 'tool_ask_details' }, text);
+    return typeof detail === 'string' ? [createText(detail)] : [create('div', { className: 'tool_ask_detail_title' }, detail.title), createText(detail.text)];
+}
+
+/**
  * Creates the card with a question.
  * @param {Question} question The question
  * @param {(answer: QuestionAnswer) => void} onAnswer Called with the answer
@@ -189,7 +201,7 @@ function createCard({ message, source, fields = [], url = '', details = '', acti
             source && create('div', { className: 'tool_ask_quiet' }, source),
             create('p', { className: 'tool_ask_message', id: 'tool_ask_message' }, message),
             url && create('p', { className: 'tool_ask_url' }, url),
-            details && create('pre', { className: 'tool_ask_details' }, details),
+            ...[details].flat().filter(Boolean).flatMap(createDetail),
             ...parts.map(createField)),
         create('div', { className: 'tool_ask_actions' },
             create('button', { type: 'button', className: 'menu_button', onclick: () => onAnswer({ action: 'decline' }) }, skipLabel),

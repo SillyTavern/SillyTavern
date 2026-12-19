@@ -8,11 +8,12 @@ import sanitize from 'sanitize-filename';
 import { clientRelativePath, isPathUnderParent } from '../util.js';
 import { checkPath } from './archives.js';
 import { SkillError } from './skill-file.js';
-import { listFiles, resolveInside } from './store.js';
+import { getRevision, listFiles, resolveInside } from './store.js';
 
 /**
  * @typedef {object} ScriptRun What to run.
  * @property {string} folder Folder of the skill
+ * @property {string} revision State of the skill that the user allowed, see getRevision()
  * @property {string} script Path of the script, in the skill or in the work folder
  * @property {boolean} isOwnCode Whether the script is in the work folder, because the model wrote it
  * @property {string[]} args Arguments
@@ -232,6 +233,9 @@ async function runInWorkspace(run, { folder, directories, signal }) {
     // Scripts get nothing of what SillyTavern knows. This is no sandbox, they run with its rights.
     const env = { ...getDefaultEnvironment(), SKILL_DIR: run.folder, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' };
     const args = run.args.map(arg => String(arg).replaceAll(SKILL_PLACEHOLDER, run.folder));
+    if (getRevision(run.folder) !== run.revision) {
+        throw new SkillError('The files of this skill changed in the meantime, so nothing was run. It can be tried again.');
+    }
     for (const command of interpreter.commands()) {
         const result = await runProgram([...command, script, ...args], { cwd: folder, env, signal });
         if (result) {
@@ -241,6 +245,21 @@ async function runInWorkspace(run, { folder, directories, signal }) {
         }
     }
     throw new SkillError(`${interpreter.name} is not installed on the computer that runs SillyTavern. "${run.script}" needs it.`);
+}
+
+/**
+ * Reads a script that the model wrote earlier, so that the user can see what would run.
+ * @param {string} handle Handle of the user
+ * @param {string} workspace Id of the work folder
+ * @param {string} script Path of the script in the work folder
+ * @returns {string} Its text
+ */
+export function readOwnScript(handle, workspace, script) {
+    const file = resolveInside(openWorkspace(handle, workspace), script);
+    if (fs.statSync(file).size > OUTPUT_LIMIT) {
+        throw new SkillError(`"${script}" is too long to be shown to the user.`);
+    }
+    return fs.readFileSync(file, 'utf8');
 }
 
 /**

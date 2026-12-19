@@ -1,6 +1,6 @@
 import { chat } from '../script.js';
 import { t } from './i18n.js';
-import { getOfferedSkills, getWorkspace, isSkillLoaded, loadSkill, requestSkills } from './skills.js';
+import { getOfferedSkills, getWorkspace, isSkillLoaded, loadSkill, refreshSkills, requestSkills } from './skills.js';
 import { getSkillAccess, isAllowedToRun, SKILL_TOOLS, TOOL_RULE } from './tool-access.js';
 import { ToolResult } from './tool-calling.js';
 import { humanFileSize } from './utils.js';
@@ -70,13 +70,44 @@ function createScriptResult({ exitCode, output, errors, isTimeout, created, skip
     return new ToolResult(text, { blocks, isError: exitCode !== 0 });
 }
 
-async function runScriptTool({ skill: name, script, is_own_code: isOwnCode, args = [], files = {} }, { signal }) {
+/**
+ * Gets everything that a script would run with, in the form that the server gets and that the user sees before.
+ * @param {any} parameters What the model wrote
+ * @param {AbortSignal} signal Cancels the request
+ * @returns {Promise<{script: string, isOwnCode: boolean, args: string[], files: Record<string, string>, attachments: {name: string, url: string}[], workspace: string}>} The run
+ */
+async function getScriptRun({ script, is_own_code: isOwnCode, args, files }, signal) {
+    const run = {
+        script: String(script),
+        isOwnCode: !!isOwnCode,
+        args: Array.isArray(args) ? args.map(String) : [],
+        files: Object.fromEntries(Object.entries(Object(files)).map(([path, text]) => [path, typeof text === 'string' ? text : JSON.stringify(text)])),
+        attachments: getChatFiles(),
+        workspace: getWorkspace(),
+    };
+    if (run.isOwnCode && !Object.hasOwn(run.files, run.script)) {
+        // Written by an earlier call. It is sent back, so that exactly what the user sees is what runs.
+        run.files[run.script] = (await requestSkills('own-script', { workspace: run.workspace, script: run.script }, signal)).text;
+    }
+    return run;
+}
+
+async function runScriptTool({ skill: name, ...parameters }, { signal }) {
+    // What the user allowed counts only for the files that the skill has right now
+    await refreshSkills();
     const skill = findSkill(name);
-    const details = { title: isOwnCode ? t`Code of the model` : script, source: skill.name, parameters: { script, ...(args.length ? { args } : {}), ...files } };
-    if (!await isAllowedToRun(getSkillAccess(skill, isOwnCode ? 'code' : 'scripts'), details, signal)) {
+    const run = await getScriptRun(parameters, signal);
+    const parts = [
+        { title: t`Script`, text: run.script },
+        run.args.length && { title: t`Arguments`, text: JSON.stringify(run.args) },
+        ...Object.entries(run.files).map(([path, text]) => ({ title: t`File that is written first: ${path}`, text })),
+        run.attachments.length && { title: t`Files of the chat it can read`, text: run.attachments.map(file => file.name).join('\n') },
+    ].filter(Boolean);
+    const details = { title: run.isOwnCode ? t`Code of the model` : run.script, source: skill.name, parts };
+    if (!await isAllowedToRun(getSkillAccess(skill, run.isOwnCode ? 'code' : 'scripts'), details, signal)) {
         return new ToolResult('The user did not allow this. It was not run.', { isError: true });
     }
-    return createScriptResult(await requestSkills('run', { id: skill.id, script, isOwnCode, args, files, attachments: getChatFiles(), workspace: getWorkspace() }, signal));
+    return createScriptResult(await requestSkills('run', { ...run, id: skill.id, revision: skill.revision }, signal));
 }
 
 /**

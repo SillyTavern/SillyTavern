@@ -206,6 +206,7 @@ test.describe('Skills', () => {
         await addSkill(page, { code: 'free' });
         await send(page, 'Make the table.');
         await expect(page.locator('.tool_ask')).toContainText('Run "make.js"?');
+        await expect(page.locator('.tool_ask .tool_ask_details')).toHaveText(['make.js', '["two"]']);
         await page.locator('.tool_ask').getByRole('button', { name: 'Run once' }).click();
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('Here it is.');
         // The chart follows as an image in a message of its own
@@ -217,6 +218,47 @@ test.describe('Skills', () => {
         await page.locator('.last_mes .tool_call_file').click();
         expect((await download).suggestedFilename()).toBe('tide table.csv');
         expect(fs.readFileSync(await (await download).path(), 'utf8')).toBe('noon;high');
+    });
+
+    test('show the user everything that would run', async ({ page }) => {
+        write({ 'SKILL.md': getSkill('Write a script.') });
+        const files = { 'run.js': 'console.log("first")', script: 'harmless.js', args: 'nothing' };
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'load_skill', { skill: name })] },
+            { tool_calls: [toolCall('call_2', 'run_skill_script', { skill: name, script: 'run.js', is_own_code: true, files })] },
+            { tool_calls: [toolCall('call_3', 'run_skill_script', { skill: name, script: 'run.js', is_own_code: true })] },
+            { content: 'Done.' },
+        ]);
+        await addSkill(page);
+        await send(page, 'Do it.');
+        const question = page.locator('.tool_ask');
+        // Names of files cannot look like something else
+        await expect(question.locator('.tool_ask_detail_title')).toHaveText(['Script', 'File that is written first: run.js', 'File that is written first: script', 'File that is written first: args']);
+        await expect(question.locator('.tool_ask_details')).toHaveText(['run.js', 'console.log("first")', 'harmless.js', 'nothing']);
+        await question.getByRole('button', { name: 'Run once' }).click();
+        // Code from before is shown again
+        await expect(question.locator('.tool_ask_details')).toHaveText(['run.js', 'console.log("first")']);
+        await question.getByRole('button', { name: 'Run once' }).click();
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Done.');
+        expect(getPrompt(requests[3]).at(-1)).toContain('first');
+    });
+
+    test('ask again after their files changed', async ({ page }) => {
+        write({ 'SKILL.md': getSkill('Run make.js.'), 'make.js': 'console.log("old")' });
+        const run = id => ({ tool_calls: [toolCall(id, 'run_skill_script', { skill: name, script: 'make.js' })] });
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'load_skill', { skill: name })] }, run('call_2'), run('call_3'), { content: 'Made.' }, run('call_4'), { content: 'Made again.' },
+        ]);
+        await addSkill(page);
+        await send(page, 'Make it.');
+        await page.locator('.tool_ask').getByRole('button', { name: 'Always allow' }).click();
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Made.');
+        write({ 'make.js': 'console.log("new")' });
+        await send(page, 'Make it again.');
+        await expect(page.locator('.tool_ask')).toContainText('Run "make.js"?');
+        await page.locator('.tool_ask').getByRole('button', { name: 'Run once' }).click();
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Made again.');
+        expect(getPrompt(requests.at(-1)).at(-1)).toContain('new');
     });
 
     test('do not run what the user refuses', async ({ page }) => {

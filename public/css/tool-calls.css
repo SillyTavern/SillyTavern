@@ -415,6 +415,12 @@ tool-call-app:popover-open > iframe {
     display: none;
 }
 
+.tool_ask .tool_ask_detail_title {
+    font-size: calc(var(--mainFontSize) * 0.9);
+    opacity: 0.7;
+    overflow-wrap: anywhere;
+}
+
 .tool_ask .tool_ask_details {
     flex: none;
     max-height: 30dvh;

@@ -222,11 +222,12 @@ export function forgetToolAccess(entry) {
  * @param {object} details What the user is asked about
  * @param {string} details.title Name of the tool for the user
  * @param {string} [details.source] Where the tool is from
- * @param {object} details.parameters What the model wants to call it with
+ * @param {object} [details.parameters] What the model wants to call it with
+ * @param {import('./tool-questions.js').QuestionDetail[]} [details.parts] The same in parts with a title, if it is easier to read like that
  * @param {AbortSignal} signal Closes the question when the reply is stopped
  * @returns {Promise<boolean>} Whether the tool may run
  */
-export async function isAllowedToRun(access, { title, source, parameters }, signal) {
+export async function isAllowedToRun(access, { title, source, parameters, parts }, signal) {
     if (access.state === TOOL_STATE.OFF || access.rule === TOOL_RULE.BLOCKED) {
         return false;
     }
@@ -237,7 +238,7 @@ export async function isAllowedToRun(access, { title, source, parameters }, sign
     const { action, content } = await askUser({
         message: t`Run "${title}"?`,
         source,
-        details: Object.keys(parameters ?? {}).length ? JSON.stringify(parameters, null, 2) : '',
+        details: parts ?? (Object.keys(parameters ?? {}).length ? JSON.stringify(parameters, null, 2) : ''),
         skipLabel: t`Don't run`,
         actions: [{ value: 'always', label: t`Always allow` }, { value: 'once', label: t`Run once` }],
     }, signal);

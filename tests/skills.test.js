@@ -326,7 +326,7 @@ describe('Skills in other folders', () => {
 });
 
 describe('Scripts of a skill', () => {
-    const run = (details, options) => ask('run', { id: 'tides', workspace: WORKSPACE, args: [], ...details }, options);
+    const run = async (details, options) => ask('run', { id: 'tides', revision: (await getSkills()).find(skill => skill.id === 'tides').revision, workspace: WORKSPACE, args: [], ...details }, options);
     beforeEach(() => write(root, {
         'skills/tides/SKILL.md': getSkill('tides'),
         'skills/tides/template.txt': 'Tide: ',
@@ -357,6 +357,21 @@ describe('Scripts of a skill', () => {
         expect((await run({ script: 'a.js', isOwnCode: true, files: { '../a.js': '' } })).error).toMatch(/not allowed/);
     });
 
+    test('can be shown to the user when the model wrote them earlier', async () => {
+        await run({ script: 'count.js', isOwnCode: true, files: { 'count.js': 'console.log(1)' } });
+        expect((await ask('own-script', { workspace: WORKSPACE, script: 'count.js' })).text).toBe('console.log(1)');
+        expect((await ask('own-script', { workspace: WORKSPACE, script: '../../../../secrets.json' })).error).toMatch(/There is no file|not allowed/);
+        admin = false;
+        expect((await ask('own-script', { workspace: WORKSPACE, script: 'count.js' })).error).toMatch(/admin/);
+    });
+
+    test('do not run when their skill changed after the user allowed it', async () => {
+        const [{ revision }] = await getSkills();
+        write(root, { 'skills/tides/scripts/fail.js': 'require("fs").writeFileSync("changed.txt", "")' });
+        expect((await run({ revision, script: 'scripts/fail.js' })).error).toMatch(/changed in the meantime/);
+        expect(fs.existsSync(path.join(root, '_cache/skills/someone', WORKSPACE, 'changed.txt'))).toBe(false);
+    });
+
     test('tell what went wrong', async () => {
         expect(await run({ script: 'scripts/fail.js' })).toMatchObject({ exitCode: 3, errors: 'no water\n' });
         expect((await run({ script: 'scripts/old.pl' })).error).toMatch(/cannot run/);
@@ -371,7 +386,7 @@ describe('Scripts of a skill', () => {
         await expect(result).rejects.toThrow();
         await new Promise(resolve => setTimeout(resolve, 4000));
         expect(fs.existsSync(path.join(folder, 'finished'))).toBe(false);
-    });
+    }, 20 * 1000);
 
     test('are only for admins', async () => {
         admin = false;

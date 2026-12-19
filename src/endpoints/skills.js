@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import mime from 'mime-types';
-import { runScript } from '../skills/scripts.js';
+import { readOwnScript, runScript } from '../skills/scripts.js';
 import { parseSkillFile, SKILL_FILE, SkillError } from '../skills/skill-file.js';
 import { loadFromWeb, readPackage } from '../skills/sources.js';
 import { findSkillFolders, listFiles, resolveInside, SkillStore } from '../skills/store.js';
@@ -27,6 +27,7 @@ const allowFolders = !!getConfigValue('skills.allowFolders', true, 'boolean');
 const SEARCH_LIFETIME = 15 * 60 * 1000;
 const TEXT_PAGE_LENGTH = 20 * 1000;
 const IMAGE = /^image\/(png|jpeg|webp|gif)$/;
+const NO_SCRIPTS = 'Scripts are turned off. An admin can allow them with skills.allowScripts in config.yaml.';
 const NOT_CONTINUED = 'This took too long. Look for the skills again.';
 
 /**
@@ -201,16 +202,25 @@ router.post('/read', handle(async ({ request, store }) => {
     return { kind: 'text', text: text.slice(start, end), next: end < text.length ? end : null, length: text.length };
 }));
 
+router.post('/own-script', handle(async ({ request }) => {
+    if (!canRunScripts(request)) {
+        throw new SkillError(NO_SCRIPTS);
+    }
+    const { workspace, script } = request.body;
+    return { text: readOwnScript(request.user.profile.handle, String(workspace), String(script ?? '')) };
+}));
+
 router.post('/run', handle(async ({ request, response, store }) => {
     if (!canRunScripts(request)) {
-        throw new SkillError('Scripts are turned off. An admin can allow them with skills.allowScripts in config.yaml.');
+        throw new SkillError(NO_SCRIPTS);
     }
-    const { id, script, isOwnCode, args, files, attachments, workspace } = request.body;
+    const { id, revision, script, isOwnCode, args, files, attachments, workspace } = request.body;
     const controller = new AbortController();
     // Stop closes the request of the browser
     response.once('close', () => response.writableFinished || controller.abort());
     return runScript({
         folder: store.get(id).folder,
+        revision: String(revision),
         script: String(script ?? ''),
         isOwnCode: !!isOwnCode,
         args: Array.isArray(args) ? args : [],
