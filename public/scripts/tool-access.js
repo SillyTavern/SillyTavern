@@ -182,7 +182,7 @@ export function setWebsiteAnswers(connection, websites, isAllowed) {
 
 /**
  * Takes back what the user allowed for an entry if it is not the same anymore, for example because a connection
- * leads to another server. What is blocked stays blocked.
+ * leads to another server or the files of a skill changed. What is blocked stays blocked.
  * @param {string} entry Id of the entry
  * @param {string} version What identifies the current state of the entry
  */
