@@ -1,5 +1,6 @@
 import { SVGInject } from '../../../../lib.js';
 import { createModelIcon } from '../../../../script.js';
+import { getProfileKind, PROFILE_KINDS } from '../../../connection-profiles/model.js';
 import { t } from '../../../i18n.js';
 import { button, create, icon } from './dom.js';
 import { getFieldEffect, matchesSearch } from './fields.js';
@@ -11,17 +12,18 @@ const logos = new Map();
 const logoRequests = new Map();
 
 /** Icons for profiles that do not choose a provider */
-const KIND_ICONS = { decision: 'fa-code-branch', adaptive: 'fa-wand-magic-sparkles', overlay: 'fa-layer-group', completion: 'fa-plug' };
+const KIND_ICONS = { decision: 'fa-code-branch', adaptive: 'fa-wand-magic-sparkles', overlay: 'fa-layer-group', completion: 'fa-plug', unknown: 'fa-circle-question' };
 
 /**
  * How a profile is presented. Without an API it only changes some settings of the current setup.
  * @param {Record<string, any>} profile Connection profile
- * @returns {'completion'|'overlay'|'decision'|'adaptive'} Presentation
+ * @returns {'completion'|'overlay'|'decision'|'adaptive'|'unknown'} Presentation
  */
 export function getPresentation(profile) {
-    if (profile.kind === 'decision' || profile.kind === 'adaptive') {
-        return profile.kind;
-    }
+    const kind = getProfileKind(profile);
+    if (kind !== PROFILE_KINDS.COMPLETION) return kind;
+    // Included profiles can bring the API
+    if (profile.includes?.length) return 'completion';
     const isComplete = getFieldEffect(profile, 'api') === 'set' || getFieldEffect(profile, 'custom-connection') === 'set';
     return isComplete ? 'completion' : 'overlay';
 }
@@ -77,6 +79,7 @@ export function getSubtitle(profile) {
         case 'decision': return t`Decision model`;
         case 'adaptive': return t`Adaptive`;
         case 'overlay': return t`Changes some settings`;
+        case 'unknown': return t`Made by a newer version`;
         default: return profile['custom-connection']?.settings?.custom_model || profile.model || t`Keeps the current model`;
     }
 }
@@ -111,6 +114,10 @@ export function renderLibrary(manager) {
         suggestions.length > 0 && button({ key: 'organize', icon: 'fa-broom', text: t`Organize profiles (${suggestions.length})`, title: t`See which profiles could share something`, attributes: { 'aria-pressed': String(manager.isOrganizing) }, onClick: () => manager.organize() }),
         create('div', { class: 'cpm-library-actions' }, [
             button({ key: 'create', icon: 'fa-plus', text: t`Save as new profile`, title: t`Save the current setup as a new profile`, class: 'menu_button_default', onClick: () => manager.operations.create() }),
+            manager.operations.save && button({ key: 'create-decision', icon: KIND_ICONS.decision, title: t`New decision model`, onClick: () => manager.editSpecial('decision') }),
+            manager.operations.save && button({ key: 'create-adaptive', icon: KIND_ICONS.adaptive, title: t`New adaptive profile`, onClick: () => manager.editSpecial('adaptive') }),
+            manager.operations.importProfiles && button({ key: 'import', icon: 'fa-file-import', title: t`Import profiles`, onClick: () => manager.importProfiles() }),
+            manager.operations.exportProfiles && button({ key: 'export', icon: 'fa-file-export', title: t`Export profiles`, disabled: !profiles.length, onClick: () => manager.exportProfiles() }),
         ]),
     ];
 }

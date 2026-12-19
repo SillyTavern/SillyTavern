@@ -1,4 +1,11 @@
+import { characters, getCurrentChatId, this_chid } from '../../../../script.js';
+import { resolveComposition } from '../../../connection-profiles/composition.js';
+import { isCompletionProfile } from '../../../connection-profiles/model.js';
+import { deleteProfile, duplicateProfile, exportProfilesById, importProfilesFromData, saveProfile, setProfileDescription } from '../../../connection-profiles/store.js';
+import { getActiveRoute, getPinnedProfileId, pinNextReply, ROUTE_SCOPES, setRoute, testRoute } from '../../../decisions/routing.js';
+import { listDecisionProfiles } from '../../../decisions/service.js';
 import { extension_settings } from '../../../extensions.js';
+import { selected_group } from '../../../group-chats.js';
 import { t } from '../../../i18n.js';
 import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
 
@@ -17,7 +24,15 @@ import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.j
  * @property {() => void} update Saves the live setup into the selected profile
  * @property {() => void} edit Edits name and included settings of the selected profile
  * @property {() => void} remove Deletes the selected profile after a confirmation
- * @property {(id: string|null) => ResolvedStack} [resolve] Resolves a profile without applying it. Null resolves the live setup.
+ * @property {(id: string, live?: TemporaryLayers) => ResolvedStack} [resolve] Resolves a profile without applying it, with what is in use on top of it
+ * @property {(id: string, description: string) => Promise<void>} [describe] Changes the description of a profile
+ * @property {(id: string) => Promise<string>} [duplicate] Copies a profile and returns the id of the copy
+ * @property {(data: Record<string, any>) => Promise<string>} [save] Creates or changes a decision or adaptive profile and returns its id. Rejects if it is not valid.
+ * @property {(id: string) => Promise<void>} [removeById] Deletes a decision or adaptive profile
+ * @property {(ids: string[]) => object} [exportProfiles] Content of an export file, without keys and request headers
+ * @property {(data: any) => Promise<{profiles: {id: string, name: string}[], issues: {profile: string, issues: {message: string}[]}[]}>} [importProfiles] Adds the profiles of an export file
+ * @property {() => {id: string, name: string}[]} [listDeciders] Profiles that can answer decisions
+ * @property {RouteOperations} [routing] Which profile writes a reply
  * @property {(path: string, enabled: boolean) => Promise<void>} [setEnabled] Turns a switch or overlay on or off for now
  * @property {(profileId: string, draft: SwitchDraft) => Promise<void>} [saveSwitch] Creates a switch, or changes it when the draft has an id
  * @property {(profileId: string, switchId: string) => Promise<void>} [removeSwitch] Deletes a switch
@@ -38,34 +53,46 @@ import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.j
  * @property {boolean} onByDefault Whether the switch is on when the profile is loaded
  */
 
-/**
- * One place in a resolved stack. A profile that is included twice has two entries.
- * @typedef {object} StackEntry
- * @property {string} path Identifies this place in the stack
- * @property {'profile'|'include'|'switch'|'overlay'|'manual'} kind What it is
- * @property {string} name Name
- * @property {string} [profileId] The profile it stands for, or that holds the switch
- * @property {string} [switchId] Id of the switch
- * @property {'active'|'partial'|'overridden'|'disabled'|'missing'|'incompatible'} status Effect on the result
- * @property {number} active Number of its values that have an effect
- * @property {number} total Number of values it has
- * @property {Record<string, any>} values Its own values by field key
- * @property {boolean} [onByDefault] Whether a switch is on when the profile is loaded
- * @property {string} [reason] Why it is missing or incompatible
- * @property {StackEntry[]} children Entries it brings along, in the order they apply
- */
+/** @typedef {import('../../../connection-profiles/composition.js').CompositionEntry} StackEntry */
+/** @typedef {import('../../../connection-profiles/composition.js').ResolvedComposition} ResolvedStack */
+/** @typedef {import('../../../connection-profiles/composition.js').TemporaryLayers} TemporaryLayers */
 
 /**
- * @typedef {object} ResolvedStack
- * @property {StackEntry[]} entries Entries from lowest to highest priority
- * @property {Record<string, {value: any, path: string, overridden: {value: any, path: string}[]}>} fields For each setting the value in effect, the entry it comes from, and the values below it from highest to lowest
+ * @typedef {object} RouteOperations
+ * @property {() => {scope: string, profileId: string}|null} getActive Adaptive profile in use, and the scope that chose it
+ * @property {() => string[]} getScopes Scopes that exist right now, for example no group without an open group
+ * @property {(profileId: string, scope: string) => void} set Uses an adaptive profile in a scope, or none with an empty id
+ * @property {() => string} getPinned Profile that writes the next reply
+ * @property {(profileId: string) => void} pin Lets a profile write the next reply. Empty removes the choice.
+ * @property {(options: {routeId: string, live?: boolean}) => Promise<import('../../../decisions/routing.js').RouteTest>} test Checks the connections of an adaptive profile. Only a live test sends something.
  */
+
+/** @returns {string[]} Scopes that exist right now */
+function getScopes() {
+    return [
+        ROUTE_SCOPES.GLOBAL,
+        selected_group ? ROUTE_SCOPES.GROUP : characters[this_chid] && ROUTE_SCOPES.CHARACTER,
+        getCurrentChatId() && ROUTE_SCOPES.CHAT,
+    ].filter(Boolean);
+}
 
 /**
  * @param {string} id Element id of a button in the API drawer
  * @returns {() => void} Function that uses the button
  */
 const press = (id) => () => document.getElementById(id).click();
+
+/**
+ * The dropdown of the API drawer is only filled when the drawer itself changes the list.
+ * @param {string[]} ids Profiles that were added elsewhere
+ */
+function addToDropdown(ids) {
+    const dropdown = /** @type {HTMLSelectElement} */ (document.getElementById('connection_profiles'));
+    for (const profile of extension_settings.connectionManager.profiles.filter(x => ids.includes(x.id) && isCompletionProfile(x))) {
+        const next = [...dropdown.options].slice(1).find(option => option.text.localeCompare(profile.name) > 0);
+        dropdown.add(new Option(profile.name, profile.id), next ?? null);
+    }
+}
 
 /**
  * Uses what the Connection Profiles drawer and its commands already do, with the same events and messages.
@@ -93,4 +120,21 @@ export const drawerOperations = {
     update: press('update_connection_profile'),
     edit: press('edit_connection_profile'),
     remove: press('delete_connection_profile'),
+    resolve: (id, live) => resolveComposition({ profiles: extension_settings.connectionManager.profiles, profileId: id, live }),
+    describe: setProfileDescription,
+    duplicate: async (id) => {
+        const copy = await duplicateProfile(id);
+        addToDropdown([copy.id]);
+        return copy.id;
+    },
+    save: async (data) => (await saveProfile(data)).id,
+    removeById: deleteProfile,
+    exportProfiles: exportProfilesById,
+    importProfiles: async (data) => {
+        const result = await importProfilesFromData(data);
+        addToDropdown(result.profiles.map(profile => profile.id));
+        return result;
+    },
+    listDeciders: listDecisionProfiles,
+    routing: { getActive: getActiveRoute, getScopes, set: setRoute, getPinned: getPinnedProfileId, pin: pinNextReply, test: testRoute },
 };

@@ -23,6 +23,7 @@ import { beginCustomConnectionTransition, captureCurrentCustomConnection, commit
 import { CUSTOM_CONNECTION_FIELDS, getCustomProvider, getProfileCustomConnection, resolveLegacyCustomConnection } from '../../custom-providers.js';
 import { getPresetManager } from '../../preset-manager.js';
 import { getProfileKind, isCompletionProfile, PROFILE_KINDS } from '../../connection-profiles/model.js';
+import { mountProfileManager } from './manager/drawer.js';
 
 const CUSTOM_CONNECTION_COMMANDS = ['api', 'api-url', 'model', 'prompt-post-processing', 'additional-parameters', 'secret-id'];
 
@@ -1262,4 +1263,6 @@ export async function init() {
             </div>
         `,
     }));
+
+    mountProfileManager();
 }

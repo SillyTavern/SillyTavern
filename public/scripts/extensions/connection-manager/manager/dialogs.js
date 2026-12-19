@@ -1,3 +1,5 @@
+import { findIncludeCycle } from '../../../connection-profiles/composition.js';
+import { isCompletionProfile } from '../../../connection-profiles/model.js';
 import { t } from '../../../i18n.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../popup.js';
 import { create } from './dom.js';
@@ -72,7 +74,9 @@ export async function editSwitch(manager, entry) {
  */
 export async function chooseProfile(manager, purpose) {
     const currentId = purpose === 'include' ? manager.viewedId : manager.operations.getSelectedId();
-    const profiles = manager.operations.list().filter(profile => profile.id !== currentId);
+    const all = manager.operations.list();
+    const profiles = all.filter(profile => profile.id !== currentId && isCompletionProfile(profile)
+        && (purpose !== 'include' || !findIncludeCycle(all, currentId, profile.id)));
     /** @type {string|null} */
     let chosen = null;
     /** @type {Popup} */

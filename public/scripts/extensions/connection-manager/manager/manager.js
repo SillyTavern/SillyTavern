@@ -1,8 +1,9 @@
 import { event_types, eventSource } from '../../../../script.js';
+import { isCompletionProfile } from '../../../connection-profiles/model.js';
 import { renderExtensionTemplateAsync } from '../../../extensions.js';
 import { t } from '../../../i18n.js';
 import { Popup, POPUP_TYPE } from '../../../popup.js';
-import { debounce } from '../../../utils.js';
+import { debounce, download, getFileText } from '../../../utils.js';
 import { debounce_timeout } from '../../../constants.js';
 import { accountStorage } from '../../../util/AccountStorage.js';
 import { redraw } from './dom.js';
@@ -11,9 +12,12 @@ import { renderLibrary } from './library.js';
 import { renderLive } from './live-panel.js';
 import { readLiveSetup, revertToProfile, setGenerationValue } from './live.js';
 import { readAssistAnswer } from './assist.js';
+import { findDependents } from './dependents.js';
 import { chooseProfile, editSwitch } from './dialogs.js';
+import { chooseExport, confirmImpact, editDecision, editDescription, editRoute } from './editors.js';
 import { findSuggestions } from './organize.js';
 import { confirmAssistance, renderOrganize } from './organize-view.js';
+import { confirmLiveTest } from './special.js';
 
 const FAVORITES_KEY = 'ConnectionProfiles_favorites';
 const DISMISSED_KEY = 'ConnectionProfiles_dismissedSuggestions';
@@ -64,6 +68,11 @@ export class ConnectionProfileManager {
     assistance = new Map();
     /** @type {{message: string, undo: () => Promise<void>}|null} The last change made from a suggestion */
     undoOrganize = null;
+
+    /** @type {import('../../../decisions/routing.js').RouteTest|null} Result of the last check of an adaptive profile */
+    routeTest = null;
+    /** @type {string} Chosen place to use an adaptive profile in */
+    routeScope = 'global';
 
     /** @type {HTMLElement|null} */
     #root = null;
@@ -280,7 +289,7 @@ export class ConnectionProfileManager {
     }
 
     /**
-     * A control is disabled while its action runs, and loses the focus by that.
+     * A control loses the focus when it is disabled while its action runs, or drawn again behind a dialog.
      * @param {string|undefined} key Control that had the focus
      */
     #restoreFocus(key) {
@@ -306,7 +315,7 @@ export class ConnectionProfileManager {
     /** @returns {ReturnType<typeof findSuggestions>} What could be organized, without what the user dismissed */
     getSuggestions() {
         // Without a way to apply them, suggestions would lead nowhere
-        return this.operations.shareConnection ? findSuggestions(this.operations.list(), readList(DISMISSED_KEY)) : [];
+        return this.operations.shareConnection ? findSuggestions(this.operations.list().filter(isCompletionProfile), readList(DISMISSED_KEY)) : [];
     }
 
     /** Shows the suggestions. */
@@ -332,7 +341,7 @@ export class ConnectionProfileManager {
     /** @param {string} suggestionId Suggestion that should not be shown again */
     dismissSuggestion(suggestionId) {
         // Forget suggestions that no longer exist
-        const existing = findSuggestions(this.operations.list()).map(suggestion => suggestion.id);
+        const existing = findSuggestions(this.operations.list().filter(isCompletionProfile)).map(suggestion => suggestion.id);
         const dismissed = readList(DISMISSED_KEY).filter(id => existing.includes(id));
         accountStorage.setItem(DISMISSED_KEY, JSON.stringify([...dismissed, suggestionId]));
         this.render();
@@ -397,6 +406,115 @@ export class ConnectionProfileManager {
         const id = await chooseProfile(this, purpose);
         if (!id) return;
         await this.run(() => purpose === 'include' ? this.operations.include(viewedId, id) : this.operations.addOverlay(id));
+    }
+
+    /**
+     * Creates or edits a profile that does not write text itself.
+     * @param {'decision'|'adaptive'} kind Kind
+     * @param {Record<string, any>} [profile] Existing profile
+     */
+    async editSpecial(kind, profile) {
+        const profiles = this.operations.list();
+        const draft = kind === 'decision' ? await editDecision(profiles, profile) : await editRoute(profiles, this.operations.listDeciders(), profile);
+        if (!draft) return;
+        let id;
+        if (await this.run(async () => { id = await this.operations.save(draft); })) {
+            // It may not fit the connections anymore
+            this.routeTest = null;
+            this.tab = kind === 'decision' ? 'decision' : 'route';
+            this.view(id);
+            this.#restoreFocus('edit');
+            this.#announce(t`"${draft.name}" saved.`);
+        }
+    }
+
+    /** @param {Record<string, any>} profile Profile whose description is changed */
+    async editDescription(profile) {
+        const description = await editDescription(profile);
+        if (description !== null) await this.run(() => this.operations.describe(profile.id, description));
+    }
+
+    /** @param {string} id Profile to copy */
+    async duplicate(id) {
+        let copyId;
+        if (await this.run(async () => { copyId = await this.operations.duplicate(id); })) this.view(copyId);
+    }
+
+    /**
+     * Deletes a profile, after showing what uses it.
+     * @param {Record<string, any>} profile Selected profile, or one that does not write text itself
+     */
+    async remove(profile) {
+        const isWriter = isCompletionProfile(profile);
+        const dependents = findDependents(this.operations, profile.id);
+        // The drawer asks by itself before it deletes the selected profile, but does not know what uses it
+        if (!isWriter || dependents.length) {
+            const text = dependents.length ? t`These use it and have to be changed afterwards.` : t`This can't be undone.`;
+            if (!await confirmImpact({ title: t`Delete "${profile.name}"?`, text, dependents, okButton: t`Delete` })) return;
+        }
+        if (isWriter) this.operations.remove();
+        else if (await this.run(() => this.operations.removeById(profile.id))) this.#restoreFocus('favorite');
+    }
+
+    /** Saves the live setup into the selected profile, after showing which other profiles change with it. */
+    async update() {
+        const { name, id } = this.getSelected();
+        const dependents = findDependents(this.operations, id).filter(({ inherits }) => inherits);
+        if (dependents.length && !await confirmImpact({ title: t`Save into "${name}"?`, text: t`These profiles include it, so they change too.`, dependents, okButton: t`Save for all` })) return;
+        this.operations.update();
+    }
+
+    /**
+     * Checks which connections of an adaptive profile can write.
+     * @param {string} routeId Adaptive profile
+     * @param {boolean} [live=false] Whether to ask the decision model, after the user saw and approved what is sent
+     */
+    async testRoute(routeId, live = false) {
+        await this.run(async () => {
+            if (live && !await confirmLiveTest(this.operations, this.operations.list().find(profile => profile.id === routeId))) return;
+            this.routeTest = await this.operations.routing.test({ routeId, live });
+        });
+    }
+
+    /** @param {Record<string, any>} profile Profile that writes the next reply, and only that one */
+    async pin(profile) {
+        if (await this.run(async () => this.operations.routing.pin(profile.id))) {
+            this.#announce(t`"${profile.name}" writes the next reply.`);
+        }
+    }
+
+    /** Saves profiles into a file. */
+    async exportProfiles() {
+        const ids = await chooseExport(this.operations.list(), this.viewedId);
+        if (!ids) return;
+        await this.run(async () => download(JSON.stringify(this.operations.exportProfiles(ids), null, 4), 'connection-profiles.json', 'application/json'));
+    }
+
+    /** Adds the profiles of a file that the user chooses. */
+    importProfiles() {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.json,application/json';
+        input.addEventListener('change', async () => {
+            const [file] = input.files;
+            if (!file) return;
+            /** @type {Awaited<ReturnType<import('./operations.js').ProfileOperations['importProfiles']>>} */
+            let result;
+            const succeeded = await this.run(async () => {
+                let data;
+                try {
+                    data = JSON.parse(await getFileText(file));
+                } catch {
+                    throw new Error(t`This file is not valid JSON.`);
+                }
+                result = await this.operations.importProfiles(data);
+            });
+            if (!succeeded) return;
+            toastr.success(t`Imported profiles: ${result.profiles.length}. Keys are not part of a file, so choose them again.`);
+            if (result.issues.length) toastr.warning(t`Some have to be repaired: ${result.issues.map(issue => issue.profile).join(', ')}`);
+            if (result.profiles.length) this.view(result.profiles[0].id);
+        });
+        input.click();
     }
 
     /** Closes the window and opens the panel with all generation settings. */

@@ -1,7 +1,8 @@
-import { t } from '../../../i18n.js';
+import { t, translate } from '../../../i18n.js';
 import { button, create, icon, toggle } from './dom.js';
 import { SETUP_FIELDS } from './fields.js';
 import { formatValue, getFieldLabel } from './format.js';
+import { getManualLayer } from './live.js';
 
 /** @typedef {import('./operations.js').StackEntry} StackEntry */
 
@@ -33,6 +34,23 @@ export function summarizeValues(values) {
 }
 
 /**
+ * @param {StackEntry} entry Entry
+ * @returns {string} Why it, or some of its settings, cannot be used
+ */
+export function describeIssues({ issues }) {
+    return issues.map(({ key, message }) => key ? t`${getFieldLabel(key)}: ${translate(message)}` : translate(message)).join(' ');
+}
+
+/**
+ * @param {StackEntry} entry Entry
+ * @returns {string} Name
+ */
+export function getEntryName(entry) {
+    if (entry.kind === 'manual') return t`Changed by hand`;
+    return entry.name || t`Missing profile`;
+}
+
+/**
  * Switches, included profiles, own settings and overlays of a profile.
  * @param {import('./manager.js').ConnectionProfileManager} manager The manager
  * @param {Record<string, any>} profile Viewed profile
@@ -41,7 +59,7 @@ export function summarizeValues(values) {
 export function renderStack(manager, profile) {
     const { operations } = manager;
     const isSelected = operations.getSelectedId() === profile.id;
-    const stack = operations.resolve(isSelected ? null : profile.id);
+    const stack = operations.resolve(profile.id, isSelected && manager.live ? getManualLayer(profile, manager.live) : undefined);
     const root = stack.entries.find(entry => entry.kind === 'profile');
     const switches = root?.children.filter(entry => entry.kind === 'switch') ?? [];
     const included = root?.children.filter(entry => entry.kind === 'include') ?? [];
@@ -88,7 +106,7 @@ function renderSectionTitle(title, action) {
  * @returns {HTMLElement} State as text
  */
 function renderStatus(entry) {
-    return create('span', { class: `cpm-entry-status cpm-entry-${entry.status}`, text: describeStatus(entry), title: entry.reason });
+    return create('span', { class: `cpm-entry-status cpm-entry-${entry.status}`, text: describeStatus(entry), title: describeIssues(entry) || undefined });
 }
 
 /**
@@ -130,14 +148,14 @@ function renderTree(manager, entry, depth, isFirst = false) {
         create('div', { class: 'cpm-entry' }, [
             icon(ENTRY_ICONS[entry.kind], 'cpm-entry-icon'),
             create('div', { class: 'cpm-row-text' }, [
-                create('span', { class: 'cpm-row-name', text: entry.name }),
-                create('small', { text: entry.reason || summarizeValues(entry.values) }),
+                create('span', { class: 'cpm-row-name', text: getEntryName(entry) }),
+                create('small', { text: describeIssues(entry) || summarizeValues(entry.values) }),
             ]),
             renderStatus(entry),
-            isOverlay && operations.setEnabled && toggle({ key: `overlay:${entry.path}`, label: entry.name, checked: entry.status !== 'disabled', disabled: manager.busy, onChange: (on) => manager.run(() => operations.setEnabled(entry.path, on)) }),
-            entry.status !== 'missing' && button({ key: `open:${entry.path}`, icon: 'fa-arrow-up-right-from-square', title: t`Open "${entry.name}"`, class: 'cpm-small', onClick: () => manager.view(entry.profileId) }),
-            depth === 0 && !isFirst && operations.moveEntry && button({ key: `up:${entry.path}`, icon: 'fa-arrow-up', title: t`Move "${entry.name}" earlier. Later entries win.`, class: 'cpm-small', onClick: () => manager.run(() => operations.moveEntry(entry.path, -1)) }),
-            depth === 0 && operations.removeEntry && button({ key: `remove:${entry.path}`, icon: 'fa-xmark', title: t`Remove "${entry.name}" from this setup`, class: 'cpm-small', onClick: () => manager.run(() => operations.removeEntry(entry.path)) }),
+            isOverlay && operations.setEnabled && toggle({ key: `overlay:${entry.path}`, label: getEntryName(entry), checked: entry.status !== 'disabled', disabled: manager.busy, onChange: (on) => manager.run(() => operations.setEnabled(entry.path, on)) }),
+            entry.status !== 'missing' && button({ key: `open:${entry.path}`, icon: 'fa-arrow-up-right-from-square', title: t`Open "${getEntryName(entry)}"`, class: 'cpm-small', onClick: () => manager.view(entry.profileId) }),
+            depth === 0 && !isFirst && operations.moveEntry && button({ key: `up:${entry.path}`, icon: 'fa-arrow-up', title: t`Move "${getEntryName(entry)}" earlier. Later entries win.`, class: 'cpm-small', onClick: () => manager.run(() => operations.moveEntry(entry.path, -1)) }),
+            depth === 0 && operations.removeEntry && button({ key: `remove:${entry.path}`, icon: 'fa-xmark', title: t`Remove "${getEntryName(entry)}" from this setup`, class: 'cpm-small', onClick: () => manager.run(() => operations.removeEntry(entry.path)) }),
         ]),
         children.length > 0 && create('div', { class: 'cpm-tree-children' }, children.map(child => renderTree(manager, child, depth + 1))),
     ]);

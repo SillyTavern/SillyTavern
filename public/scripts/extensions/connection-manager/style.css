@@ -177,6 +177,12 @@
     white-space: nowrap;
 }
 
+/* A reason has to be readable as a whole */
+.cpm-detail .cpm-entry .cpm-row-text > small {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .cpm-row-name {
     font-weight: 600;
 }
@@ -213,11 +219,17 @@
 
 .cpm-library-actions {
     display: flex;
+    flex-wrap: wrap;
+    row-gap: 4px;
 }
 
 .cpm-library-actions .menu_button {
     flex: 1;
     justify-content: center;
+}
+
+.cpm-library-actions .menu_button_default {
+    flex-basis: 100%;
 }
 
 .cpm-hero {
@@ -649,8 +661,80 @@ input[type="checkbox"].cpm-switch:checked::before {
     gap: 10px;
 }
 
-.cpm-choices {
+.cpm-choices,
+.cpm-choice,
+.cpm-class {
     padding: 8px 12px;
+}
+
+.cpm-choice,
+.cpm-class {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+}
+
+.cpm-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.cpm-field-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 8px;
+}
+
+.cpm-members,
+.cpm-swipes {
+    margin: 0;
+    padding-inline-start: 1.5em;
+}
+
+.cpm-members li > span {
+    margin-inline-end: 8px;
+    overflow-wrap: anywhere;
+}
+
+.cpm-members .menu_button {
+    display: inline-flex;
+    margin: 2px;
+}
+
+.cpm-swipes [aria-current] {
+    color: var(--SmartThemeQuoteColor);
+}
+
+.cpm-problem {
+    margin: 0;
+    padding: 6px 10px;
+    border-inline-start: 3px solid var(--fullred);
+    background-color: color-mix(in srgb, var(--fullred) 12%, transparent);
+    overflow-wrap: anywhere;
+}
+
+.cpm-problem[hidden] {
+    display: none;
+}
+
+.cpm-route-use {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.cpm-route-use select {
+    width: auto;
+    margin: 0;
+}
+
+/* Only the last reply can be swiped */
+#chat .mes:not(.last_mes) [data-action-id="connection-profiles:swipe-with"],
+#chat .mes[is_user="true"] [data-action-id="connection-profiles:swipe-with"] {
+    display: none;
 }
 
 body.reduced-motion .cpm-popup * {
@@ -726,6 +810,14 @@ body.reduced-motion .cpm-popup * {
 @media (max-width: 450px) {
     .cpm-tab > i {
         display: none;
+    }
+
+    .cpm-hero-top {
+        flex-wrap: wrap;
+    }
+
+    .cpm-hero-tools {
+        flex-basis: 100%;
     }
 }
 

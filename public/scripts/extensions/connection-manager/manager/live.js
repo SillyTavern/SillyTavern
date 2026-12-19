@@ -5,7 +5,7 @@ import { captureCurrentCustomConnection, oai_settings } from '../../../openai.js
 import { getPresetManager } from '../../../preset-manager.js';
 import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
 import { textgenerationwebui_settings as textgen_settings } from '../../../textgen-settings.js';
-import { getLiveChanges, getProfileFields, isSameValue, SETUP_FIELDS } from './fields.js';
+import { getField, getLiveChanges, getProfileFields, isSameValue, SETUP_FIELDS } from './fields.js';
 
 /**
  * The setup that is in use right now. Everything is read from and written to the controls and commands
@@ -146,6 +146,22 @@ export function getPresetChanges(live) {
  */
 export function countChanges(profile, live) {
     return getLiveChanges(profile, live.values).length + getPresetChanges(live).length;
+}
+
+/**
+ * What was changed by hand, as a layer on top of the selected profile.
+ * @param {Record<string, any>} profile Selected profile
+ * @param {LiveSetup} live Current setup
+ * @returns {import('./operations.js').TemporaryLayers} Layer
+ */
+export function getManualLayer(profile, live) {
+    const changes = [...getLiveChanges(profile, live.values), ...getPresetChanges(live)];
+    const values = Object.fromEntries(changes.map(change => [change.key, change.live]));
+    if (values.api !== undefined || values['custom-connection'] !== undefined) {
+        // Another connection replaces all of the saved one, also where both have the same value
+        Object.entries(live.values).filter(([key]) => getField(key).group === 'connection').forEach(([key, value]) => { values[key] = value; });
+    }
+    return { values, mode: live.mode };
 }
 
 /**
