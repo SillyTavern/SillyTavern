@@ -110,7 +110,7 @@ function getPackageSearch({ files, version, root, note }, url) {
 router.post('/list', handle(async ({ request, store }) => ({
     canRunScripts: canRunScripts(request),
     canUseFolders: canUseFolders(request),
-    skills: store.list().map(skill => store.describe(skill)),
+    skills: store.list().map(skill => store.describe(skill, canRunScripts(request))),
 })));
 
 router.post('/find', handle(async ({ request }) => {

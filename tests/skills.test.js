@@ -170,6 +170,9 @@ describe('Skills in the folder of the user', () => {
         expect(files).toHaveLength(1);
         write(root, { 'skills/tides/SKILL.md': getSkill('tides', 'Do it bad!') });
         expect((await getSkills())[0].revision).not.toBe(withModule);
+
+        admin = false;
+        expect((await getSkills())[0].revision).toBe('');
     });
 });
 

@@ -25,7 +25,7 @@ import { hideMacros, uuidv4 } from './utils.js';
  * @property {string[]} problems What is wrong with its description
  * @property {string} [error] Why it cannot be used
  * @property {{path: string, size: number}[]} files Its files
- * @property {string} revision Identifies the current content of its files
+ * @property {string} revision Identifies the current content of its files, empty if scripts are not allowed
  */
 
 /** @typedef {{root: string, name: string, description: string, files: number, problems: string[], error?: string}} FoundSkill A skill that can be added */
@@ -90,8 +90,8 @@ export async function refreshSkills() {
     const result = await requestSkills('list');
     skills = addModelNames(result.skills);
     ({ canRunScripts, canUseFolders } = result);
-    // What the user allowed counts only as long as the files are the same
-    skills.filter(skill => !skill.error).forEach(skill => checkPermissions(getSkillAccess(skill).entry, skill.revision));
+    // What the user allowed for scripts counts only as long as the files are the same
+    canRunScripts && skills.filter(skill => !skill.error).forEach(skill => checkPermissions(getSkillAccess(skill).entry, skill.revision));
     onChanged();
 }
 

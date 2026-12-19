@@ -201,14 +201,15 @@ export class SkillStore {
     /**
      * Describes a skill for the browser.
      * @param {Skill} skill The skill
+     * @param {boolean} [hasRevision] Whether to add the revision. It is only needed for scripts, and takes a while for a skill with many files.
      * @returns {object} Description. With an error instead of a name and description if the skill cannot be used.
      */
-    describe({ folder, ...skill }) {
+    describe({ folder, ...skill }, hasRevision = false) {
         const base = { ...skill, folder: skill.kind === 'linked' ? folder : undefined, folderName: path.basename(folder) };
         try {
             const files = listFiles(folder);
             const { description } = parseSkillFile(fs.readFileSync(path.join(folder, SKILL_FILE), 'utf8'), path.basename(folder));
-            return { ...base, ...description, revision: getRevision(folder), files: files.map(({ path, size }) => ({ path, size })) };
+            return { ...base, ...description, revision: hasRevision ? getRevision(folder) : '', files: files.map(({ path, size }) => ({ path, size })) };
         } catch (error) {
             const message = error.code === 'ENOENT' ? 'The folder of this skill is not there.' : error.message;
             return { ...base, name: path.basename(folder), description: '', problems: [], files: [], revision: '', error: message };
