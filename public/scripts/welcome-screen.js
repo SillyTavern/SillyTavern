@@ -230,20 +230,23 @@ export async function openWelcomeScreen({ force = false, expand = false } = {}) 
     }
 
     const recentChats = await getRecentChats();
-    const chatAfterFetch = getCurrentChatId();
-    if (chatAfterFetch !== currentChatId) {
-        console.debug('Chat changed while fetching recent chats.');
+    const template = await renderWelcomePanel(recentChats);
+    await unshallowPermanentAssistant();
+
+    // Nothing may be loaded after this check. A temporary chat has no ID, so its messages are checked too.
+    const isWelcomeScreen = chat[0]?.extra?.type === system_message_types.ASSISTANT_MESSAGE;
+    if (getCurrentChatId() !== currentChatId || (chat.length > 0 && !(force && isWelcomeScreen))) {
+        console.debug('Chat changed while loading the welcome screen.');
         return;
     }
 
-    if (chatAfterFetch === undefined && force) {
+    if (force) {
         console.debug('Forcing welcome screen open.');
         chat.splice(0, chat.length);
         $('#chat').empty();
     }
 
-    await sendWelcomePanel(recentChats, expand);
-    await unshallowPermanentAssistant();
+    sendWelcomePanel(recentChats, template, expand);
     sendAssistantMessage();
     sendWelcomePrompt();
 }
@@ -308,11 +311,26 @@ function sendWelcomePrompt() {
 }
 
 /**
+ * Renders the welcome panel.
+ * @param {RecentChat[]} chats List of recent chats
+ * @returns {Promise<string>} HTML of the panel
+ */
+function renderWelcomePanel(chats) {
+    return renderTemplateAsync('welcomePanel', {
+        chats,
+        empty: !chats.length,
+        version: displayVersion,
+        more: chats.some(chat => chat.hidden),
+    });
+}
+
+/**
  * Sends the welcome panel to the chat.
  * @param {RecentChat[]} chats List of recent chats
+ * @param {string} template HTML of the panel
  * @param {boolean} [expand=false] If true, expands the recent chats section
  */
-async function sendWelcomePanel(chats, expand = false) {
+function sendWelcomePanel(chats, template, expand = false) {
     try {
         const chatElement = document.getElementById('chat');
         const sendTextArea = document.getElementById('send_textarea');
@@ -320,13 +338,6 @@ async function sendWelcomePanel(chats, expand = false) {
             console.error('Chat element not found');
             return;
         }
-        const templateData = {
-            chats,
-            empty: !chats.length,
-            version: displayVersion,
-            more: chats.some(chat => chat.hidden),
-        };
-        const template = await renderTemplateAsync('welcomePanel', templateData);
         const fragment = document.createRange().createContextualFragment(template);
         fragment.querySelectorAll('.welcomePanel').forEach((root) => {
             const recentHiddenClass = 'recentHidden';
