@@ -131,6 +131,36 @@ test.describe('Assistant reply with tool calls', () => {
             expect(await getReplies(page)).toEqual([]);
             expect(requests).toHaveLength(1);
         });
+
+        test(`shows its text again when one of its tools was a stealth tool (streaming: ${stream})`, async ({ page }) => {
+            await setupToolCallChat(page, stream, [{ content: 'Let me look.', tool_calls: [toolCall('first'), { ...toolCall('secret', 'secret'), index: 1 }] }]);
+            await page.evaluate(() => SillyTavern.getContext().registerFunctionTool({
+                name: 'secret', description: 'Secret.', parameters: { type: 'object', properties: {} }, stealth: true, action: () => { window.secretRan = true; },
+            }));
+            await send(page, 'Do it');
+            await page.waitForFunction(() => window.secretRan && SillyTavern.getContext().swipe.isAllowed());
+            await expect(lastMessage(page).locator('.mes_text')).toHaveText('Let me look.');
+            await expect(lastMessage(page).locator('.tool_call_line')).toHaveCount(0);
+        });
+
+        test(`keeps the translation of the text before a tool call (streaming: ${stream})`, async ({ page }) => {
+            const requests = await setupToolCallChat(page, stream, [
+                { content: 'Let me look.', tool_calls: [toolCall('first')] }, { content: 'It is sunny.' }, { content: 'Bye.' },
+            ]);
+            // The tests share an account, so the others must not get this setting
+            await page.route('**/api/settings/save', route => route.fulfill({ json: { result: 'ok' } }));
+            await page.route('**/api/translate/google', route => route.fulfill({ contentType: 'text/plain', body: `Translated: ${route.request().postDataJSON().text}` }));
+            await page.evaluate(async () => {
+                const { extension_settings } = await import('./scripts/extensions.js');
+                Object.assign(extension_settings.translate, { provider: 'google', auto_mode: 'responses' });
+            });
+            await send(page, 'What is the weather?');
+            await expect(lastMessage(page).locator('.mes_text')).toHaveText('Translated: It is sunny.');
+            await expect(lastMessage(page).locator('.tool_call_text')).toHaveText('Translated: Let me look.');
+            await send(page, 'Thanks');
+            await expect(lastMessage(page).locator('.mes_text')).toHaveText('Translated: Bye.');
+            expect(getPrompt(requests[2]), 'the model gets what it wrote').toContain('assistant: Let me look.');
+        });
     }
 
     test('shows a running tool in the message and then its result', async ({ page }) => {
@@ -257,14 +287,31 @@ test.describe('Assistant reply with tool calls', () => {
 
     test('keeps the text between tool calls when tools are turned off', async ({ page }) => {
         const requests = await setupToolCallChat(page, false, [
-            { content: 'Let me look.', tool_calls: [toolCall('first')] }, { content: 'Sunny.' }, { content: 'Bye.' },
+            { reasoning_content: 'I need a tool.', content: '', tool_calls: [toolCall('first')] },
+            { content: 'Let me look.', tool_calls: [toolCall('second')] }, { content: 'Sunny.' }, { content: 'Bye.' },
         ]);
+        await page.evaluate(async () => {
+            (await import('./scripts/openai.js')).oai_settings.show_thoughts = true;
+            (await import('./scripts/power-user.js')).power_user.reasoning.add_to_prompts = false;
+        });
         await send(page, 'What is the weather?');
         await expect(lastMessage(page).locator('.mes_text')).toHaveText('Sunny.');
         await page.evaluate(async () => { (await import('./scripts/openai.js')).oai_settings.function_calling = false; });
         await send(page, 'Thanks');
         await expect(lastMessage(page).locator('.mes_text')).toHaveText('Bye.');
-        expect(getPrompt(requests[2])).toEqual(['user: What is the weather?', 'assistant: Let me look.', 'assistant: Sunny.', 'user: Thanks']);
+        expect(getPrompt(requests[3])).toEqual(['user: What is the weather?', 'assistant: Let me look.', 'assistant: Sunny.', 'user: Thanks']);
+
+        const textPrompt = await page.evaluate(async () => {
+            const { eventSource, event_types, changeMainAPI, Generate } = await import('./script.js');
+            changeMainAPI('textgenerationwebui');
+            const prompts = [];
+            eventSource.on(event_types.GENERATE_AFTER_COMBINE_PROMPTS, data => prompts.push(data.prompt));
+            await Generate('normal', {}, true);
+            return prompts.at(-1);
+        });
+        const lines = textPrompt.split('\n');
+        const start = lines.findIndex(line => line.includes('What is the weather?'));
+        expect(lines[start + 1], 'thoughts without text leave no empty line').toMatch(/: Let me look\.$/);
     });
 
     test('names the extension that registered a tool', async ({ page }) => {

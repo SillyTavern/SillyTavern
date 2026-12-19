@@ -610,9 +610,9 @@ async function onTranslationsClearClick() {
     const chat = context.chat;
 
     for (const mes of chat) {
-        if (mes.extra) {
-            delete mes.extra.display_text;
-            delete mes.extra.reasoning_display_text;
+        for (const translated of [mes.extra, ...(mes.extra?.swipe_tool_calls ?? [])].filter(Boolean)) {
+            delete translated.display_text;
+            delete translated.reasoning_display_text;
         }
     }
 
