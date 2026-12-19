@@ -3,7 +3,6 @@ import { getExtensionManifest } from './extensions.js';
 import { t } from './i18n.js';
 import { APP_SELECTOR, createAppBlock, isAppRunning } from './mcp-apps.js';
 import { ASK_USER } from './tool-access.js';
-import { ToolManager } from './tool-calling.js';
 import { formatQuestion, QUESTION_PLACE } from './tool-questions.js';
 import { copyText, humanFileSize } from './utils.js';
 
@@ -88,7 +87,7 @@ const formatValue = value => isObject(value) ? JSON.stringify(value, null, 2) : 
 /**
  * Creates the mark that tells which extension a tool is from, like the one for slash commands and macros.
  * @param {import('./utils.js').ExtensionSource?} extension Extension that registered the tool
- * @returns {HTMLElement?} The mark, or null if no loaded extension registered the tool
+ * @returns {HTMLElement?} The mark, or null if the tool is not from an extension
  */
 export function createSourceMark(extension) {
     if (!extension) {
@@ -116,6 +115,22 @@ function createAnsweredQuestion({ question, answer }) {
     hint.classList.add('tool_call_hint');
     hint.textContent = formatAnswer(answer);
     return createBlock('tool_call_question', createIcon('fa-circle-question'), text, hint);
+}
+
+/**
+ * Creates the mark that tells which connection a tool is from.
+ * @param {string} [name] Name of the connection
+ * @returns {HTMLElement?} The mark, or null if the tool is not from a connection
+ */
+function createConnectionMark(name) {
+    if (!name) {
+        return null;
+    }
+    const mark = document.createElement('span');
+    mark.classList.add('tool_call_source');
+    mark.title = t`Connection`;
+    mark.append(createIcon('fa-plug'), name);
+    return mark;
 }
 
 /**
@@ -152,7 +167,8 @@ function createCallLine(invocation) {
             await copyText(JSON.stringify({ parameters, result: parseValue(invocation.result) }, null, 2));
             toastr.info(t`Copied!`, '', { timeOut: 2000 });
         });
-        body.append(result, createBlock('tool_call_footer', createSourceMark(ToolManager.getToolExtension(name)) ?? '', copy));
+        const source = createSourceMark(invocation.extension) ?? createConnectionMark(invocation.connection) ?? '';
+        body.append(result, createBlock('tool_call_footer', source, copy));
     }
 
     const label = displayName || name;
