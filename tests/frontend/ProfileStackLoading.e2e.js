@@ -247,13 +247,17 @@ test.describe('A decision for each reply', () => {
         expect(asked).toHaveLength(0);
     });
 
-    test('a continue keeps the choice of the reply', async ({ page }) => {
+    test('a continue and a swipe keep the choice of the reply', async ({ page }) => {
         const written = await prepare(page, [{ ...STORY, stack: stacked('mood') }, MOOD, ...PARTIALS]);
         const asked = await mockDecisionServer(page, () => choose('Wild'));
         await write(page, written, 'The dragon lands!');
         await run(page, '/continue await=true');
         await expect.poll(() => written.length).toBe(2);
         expect(written[1]).toMatchObject({ temperature: 1.1, top_p: 0.8 });
+        await isIdle(page);
+        await page.evaluate(() => { SillyTavern.getContext().swipe.right(); });
+        await expect.poll(() => written.length).toBe(3);
+        expect(written[2]).toMatchObject({ temperature: 1.1, top_p: 0.8 });
         expect(asked).toHaveLength(1);
     });
 
