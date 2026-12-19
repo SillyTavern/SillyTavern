@@ -11,7 +11,7 @@ import { getChatCompletionSecretKey, secret_state, SECRET_KEYS } from './secrets
 import { ToolManager } from './tool-calling.js';
 
 /**
- * Turns a saved connection profile into a connection for one reply. It contains everything that selecting the profile would set:
+ * Turns a resolved connection profile into a connection for one reply. It contains everything that selecting the profile would set:
  * the source, model, address, key, preset, prompts and user settings. Nothing is selected for it, and later changes to the profile or preset do not affect it.
  */
 
@@ -23,6 +23,17 @@ const URL_SETTINGS = Object.freeze({
     siliconflow: 'siliconflow_endpoint',
     minimax: 'minimax_endpoint',
     pollinations: 'pollinations_endpoint',
+});
+
+/** Where the generation settings of a profile belong, and what their values are */
+const GENERATION_SETTINGS = Object.freeze({
+    'temperature': ['temp_openai', Number],
+    'top-p': ['top_p_openai', Number],
+    'reasoning-effort': ['reasoning_effort', String],
+    'response-length': ['openai_max_tokens', Number],
+    'streaming': ['stream_openai', Boolean],
+    'function-calling': ['function_calling', Boolean],
+    'web-search': ['enable_web_search', Boolean],
 });
 
 /** Scripts and older profiles write this instead of an empty value */
@@ -106,55 +117,110 @@ function checkKey(settings, secretId) {
 }
 
 /**
- * Builds the connection of a saved completion profile.
- * @param {any} profile Saved profile
- * @param {import('./openai.js').GenerationRoute|null} [route] Why this profile is used. It is saved with the message.
- * @returns {import('./openai.js').GenerationConnection} Connection
- * @throws {Error} If the profile cannot write a reply. The message says why.
+ * @param {ChatCompletionSettings} settings Settings to change
+ * @param {Record<string, any>} [values] Generation settings of a profile
  */
-export function createProfileConnection(profile, route = null) {
-    const api = CONNECT_API_MAP[profile?.api];
-    if (api?.selected !== 'openai' || !api.source) throw new Error(t`Only Chat Completion connections can be used here.`);
+function applyGenerationValues(settings, values = {}) {
+    for (const [key, [setting, convert]] of Object.entries(GENERATION_SETTINGS)) {
+        if (values[key] !== undefined && values[key] !== null) settings[setting] = convert(values[key]);
+    }
+}
 
+/**
+ * @param {ChatCompletionSettings} settings Settings to change
+ * @param {any} profile Resolved profile
+ * @param {any} preset Preset of the profile
+ * @returns {{settings: ChatCompletionSettings, secretId: string|null}} Settings with its Custom connection, and the key if the connection does not name one itself
+ */
+function applyCustomConnection(settings, profile, preset) {
+    let custom = getProfileCustomConnection(profile);
+    if (custom === null) throw new Error(t`The profile does not include its Custom connection.`);
+    custom ??= resolveLegacyCustomConnection(oai_settings, profile, preset ?? {}, secret_state[SECRET_KEYS.CUSTOM]?.find(x => x.active)?.id ?? null);
+    if (!custom) {
+        delete settings.custom_provider_state;
+        return { settings, secretId: profile['secret-id'] || null };
+    }
+    const result = settingsForCustomRequest(settings, custom);
+    getCustomAuth(result);
+    return { settings: result, secretId: null };
+}
+
+/**
+ * Builds a connection from the current settings and what a profile changes about them.
+ * @param {any} profile Resolved profile, or only some settings in the form of one
+ * @param {import('./openai.js').GenerationRoute|null} route See `createProfileConnection`
+ * @param {boolean} isOtherConnection Whether nothing of the selected connection may be used
+ * @returns {import('./openai.js').GenerationConnection} Connection
+ */
+function buildConnection(profile, route, isOtherConnection) {
+    const source = profile.api || isOtherConnection ? getSource(profile) : oai_settings.chat_completion_source;
     const preset = readPreset(profile);
     let settings = structuredClone(oai_settings);
     if (preset) applyPreset(settings, preset, profile.preset);
-    settings.chat_completion_source = api.source;
+    settings.chat_completion_source = source;
 
     const url = profile['api-url'];
-    if (url !== undefined && URL_SETTINGS[api.source]) settings[URL_SETTINGS[api.source]] = url;
+    if (url !== undefined && URL_SETTINGS[source]) settings[URL_SETTINGS[source]] = url;
     if (profile.model) setChatCompletionModel(settings, profile.model);
-    if (api.source === chat_completion_sources.OPENROUTER && profile['openrouter-providers']) settings.openrouter_providers = JSON.parse(profile['openrouter-providers']);
+    if (source === chat_completion_sources.OPENROUTER && profile['openrouter-providers']) settings.openrouter_providers = JSON.parse(profile['openrouter-providers']);
     const postProcessing = profile['prompt-post-processing'];
     if (postProcessing !== undefined) settings.custom_prompt_post_processing = postProcessing === NONE ? '' : postProcessing;
     applyAdditionalParameters(settings, profile);
+    applyGenerationValues(settings, profile.values);
 
-    // Never the proxy of the selected connection: it would get the messages, and its password would go to another server.
-    const proxy = profile.proxy ? proxies.find(x => x.name === profile.proxy) : { url: '', password: '' };
-    if (!proxy) throw new Error(t`The proxy "${profile.proxy}" does not exist.`);
-    settings.reverse_proxy = proxy.url;
-    settings.proxy_password = proxy.password;
+    if (profile.proxy || isOtherConnection) {
+        // Never the proxy of the selected connection: it would get the messages, and its password would go to another server.
+        const proxy = profile.proxy ? proxies.find(x => x.name === profile.proxy) : { url: '', password: '' };
+        if (!proxy) throw new Error(t`The proxy "${profile.proxy}" does not exist.`);
+        settings.reverse_proxy = proxy.url;
+        settings.proxy_password = proxy.password;
+    }
 
     let secretId = profile['secret-id'] || null;
-    if (api.source === chat_completion_sources.CUSTOM) {
-        let custom = getProfileCustomConnection(profile);
-        if (custom === null) throw new Error(t`The profile does not include its Custom connection.`);
-        custom ??= resolveLegacyCustomConnection(oai_settings, profile, preset ?? {}, secret_state[SECRET_KEYS.CUSTOM]?.find(x => x.active)?.id ?? null);
-        if (custom) {
-            settings = settingsForCustomRequest(settings, custom);
-            // The connection names its key itself
-            secretId = null;
-            getCustomAuth(settings);
-        } else {
-            delete settings.custom_provider_state;
-        }
-    } else if (!getChatCompletionModel(settings) && api.source !== chat_completion_sources.OPENROUTER) {
+    if (source === chat_completion_sources.CUSTOM && (isOtherConnection || profile['custom-connection']?.settings)) {
+        ({ settings, secretId } = applyCustomConnection(settings, profile, preset));
+    } else if (source !== chat_completion_sources.CUSTOM && source !== chat_completion_sources.OPENROUTER && !getChatCompletionModel(settings)) {
         throw new Error(t`The profile has no model.`);
     }
     checkKey(settings, secretId);
     if (settings.openai_max_context - settings.openai_max_tokens <= 0) throw new Error(t`The response length of the preset leaves no room for a prompt.`);
 
     return createGenerationConnection(settings, { powerUser: getPowerUserSettings(profile), secretId, route });
+}
+
+/**
+ * @param {any} profile Profile
+ * @returns {string} Chat Completion source
+ * @throws {Error} If it uses another type of API
+ */
+function getSource(profile) {
+    const api = CONNECT_API_MAP[profile?.api];
+    if (api?.selected !== 'openai' || !api.source) throw new Error(t`Only Chat Completion connections can be used here.`);
+    return api.source;
+}
+
+/**
+ * Builds the connection of a completion profile.
+ * @param {any} profile Resolved profile. Its stack and shared connection are not read here, see `resolveSavedProfile`.
+ * @param {import('./openai.js').GenerationRoute|null} [route] Why this profile is used. It is saved with the message.
+ * @returns {import('./openai.js').GenerationConnection} Connection
+ * @throws {Error} If the profile cannot write a reply. The message says why.
+ */
+export function createProfileConnection(profile, route = null) {
+    return buildConnection(profile, route, true);
+}
+
+/**
+ * Builds a connection that is like the selected one, with everything the user changed there, except for some settings.
+ * @param {import('./extensions/connection-manager/stack-changes.js').PartialChange} change Settings that are different. With another server, it contains the whole connection.
+ * @param {import('./openai.js').GenerationRoute} route Why it is used. It is saved with the message.
+ * @returns {import('./openai.js').GenerationConnection} Connection
+ * @throws {Error} If it cannot write a reply. The message says why.
+ */
+export function createChangedConnection(change, route) {
+    if (change.mode !== 'cc') throw new Error(t`Only Chat Completion connections can be used here.`);
+    const isOtherConnection = Boolean(change['custom-connection']?.settings || change['api-url'] || (change.api && getSource(change) !== oai_settings.chat_completion_source));
+    return buildConnection(change, route, isOtherConnection);
 }
 
 /**

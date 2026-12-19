@@ -110,6 +110,17 @@ describe('export and import', () => {
         expect(issues).toEqual([]);
     });
 
+    test('a stack and a shared connection follow the new ids, and nothing is asked before the user turns it on', () => {
+        const story = { ...old, id: 'story', name: 'Story', connectionProfileId: 'old', stack: [{ id: 'a', profileId: 'fast' }, { id: 'b', profileId: 'route' }, { id: 'c', profileId: 'gone' }] };
+        const calm = { ...fast, onlyFor: ['story'] };
+        const { profiles, issues } = importProfiles(exportProfiles([story, { ...old, id: 'old' }, { ...calm, id: 'fast' }, { ...route(), id: 'route' }, jev]), [], tools);
+        const ids = Object.fromEntries(profiles.map(x => [x.name, x.id]));
+        expect(profiles[0].stack).toEqual([{ id: 'a', profileId: ids.Fast }, { id: 'b', profileId: ids.Route, enabled: false }, { id: 'c', profileId: 'gone' }]);
+        expect(profiles[0].connectionProfileId).toBe(ids.Old);
+        expect(profiles[2].onlyFor).toEqual([ids.Story]);
+        expect(issues.find(x => x.profile === 'Story').issues.map(x => [x.code, x.profileId])).toEqual([['profile_missing', 'gone']]);
+    });
+
     test('reports a missing connection instead of taking one with the same name', () => {
         const { issues } = importProfiles(exportProfiles([route()]), [{ ...old, id: 'other-old' }, { ...fast, id: 'other-fast' }], tools);
         expect(issues[0].issues.map(x => x.code)).toEqual(['profile_missing', 'profile_missing', 'profile_missing', 'profile_missing']);

@@ -274,6 +274,7 @@ export class TextCompletionService {
      * @param {TextCompletionPayload} requestData
      * @param {Object} options - Configuration options
      * @param {string?} [options.presetName] - Name of the preset to use for generation settings
+     * @param {Record<string, any>} [options.presetOverrides] - Settings that win over those of the preset, by the names presets use. Without a preset, they change the current settings.
      * @param {string?} [options.instructName] - Name of instruct preset for message formatting
      * @param {Partial<InstructSettings>?} [options.instructSettings] - Override instruct settings
      * @param {boolean} extractData - Whether to extract structured data from response
@@ -282,7 +283,7 @@ export class TextCompletionService {
      * @throws {Error}
      */
     static async processRequest(requestData, options = {}, extractData = true, signal = null) {
-        const { presetName, instructName } = options;
+        const { presetName, presetOverrides, instructName } = options;
 
         // remove any undefined params in given request data
         requestData = this.createRequestData(requestData);
@@ -312,13 +313,13 @@ export class TextCompletionService {
         }
 
         // Apply generation preset if specified
-        if (presetName) {
+        if (presetName || presetOverrides) {
             const presetManager = getPresetManager(this.TYPE);
             if (presetManager) {
-                const preset = presetManager.getCompletionPresetByName(presetName);
+                const preset = (presetName ? presetManager.getCompletionPresetByName(presetName) : {}) ?? (presetOverrides ? {} : undefined);
                 if (preset) {
                     // Convert preset to payload and merge with custom data
-                    requestData = this.presetToGeneratePayload(preset, {}, requestData);
+                    requestData = this.presetToGeneratePayload(preset, presetOverrides, requestData);
                 } else {
                     console.warn(`Preset "${presetName}" not found, continuing with default settings`);
                 }
@@ -537,6 +538,7 @@ export class ChatCompletionService {
      * @param {ChatCompletionPayload} requestData - payload data, overriding preset if given
      * @param {Object} options - Configuration options
      * @param {string?} [options.presetName] - Name of the preset to use for generation settings
+     * @param {Record<string, any>} [options.presetOverrides] - Settings that win over those of the preset, by the names presets use. Without a preset, they change the current settings.
      * @param {import('./custom-providers.js').CustomConnectionSnapshot} [options.customConnection] - Complete isolated Custom tuple
      * @param {boolean} [extractData=true] - Whether to extract structured data from response
      * @param {AbortSignal?} [signal] - Abort signal
@@ -544,24 +546,24 @@ export class ChatCompletionService {
      * @throws {Error}
      */
     static async processRequest(requestData, options, extractData = true, signal = null) {
-        const { presetName, customConnection } = options;
+        const { presetName, presetOverrides, customConnection } = options;
         requestData = this.createRequestData(requestData);
         let hasSettings = false;
 
         // Apply generation preset if specified
-        if (presetName || customConnection) {
+        if (presetName || presetOverrides || customConnection) {
             const presetManager = getPresetManager(this.TYPE);
             if (presetManager) {
-                const preset = (presetName ? presetManager.getCompletionPresetByName(presetName) : {}) ?? (customConnection ? {} : undefined);
+                const preset = (presetName ? presetManager.getCompletionPresetByName(presetName) : {}) ?? (customConnection || presetOverrides ? {} : undefined);
                 if (preset) {
                     // Convert preset to payload and merge with custom parameters
-                    requestData = await this.presetToGeneratePayload(preset, {}, requestData, customConnection);
+                    requestData = await this.presetToGeneratePayload(preset, presetOverrides, requestData, customConnection);
                     hasSettings = true;
                 } else {
                     console.warn(`Preset "${presetName}" not found, continuing with default settings`);
                 }
             } else {
-                if (customConnection) requestData = await this.presetToGeneratePayload({}, {}, requestData, customConnection);
+                if (customConnection) requestData = await this.presetToGeneratePayload({}, presetOverrides, requestData, customConnection);
                 console.warn('Preset manager not found, continuing with default settings');
             }
         }

@@ -118,4 +118,6 @@ export async function deleteTestData(page, avatars, groupIds = []) {
         for (const id of groupIds) await post('/api/groups/delete', { id });
         for (const avatar of avatars) await post('/api/characters/delete', { avatar_url: avatar, delete_chats: true });
     }, { avatars, groupIds });
+    // Settings are saved a moment after a change. By then, the test is over and would not stop it from reaching the server anymore.
+    await page.goto('about:blank');
 }

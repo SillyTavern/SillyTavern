@@ -1,7 +1,7 @@
 import { characters, getCurrentChatId, this_chid } from '../../../../script.js';
 import { resolveComposition } from '../../../connection-profiles/composition.js';
 import {
-    addToStack, addVariantAsPartial, clearLiveLayers, deleteUnselectedProfile, getLiveLayers, keepEntry, moveEntry, removeEntry,
+    addToStack, addVariantAsPartial, deleteUnselectedProfile, getLiveLayers, keepEntry, moveEntry, removeEntry,
     saveEnabled, savePartialProfile, setLiveChoice, setLiveEnabled, setSharedConnection, shareConnection, stackForNow,
 } from '../../../connection-profiles/composition-store.js';
 import { isCompletionProfile } from '../../../connection-profiles/model.js';
@@ -12,6 +12,7 @@ import { extension_settings } from '../../../extensions.js';
 import { selected_group } from '../../../group-chats.js';
 import { t } from '../../../i18n.js';
 import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
+import { loadStack } from '../live-stack.js';
 import { isSameValue } from './fields.js';
 
 /**
@@ -211,7 +212,6 @@ export const drawerOperations = {
         if (profile && profiles.find(x => x.name === profile.name) !== profile) {
             throw new Error(t`Another profile has the same name. Choose it in the dropdown of the API panel, then rename it.`);
         }
-        clearLiveLayers();
         await SlashCommandParser.commands.profile.callback({ await: 'true', timeout: '0' }, profile?.name ?? '<None>');
         if ((extension_settings.connectionManager.selectedProfile ?? null) !== (id ?? null)) {
             throw new Error(t`The profile could not be loaded.`);
@@ -241,6 +241,6 @@ export const drawerOperations = {
         return result;
     },
     listDeciders: listDecisionProfiles,
-    ...createStackOperations(),
+    ...createStackOperations(loadStack),
     routing: { getActive: getActiveRoute, getScopes, set: setRoute, getPinned: getPinnedProfileId, pin: pinNextReply, test: testRoute },
 };

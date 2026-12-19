@@ -24,7 +24,14 @@ import { CUSTOM_CONNECTION_FIELDS, getCustomProvider, getProfileCustomConnection
 import { getPresetManager } from '../../preset-manager.js';
 import { getProfileKind, isCompletionProfile, PROFILE_KINDS } from '../../connection-profiles/model.js';
 import { getProfileById } from '../../connection-profiles/store.js';
+import { resolveComposition } from '../../connection-profiles/composition.js';
+import { clearLiveLayers, getLiveLayers } from '../../connection-profiles/composition-store.js';
+import { isComposedProfile } from '../../connection-profiles/resolve.js';
+import { connectLiveStack, markAsLoaded, prepareProfile } from './live-stack.js';
 import { mountProfileManager } from './manager/drawer.js';
+import { getField } from './manager/fields.js';
+import { applyGenerationValues, readLiveSetup } from './manager/live.js';
+import { separateOwnSettings } from './stack-changes.js';
 
 const CUSTOM_CONNECTION_COMMANDS = ['api', 'api-url', 'model', 'prompt-post-processing', 'additional-parameters', 'secret-id'];
 
@@ -388,6 +395,7 @@ async function deleteConnectionProfile() {
 
     extension_settings.connectionManager.profiles.splice(index, 1);
     extension_settings.connectionManager.selectedProfile = null;
+    markAsLoaded();
     saveSettingsDebounced();
 
     await eventSource.emit(event_types.CONNECTION_PROFILE_DELETED, profile);
@@ -546,8 +554,39 @@ async function applyConnectionProfile(profile, isCurrent, qualifyConnection) {
  * @returns {Promise<void>}
  */
 async function updateConnectionProfile(profile) {
-    profile.mode = main_api === 'openai' ? 'cc' : 'tc';
-    await readProfileFromCommands(profile.mode, profile, true);
+    const mode = main_api === 'openai' ? 'cc' : 'tc';
+    const live = getLiveLayers();
+    if (!isComposedProfile(profile) && !profile.values && !live.stack.length) {
+        profile.mode = mode;
+        await readProfileFromCommands(mode, profile, true);
+        markAsLoaded();
+        return;
+    }
+
+    const read = { ...structuredClone(profile), mode };
+    await readProfileFromCommands(mode, read, true);
+    const composition = resolveComposition({ profiles: extension_settings.connectionManager.profiles, profileId: profile.id, live });
+    const { profile: updated, skipped } = separateOwnSettings({ saved: profile, read, setup: await readLiveSetup(), composition });
+    for (const key of Object.keys(profile)) if (!Object.hasOwn(updated, key)) delete profile[key];
+    Object.assign(profile, updated);
+    markAsLoaded();
+    if (skipped.length) {
+        const names = [...new Set(skipped.map(x => findEntry(composition.entries, x.path)?.name))].filter(Boolean).join(', ');
+        const settings = skipped.map(x => FANCY_NAMES[x.key] ?? getField(x.key).label).join(', ');
+        toastr.warning(t`These settings come from another profile, so they were not saved here: ${settings}. Change them in: ${names}`, t`Not everything was saved`);
+    }
+}
+
+/**
+ * @param {import('../../connection-profiles/composition.js').CompositionEntry[]} entries Entries of a resolved profile
+ * @param {string} path Path to look for
+ * @returns {import('../../connection-profiles/composition.js').CompositionEntry|undefined} Entry at this path
+ */
+function findEntry(entries, path) {
+    for (const entry of entries) {
+        const found = entry.path === path ? entry : findEntry(entry.children, path);
+        if (found) return found;
+    }
 }
 
 /**
@@ -861,11 +900,17 @@ export async function init() {
             if (revision !== selectionRevision) return;
             const profile = profileId ? getWriterProfiles().find(p => p.id === profileId) : null;
             if (profileId && !profile) throw new Error('Connection profile no longer exists.');
+            let replaced;
             if (profile) {
-                await applyConnectionProfile(profile, () => revision === selectionRevision, qualifyConnection);
+                const prepared = await prepareProfile(profile);
+                replaced = prepared.replaced;
+                await applyConnectionProfile(prepared.profile, () => revision === selectionRevision, qualifyConnection);
+                applyGenerationValues(prepared.profile.values);
             }
             if (revision !== selectionRevision) return;
             extension_settings.connectionManager.selectedProfile = profileId || null;
+            clearLiveLayers();
+            markAsLoaded(replaced ?? { values: {} });
             profiles.value = profileId;
             saveSettingsDebounced();
             await renderDetailsContent(detailsContent);
@@ -875,6 +920,18 @@ export async function init() {
         selectionQueue = operation;
         return operation;
     }
+    connectLiveStack({
+        run: (task) => {
+            const operation = selectionQueue.catch(() => {}).then(task);
+            selectionQueue = operation;
+            return operation;
+        },
+        apply: (change) => {
+            const revision = selectionRevision;
+            return applyConnectionProfile(change, () => revision === selectionRevision, qualifyConnection);
+        },
+    });
+    markAsLoaded();
     function selectionError(error) {
         profiles.value = extension_settings.connectionManager.selectedProfile ?? '';
         toastr.error(error.message, t`Could not load connection profile`);
@@ -901,6 +958,7 @@ export async function init() {
         }
         extension_settings.connectionManager.profiles.push(profile);
         extension_settings.connectionManager.selectedProfile = profile.id;
+        markAsLoaded();
         saveSettingsDebounced();
         renderConnectionProfiles(profiles);
         await renderDetailsContent(detailsContent);
@@ -998,6 +1056,7 @@ export async function init() {
             }
         }
 
+        markAsLoaded();
         if (profile.name !== newName) {
             toastr.success(t`Connection profile renamed.`);
             profile.name = newName;
@@ -1127,6 +1186,7 @@ export async function init() {
             }
             extension_settings.connectionManager.profiles.push(profile);
             extension_settings.connectionManager.selectedProfile = profile.id;
+            markAsLoaded();
             saveSettingsDebounced();
             renderConnectionProfiles(profiles);
             await renderDetailsContent(detailsContent);

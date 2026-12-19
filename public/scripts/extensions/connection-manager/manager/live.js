@@ -205,6 +205,20 @@ export function setGenerationValue(key, value) {
 }
 
 /**
+ * Sets the generation settings of a profile. Those that the current API or model does not have are left out.
+ * @param {Record<string, any>} [values] Values by field key
+ */
+export function applyGenerationValues(values = {}) {
+    for (const [key, value] of Object.entries(values)) {
+        const selector = getGenerationControls()[key]?.selector;
+        const element = selector ? document.querySelector(selector) : null;
+        if (!element || value === undefined || value === null) continue;
+        if (element instanceof HTMLSelectElement && !Array.from(element.options).some(x => x.value === String(value))) continue;
+        setGenerationValue(key, value);
+    }
+}
+
+/**
  * The limits and choices of a generation setting, taken from its existing control.
  * @param {string} key Field key
  * @returns {{type: 'toggle'|'number'|'choice', slider?: boolean, min?: string, max?: string, step?: string, choices?: {value: string, label: string}[]}|null} Control description

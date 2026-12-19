@@ -562,6 +562,7 @@ export let promptManager = null;
  * @property {string} reason Why this profile was used
  * @property {string} [routeId] Adaptive profile that chose it
  * @property {string} [classId] Class of the adaptive profile that was chosen
+ * @property {Record<string, string>} [choices] What was chosen in the stack of the profile: profile ids by the path of each adaptive profile
  */
 
 /** @type {GenerationConnection} The connection selected in the interface. Always reads the current settings. */

@@ -1,6 +1,8 @@
-import { characters, chat, chat_metadata, event_types, eventSource, getCurrentChatId, name1, name2, saveSettingsDebounced, this_chid } from '../../../script.js';
+import { characters, chat, chat_metadata, event_types, eventSource, getCurrentChatId, name1, name2, online_status, saveSettingsDebounced, this_chid } from '../../../script.js';
 import { getPendingFileAttachments } from '../../chats.js';
+import { getStackDecisions } from '../../connection-profiles/composition.js';
 import { getProfileKind, normalizeProfile, PROFILE_KINDS } from '../../connection-profiles/model.js';
+import { flattenProfile, isComposedProfile, resolveSavedProfile } from '../../connection-profiles/resolve.js';
 import { getProfileById, getProfiles } from '../../connection-profiles/store.js';
 import { MEDIA_TYPE } from '../../constants.js';
 import { saveMetadataDebounced } from '../../extensions.js';
@@ -13,9 +15,10 @@ import { buildSelectionOptions, DEFAULT_SELECTION_INSTRUCTION, resolveCandidates
 import { getMessagesForGeneration, getRecentMessages } from './chat-state.js';
 import { selectConnectionProfile } from './selection.js';
 import { getDecisionSettings, isDecisionModelsEnabled } from './settings.js';
+import { chooseStackConnection, decideStack, hasStackDecisions, SELECTED_REASON, warnAboutFallback } from './stack-decisions.js';
 
 /**
- * Lets an adaptive profile choose which saved connection writes a reply.
+ * Lets an adaptive profile choose which saved connection writes a reply, or which partial profiles of a stack are used for it.
  *
  * The choice is made once per reply, before its prompt is built. Tool calls and continues of that reply keep the connection.
  * The selected connection stays selected. Background requests are never routed.
@@ -128,7 +131,8 @@ export function getPinnedProfileId() {
  * @returns {boolean} Always false for background requests
  */
 export function hasGenerationRoute(type) {
-    return type !== 'quiet' && (!!pinnedProfileId || !!getActiveRoute());
+    if (type === 'quiet') return false;
+    return !!pinnedProfileId || !!getActiveRoute() || (isDecisionModelsEnabled() && online_status !== 'no_connection' && hasStackDecisions());
 }
 
 /**
@@ -145,13 +149,43 @@ function readRoute(profileId) {
 /**
  * @param {string} profileId Id of a completion profile
  * @param {string} reason One of `ROUTE_REASONS`
- * @param {{routeId?: string, classId?: string|null}} [origin] Adaptive profile and class that led to it
+ * @param {{routeId?: string, classId?: string|null, choices?: Record<string, string>}} [origin] Adaptive profile and class that led to it, and what was chosen in its stack
  * @returns {import('../../openai.js').GenerationConnection} Connection that records this with the message
  */
-function createWriter(profileId, reason, { routeId, classId } = {}) {
+function createWriter(profileId, reason, { routeId, classId, choices = {} } = {}) {
     const profile = getProfileById(profileId);
     if (!profile) throw new Error(t`The connection profile does not exist.`);
-    return createProfileConnection(profile, { profileId, name: profile.name, reason, ...(routeId ? { routeId } : {}), ...(classId ? { classId } : {}) });
+    const resolved = isComposedProfile(profile) ? resolveSavedProfile(profileId, { attempt: { choices } }).profile : profile;
+    return createProfileConnection(resolved, {
+        profileId, name: profile.name, reason,
+        ...(routeId ? { routeId } : {}),
+        ...(classId ? { classId } : {}),
+        ...(Object.keys(choices).length ? { choices } : {}),
+    });
+}
+
+/**
+ * Does the same, and first lets the adaptive profiles in its stack choose.
+ * @param {string} profileId Id of a completion profile
+ * @param {string} reason One of `ROUTE_REASONS`
+ * @param {object} options Options
+ * @param {string} options.type Generation type
+ * @param {{routeId?: string, classId?: string|null}} [options.origin] See `createWriter`
+ * @param {AbortSignal} [options.signal] Signal to cancel
+ * @returns {Promise<import('../../openai.js').GenerationConnection|null>} Connection, or null if it was cancelled
+ */
+async function createDecidedWriter(profileId, reason, { type, origin = {}, signal }) {
+    const decisions = getStackDecisions({ profiles: getProfiles(), profileId });
+    if (!decisions.length) return createWriter(profileId, reason, origin);
+    const choices = await decideStack(decisions, { state: getRouteState(type), signal });
+    if (signal?.aborted) return null;
+    try {
+        return createWriter(profileId, reason, { ...origin, choices });
+    } catch (error) {
+        const writer = createWriter(profileId, reason, origin);
+        warnAboutFallback(error.message);
+        return writer;
+    }
 }
 
 /**
@@ -176,7 +210,7 @@ function getRequiredMedia(type) {
  */
 function getExclusion(profile, requiredMedia) {
     try {
-        const { media } = getConnectionCapabilities(createProfileConnection(profile));
+        const { media } = getConnectionCapabilities(createProfileConnection(flattenProfile(profile)));
         if (requiredMedia.some(x => media[x] === false)) return t`It cannot see the attached media.`;
         if (requiredMedia.some(x => media[x] === null)) return t`It is not known whether it can see the attached media. Connect to it once to load its models.`;
         return null;
@@ -202,12 +236,11 @@ function getRouteState(type) {
 }
 
 /**
- * Gets the connection that wrote the message that is continued or written again, if it has to be kept.
+ * Gets what wrote the message that is continued or written again, if it has to be kept.
  * @param {string} type Generation type
- * @param {import('../../connection-profiles/model.js').AdaptiveProfile} route Active adaptive profile
- * @returns {import('../../openai.js').GenerationConnection|null} Connection, or null to decide
+ * @returns {import('../../openai.js').GenerationRoute|null} Record of that message, or null to decide
  */
-function getKeptWriter(type, route) {
+function getKeptRecord(type) {
     const isRewrite = ['swipe', 'regenerate'].includes(type) && getDecisionSettings().routing.swipe === 'preserve';
     const message = chat[chat.length - 1];
     if ((type !== 'continue' && !isRewrite) || !message || message.is_user) return null;
@@ -216,7 +249,18 @@ function getKeptWriter(type, route) {
     const record = type === 'swipe'
         ? message.swipe_info?.findLast(x => x?.extra?.route)?.extra.route
         : message.extra?.route;
-    if (!record?.profileId) return null;
+    return record ?? null;
+}
+
+/**
+ * Gets the connection that wrote the message that is continued or written again, if it has to be kept.
+ * @param {string} type Generation type
+ * @param {import('../../connection-profiles/model.js').AdaptiveProfile} route Active adaptive profile
+ * @returns {import('../../openai.js').GenerationConnection|null} Connection, or null to decide
+ */
+function getKeptWriter(type, route) {
+    const record = getKeptRecord(type);
+    if (!record?.profileId || record.reason === SELECTED_REASON) return null;
 
     // Without a route, the user chose it. Otherwise it still has to be one the route may use.
     const allowed = [...route.candidates.map(x => x.profileId), route.fallbackProfileId];
@@ -238,11 +282,16 @@ export async function chooseGenerationConnection(type, { signal } = {}) {
     if (pinnedProfileId) {
         const profileId = pinnedProfileId;
         pinnedProfileId = '';
-        return createWriter(profileId, ROUTE_REASONS.PIN);
+        return await createDecidedWriter(profileId, ROUTE_REASONS.PIN, { type, signal });
     }
 
     const active = getActiveRoute();
-    if (!active) return selectedConnection;
+    if (!active) {
+        const record = getKeptRecord(type);
+        // The selected settings wrote it, without any choice of a decision model
+        if (type === 'continue' && !record) return selectedConnection;
+        return await chooseStackConnection({ state: getRouteState(type), requiredMedia: getRequiredMedia(type), record, signal });
+    }
     const route = readRoute(active.profileId);
     const kept = getKeptWriter(type, route);
     if (kept) return kept;
@@ -260,7 +309,7 @@ export async function chooseGenerationConnection(type, { signal } = {}) {
     });
     if (signal?.aborted) return null;
     if (selection.status === 'selected') {
-        return createWriter(selection.profileId, selection.reason === 'decision' ? ROUTE_REASONS.DECISION : ROUTE_REASONS.ONLY_OPTION, { routeId: route.id, classId: selection.classId });
+        return await createDecidedWriter(selection.profileId, selection.reason === 'decision' ? ROUTE_REASONS.DECISION : ROUTE_REASONS.ONLY_OPTION, { type, origin: { routeId: route.id, classId: selection.classId }, signal });
     }
 
     const problem = selection.status === 'no_candidates'
@@ -271,7 +320,7 @@ export async function chooseGenerationConnection(type, { signal } = {}) {
     const exclusion = fallback ? getExclusion(fallback, requiredMedia) : t`The connection profile does not exist.`;
     if (exclusion) throw new Error(`${problem} ${t`The fallback connection cannot be used either.`} ${exclusion}`);
     toastr.warning(problem, t`The fallback connection writes this reply`, { preventDuplicates: true });
-    return createWriter(route.fallbackProfileId, ROUTE_REASONS.FALLBACK, { routeId: route.id });
+    return await createDecidedWriter(route.fallbackProfileId, ROUTE_REASONS.FALLBACK, { type, origin: { routeId: route.id }, signal });
 }
 
 /**
@@ -312,7 +361,7 @@ export async function testRoute({ routeId, live = false, signal } = {}) {
     const state = getRouteState('normal');
     const getCapabilities = candidate => {
         try {
-            return getConnectionCapabilities(createProfileConnection(getProfileById(candidate.profileId)));
+            return getConnectionCapabilities(createProfileConnection(flattenProfile(getProfileById(candidate.profileId))));
         } catch {
             return null;
         }

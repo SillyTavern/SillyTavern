@@ -24,8 +24,12 @@ const row = name => page.locator('.cpm-library .cpm-row', { hasText: name });
 const dialog = () => page.locator('dialog.popup[open]').last();
 const saved = name => page.evaluate(name => structuredClone(SillyTavern.getContext().extensionSettings.connectionManager.profiles.find(x => x.name === name)), name);
 const closeManager = async () => {
-    await page.locator('.cpm-popup .popup-button-close').first().click();
-    await expect(page.locator('.cpm-popup')).toHaveCount(0);
+    // It may still be closing because of a key that was pressed before
+    const close = page.locator('.cpm-popup .popup-button-close').first();
+    await expect(async () => {
+        if (await close.count()) await close.click({ timeout: 1000 });
+        await expect(page.locator('.cpm-popup')).toHaveCount(0, { timeout: 1000 });
+    }).toPass();
 };
 
 test.beforeAll(async ({ browser }) => {
@@ -115,8 +119,8 @@ test('a profile with a stack shows its parts, and every setting names where it c
     await expect(detail.locator('.cpm-value', { hasText: /From: Connection of "Fast"/ })).toHaveCount(3);
     await expect(detail, 'the preset and formatting of the other profile stay there').not.toContainText('FAST');
 
-    await expect(page.locator('.cpm-hero'), 'the stack is not applied yet').toContainText('only loads the own settings');
-    await expect(page.getByRole('button', { name: 'Next reply only' })).toHaveCount(0);
+    await expect(page.locator('.cpm-hero'), 'all of it is used').not.toContainText('only loads the own settings');
+    await expect(page.getByRole('button', { name: 'Next reply only' })).toBeVisible();
 
     await row('Style').click();
     await page.getByRole('tab', { name: 'Usage' }).click();
@@ -125,7 +129,7 @@ test('a profile with a stack shows its parts, and every setting names where it c
 
 test('a plain profile has no stack, and a kind of a newer version cannot be used or lost', async () => {
     await row('Fast').click();
-    await expect(page.getByRole('tab')).toHaveText(['Settings', 'Compare', 'Usage']);
+    await expect(page.getByRole('tab')).toHaveText(['Stack', 'Settings', 'Compare', 'Usage']);
     await row('From tomorrow').click();
     await expect(page.getByRole('tab')).toHaveText(['Usage']);
     await expect(page.getByRole('button', { name: 'Use profile' })).toHaveCount(0);
@@ -288,7 +292,7 @@ test.describe('swipes', () => {
         const before = await settings();
         await openAction();
         await expect(dialog().locator('.cpm-swipes')).toContainText('writer-test-model');
-        await expect(dialog().locator('.cpm-row', { hasText: 'Scene' }), 'only a part of it would write').toHaveCount(0);
+        await expect(dialog().locator('.cpm-row', { hasText: 'Scene' }), 'a profile with a stack can write too').toBeVisible();
         await dialog().locator('.cpm-row', { hasText: 'Quality' }).click();
         await expect.poll(() => page.evaluate(() => SillyTavern.getContext().chat.at(-1).swipes)).toEqual(['Reply 0.', 'Reply 1.']);
         await isIdle();
