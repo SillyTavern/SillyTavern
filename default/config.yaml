@@ -420,8 +420,7 @@ nanogpt:
   useDirectApi: false
 # -- MCP CONFIGURATION --
 mcp:
-  # Let admins add MCP servers that are programs on this computer. SillyTavern starts them with its own rights.
-  # MCP servers with a web address work without this.
+  # Allow admins to add MCP servers that run as programs on this computer, with the rights of SillyTavern.
   # Requires a server restart after changing.
   allowLocalPrograms: false
 # -- SERVER PLUGIN CONFIGURATION --
