@@ -123,7 +123,7 @@ describe('MCP servers over HTTP', () => {
     test('offer the tools of all pages and run them in one session', async () => {
         const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
         const { tools } = await ask('/tools', { id });
-        expect(tools.map(x => x.name)).toEqual(['echo', 'fail', 'slow', 'environment', 'files.read']);
+        expect(tools.map(x => x.name)).toEqual(['echo', 'fail', 'slow', 'environment', 'files.read', 'map']);
         expect(await call(id, 'echo', { text: 'Ahoy' })).toMatchObject({ status: 200, content: [{ type: 'text', text: 'Ahoy' }] });
         expect(server.mcp.seen.filter(x => x === 'initialize')).toHaveLength(1);
     });
