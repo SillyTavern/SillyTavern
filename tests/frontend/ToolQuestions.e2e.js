@@ -76,6 +76,19 @@ test.describe('Questions of tools', () => {
         expect(JSON.stringify(requests[2].messages)).not.toContain('questions');
     });
 
+    test('look like a message of the chat when the model asks them', async ({ page }) => {
+        await setupToolCallChat(page, true, [askUser('call_1', { question: '*She stops.* "Which door?"', options: OPTIONS }), { content: 'You go on.' }]);
+        await allowQuestions(page);
+        await send(page, 'I enter the cave.');
+        await expect(card(page).locator('em')).toHaveText('She stops.');
+        await expect(card(page).locator('q')).toHaveText('"Which door?"');
+        await card(page).getByRole('button', { name: 'Left' }).click();
+
+        await expect(lastText(page)).toContainText('You go on.');
+        await expect(page.locator('.last_mes .tool_call_line summary')).toHaveText(/She stops\. "Which door\?"\s*Left/);
+        await expect(page.locator('.last_mes .tool_call_line summary')).not.toContainText('*');
+    });
+
     test('lead the user back when they are out of view', async ({ page }) => {
         await setupToolCallChat(page, true, [askUser('call_1', { question: 'Which door?', options: OPTIONS }), { content: 'You go on.' }]);
         await allowQuestions(page);

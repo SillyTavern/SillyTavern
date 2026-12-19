@@ -3,7 +3,7 @@ import { getExtensionManifest } from './extensions.js';
 import { t } from './i18n.js';
 import { ASK_USER } from './tool-access.js';
 import { ToolManager } from './tool-calling.js';
-import { QUESTION_PLACE } from './tool-questions.js';
+import { formatQuestion, QUESTION_PLACE } from './tool-questions.js';
 import { copyText } from './utils.js';
 
 /** @typedef {import('./tool-calling.js').ToolInvocation} ToolInvocation */
@@ -161,7 +161,8 @@ function createCallLine(invocation) {
     }
     if (isAnswered(invocation)) {
         const [{ question, answer }] = invocation.questions;
-        return createLine({ icon: 'fa-circle-question', title: question, hint: formatAnswer(answer), state: 'answered', content: [body] });
+        const title = new DOMParser().parseFromString(formatQuestion(question), 'text/html').body.textContent.trim();
+        return createLine({ icon: 'fa-circle-question', title, hint: formatAnswer(answer), state: 'answered', content: [body] });
     }
     if (stopped) {
         return createLine({ icon: 'fa-circle-stop', title: label, hint: t`stopped`, state: 'stopped', content: [body] });
