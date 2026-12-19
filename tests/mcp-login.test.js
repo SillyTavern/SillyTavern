@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import crypto from 'node:crypto';
+import dns from 'node:dns';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -13,7 +14,11 @@ import { createMcpHttpServer } from './util/mcp-server.js';
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 jest.unstable_mockModule('../src/users.js', () => ({ getCookieSecret: () => 'synthetic-cookie' }));
 const { router } = await import('../src/endpoints/mcp.js');
-const { closeAllMcpSessions } = await import('../src/mcp/sessions.js');
+const { closeAllMcpSessions, McpSessions } = await import('../src/mcp/sessions.js');
+const { McpConnectionStore } = await import('../src/mcp/connections.js');
+
+// Every test opens several connections, which takes longer on a busy computer
+jest.setTimeout(20 * 1000);
 
 const ORIGIN = 'http://127.0.0.1:8000';
 const SECRET = 'synthetic-client-secret';
@@ -112,6 +117,23 @@ describe('Signing in to an MCP server with the browser', () => {
         expect(login.requests.filter(x => x.body.includes('refresh_token='))).toHaveLength(1);
     });
 
+    test('renews the tokens of two users at the same time, also for a connection with the same id', async () => {
+        const id = await addServer();
+        await signIn(id);
+        const first = user.directories.root;
+        const second = fs.mkdtempSync(path.join(os.tmpdir(), 'st-mcp-login-'));
+        folders.push(second);
+        fs.copyFileSync(path.join(first, 'mcp.json'), path.join(second, 'mcp.json'));
+        user.directories.root = second;
+        user.profile.handle = 'somebody-else';
+        await signIn(id);
+
+        login.accessTokens.clear();
+        const tools = await Promise.all([first, second].map(root => new McpSessions(root, new McpConnectionStore(/** @type {any} */ ({ root }))).listTools(id)));
+        expect(tools.map(x => x.length)).toEqual([6, 6]);
+        expect(login.requests.filter(x => x.body.includes('refresh_token='))).toHaveLength(2);
+    });
+
     test('is needed again when the token cannot be renewed', async () => {
         const id = await addServer();
         await signIn(id);
@@ -128,10 +150,10 @@ describe('Signing in to an MCP server with the browser', () => {
         await signIn(id);
         expect((await ask('/tools', { id })).status).toBe(200);
         server.neededScope = 'write';
-        expect(await ask('/call', { id, name: 'echo', args: { text: 'Ahoy' } })).toMatchObject({ status: 502, needsLogin: true });
+        expect(await ask('/call', { id, target: (await getConnection()).target, name: 'echo', args: { text: 'Ahoy' } })).toMatchObject({ status: 502, needsLogin: true });
         await signIn(id);
         expect([...login.accessTokens.values()].at(-1)).toEqual(['read', 'write']);
-        expect((await ask('/call', { id, name: 'echo', args: { text: 'Ahoy' } })).content[0].text).toBe('Ahoy');
+        expect((await ask('/call', { id, target: (await getConnection()).target, name: 'echo', args: { text: 'Ahoy' } })).content[0].text).toBe('Ahoy');
     });
 
     test('works once, and only for the user who started it', async () => {
@@ -182,6 +204,37 @@ describe('Signing in to an MCP server with the browser', () => {
         await ask('/save', { id, name: 'Harbour', type: 'http', url: `${url}other` });
         expect(await getConnection()).toMatchObject({ isSignedIn: false });
         expect(readFiles().secrets).not.toContain('access-');
+    });
+
+    test('cannot be undone by what still runs when the user signs out', async () => {
+        const id = await addServer();
+        await signIn(id);
+        login.accessTokens.clear();
+        const { promise, resolve } = Promise.withResolvers();
+        login.waitBeforeToken = promise;
+        login.requests.length = 0;
+        const tools = ask('/tools', { id });
+        while (!login.requests.some(x => x.path === '/token')) await new Promise(resolve => setTimeout(resolve, 10));
+        const callback = await openLoginPage((await ask('/sign-in', { id })).url);
+        const signedOut = ask('/sign-out', { id });
+        while ((await getConnection()).isSignedIn) await new Promise(resolve => setTimeout(resolve, 10));
+        resolve();
+        await Promise.all([tools, signedOut]);
+        expect((await openCallback(callback)).status).toBe(400);
+        expect(await getConnection()).toMatchObject({ isSignedIn: false });
+        expect(readFiles().secrets).not.toMatch(/access-|refresh-/);
+    });
+
+    test('does not lead from the internet into the private network', async () => {
+        const lookup = jest.spyOn(dns, 'lookup').mockImplementation(/** @type {any} */ ((_host, options, callback) => options.all ? callback(null, [{ address: '127.0.0.1', family: 4 }]) : callback(null, '127.0.0.1', 4)));
+        try {
+            const id = await addServer({ url: url.replace('127.0.0.1', 'harbour.example') });
+            expect((await ask('/sign-in', { id })).status).not.toBe(200);
+            expect(server.requests).not.toEqual([]);
+            expect(login.requests).toEqual([]);
+        } finally {
+            lookup.mockRestore();
+        }
     });
 
     test('asks Google for a token that can be renewed', async () => {

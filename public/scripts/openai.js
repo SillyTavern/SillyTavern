@@ -2885,7 +2885,7 @@ export async function createGenerationParameters(settings, model, type, messages
     }
 
     if (!canMultiSwipe && ToolManager.canPerformToolCalls(type, settings, model)) {
-        await ToolManager.registerFunctionToolsOpenAI(generate_data);
+        await ToolManager.registerFunctionToolsOpenAI(generate_data, { isSent: true });
     }
 
     // Empty array will produce a validation error
