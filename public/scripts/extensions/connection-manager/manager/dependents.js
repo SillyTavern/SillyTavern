@@ -31,13 +31,14 @@ export function findDependents(operations, id) {
     const found = [];
 
     for (const profile of others) {
-        const places = operations.resolve && profile.includes?.length ? findPlaces(operations.resolve(profile.id).entries, id) : [];
+        const places = operations.resolve && (profile.stack?.length || profile.connectionProfileId) ? findPlaces(operations.resolve(profile.id).entries, id) : [];
         if (places.length) {
             const active = places.reduce((sum, entry) => sum + entry.active, 0);
-            found.push({ icon: 'fa-link', name: profile.name, profileId: profile.id, inherits: true, role: t`Includes it. ${active} of its settings are in effect there.` });
+            const role = places.some(entry => entry.kind === 'connection') ? t`Uses its connection` : t`Has it in its stack. ${active} of its settings are in effect there.`;
+            found.push({ icon: 'fa-link', name: profile.name, profileId: profile.id, inherits: true, role });
         }
         const roles = [
-            profile.candidates?.some(candidate => candidate?.profileId === id) && t`Can choose it to write`,
+            profile.candidates?.some(candidate => candidate?.profileId === id) && t`Can choose it`,
             profile.fallbackProfileId === id && t`Uses it without a decision`,
             profile.decisionProfileId === id && t`Lets it decide`,
         ].filter(Boolean);
@@ -63,8 +64,8 @@ export function findDependents(operations, id) {
 /**
  * @param {import('./operations.js').StackEntry[]} entries Entries
  * @param {string} id Profile id
- * @returns {import('./operations.js').StackEntry[]} Places where the profile is included
+ * @returns {import('./operations.js').StackEntry[]} Places where the profile is used
  */
 function findPlaces(entries, id) {
-    return entries.flatMap(entry => [...(entry.kind === 'include' && entry.profileId === id ? [entry] : []), ...findPlaces(entry.children, id)]);
+    return entries.flatMap(entry => [...(['connection', 'stacked', 'option'].includes(entry.kind) && entry.profileId === id ? [entry] : []), ...findPlaces(entry.children, id)]);
 }

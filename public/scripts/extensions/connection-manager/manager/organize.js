@@ -99,7 +99,7 @@ export function findConnectionGroups(profiles) {
 }
 
 /**
- * Finds profiles that are nearly the same as another one. These could become switches.
+ * Finds profiles that are nearly the same as another one. The differences could become partial profiles.
  * @param {Record<string, any>[]} profiles Connection profiles
  * @returns {VariantSuggestion[]} Suggestions; a profile is part of only one
  */

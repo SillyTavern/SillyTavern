@@ -1,13 +1,15 @@
-import { DEFAULT_GROUP_INSTRUCTION, getProfileMode, NO_OPTION, validateGroup } from '../../../connection-profiles/composition.js';
-import { DECISION_PROTOCOLS, getProfileDescription, isCompletionProfile, normalizeProfile, PROFILE_KINDS, validateProfile } from '../../../connection-profiles/model.js';
+import { DEFAULT_STACK_INSTRUCTION, getProfileMode, PROFILE_SETTINGS } from '../../../connection-profiles/composition.js';
+import { DECISION_PROTOCOLS, getProfileDescription, normalizeProfile, PROFILE_KINDS, validateProfile } from '../../../connection-profiles/model.js';
 import { DEFAULT_SELECTION_INSTRUCTION } from '../../../decisions/candidates.js';
 import { t, translate } from '../../../i18n.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../popup.js';
 import { uuidv4 } from '../../../utils.js';
 import { button, create, dropdown, redraw } from './dom.js';
-import { getSubtitle } from './library.js';
-import { getLimitLabel } from './special.js';
-import { summarizeValues } from './stack.js';
+import { getFieldEffect, getSavedValues, isSameValue, SETUP_FIELDS } from './fields.js';
+import { formatValue, getFieldLabel } from './format.js';
+import { getPresentation, getSubtitle } from './library.js';
+import { getLoadedSetup, getManualChanges } from './live.js';
+import { choosesPartials, getLimitLabel } from './special.js';
 
 /** Forms for what the Connection Profiles drawer cannot edit. They return what to save, and save nothing themselves. */
 
@@ -108,83 +110,110 @@ export async function editDecision(profiles, profile) {
     return showForm(content, read, value => validateProfile(value, profiles));
 }
 
+/** The parts of a connection that can be changed without the rest of it */
+const FREE_CONNECTION_KEYS = ['model', 'prompt-post-processing'];
+
 /**
- * @param {Record<string, any>[]} profiles All profiles
- * @param {Record<string, any>} profile Profile that holds the group
- * @param {string} [groupId] Existing group
- * @returns {Promise<import('./operations.js').ProfileGroup|null>} Group to save, or null if it was canceled
+ * Asks which settings a partial profile has. A new one starts with what was changed in the live setup.
+ * @param {Pick<import('./manager.js').ConnectionProfileManager, 'operations'|'live'|'getSelected'>} manager The manager
+ * @param {Record<string, any>} [profile] Existing partial profile
+ * @returns {Promise<import('./operations.js').PartialDraft|null>} Profile to save, or null if it was canceled
  */
-export async function editGroup(profiles, profile, groupId) {
-    const draft = { name: '', instruction: '', byDecision: false, isOptional: false, defaultId: '', options: [], ...structuredClone(profile.groups?.find(group => group.id === groupId) ?? { id: uuidv4() }) };
-    const taken = new Set((profile.groups ?? []).filter(group => group.id !== draft.id).flatMap(group => group.options.map(option => option.entryId)));
-    const getTarget = (link) => profiles.find(x => x.id === link.profileId);
-    const entries = [
-        ...(profile.switches ?? []).map(item => ({ id: item.id, name: item.name, about: summarizeValues(item.values), placeholder: '' })),
-        ...(profile.includes ?? []).map(link => ({ id: link.id, name: getTarget(link)?.name ?? t`Missing profile`, about: t`Included profile`, placeholder: getProfileDescription(getTarget(link)) })),
-    ].filter(entry => !taken.has(entry.id));
-    const listed = new Set(draft.options.map(option => option.entryId));
-    const descriptions = Object.fromEntries(draft.options.map(option => [option.entryId, option.description ?? '']));
-    const read = () => {
-        const { defaultId, instruction, ...rest } = draft;
-        return {
-            ...rest,
-            name: draft.name.trim(),
-            // An option that does not exist anymore is left out
-            options: entries.filter(entry => listed.has(entry.id)).map(({ id }) => ({ entryId: id, ...(descriptions[id]?.trim() ? { description: descriptions[id].trim() } : {}) })),
-            ...(listed.has(defaultId) ? { defaultId } : {}),
-            ...(instruction.trim() ? { instruction: instruction.trim() } : {}),
-        };
-    };
+export async function editPartial({ operations, live, getSelected }, profile) {
+    const profiles = operations.list();
+    const selected = getSelected();
+    const saved = profile ? getSavedValues(profile) : {};
+    const changed = profile ? {} : Object.fromEntries(getManualChanges(getLoadedSetup(operations), live).map(change => [change.key, change.live]));
+    const mode = profile ? getProfileMode(profile) : live.mode;
+    const isOffered = ({ key, group }) => live.mode === mode && (group !== 'connection' || FREE_CONNECTION_KEYS.includes(key)) && getFieldEffect(live.values, key) !== 'keep';
+    const available = SETUP_FIELDS.filter(field => Object.hasOwn(saved, field.key) || isOffered(field)).map(({ key }) => key);
+    const values = Object.fromEntries(available.map(key => [key, saved[key] ?? live.values[key]]));
+    const listed = new Set(available.filter(key => Object.hasOwn(saved, key) || Object.hasOwn(changed, key)));
+    // What is listed first stays there when it is turned off
+    const first = available.filter(key => listed.has(key));
+    const draft = { name: profile?.name ?? '', description: profile?.description ?? '', onlyFor: profile?.onlyFor ?? [], isStacked: !profile };
+    // Settings of a newer version are kept
+    const unknown = Object.entries(profile?.values ?? {}).filter(([key]) => !Object.hasOwn(PROFILE_SETTINGS, key));
+    const read = () => ({
+        ...(profile ? { id: profile.id } : {}),
+        name: draft.name.trim(),
+        description: draft.description.trim(),
+        values: Object.fromEntries([...available.filter(key => listed.has(key)).map(key => [key, values[key]]), ...unknown]),
+        mode,
+        onlyFor: draft.onlyFor,
+        ...(draft.isStacked && operations.stack && selected ? { stackOn: selected.id } : {}),
+    });
+
+    const scopes = [[], draft.onlyFor, selected && selected.id !== profile?.id ? [selected.id] : []];
+    const scopeChoices = [...new Map(scopes.map(ids => [ids.join(), {
+        value: ids.join(), ids, label: ids.length ? t`Only for ${ids.map(id => profiles.find(x => x.id === id)?.name ?? t`Missing profile`).join(', ')}` : t`For all profiles`,
+    }])).values()];
+    const stacked = create('input', { type: 'checkbox', 'data-key': 'stacked', on: { change: () => { draft.isStacked = stacked.checked; } } });
+    stacked.checked = draft.isStacked;
 
     const body = create('div', { class: 'cpm-dialog' });
-    const checkbox = (key, text, checked, onChange) => {
-        const box = create('input', { type: 'checkbox', 'data-key': key, on: { change: () => { onChange(box.checked); draw(); } } });
-        box.checked = checked;
-        return create('label', { class: 'checkbox_label' }, [box, typeof text === 'string' ? create('span', { text }) : text]);
+    const drawValue = (key) => {
+        const box = create('input', { type: 'checkbox', name: 'setting', value: key, 'data-key': `setting:${key}`, on: { change: () => {
+            if (box.checked) listed.add(key);
+            else listed.delete(key);
+        } } });
+        box.checked = listed.has(key);
+        const canUseCurrent = live.mode === mode && getFieldEffect(live.values, key) !== 'keep' && !isSameValue(key, values[key], live.values[key]);
+        return create('div', { class: 'cpm-setting' }, [
+            create('label', { class: 'checkbox_label' }, [box, create('span', {}, [create('strong', { text: getFieldLabel(key) }), ' ', create('span', { text: formatValue(key, values[key]) })])]),
+            canUseCurrent && button({ key: `current:${key}`, text: t`Use current: ${formatValue(key, live.values[key])}`, class: 'cpm-small', onClick: () => {
+                values[key] = live.values[key];
+                listed.add(key);
+                draw();
+            } }),
+        ]);
     };
-    const draw = () => redraw(body, [
-        create('h3', { text: groupId ? t`Edit group` : t`New group` }),
-        create('p', { class: 'cpm-hint', text: t`Only one option of a group is on at a time.` }),
-        textField({ key: 'name', label: t`Name`, target: draft, property: 'name', placeholder: t`Example: Mood` }),
-
-        checkbox('by-decision', t`Let a decision model choose for each reply`, draft.byDecision, checked => { draft.byDecision = checked; }),
-        draft.byDecision && create('p', { class: 'cpm-hint', text: t`The default decision profile gets recent messages, this instruction, and when to use each option. Your settings stay as they are.` }),
-        draft.byDecision && textField({ key: 'instruction', label: t`Instruction`, target: draft, property: 'instruction', placeholder: DEFAULT_GROUP_INSTRUCTION, rows: 2 }),
-
-        create('h4', { class: 'cpm-section-title', text: t`Options` }),
-        entries.length > 0 && create('div', { class: 'cpm-card' }, entries.map(entry => create('div', { class: 'cpm-choice' }, [
-            checkbox(`option:${entry.id}`, create('span', {}, [create('strong', { text: entry.name }), ' ', create('small', { text: entry.about })]), listed.has(entry.id), checked => {
-                if (checked) listed.add(entry.id);
-                else listed.delete(entry.id);
-            }),
-            listed.has(entry.id) && textField({ key: `when:${entry.id}`, label: t`When to use it`, target: descriptions, property: entry.id, rows: 2, placeholder: entry.placeholder || t`Example: Slow, quiet scenes` }),
-        ]))),
-        entries.length < 2 && create('p', { class: 'cpm-empty', text: t`A group needs at least two switches or included profiles that are not in another group. Add them to the profile first.` }),
-
-        checkbox('optional', t`Allow choosing none of them`, draft.isOptional, checked => { draft.isOptional = checked; }),
-        create('label', { class: 'cpm-field' }, [create('span', { text: draft.byDecision ? t`Without a decision` : t`On when the profile is loaded` }), dropdown({
-            key: 'default', value: listed.has(draft.defaultId) ? draft.defaultId : NO_OPTION,
-            choices: [{ value: NO_OPTION, label: t`None of them` }, ...entries.filter(entry => listed.has(entry.id)).map(entry => ({ value: entry.id, label: entry.name }))],
-            onChange: (id) => { draft.defaultId = id; },
-        })]),
-    ]);
+    const more = available.filter(key => !first.includes(key));
+    const moreList = create('div', { class: 'cpm-card cpm-choices' });
+    const details = more.length > 0 && create('details', { open: !first.length }, [create('summary', { text: t`More settings: ${more.length}` }), moreList]);
+    const draw = () => {
+        moreList.replaceChildren(...more.map(drawValue));
+        redraw(body, [
+            create('h3', { text: profile ? t`Edit partial profile` : t`Save as partial profile` }),
+            create('p', { class: 'cpm-hint', text: t`It has only the settings you choose here. On top of another profile, it changes these and nothing else.` }),
+            textField({ key: 'name', label: t`Name`, target: draft, property: 'name', placeholder: t`Example: Calm` }),
+            first.length > 0 && create('div', { class: 'cpm-card cpm-choices' }, first.map(drawValue)),
+            details,
+            textField({ key: 'description', label: t`When to use it`, target: draft, property: 'description', placeholder: t`Example: Slow, quiet scenes`, rows: 2 }),
+            scopeChoices.length > 1 && create('label', { class: 'cpm-field' }, [create('span', { text: t`Offer it` }), dropdown({
+                key: 'only-for', value: draft.onlyFor.join(), choices: scopeChoices,
+                onChange: (value) => { draft.onlyFor = scopeChoices.find(choice => choice.value === value).ids; },
+            })]),
+            !profile && operations.stack && selected && create('label', { class: 'checkbox_label' }, [stacked, create('span', { text: t`Put it on top of "${selected.name}"` })]),
+        ]);
+    };
 
     draw();
-    return showForm(create('div', {}, [body]), read, group => validateGroup(group, profile, profiles));
+    return showForm(create('div', {}, [body]), read, value => [
+        ...validateProfile({ id: value.id, name: value.name }, profiles),
+        ...(Object.keys(value.values).length ? [] : [{ message: 'Choose at least one setting.' }]),
+    ]);
 }
 
 /**
  * @param {Record<string, any>[]} profiles All profiles
  * @param {{id: string, name: string}[]} deciders Profiles that can answer decisions
  * @param {Record<string, any>} [profile] Existing adaptive profile
+ * @param {object} [options] Options
+ * @param {boolean} [options.canStack] Whether profiles can be put on top of others
  * @returns {Promise<Record<string, any>|null>} Profile to save, or null if it was canceled
  */
-export async function editRoute(profiles, deciders, profile) {
+export async function editRoute(profiles, deciders, profile, { canStack = false } = {}) {
     const draft = normalizeProfile(profile ?? { kind: PROFILE_KINDS.ADAPTIVE, name: '' });
-    const listed = new Set(draft.candidates.map(candidate => candidate.profileId));
+    const used = new Set(draft.candidates.map(candidate => candidate.profileId));
+    let isForStack = choosesPartials(draft, profiles);
     // Only Chat Completion connections can write without being selected. Others stay visible if they are already used.
-    const others = profiles.filter(x => !listed.has(x.id) && isCompletionProfile(x) && getProfileMode(x) === 'cc').sort((a, b) => a.name.localeCompare(b.name));
-    const candidates = [...draft.candidates, ...others.map(x => ({ profileId: x.id, description: '' }))];
+    const fits = (x) => Boolean(x) && (isForStack ? getPresentation(x) === 'partial' : getPresentation(x) === 'completion' && getProfileMode(x) === 'cc');
+    const all = [...draft.candidates, ...[...profiles].sort((a, b) => a.name.localeCompare(b.name)).filter(x => !used.has(x.id)).map(x => ({ profileId: x.id, description: '' }))];
+    let listed = new Set(used);
+    let candidates = [];
+    const findCandidates = () => { candidates = all.filter(({ profileId }) => listed.has(profileId) || fits(profiles.find(x => x.id === profileId))); };
+    findCandidates();
     const getName = (id) => profiles.find(x => x.id === id)?.name ?? t`Missing profile`;
     // A saved reference that is not available anymore stays selected until the user changes it
     const withMissing = (choices, id) => choices.some(choice => choice.value === id) ? choices : [...choices, { value: id, label: getName(id) }];
@@ -193,19 +222,33 @@ export async function editRoute(profiles, deciders, profile) {
     const body = create('div', { class: 'cpm-dialog' });
     const draw = () => redraw(body, [
         create('h3', { text: profile ? t`Edit adaptive profile` : t`New adaptive profile` }),
-        create('p', { class: 'cpm-hint', text: t`A decision model picks one of these connections for each reply. The selected connection stays selected.` }),
-        textField({ key: 'name', label: t`Name`, target: draft, property: 'name' }),
+        create('p', { class: 'cpm-hint', text: isForStack
+            ? t`A decision model picks one of these partial profiles for each reply. Put the adaptive profile on top of another one to use it.`
+            : t`A decision model picks one of these connections for each reply. The selected connection stays selected.` }),
+        textField({ key: 'name', label: t`Name`, target: draft, property: 'name', placeholder: isForStack ? t`Example: Mood` : '' }),
+        (canStack || isForStack) && create('label', { class: 'cpm-field' }, [create('span', { text: t`It chooses` }), dropdown({
+            key: 'purpose', value: isForStack ? 'stack' : 'writer',
+            choices: [{ value: 'writer', label: t`Who writes the reply` }, { value: 'stack', label: t`Which settings go on top` }],
+            onChange: (value) => {
+                isForStack = value === 'stack';
+                listed = new Set([...used].filter(id => fits(profiles.find(x => x.id === id))));
+                draft.fallbackProfileId = listed.has(draft.fallbackProfileId) ? draft.fallbackProfileId : '';
+                draft.classes.forEach(routeClass => { routeClass.profileIds = routeClass.profileIds.filter(id => listed.has(id)); });
+                findCandidates();
+                draw();
+            },
+        })]),
         create('label', { class: 'cpm-field' }, [create('span', { text: t`Decision profile` }), dropdown({
             key: 'decider', value: draft.decisionProfileId,
             choices: withMissing([{ value: '', label: t`Default decision profile` }, ...deciders.map(x => ({ value: x.id, label: x.name }))], draft.decisionProfileId),
             onChange: (id) => { draft.decisionProfileId = id; },
         })]),
-        textField({ key: 'instruction', label: t`Instruction`, target: draft, property: 'routingInstruction', placeholder: DEFAULT_SELECTION_INSTRUCTION, rows: 2 }),
+        textField({ key: 'instruction', label: t`Instruction`, target: draft, property: 'routingInstruction', placeholder: isForStack ? DEFAULT_STACK_INSTRUCTION : DEFAULT_SELECTION_INSTRUCTION, rows: 2 }),
 
-        create('h4', { class: 'cpm-section-title', text: t`Who can write` }),
+        create('h4', { class: 'cpm-section-title', text: isForStack ? t`Partial profiles` : t`Who can write` }),
         candidates.length
             ? create('div', { class: 'cpm-card' }, candidates.map(candidate => drawCandidate(candidate)))
-            : create('p', { class: 'cpm-empty', text: t`There is no Chat Completion profile yet. Save one first.` }),
+            : create('p', { class: 'cpm-empty', text: isForStack ? t`There is no partial profile yet. Save one first.` : t`There is no Chat Completion profile yet. Save one first.` }),
 
         create('div', { class: 'cpm-section-head' }, [
             create('h4', { class: 'cpm-section-title', text: t`Classes` }),
@@ -214,12 +257,12 @@ export async function editRoute(profiles, deciders, profile) {
                 draw();
             } }),
         ]),
-        create('p', { class: 'cpm-hint', text: t`Optional. With classes, the decision model picks a class instead of a connection, and the first connection in it that can write is used.` }),
+        create('p', { class: 'cpm-hint', text: t`Optional. With classes, the decision model picks a class instead of a profile, and the first profile in it that can be used is taken.` }),
         ...draft.classes.map((routeClass, index) => drawClass(routeClass, index)),
 
         create('label', { class: 'cpm-field' }, [create('span', { text: t`Without a decision` }), dropdown({
             key: 'fallback', value: draft.fallbackProfileId,
-            choices: withMissing([{ value: '', label: t`Stop and show the problem` }, ...candidates.map(x => ({ value: x.profileId, label: t`Use ${getName(x.profileId)}` }))], draft.fallbackProfileId),
+            choices: withMissing([{ value: '', label: isForStack ? t`None of them` : t`Stop and show the problem` }, ...candidates.filter(x => !isForStack || listed.has(x.profileId)).map(x => ({ value: x.profileId, label: t`Use ${getName(x.profileId)}` }))], draft.fallbackProfileId),
             onChange: (id) => { draft.fallbackProfileId = id; },
         })]),
     ]);
@@ -238,6 +281,7 @@ export async function editRoute(profiles, deciders, profile) {
             } else {
                 listed.delete(profileId);
                 draft.classes.forEach(routeClass => { routeClass.profileIds = routeClass.profileIds.filter(id => id !== profileId); });
+                if (isForStack && draft.fallbackProfileId === profileId) draft.fallbackProfileId = '';
             }
             draw();
         } } });
@@ -246,7 +290,7 @@ export async function editRoute(profiles, deciders, profile) {
             create('label', { class: 'checkbox_label' }, [box, create('span', {}, [create('strong', { text: getName(profileId) }), ' ', create('small', { text: saved ? getSubtitle(saved) : '' })])]),
             isUsed && textField({
                 key: `when:${profileId}`, label: t`When to use it here`, target: candidate, property: 'description', rows: 2,
-                placeholder: getProfileDescription(saved) || t`Example: Long scenes with several characters`,
+                placeholder: getProfileDescription(saved) || (isForStack ? t`Example: Slow, quiet scenes` : t`Example: Long scenes with several characters`),
             }),
         ]);
     }
@@ -275,8 +319,8 @@ export async function editRoute(profiles, deciders, profile) {
             ]))),
             create('div', { class: 'cpm-section-head' }, [
                 free.length > 0 && dropdown({
-                    key: `class-add:${index}`, label: t`Add a connection to this class`, value: '',
-                    choices: [{ value: '', label: t`Add a connection…` }, ...free.map(id => ({ value: id, label: getName(id) }))],
+                    key: `class-add:${index}`, label: t`Add a profile to this class`, value: '',
+                    choices: [{ value: '', label: t`Add a profile…` }, ...free.map(id => ({ value: id, label: getName(id) }))],
                     onChange: (id) => {
                         routeClass.profileIds.push(id);
                         draw();
@@ -361,7 +405,7 @@ export async function chooseExport(profiles, viewedId) {
  */
 function getReferences(profile) {
     const list = (value) => Array.isArray(value) ? value.map(entry => entry?.profileId) : [];
-    return [...list(profile.includes), ...list(profile.candidates), profile.decisionProfileId, profile.fallbackProfileId].filter(Boolean);
+    return [...list(profile.stack), ...list(profile.candidates), profile.connectionProfileId, profile.decisionProfileId, profile.fallbackProfileId].filter(Boolean);
 }
 
 /**

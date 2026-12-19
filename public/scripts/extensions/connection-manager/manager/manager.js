@@ -10,11 +10,11 @@ import { redraw } from './dom.js';
 import { renderDetail } from './detail.js';
 import { renderLibrary } from './library.js';
 import { renderLive } from './live-panel.js';
-import { readLiveSetup, revertToProfile, setGenerationValue } from './live.js';
+import { getLoadedSetup, readLiveSetup, revertToProfile, setGenerationValue } from './live.js';
 import { readAssistAnswer } from './assist.js';
 import { findDependents } from './dependents.js';
-import { chooseProfile, editSwitch } from './dialogs.js';
-import { chooseExport, confirmImpact, editDecision, editDescription, editGroup, editRoute } from './editors.js';
+import { chooseConnection, chooseForStack } from './dialogs.js';
+import { chooseExport, confirmImpact, editDecision, editDescription, editPartial, editRoute } from './editors.js';
 import { findSuggestions } from './organize.js';
 import { confirmAssistance, renderOrganize } from './organize-view.js';
 import { confirmLiveTest } from './special.js';
@@ -249,9 +249,9 @@ export class ConnectionProfileManager {
         }
     }
 
-    /** @param {string} key Field to set back to the value saved in the selected profile */
+    /** @param {string} key Field to set back to the value that was loaded */
     async revert(key) {
-        await this.run(() => revertToProfile(this.getSelected(), key));
+        await this.run(() => revertToProfile(getLoadedSetup(this.operations), key));
     }
 
     /**
@@ -306,39 +306,48 @@ export class ConnectionProfileManager {
     }
 
     /**
-     * Creates a switch from what was changed in the live setup, or edits an existing one.
-     * @param {string} profileId Profile that holds the switch
-     * @param {import('./operations.js').StackEntry} [entry] Existing switch
+     * Creates a partial profile from the live setup, or edits an existing one.
+     * @param {Record<string, any>} [profile] Existing partial profile
      */
-    async editSwitch(profileId, entry) {
+    async editPartial(profile) {
         // The last change may not have arrived here yet
         await this.refresh();
-        const draft = await editSwitch(this, entry);
-        if (draft && await this.run(() => this.operations.saveSwitch(profileId, draft))) {
-            this.#announce(t`Switch "${draft.name}" saved.`);
+        const draft = await editPartial({ operations: this.operations, live: this.live, getSelected: () => this.getSelected() }, profile);
+        if (!draft) return;
+        let id;
+        if (await this.run(async () => { id = await this.operations.savePartial(draft); })) {
+            // On top of a profile, its place there is what matters next
+            this.tab = draft.stackOn ? 'stack' : 'settings';
+            this.view(draft.stackOn ?? id);
+            this.#focus(draft.stackOn ? 'stack' : 'edit');
+            this.#announce(t`"${draft.name}" saved.`);
         }
     }
 
-    /**
-     * @param {Record<string, any>} profile Profile that holds the group
-     * @param {string} [groupId] Existing group. Without it, a new one is created.
-     */
-    async editGroup(profile, groupId) {
-        const group = await editGroup(this.operations.list(), profile, groupId);
-        if (group && await this.run(() => this.operations.saveGroup(profile.id, group))) {
-            this.#focus(groupId ? `edit:${profile.id}/${groupId}` : 'new-group');
-            this.#announce(t`Group "${group.name}" saved.`);
-        }
+    /** @param {Record<string, any>} profile Profile that gets another one on top */
+    async addToStack(profile) {
+        const choice = await chooseForStack(this.operations, profile);
+        if (choice) await this.putOnTop(profile, choice.id, choice.isForNow);
     }
 
     /**
-     * @param {Record<string, any>} profile Profile that holds the group
-     * @param {import('./operations.js').StackGroup} group Group
+     * @param {Record<string, any>} profile Profile that gets another one on top
+     * @param {string} id The other one
+     * @param {boolean} isForNow Whether the stack of the profile is not changed
      */
-    async removeGroup(profile, group) {
-        const text = t`Its switches and included profiles stay in "${profile.name}". Each of them works on its own again.`;
-        if (!await confirmImpact({ title: t`Delete the group "${group.name}"?`, text, dependents: [], okButton: t`Delete` })) return;
-        if (await this.run(() => this.operations.removeGroup(profile.id, group.id))) this.#focus('new-group');
+    async putOnTop(profile, id, isForNow) {
+        if (await this.run(() => isForNow ? this.operations.stackForNow(id) : this.operations.stack(profile.id, id))) {
+            this.tab = 'stack';
+            this.view(profile.id);
+            this.#focus('stack');
+            this.#announce(t`It is on top of "${profile.name}" now.`);
+        }
+    }
+
+    /** @param {Record<string, any>} profile Profile that gets the connection of another one */
+    async chooseConnection(profile) {
+        const id = await chooseConnection(this.operations, profile);
+        if (id && await this.run(() => this.operations.setConnection(profile.id, id))) this.#focus('unshare-connection');
     }
 
     /** @returns {ReturnType<typeof findSuggestions>} What could be organized, without what the user dismissed */
@@ -385,13 +394,13 @@ export class ConnectionProfileManager {
     }
 
     /**
-     * @param {string} baseId Profile that gets the switch
-     * @param {string} variantId Profile whose differences become the switch
+     * @param {string} baseId Profile that gets the partial one on top
+     * @param {string} variantId Profile whose differences become the partial one
      */
-    async addVariantAsSwitch(baseId, variantId) {
+    async addVariantAsPartial(baseId, variantId) {
         await this.run(async () => {
-            const undo = await this.operations.addVariantAsSwitch(baseId, variantId);
-            this.undoOrganize = { message: t`The switch was added.`, undo };
+            const undo = await this.operations.addVariantAsPartial(baseId, variantId);
+            this.undoOrganize = { message: t`The partial profile was added. It is off until you turn it on.`, undo };
         });
     }
 
@@ -429,14 +438,6 @@ export class ConnectionProfileManager {
         this.showTab('compare');
     }
 
-    /** @param {'include'|'overlay'} purpose What the chosen profile is for */
-    async chooseProfile(purpose) {
-        const { viewedId } = this;
-        const id = await chooseProfile(this, purpose);
-        if (!id) return;
-        await this.run(() => purpose === 'include' ? this.operations.include(viewedId, id) : this.operations.addOverlay(id));
-    }
-
     /**
      * Creates or edits a profile that does not write text itself.
      * @param {'decision'|'adaptive'} kind Kind
@@ -444,7 +445,7 @@ export class ConnectionProfileManager {
      */
     async editSpecial(kind, profile) {
         const profiles = this.operations.list();
-        const draft = kind === 'decision' ? await editDecision(profiles, profile) : await editRoute(profiles, this.operations.listDeciders(), profile);
+        const draft = kind === 'decision' ? await editDecision(profiles, profile) : await editRoute(profiles, this.operations.listDeciders(), profile, { canStack: Boolean(this.operations.stack) });
         if (!draft) return;
         let id;
         if (await this.run(async () => { id = await this.operations.save(draft); })) {
@@ -471,17 +472,17 @@ export class ConnectionProfileManager {
 
     /**
      * Deletes a profile, after showing what uses it.
-     * @param {Record<string, any>} profile Selected profile, or one that does not write text itself
+     * @param {Record<string, any>} profile Selected profile, or one that can be deleted without selecting it
      */
     async remove(profile) {
-        const isWriter = isCompletionProfile(profile);
+        const isSelected = this.operations.getSelectedId() === profile.id;
         const dependents = findDependents(this.operations, profile.id);
         // The drawer asks by itself before it deletes the selected profile, but does not know what uses it
-        if (!isWriter || dependents.length) {
+        if (!isSelected || dependents.length) {
             const text = dependents.length ? t`These use it and have to be changed afterwards.` : t`This can't be undone.`;
             if (!await confirmImpact({ title: t`Delete "${profile.name}"?`, text, dependents, okButton: t`Delete` })) return;
         }
-        if (isWriter) this.operations.remove();
+        if (isSelected) this.operations.remove();
         else if (await this.run(() => this.operations.removeById(profile.id))) this.#focus('favorite');
     }
 
@@ -489,7 +490,7 @@ export class ConnectionProfileManager {
     async update() {
         const { name, id } = this.getSelected();
         const dependents = findDependents(this.operations, id).filter(({ inherits }) => inherits);
-        if (dependents.length && !await confirmImpact({ title: t`Save into "${name}"?`, text: t`These profiles include it, so they change too.`, dependents, okButton: t`Save for all` })) return;
+        if (dependents.length && !await confirmImpact({ title: t`Save into "${name}"?`, text: t`These profiles use it, so they change too.`, dependents, okButton: t`Save for all` })) return;
         this.operations.update();
     }
 

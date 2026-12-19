@@ -3,11 +3,12 @@ import { debounce_timeout } from '../../../constants.js';
 import { t } from '../../../i18n.js';
 import { debounce } from '../../../utils.js';
 import { button, create, dropdown, redraw, toggle } from './dom.js';
-import { countChanges, readLiveSetup } from './live.js';
+import { getLoadedSetup, getManualChanges, readLiveSetup } from './live.js';
 import { ConnectionProfileManager } from './manager.js';
+import { summarizeValues } from './format.js';
 import { drawerOperations } from './operations.js';
 import { getScopeNames } from './special.js';
-import { getGroupChoices, summarizeValues } from './stack.js';
+import { describeIssues, getChoiceList, getEntryName } from './stack.js';
 import { addSwipeWith } from './writer.js';
 
 /**
@@ -29,7 +30,7 @@ export function mountProfileManager(operations = drawerOperations) {
         // Without a profile there is nothing to compare with
         const live = selected ? await readLiveSetup() : null;
         if (current !== revision) return;
-        const changes = live ? countChanges(selected, live) : 0;
+        const changes = live ? getManualChanges(getLoadedSetup(operations), live).length : 0;
         redraw(region, [
             create('div', { class: 'cpm-quick-row' }, [
                 button({ key: 'manage', icon: 'fa-layer-group', text: t`Manage profiles`, onClick: () => manager.open().then(update) }),
@@ -86,7 +87,7 @@ function renderWriter({ operations }, update) {
 }
 
 /**
- * The groups and switches of the selected profile, for quick access.
+ * The stack of the selected profile, for quick access. The highest profile is the first one.
  * @param {ConnectionProfileManager} manager The manager
  * @param {() => Promise<void>} update Draws the section again
  * @returns {Node[]} Rows
@@ -94,9 +95,8 @@ function renderWriter({ operations }, update) {
 function renderStackControls({ operations }, update) {
     const selectedId = operations.getSelectedId();
     if (!operations.resolve || !operations.setEnabled || !selectedId) return [];
-    const { entries, groups } = operations.resolve(selectedId);
-    const root = entries.find(entry => entry.kind === 'profile');
-    const switches = root?.children.filter(entry => entry.kind === 'switch' && !entry.groupPath) ?? [];
+    const { entries } = operations.resolve(selectedId);
+    const stacked = [...entries.flatMap(entry => entry.kind === 'profile' ? entry.children : entry)].filter(entry => entry.kind === 'stacked');
     const apply = async (action) => {
         try {
             await action();
@@ -105,23 +105,23 @@ function renderStackControls({ operations }, update) {
         }
         await update();
     };
-    const choices = operations.setChoice ? groups.filter(group => group.isReachable).map(group => create('label', { class: 'cpm-quick-row' }, [
-        create('span', { class: 'cpm-row-text' }, [create('span', { class: 'cpm-row-name', text: group.name })]),
-        dropdown({
-            key: group.path,
-            value: getGroupChoices(group).find(choice => choice.isChosen)?.id ?? '',
-            choices: getGroupChoices(group).map(({ id, name }) => ({ value: id, label: name })),
-            onChange: (id) => apply(() => operations.setChoice(group.path, id)),
-        }),
-    ])) : [];
-    return [...choices, ...switches.map(entry => create('label', { class: 'cpm-quick-row' }, [
-        create('span', { class: 'cpm-row-text' }, [
-            create('span', { class: 'cpm-row-name', text: entry.name }),
-            create('small', { text: summarizeValues(entry.values) }),
-        ]),
-        toggle({
-            key: entry.path, label: entry.name, checked: entry.status !== 'disabled',
-            onChange: (on) => apply(() => operations.setEnabled(entry.path, on)),
-        }),
-    ]))];
+    return stacked.reverse().map(entry => {
+        const { path, choice } = entry;
+        const name = getEntryName(entry);
+        const isOn = entry.status !== 'disabled';
+        const choices = choice ? getChoiceList(choice) : [];
+        return create('div', { class: 'cpm-quick-row' }, [
+            create('span', { class: 'cpm-row-text' }, [
+                create('span', { class: 'cpm-row-name', text: name }),
+                !choice && create('small', { text: describeIssues(entry) || summarizeValues(entry.values) }),
+            ]),
+            choice && isOn && operations.setChoice && dropdown({
+                key: `choice:${path}`, label: name,
+                value: choices.find(x => x.isChosen)?.id ?? '',
+                choices: choices.map(x => ({ value: x.id, label: x.name })),
+                onChange: (id) => apply(() => operations.setChoice(path, id)),
+            }),
+            toggle({ key: path, label: name, checked: isOn, onChange: (on) => apply(() => operations.setEnabled(path, on)) }),
+        ]);
+    });
 }

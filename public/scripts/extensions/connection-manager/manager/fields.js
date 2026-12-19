@@ -12,7 +12,7 @@ import { CUSTOM_CONNECTION_KEYS, getProfileMode, getSettingEffect, PROFILE_SETTI
  * @property {'connection'|'generation'|'formatting'} group Section the field is shown in
  * @property {string[]} modes Profile modes that know this field, 'cc' and/or 'tc'
  * @property {boolean} [canClear] Whether an empty value has an effect of its own
- * @property {boolean} [generation] Generation setting that profiles do not save; it comes from the settings preset
+ * @property {boolean} [generation] Generation setting. It comes from the settings preset, or from the `values` of a profile
  */
 
 /** @type {SetupField[]} */
@@ -29,6 +29,7 @@ export const SETUP_FIELDS = [
     { key: 'preset', label: 'Settings Preset', icon: 'fa-sliders', group: 'generation' },
     { key: 'reasoning-effort', label: 'Reasoning Effort', icon: 'fa-brain', group: 'generation' },
     { key: 'temperature', label: 'Temperature', icon: 'fa-temperature-half', group: 'generation' },
+    { key: 'top-p', label: 'Top P', icon: 'fa-chart-pie', group: 'generation' },
     { key: 'response-length', label: 'Response (tokens)', icon: 'fa-align-left', group: 'generation' },
     { key: 'streaming', label: 'Streaming', icon: 'fa-water', group: 'generation' },
     { key: 'function-calling', label: 'Enable function calling', icon: 'fa-wrench', group: 'generation' },
@@ -77,6 +78,15 @@ export function getProfileFields(profile) {
         if (field.generation || !field.modes.includes(mode)) return false;
         return field.key === 'custom-connection' ? atomic : !(atomic && CUSTOM_CONNECTION_KEYS.includes(field.key));
     });
+}
+
+/**
+ * @param {Record<string, any>} profile Connection profile
+ * @returns {Record<string, any>} The settings it sets or clears itself, by field key
+ */
+export function getSavedValues(profile) {
+    const fields = [...getProfileFields(profile).map(({ key }) => [key, profile[key]]), ...Object.entries(profile.values ?? {}).filter(([key]) => getField(key)?.generation)];
+    return Object.fromEntries(fields.filter(([key, value]) => getFieldEffect({ [key]: value }, key) !== 'keep'));
 }
 
 /**

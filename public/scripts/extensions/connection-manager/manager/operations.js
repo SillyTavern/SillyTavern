@@ -24,41 +24,43 @@ import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.j
  * @property {() => void} update Saves the live setup into the selected profile
  * @property {() => void} edit Edits name and included settings of the selected profile
  * @property {() => void} remove Deletes the selected profile after a confirmation
- * @property {(id: string, live?: TemporaryLayers) => ResolvedStack} [resolve] Resolves a profile without applying it, with what is in use on top of it
+ * @property {(id: string, live?: TemporaryLayers) => ResolvedStack} [resolve] Resolves a profile with its stack, without applying it. For the selected profile that includes what is on top for now, and `live` adds the manual changes.
  * @property {(id: string, description: string) => Promise<void>} [describe] Changes the description of a profile
  * @property {(id: string) => Promise<string>} [duplicate] Copies a profile and returns the id of the copy
  * @property {(data: Record<string, any>) => Promise<string>} [save] Creates or changes a decision or adaptive profile and returns its id. Rejects if it is not valid.
- * @property {(id: string) => Promise<void>} [removeById] Deletes a decision or adaptive profile
+ * @property {(id: string) => Promise<void>} [removeById] Deletes a profile that is not selected. Without `savePartial`, only a decision or adaptive profile.
  * @property {(ids: string[]) => object} [exportProfiles] Content of an export file, without keys and request headers
  * @property {(data: any) => Promise<{profiles: {id: string, name: string}[], issues: {profile: string, issues: {message: string}[]}[]}>} [importProfiles] Adds the profiles of an export file
  * @property {() => {id: string, name: string}[]} [listDeciders] Profiles that can answer decisions
  * @property {RouteOperations} [routing] Which profile writes a reply
- * @property {(path: string, enabled: boolean) => Promise<void>} [setEnabled] Turns a switch or overlay on or off for now
- * @property {(profileId: string, draft: SwitchDraft) => Promise<void>} [saveSwitch] Creates a switch, or changes it when the draft has an id
- * @property {(profileId: string, switchId: string) => Promise<void>} [removeSwitch] Deletes a switch
- * @property {(path: string, optionId: string) => Promise<void>} [setChoice] Chooses the option of a group for now. Empty goes back to what the profile says: its default, or a decision for each reply.
- * @property {(profileId: string, group: ProfileGroup) => Promise<void>} [saveGroup] Creates a group, or replaces the one with the same id
- * @property {(profileId: string, groupId: string) => Promise<void>} [removeGroup] Deletes a group. What is in it stays in the profile.
- * @property {(profileId: string, includedId: string) => Promise<void>} [include] Links a profile into another one
- * @property {(path: string) => Promise<void>} [removeEntry] Removes an included profile or an overlay
- * @property {(path: string, offset: number) => Promise<void>} [moveEntry] Moves an entry earlier (-1) or later (1)
- * @property {(profileId: string) => Promise<void>} [addOverlay] Puts a profile on top of the live setup for now
+ * @property {(path: string, enabled: boolean) => Promise<void>} [setEnabled] Turns a stacked profile on or off for now
+ * @property {(path: string, enabled: boolean) => Promise<void>} [saveEnabled] Saves whether a stacked profile is on when the stack is loaded
+ * @property {(path: string, profileId: string) => Promise<void>} [setChoice] Chooses the candidate of a stacked adaptive profile for now. Empty leaves it to a decision for each reply.
+ * @property {(draft: PartialDraft) => Promise<string>} [savePartial] Creates a partial profile, or changes the one with the id of the draft. Returns its id.
+ * @property {(profileId: string, stackedId: string) => Promise<void>} [stack] Puts a profile on top of another one, and saves that
+ * @property {(stackedId: string) => Promise<void>} [stackForNow] Puts a profile on top of the live setup, without saving that
+ * @property {(path: string) => Promise<void>} [keepEntry] Saves a profile that is on top for now into the stack of the selected profile
+ * @property {(path: string) => Promise<void>} [removeEntry] Takes a profile out of a stack
+ * @property {(path: string, offset: number) => Promise<void>} [moveEntry] Moves a stacked profile higher (1) or lower (-1)
+ * @property {(profileId: string, sharedId: string) => Promise<void>} [setConnection] Lets a profile use the connection of another one instead of its own. Empty gives it an own copy again. Its model stays if both use the same API.
  * @property {(profileIds: string[]) => Promise<() => Promise<void>>} [shareConnection] Makes profiles use one saved connection. Checks again that nothing changes for them, and returns the way back.
- * @property {(baseId: string, variantId: string) => Promise<() => Promise<void>>} [addVariantAsSwitch] Adds the differences of a profile to another one as a switch, and returns the way back
+ * @property {(baseId: string, variantId: string) => Promise<() => Promise<void>>} [addVariantAsPartial] Saves the differences of a profile to another one as a partial profile on top of that, turned off, and returns the way back
  * @property {{destination: () => string, ask: (request: object) => Promise<any>}} [assist] Optional model that sorts suggestions, with the name of where it runs
  */
 
 /**
- * @typedef {object} SwitchDraft
- * @property {string} [id] Id of an existing switch
+ * @typedef {object} PartialDraft
+ * @property {string} [id] Id of an existing partial profile
  * @property {string} name Name
- * @property {Record<string, any>} values Values by field key
- * @property {boolean} onByDefault Whether the switch is on when the profile is loaded
+ * @property {string} description When to use it
+ * @property {Record<string, any>} values All its settings by field key. Others are left alone when it is loaded.
+ * @property {'cc'|'tc'} mode Mode of the API the values were made for
+ * @property {string[]} onlyFor Profiles on which it is offered. Empty: all.
+ * @property {string} [stackOn] Profile to put it on top of
  */
 
 /** @typedef {import('../../../connection-profiles/composition.js').CompositionEntry} StackEntry */
-/** @typedef {import('../../../connection-profiles/composition.js').CompositionGroup} StackGroup */
-/** @typedef {import('../../../connection-profiles/composition.js').ProfileGroup} ProfileGroup */
+/** @typedef {import('../../../connection-profiles/composition.js').CompositionChoice} StackChoice */
 /** @typedef {import('../../../connection-profiles/composition.js').ResolvedComposition} ResolvedStack */
 /** @typedef {import('../../../connection-profiles/composition.js').TemporaryLayers} TemporaryLayers */
 
@@ -73,13 +75,13 @@ import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.j
  */
 
 /**
- * Whether only the own settings of a profile would be used, and not the profiles and switches that belong to it.
+ * Whether only the own connection settings of a profile would be used, and not what belongs to it.
  * @param {ProfileOperations} operations What this version can do
  * @param {Record<string, any>} profile Completion profile
  * @returns {boolean} True if a part of it would be left out
  */
 export function isPartlyUsed(operations, profile) {
-    return !operations.setEnabled && Boolean(profile.includes?.length || profile.switches?.length);
+    return !operations.setEnabled && Boolean(profile.stack?.length || profile.connectionProfileId || Object.keys(profile.values ?? {}).length);
 }
 
 /** @returns {string[]} Scopes that exist right now */

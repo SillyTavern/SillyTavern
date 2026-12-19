@@ -1,4 +1,5 @@
 import { normalizeProfile, resolveProfileDescription, validateProfile } from '../../../connection-profiles/model.js';
+import { DEFAULT_STACK_INSTRUCTION } from '../../../connection-profiles/composition.js';
 import { DEFAULT_SELECTION_INSTRUCTION } from '../../../decisions/candidates.js';
 import { ROUTE_OFF, ROUTE_SCOPES } from '../../../decisions/routing.js';
 import { getDecisionSettings } from '../../../decisions/settings.js';
@@ -6,8 +7,22 @@ import { t, translate } from '../../../i18n.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../popup.js';
 import { createProviderKeyButton } from '../../../provider-requests.js';
 import { button, create, dropdown, icon } from './dom.js';
+import { getSavedValues } from './fields.js';
+import { summarizeValues } from './format.js';
+import { getPresentation } from './library.js';
+import { renderStackActions } from './stack.js';
 
 /** Profiles that do not write text themselves: decision models, and adaptive profiles that choose who writes. */
+
+/**
+ * @param {Record<string, any>} route Adaptive profile
+ * @param {Record<string, any>[]} profiles All profiles
+ * @returns {boolean} Whether it chooses settings for a stack instead of who writes
+ */
+export function choosesPartials(route, profiles) {
+    const found = profiles.filter(profile => route.candidates?.some(candidate => candidate?.profileId === profile.id));
+    return found.length > 0 && found.every(profile => getPresentation(profile) === 'partial');
+}
 
 /** @returns {Record<string, string>} Names of the places an adaptive profile can be used in */
 export const getScopeNames = () => ({
@@ -90,32 +105,34 @@ export function renderRoute(manager, saved) {
     const route = normalizeProfile(saved);
     const profiles = operations.list();
     const getName = (id) => profiles.find(x => x.id === id)?.name ?? t`Missing profile`;
+    const isForStack = choosesPartials(route, profiles);
     const test = manager.routeTest?.routeId === route.id ? manager.routeTest : null;
 
     return [
         ...renderProblems(saved, profiles),
-        ...renderActivation(manager, route),
+        ...(isForStack ? renderUseInStack(manager, saved) : renderActivation(manager, route)),
 
         create('h4', { class: 'cpm-section-title', text: t`Who decides` }),
         create('dl', { class: 'cpm-values' }, [
             renderRow(t`Decision profile`, [create('span', { class: 'cpm-value-text', text: route.decisionProfileId ? getName(route.decisionProfileId) : t`Default decision profile` })]),
-            renderRow(t`Instruction`, [create('span', { class: 'cpm-value-text', text: route.routingInstruction || DEFAULT_SELECTION_INSTRUCTION })]),
-            renderRow(t`Without a decision`, [create('span', { class: 'cpm-value-text', text: route.fallbackProfileId ? getName(route.fallbackProfileId) : t`No reply is written` })]),
+            renderRow(t`Instruction`, [create('span', { class: 'cpm-value-text', text: route.routingInstruction || (isForStack ? DEFAULT_STACK_INSTRUCTION : DEFAULT_SELECTION_INSTRUCTION) })]),
+            renderRow(t`Without a decision`, [create('span', { class: 'cpm-value-text', text: route.fallbackProfileId ? getName(route.fallbackProfileId) : isForStack ? t`None of them` : t`No reply is written` })]),
         ]),
 
         create('div', { class: 'cpm-section-head' }, [
-            create('h4', { class: 'cpm-section-title', text: t`Who can write` }),
-            button({ key: 'check-route', icon: 'fa-list-check', text: t`Check connections`, title: t`See which of them can write now. Sends nothing.`, class: 'cpm-link-button', disabled: manager.busy, onClick: () => manager.testRoute(route.id) }),
+            create('h4', { class: 'cpm-section-title', text: isForStack ? t`Partial profiles` : t`Who can write` }),
+            !isForStack && button({ key: 'check-route', icon: 'fa-list-check', text: t`Check connections`, title: t`See which of them can write now. Sends nothing.`, class: 'cpm-link-button', disabled: manager.busy, onClick: () => manager.testRoute(route.id) }),
         ]),
         create('div', { class: 'cpm-card' }, route.candidates.map(candidate => {
             const profile = profiles.find(x => x.id === candidate.profileId);
             const { text, source } = resolveProfileDescription(profile, { route: candidate.description });
             const result = test?.candidates.find(x => x.profileId === candidate.profileId);
             return create('div', { class: 'cpm-entry' }, [
-                icon('fa-feather', 'cpm-entry-icon'),
+                icon(isForStack ? 'fa-puzzle-piece' : 'fa-feather', 'cpm-entry-icon'),
                 create('div', { class: 'cpm-row-text' }, [
                     create('span', { class: 'cpm-row-name', text: getName(candidate.profileId) }),
                     create('small', { text: text || t`No description` }),
+                    isForStack && profile && create('small', { class: 'cpm-quiet', text: summarizeValues(getSavedValues(profile)) }),
                     source === 'route' && create('small', { class: 'cpm-quiet', text: t`This description is only for this adaptive profile.` }),
                     result && !result.eligible && create('small', { class: 'cpm-entry-missing', text: describeReason(result.reason) }),
                 ]),
@@ -125,7 +142,7 @@ export function renderRoute(manager, saved) {
         })),
 
         route.classes.length > 0 && create('h4', { class: 'cpm-section-title', text: t`Classes` }),
-        route.classes.length > 0 && create('p', { class: 'cpm-hint', text: t`The decision model picks a class. The first profile in it that can write is used.` }),
+        route.classes.length > 0 && create('p', { class: 'cpm-hint', text: t`The decision model picks a class. The first profile in it that can be used is taken.` }),
         route.classes.length > 0 && create('div', { class: 'cpm-card' }, route.classes.map(routeClass => create('div', { class: 'cpm-entry' }, [
             icon('fa-tag', 'cpm-entry-icon'),
             create('div', { class: 'cpm-row-text' }, [
@@ -151,6 +168,19 @@ function describeSelection(test, getName) {
     if (!test.asked) return t`More than one can write, so a reply needs a decision.`;
     if (test.selection?.status === 'selected') return t`It would choose "${getName(test.selection.profileId)}" for the next reply.`;
     return t`It gave no usable answer. ${test.selection?.decision?.error?.message ?? ''}`;
+}
+
+/**
+ * @param {import('./manager.js').ConnectionProfileManager} manager The manager
+ * @param {Record<string, any>} profile Adaptive profile that chooses between partial profiles
+ * @returns {Node[]} How to use it
+ */
+function renderUseInStack(manager, profile) {
+    const actions = renderStackActions(manager, profile);
+    return [
+        create('p', { class: 'cpm-hint', text: t`It works on top of another profile, and changes only the settings of the partial profile that is chosen.` }),
+        actions.length > 0 && create('div', { class: 'cpm-hero-actions' }, actions),
+    ].filter(Boolean);
 }
 
 /**

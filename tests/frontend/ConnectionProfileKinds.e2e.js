@@ -11,11 +11,7 @@ const PROFILES = [
     { id: 'style', mode: 'cc', name: 'Style', 'start-reply-with': 'So', 'stop-strings': '["STYLE"]' },
     { id: 'fast', mode: 'cc', name: 'Fast', api: 'openai', model: 'gpt-4o-mini', preset: 'Default', 'secret-id': 'openai-key', 'stop-strings': '["FAST"]', proxy: 'None', description: 'Everyday talk' },
     { id: 'quality', mode: 'cc', name: 'Quality', api: 'claude', model: 'claude-sonnet-4-5', 'secret-id': 'claude-key', proxy: 'None' },
-    {
-        id: 'scene', mode: 'cc', name: 'Scene', api: 'openai', model: 'gpt-4o', 'stop-strings': '["SCENE"]',
-        includes: [{ id: 'l1', profileId: 'style' }, { id: 'l2', profileId: 'gone' }],
-        switches: [{ id: 's1', name: 'Short', values: { 'start-reply-with': '' }, onByDefault: true }],
-    },
+    { id: 'scene', mode: 'cc', name: 'Scene', model: 'gpt-4o', 'start-reply-with': '', connectionProfileId: 'fast', stack: [{ id: 'l1', profileId: 'style' }, { id: 'l2', profileId: 'gone' }] },
     { id: 'future', kind: 'orchestra', name: 'From tomorrow', parts: [1] },
 ];
 
@@ -66,21 +62,22 @@ test.afterEach(async () => {
     if (await page.locator('.cpm-popup').count()) await closeManager();
 });
 
-test('a composed profile shows its parts, and every setting names where it comes from', async () => {
+test('a profile with a stack shows its parts, and every setting names where it comes from', async () => {
     await row('Scene').click();
     await page.getByRole('tab', { name: 'Stack' }).click();
     const detail = page.locator('.cpm-detail');
     await expect(detail.locator('.cpm-entry', { hasText: 'Missing profile' })).toContainText('Missing');
-    await expect(detail.locator('.cpm-entry', { hasText: 'Style' })).toContainText('Overridden');
-    await expect(detail.locator('.cpm-entry', { hasText: 'Short' })).toContainText('On when loaded');
+    await expect(detail.locator('.cpm-entry', { hasText: 'Style' })).toContainText('Active');
+    await expect(detail.locator('.cpm-entry', { hasText: 'Connection of "Fast"' })).toContainText('3 of 4 active');
 
     await page.getByRole('tab', { name: 'Settings' }).click();
-    const stops = detail.locator('.cpm-value', { hasText: 'SCENE' });
-    await expect(stops).toContainText('From: Own settings');
-    await expect(stops).toContainText('from: Style');
-    await expect(detail.locator('.cpm-value', { hasText: 'From: Short' })).toContainText('Clears the setting');
+    const reply = detail.locator('.cpm-value', { hasText: 'Start Reply With' });
+    await expect(reply).toContainText('From: Style');
+    await expect(reply).toContainText('from: Own settings');
+    await expect(detail.locator('.cpm-value', { hasText: /From: Connection of "Fast"/ })).toHaveCount(3);
+    await expect(detail, 'the preset and formatting of the other profile stay there').not.toContainText('FAST');
 
-    await expect(page.locator('.cpm-hero'), 'the parts are not applied yet').toContainText('only loads the own settings');
+    await expect(page.locator('.cpm-hero'), 'the stack is not applied yet').toContainText('only loads the own settings');
     await expect(page.getByRole('button', { name: 'Next reply only' })).toHaveCount(0);
 
     await row('Style').click();

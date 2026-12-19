@@ -3,13 +3,13 @@ import { isCompletionProfile } from '../../../connection-profiles/model.js';
 import { t, translate } from '../../../i18n.js';
 import { findDependents } from './dependents.js';
 import { button, create, dropdown, icon } from './dom.js';
-import { compareSetups, FIELD_GROUPS, findSharedValues, getFieldEffect, getLiveChanges, getProfileFields, SETUP_FIELDS } from './fields.js';
+import { compareSetups, FIELD_GROUPS, findSharedValues, getField, getFieldEffect, getProfileFields, getSavedValues, SETUP_FIELDS } from './fields.js';
 import { formatValue, getFieldLabel } from './format.js';
 import { createProfileIcon, getPresentation, getSubtitle } from './library.js';
-import { countChanges, getManualLayer } from './live.js';
+import { getLoadedSetup, getManualChanges, getManualLayer } from './live.js';
 import { isPartlyUsed } from './operations.js';
 import { renderDecision, renderRoute } from './special.js';
-import { getEntryName, renderStack } from './stack.js';
+import { getEntryName, renderStack, renderStackActions } from './stack.js';
 
 /**
  * @param {import('./manager.js').ConnectionProfileManager} manager The manager
@@ -69,7 +69,7 @@ function getTabs(manager, profile) {
  * @returns {boolean} Whether the profile has several parts, or can get them
  */
 function hasStack({ operations }, profile) {
-    return Boolean(operations.resolve && (operations.saveSwitch || operations.include || profile.includes?.length || profile.switches?.length || profile.groups?.length));
+    return Boolean(operations.resolve && (operations.stack || profile.stack?.length || profile.connectionProfileId));
 }
 
 /**
@@ -81,10 +81,12 @@ function renderHeader(manager, profile) {
     const { operations } = manager;
     const isSelected = operations.getSelectedId() === profile.id;
     const isFavorite = manager.favorites.has(profile.id);
-    const changes = isSelected && manager.live ? countChanges(profile, manager.live) : 0;
+    const changes = isSelected && manager.live ? getManualChanges(getLoadedSetup(operations), manager.live).length : 0;
     const presentation = getPresentation(profile);
     const isWriter = isCompletionProfile(profile);
     const isSpecial = presentation === 'decision' || presentation === 'adaptive';
+    const isPartial = presentation === 'partial';
+    const stackActions = isPartial ? renderStackActions(manager, profile) : [];
     const isPinned = operations.routing?.getPinned() === profile.id;
     const chip = isSelected ? t`In use` : isWriter ? t`Preview` : getSubtitle(profile);
 
@@ -105,20 +107,22 @@ function renderHeader(manager, profile) {
                 }),
                 operations.describe && button({ key: 'describe', icon: 'fa-comment-dots', title: t`Describe when to use this profile`, onClick: () => manager.editDescription(profile) }),
                 operations.duplicate && presentation !== 'unknown' && button({ key: 'duplicate', icon: 'fa-copy', title: t`Duplicate this profile`, disabled: manager.busy, onClick: () => manager.duplicate(profile.id) }),
-                isSelected && button({ key: 'edit', icon: 'fa-pencil', title: t`Edit name and included settings`, onClick: () => operations.edit() }),
+                isSelected && !(isPartial && operations.savePartial) && button({ key: 'edit', icon: 'fa-pencil', title: t`Edit name and included settings`, onClick: () => operations.edit() }),
+                isPartial && operations.savePartial && button({ key: 'edit', icon: 'fa-pencil', title: t`Edit this profile`, onClick: () => manager.editPartial(profile) }),
                 isSpecial && operations.save && button({ key: 'edit', icon: 'fa-pencil', title: t`Edit this profile`, onClick: () => manager.editSpecial(presentation, profile) }),
-                (isSelected || (!isWriter && operations.removeById)) && button({ key: 'delete', icon: 'fa-trash-can', title: t`Delete this profile`, onClick: () => manager.remove(profile) }),
+                (isSelected || (operations.removeById && (!isWriter || (isPartial && operations.savePartial)))) && button({ key: 'delete', icon: 'fa-trash-can', title: t`Delete this profile`, onClick: () => manager.remove(profile) }),
             ]),
         ]),
         isWriter && create('div', { class: 'cpm-hero-actions' }, [
-            !isSelected && button({ key: 'use', icon: 'fa-check', text: presentation === 'overlay' ? t`Apply to current setup` : t`Use profile`, class: 'menu_button_default', disabled: manager.busy, onClick: () => manager.use(profile.id) }),
+            ...stackActions,
+            !isSelected && !stackActions.length && button({ key: 'use', icon: 'fa-check', text: isPartial ? t`Apply to current setup` : t`Use profile`, class: 'menu_button_default', disabled: manager.busy, onClick: () => manager.use(profile.id) }),
             !isSelected && operations.routing && presentation === 'completion' && !isPartlyUsed(operations, profile) && getProfileMode(profile) === 'cc' && button({
                 key: 'pin', icon: 'fa-thumbtack', text: t`Next reply only`, title: t`Let this profile write the next reply, without selecting it`,
                 attributes: { 'aria-pressed': String(isPinned) }, disabled: manager.busy, onClick: () => isPinned ? manager.run(async () => operations.routing.pin('')) : manager.pin(profile),
             }),
             isSelected && button({ key: 'save', icon: 'fa-save', text: t`Save current setup`, title: t`Save the current settings into this profile`, disabled: manager.busy, onClick: () => manager.update() }),
             isSelected && button({ key: 'reload', icon: 'fa-recycle', text: t`Load again`, title: t`Set everything back to what this profile has saved`, disabled: manager.busy, onClick: () => manager.use(profile.id) }),
-            isPartlyUsed(operations, profile) && create('small', { class: 'cpm-hint', text: t`This version only loads the own settings of this profile, not its included profiles and switches.` }),
+            isPartlyUsed(operations, profile) && create('small', { class: 'cpm-hint', text: t`This version only loads the own settings of this profile, not its stack, shared connection and generation settings.` }),
             isSelected && create('small', { class: 'cpm-hint', text: changes ? t`Changed since loading: ${changes}` : t`The current setup matches this profile.` }),
         ]),
     ]);
@@ -131,15 +135,17 @@ function renderHeader(manager, profile) {
  * @returns {Node[]} Content of the tab
  */
 function renderSettings(manager, profile) {
-    if (profile.includes?.length || profile.switches?.length) return renderOrigins(manager, profile);
+    if (profile.stack?.length || profile.connectionProfileId) return renderOrigins(manager, profile);
     const isSelected = manager.operations.getSelectedId() === profile.id;
-    const changes = new Map(isSelected && manager.live ? getLiveChanges(profile, manager.live.values).map(change => [change.key, change]) : []);
-    const fields = getProfileFields(profile);
+    const changes = new Map(isSelected && manager.live ? getManualChanges(profile, manager.live).map(change => [change.key, change]) : []);
+    const values = getSavedValues(profile);
+    const saved = getProfileFields(profile);
+    const fields = SETUP_FIELDS.filter(field => saved.includes(field) || Object.hasOwn(values, field.key));
 
     return FIELD_GROUPS.flatMap(group => {
         const inGroup = fields.filter(field => field.group === group.key);
         if (!inGroup.length) return [];
-        const used = inGroup.filter(({ key }) => getFieldEffect(profile, key) !== 'keep');
+        const used = inGroup.filter(({ key }) => Object.hasOwn(values, key));
         const kept = inGroup.filter(field => !used.includes(field));
         return [
             create('h4', { class: 'cpm-section-title', text: translate(group.label) }),
@@ -148,7 +154,7 @@ function renderSettings(manager, profile) {
                 return create('div', { class: 'cpm-value' }, [
                     create('dt', {}, [icon(iconName), create('span', { text: getFieldLabel(key) })]),
                     create('dd', {}, [
-                        create('span', { class: 'cpm-value-text', text: getFieldEffect(profile, key) === 'clear' ? t`Clears the setting` : formatValue(key, profile[key]) }),
+                        create('span', { class: 'cpm-value-text', text: getFieldEffect(values, key) === 'clear' ? t`Clears the setting` : formatValue(key, values[key]) }),
                         change && create('small', { class: 'cpm-changed', text: t`Now: ${formatValue(key, change.live) || t`Not set`}` }),
                     ]),
                 ]);
@@ -166,10 +172,10 @@ function renderSettings(manager, profile) {
  */
 function renderOrigins({ operations, live }, profile) {
     const isSelected = operations.getSelectedId() === profile.id;
-    const { entries, fields } = operations.resolve(profile.id, isSelected && live ? getManualLayer(profile, live) : undefined);
+    const { entries, fields } = operations.resolve(profile.id, isSelected && live ? getManualLayer(getLoadedSetup(operations), live) : undefined);
     const names = new Map();
     const collect = (entry) => {
-        names.set(entry.path, entry.kind === 'profile' ? t`Own settings` : getEntryName(entry));
+        names.set(entry.path, entry.kind === 'profile' ? t`Own settings` : entry.kind === 'connection' ? t`Connection of "${getEntryName(entry)}"` : getEntryName(entry));
         entry.children.forEach(collect);
     };
     entries.forEach(collect);
@@ -202,8 +208,8 @@ function renderCompare(manager, profile) {
     const other = others.find(x => x.id === manager.compareId);
     const otherValues = other ? getSavedValues(other) : manager.live?.values ?? {};
     const rows = compareSetups(getSavedValues(profile), otherValues)
-        // Profiles do not save these, so there is nothing to compare them with
-        .filter(row => !SETUP_FIELDS.find(field => field.key === row.key).generation)
+        // Few profiles save generation settings. The others have nothing to compare with the live setup.
+        .filter(row => other || row.first !== undefined || !getField(row.key).generation)
         // A setting the profile leaves alone would stay as it is, so it does not differ from the live setup
         .map(row => other || row.first !== undefined ? row : { ...row, different: false });
     const shown = manager.showEqual ? rows : rows.filter(row => row.different);
@@ -237,14 +243,6 @@ function renderCompare(manager, profile) {
             ])
             : create('p', { class: 'cpm-empty', text: t`There is no difference.` }),
     ];
-}
-
-/**
- * @param {Record<string, any>} profile Connection profile
- * @returns {Record<string, any>} Its settings with an effect, by field key
- */
-function getSavedValues(profile) {
-    return Object.fromEntries(getProfileFields(profile).filter(({ key }) => getFieldEffect(profile, key) !== 'keep').map(({ key }) => [key, profile[key]]));
 }
 
 /**

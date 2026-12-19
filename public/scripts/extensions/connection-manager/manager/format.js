@@ -2,7 +2,7 @@ import { getCustomProvider } from '../../../custom-providers.js';
 import { extension_settings } from '../../../extensions.js';
 import { t, translate } from '../../../i18n.js';
 import { getSecretLabelById } from '../../../secrets.js';
-import { getField } from './fields.js';
+import { getField, SETUP_FIELDS } from './fields.js';
 
 /**
  * @param {string} key Field key
@@ -10,6 +10,15 @@ import { getField } from './fields.js';
  */
 export function getFieldLabel(key) {
     return translate(getField(key)?.label ?? key);
+}
+
+/**
+ * @param {Record<string, any>} values Values by field key
+ * @returns {string} One line with all values
+ */
+export function summarizeValues(values) {
+    return SETUP_FIELDS.filter(({ key }) => values[key] !== undefined)
+        .map(({ key }) => t`${getFieldLabel(key)}: ${formatValue(key, values[key])}`).join(' · ');
 }
 
 /**

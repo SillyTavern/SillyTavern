@@ -25,14 +25,14 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(() => page.close());
 
 for (const [api, mode, keys] of [
-    ['openai', 'cc', ['response-length', 'streaming', 'temperature']],
-    ['textgenerationwebui', 'tc', ['response-length', 'streaming', 'temperature']],
-    ['novel', 'tc', ['response-length', 'temperature']],
-    ['kobold', 'tc', ['response-length', 'temperature']],
+    ['openai', 'cc', ['response-length', 'streaming', 'temperature', 'top-p']],
+    ['textgenerationwebui', 'tc', ['response-length', 'streaming', 'temperature', 'top-p']],
+    ['novel', 'tc', ['response-length', 'temperature', 'top-p']],
+    ['kobold', 'tc', ['response-length', 'temperature', 'top-p']],
 ]) {
     test(`${api}: values are read, changed and described`, async () => {
         const result = await page.evaluate(async (api) => {
-            const { readLiveSetup, setGenerationValue, describeGenerationControl, getPresetChanges } = await import('./scripts/extensions/connection-manager/manager/live.js');
+            const { readLiveSetup, setGenerationValue, describeGenerationControl, getManualChanges } = await import('./scripts/extensions/connection-manager/manager/live.js');
             $('#main_api').val(api).trigger('change');
             await new Promise(resolve => setTimeout(resolve, 300));
             const warnings = [];
@@ -41,25 +41,26 @@ for (const [api, mode, keys] of [
             const before = await readLiveSetup();
             setGenerationValue('temperature', 0.7);
             setGenerationValue('response-length', 222);
+            setGenerationValue('top-p', 0.6);
             const after = await readLiveSetup();
             console.warn = warn;
             return {
                 before, after, warnings: warnings.filter(x => x.includes('Could not read')),
-                types: ['temperature', 'response-length'].map(key => describeGenerationControl(key)?.type),
-                changed: getPresetChanges(after).map(x => x.key),
+                types: ['temperature', 'response-length', 'top-p'].map(key => describeGenerationControl(key)?.type),
+                changed: getManualChanges(undefined, after).map(x => x.key),
             };
         }, api);
 
         expect(result.warnings).toEqual([]);
-        expect(result.after).toMatchObject({ mode, mainApi: api, values: { temperature: 0.7, 'response-length': 222 } });
+        expect(result.after).toMatchObject({ mode, mainApi: api, values: { temperature: 0.7, 'response-length': 222, 'top-p': 0.6 } });
         expect(Object.keys(result.after.values)).toEqual(expect.arrayContaining(keys));
-        expect(result.types).toEqual(['number', 'number']);
+        expect(result.types).toEqual(['number', 'number', 'number']);
         // Only what the preset saves can differ from it
         expect(Object.keys(result.after.presetValues)).toEqual(expect.arrayContaining(result.changed));
-        // Nothing but the two changed settings is different
-        const { temperature: t1, 'response-length': r1, ...restBefore } = result.before.values;
-        const { temperature: t2, 'response-length': r2, ...restAfter } = result.after.values;
-        expect([typeof t1, typeof t2, typeof r1, typeof r2]).toEqual(['number', 'number', 'number', 'number']);
+        // Nothing but the changed settings is different
+        const { temperature: t1, 'response-length': r1, 'top-p': p1, ...restBefore } = result.before.values;
+        const { temperature: t2, 'response-length': r2, 'top-p': p2, ...restAfter } = result.after.values;
+        expect([t1, t2, r1, r2, p1, p2].every(Number.isFinite)).toBe(true);
         expect(restAfter).toEqual(restBefore);
     });
 }

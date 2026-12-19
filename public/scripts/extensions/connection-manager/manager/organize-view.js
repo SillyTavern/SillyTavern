@@ -93,11 +93,11 @@ function renderVariants(manager, suggestion) {
     const base = manager.operations.list().find(x => x.id === suggestion.base);
     return create('article', { class: 'cpm-suggestion' }, [
         renderTitle(manager, suggestion.id, t`Nearly the same as "${base.name}": ${suggestion.variants.length}`),
-        create('p', { text: t`You could add their differences to "${base.name}" as switches. The profiles themselves stay, so scripts that use their names keep working.` }),
+        create('p', { text: t`You could save their differences as partial profiles on top of "${base.name}". The profiles themselves stay, so scripts that use their names keep working.` }),
         create('div', { class: 'cpm-card' }, suggestion.variants.map(({ id, differences }) => create('div', { class: 'cpm-entry-line' }, [
             renderMember(manager, id, differences.length ? t`Different: ${listFields(differences)}` : t`No difference`),
             button({ key: `compare:${id}`, text: t`Compare`, class: 'cpm-small', onClick: () => manager.compareProfiles(id, suggestion.base) }),
-            manager.operations.addVariantAsSwitch && differences.length > 0 && button({ key: `switch:${id}`, icon: 'fa-toggle-on', text: t`Add as switch`, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.addVariantAsSwitch(suggestion.base, id) }),
+            manager.operations.addVariantAsPartial && differences.length > 0 && button({ key: `partial:${id}`, icon: 'fa-puzzle-piece', text: t`Save as partial profile`, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.addVariantAsPartial(suggestion.base, id) }),
         ]))),
         create('div', { class: 'cpm-hero-actions' }, [
             button({ key: `dismiss:${suggestion.id}`, text: t`Keep them independent`, disabled: manager.busy, onClick: () => manager.dismissSuggestion(suggestion.id) }),

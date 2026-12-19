@@ -3,7 +3,8 @@ import { createModelIcon } from '../../../../script.js';
 import { getProfileKind, PROFILE_KINDS } from '../../../connection-profiles/model.js';
 import { t } from '../../../i18n.js';
 import { button, create, icon } from './dom.js';
-import { getFieldEffect, matchesSearch } from './fields.js';
+import { getFieldEffect, getSavedValues, matchesSearch } from './fields.js';
+import { summarizeValues } from './format.js';
 
 /** @type {Map<string, Element|null>} Loaded logos by API, null if there is none */
 const logos = new Map();
@@ -11,21 +12,19 @@ const logos = new Map();
 /** @type {Map<string, Promise<void>>} Logos that were requested */
 const logoRequests = new Map();
 
-/** Icons for profiles that do not choose a provider */
-const KIND_ICONS = { decision: 'fa-code-branch', adaptive: 'fa-wand-magic-sparkles', overlay: 'fa-layer-group', completion: 'fa-plug', unknown: 'fa-circle-question' };
+/** Symbols for how a profile is presented */
+export const PRESENTATION_ICONS = { decision: 'fa-code-branch', adaptive: 'fa-wand-magic-sparkles', partial: 'fa-puzzle-piece', completion: 'fa-plug', unknown: 'fa-circle-question' };
 
 /**
- * How a profile is presented. Without an API it only changes some settings of the current setup.
+ * How a profile is presented. Without a connection it is partial: it only changes some settings of the current setup.
  * @param {Record<string, any>} profile Connection profile
- * @returns {'completion'|'overlay'|'decision'|'adaptive'|'unknown'} Presentation
+ * @returns {'completion'|'partial'|'decision'|'adaptive'|'unknown'} Presentation
  */
 export function getPresentation(profile) {
     const kind = getProfileKind(profile);
     if (kind !== PROFILE_KINDS.COMPLETION) return kind;
-    // Included profiles can bring the API
-    if (profile.includes?.length) return 'completion';
-    const isComplete = getFieldEffect(profile, 'api') === 'set' || getFieldEffect(profile, 'custom-connection') === 'set';
-    return isComplete ? 'completion' : 'overlay';
+    const isComplete = profile.connectionProfileId || getFieldEffect(profile, 'api') === 'set' || getFieldEffect(profile, 'custom-connection') === 'set';
+    return isComplete ? 'completion' : 'partial';
 }
 
 /**
@@ -35,7 +34,7 @@ export function getPresentation(profile) {
  */
 export function createProfileIcon(profile) {
     const presentation = getPresentation(profile);
-    const holder = create('span', { class: `cpm-icon cpm-icon-${presentation}`, 'aria-hidden': 'true' }, [icon(KIND_ICONS[presentation])]);
+    const holder = create('span', { class: `cpm-icon cpm-icon-${presentation}`, 'aria-hidden': 'true' }, [icon(PRESENTATION_ICONS[presentation])]);
     if (presentation === 'completion' && profile.api) {
         const showLogo = () => {
             const logo = logos.get(profile.api);
@@ -78,9 +77,9 @@ export function getSubtitle(profile) {
     switch (getPresentation(profile)) {
         case 'decision': return t`Decision model`;
         case 'adaptive': return t`Adaptive`;
-        case 'overlay': return t`Changes some settings`;
+        case 'partial': return summarizeValues(getSavedValues(profile)) || t`Changes nothing yet`;
         case 'unknown': return t`Made by a newer version`;
-        default: return profile['custom-connection']?.settings?.custom_model || profile.model || t`Keeps the current model`;
+        default: return profile['custom-connection']?.settings?.custom_model || profile.model || (profile.connectionProfileId ? t`Uses a shared connection` : t`Keeps the current model`);
     }
 }
 
@@ -93,6 +92,7 @@ export function renderLibrary(manager) {
     const found = profiles.filter(profile => matchesSearch(profile, manager.query));
     const favorites = found.filter(profile => manager.favorites.has(profile.id));
     const others = found.filter(profile => !manager.favorites.has(profile.id));
+    const isPartial = (profile) => getPresentation(profile) === 'partial';
 
     const search = create('input', {
         type: 'search', class: 'text_pole', 'data-key': 'search', placeholder: t`Search profiles...`, 'aria-label': t`Search profiles`,
@@ -102,8 +102,8 @@ export function renderLibrary(manager) {
 
     const list = create('div', { class: 'cpm-list', 'data-scroll': 'library' }, [
         ...renderGroup(manager, t`Favorites`, favorites),
-        ...renderGroup(manager, t`Profiles`, others.filter(profile => getPresentation(profile) !== 'overlay')),
-        ...renderGroup(manager, t`Overlays`, others.filter(profile => getPresentation(profile) === 'overlay')),
+        ...renderGroup(manager, t`Profiles`, others.filter(profile => !isPartial(profile))),
+        ...renderGroup(manager, t`Partial profiles`, others.filter(isPartial)),
         !found.length && create('p', { class: 'cpm-empty', text: profiles.length ? t`No profile matches the search.` : t`No profiles yet. Connect as usual, then save the current setup as a profile.` }),
     ]);
 
@@ -114,8 +114,8 @@ export function renderLibrary(manager) {
         suggestions.length > 0 && button({ key: 'organize', icon: 'fa-broom', text: t`Organize profiles (${suggestions.length})`, title: t`See which profiles could share something`, attributes: { 'aria-pressed': String(manager.isOrganizing) }, onClick: () => manager.organize() }),
         create('div', { class: 'cpm-library-actions' }, [
             button({ key: 'create', icon: 'fa-plus', text: t`Save as new profile`, title: t`Save the current setup as a new profile`, class: 'menu_button_default', onClick: () => manager.operations.create() }),
-            manager.operations.save && button({ key: 'create-decision', icon: KIND_ICONS.decision, title: t`New decision model`, onClick: () => manager.editSpecial('decision') }),
-            manager.operations.save && button({ key: 'create-adaptive', icon: KIND_ICONS.adaptive, title: t`New adaptive profile`, onClick: () => manager.editSpecial('adaptive') }),
+            manager.operations.save && button({ key: 'create-decision', icon: PRESENTATION_ICONS.decision, title: t`New decision model`, onClick: () => manager.editSpecial('decision') }),
+            manager.operations.save && button({ key: 'create-adaptive', icon: PRESENTATION_ICONS.adaptive, title: t`New adaptive profile`, onClick: () => manager.editSpecial('adaptive') }),
             manager.operations.importProfiles && button({ key: 'import', icon: 'fa-file-import', title: t`Import profiles`, onClick: () => manager.importProfiles() }),
             manager.operations.exportProfiles && button({ key: 'export', icon: 'fa-file-export', title: t`Export profiles`, disabled: !profiles.length, onClick: () => manager.exportProfiles() }),
         ]),

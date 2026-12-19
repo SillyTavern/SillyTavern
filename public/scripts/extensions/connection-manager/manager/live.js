@@ -24,6 +24,7 @@ import { getField, getLiveChanges, getProfileFields, isSameValue, SETUP_FIELDS }
 const GENERATION_CONTROLS = {
     openai: {
         'temperature': { selector: '#temp_openai', preset: 'temperature', get: () => oai_settings.temp_openai },
+        'top-p': { selector: '#top_p_openai', preset: 'top_p', get: () => oai_settings.top_p_openai },
         'reasoning-effort': { selector: '#openai_reasoning_effort', preset: 'reasoning_effort', get: () => oai_settings.reasoning_effort },
         'response-length': { selector: '#openai_max_tokens', preset: 'openai_max_tokens', get: () => oai_settings.openai_max_tokens },
         'streaming': { selector: '#stream_toggle', preset: 'stream_openai', get: () => oai_settings.stream_openai, event: 'change' },
@@ -32,15 +33,18 @@ const GENERATION_CONTROLS = {
     },
     textgenerationwebui: {
         'temperature': { selector: '#temp_textgenerationwebui', preset: 'temp', get: () => textgen_settings.temp },
+        'top-p': { selector: '#top_p_textgenerationwebui', preset: 'top_p', get: () => textgen_settings.top_p },
         'response-length': { selector: '#amount_gen', preset: 'genamt', get: () => amount_gen },
         'streaming': { selector: '#streaming_textgenerationwebui', get: () => textgen_settings.streaming },
     },
     novel: {
         'temperature': { selector: '#temp_novel', preset: 'temperature', get: () => nai_settings.temperature },
+        'top-p': { selector: '#top_p_novel', preset: 'top_p', get: () => nai_settings.top_p },
         'response-length': { selector: '#amount_gen', get: () => amount_gen },
     },
     kobold: {
         'temperature': { selector: '#temp', preset: 'temp', get: () => kai_settings.temp },
+        'top-p': { selector: '#top_p', preset: 'top_p', get: () => kai_settings.top_p },
         'response-length': { selector: '#amount_gen', preset: 'genamt', get: () => amount_gen },
     },
 };
@@ -129,34 +133,49 @@ function findPreset(name) {
 }
 
 /**
- * Where the current generation settings differ from the selected settings preset.
- * @param {LiveSetup} live Current setup
- * @returns {{key: string, saved: any, live: any}[]} Changed settings in display order
+ * @param {import('./operations.js').ProfileOperations} operations What this version can do
+ * @returns {Record<string, any>|undefined} What was loaded from the selected profile: with its stack, if this version loads that
  */
-export function getPresetChanges(live) {
-    return SETUP_FIELDS
-        .filter(({ key }) => live.presetValues[key] !== undefined && !isSameValue(key, live.presetValues[key], live.values[key]))
-        .map(({ key }) => ({ key, saved: live.presetValues[key], live: live.values[key] }));
+export function getLoadedSetup(operations) {
+    const id = operations.getSelectedId();
+    const profile = operations.list().find(x => x.id === id);
+    return profile && operations.resolve && operations.setEnabled ? operations.resolve(id).profile : profile;
 }
 
 /**
- * @param {Record<string, any>} profile Selected profile
+ * The generation settings that are expected without manual changes: those of the profile, then those of the settings preset.
+ * @param {Record<string, any>} profile Profile that was loaded, together with its stack
  * @param {LiveSetup} live Current setup
- * @returns {number} Number of settings changed since loading, in the profile and in its settings preset
+ * @returns {Record<string, {value: any, isPreset: boolean}>} Expected values by field key
  */
-export function countChanges(profile, live) {
-    return getLiveChanges(profile, live.values).length + getPresetChanges(live).length;
+export function getExpectedGeneration(profile, live) {
+    const fields = SETUP_FIELDS.filter(({ key, generation }) => generation && live.values[key] !== undefined);
+    return Object.fromEntries(fields
+        .map(({ key }) => [key, { value: profile?.values?.[key] ?? live.presetValues[key], isPreset: !Object.hasOwn(profile?.values ?? {}, key) }])
+        .filter(([, { value }]) => value !== undefined && value !== null));
 }
 
 /**
- * What was changed by hand, as a layer on top of the selected profile.
- * @param {Record<string, any>} profile Selected profile
+ * Where the current setup differs from what was loaded. Settings that the profile leaves alone never differ.
+ * @param {Record<string, any>|undefined} profile Profile that was loaded, together with its stack. Without one, only the settings preset counts.
+ * @param {LiveSetup} live Current setup
+ * @returns {{key: string, saved: any, live: any}[]} Changed settings
+ */
+export function getManualChanges(profile, live) {
+    const generation = Object.entries(getExpectedGeneration(profile, live))
+        .filter(([key, { value }]) => !isSameValue(key, value, live.values[key]))
+        .map(([key, { value }]) => ({ key, saved: value, live: live.values[key] }));
+    return [...(profile ? getLiveChanges(profile, live.values) : []), ...generation];
+}
+
+/**
+ * What was changed by hand, as a layer on top of everything that was loaded.
+ * @param {Record<string, any>} profile Profile that was loaded, together with its stack
  * @param {LiveSetup} live Current setup
  * @returns {import('./operations.js').TemporaryLayers} Layer
  */
 export function getManualLayer(profile, live) {
-    const changes = [...getLiveChanges(profile, live.values), ...getPresetChanges(live)];
-    const values = Object.fromEntries(changes.map(change => [change.key, change.live]));
+    const values = Object.fromEntries(getManualChanges(profile, live).map(change => [change.key, change.live]));
     if (values.api !== undefined || values['custom-connection'] !== undefined) {
         // Another connection replaces all of the saved one, also where both have the same value
         Object.entries(live.values).filter(([key]) => getField(key).group === 'connection').forEach(([key, value]) => { values[key] = value; });

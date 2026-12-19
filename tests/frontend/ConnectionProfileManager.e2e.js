@@ -92,9 +92,9 @@ test('a name is shown as text, never as markup', async () => {
     await expect(page.locator('.cpm b')).toHaveCount(0);
 });
 
-test('a profile without an API is an overlay, and search filters the library', async () => {
+test('a profile without an API is a partial one, and search filters the library', async () => {
     const titles = page.locator('.cpm-group-title');
-    await expect(titles).toHaveText([/Profiles\s*3/, /Overlays\s*1/]);
+    await expect(titles).toHaveText([/Profiles\s*3/, /Partial profiles\s*1/]);
     await page.getByRole('searchbox', { name: 'Search profiles' }).fill('gpt');
     await expect(page.locator('.cpm-library .cpm-row-name')).toHaveText(['Cloud <b>narrative</b>']);
     await expect(page.getByRole('searchbox', { name: 'Search profiles' })).toBeFocused();

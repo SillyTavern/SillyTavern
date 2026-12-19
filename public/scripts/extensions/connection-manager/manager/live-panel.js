@@ -1,8 +1,8 @@
 import { t } from '../../../i18n.js';
 import { button, create, dropdown, icon, toggle } from './dom.js';
-import { getLiveChanges, SETUP_FIELDS } from './fields.js';
+import { getLiveChanges, isSameValue, SETUP_FIELDS } from './fields.js';
 import { formatValue, getFieldLabel } from './format.js';
-import { describeGenerationControl, getPresetChanges } from './live.js';
+import { describeGenerationControl, getExpectedGeneration, getLoadedSetup, getManualChanges } from './live.js';
 
 /**
  * The setup in use: what is connected, the most used settings, and what was changed since loading.
@@ -16,8 +16,9 @@ export function renderLive(manager) {
     }
 
     const selected = manager.getSelected();
-    const profileChanges = selected ? getLiveChanges(selected, live.values) : [];
-    const presetChanges = new Map(getPresetChanges(live).map(change => [change.key, change]));
+    const loaded = getLoadedSetup(manager.operations);
+    const profileChanges = loaded ? getLiveChanges(loaded, live.values) : [];
+    const expected = getExpectedGeneration(loaded, live);
     const controls = SETUP_FIELDS.filter(({ key, generation }) => generation && live.values[key] !== undefined);
     const isConnected = live.status !== 'no_connection';
 
@@ -42,11 +43,11 @@ export function renderLive(manager) {
         ]))),
 
         controls.length > 0 && create('h4', { class: 'cpm-section-title', text: t`Generation` }),
-        ...controls.map(({ key, icon: iconName }) => renderControl(manager, key, iconName, presetChanges.get(key))),
+        ...controls.map(({ key, icon: iconName }) => renderControl(manager, key, iconName, expected[key])),
 
-        manager.operations.saveSwitch && selected && (profileChanges.length + presetChanges.size > 0) && button({
-            key: 'make-switch', icon: 'fa-toggle-on', text: t`Make this a switch`, class: 'menu_button_default', disabled: manager.busy,
-            onClick: () => manager.editSwitch(selected.id),
+        manager.operations.savePartial && button({
+            key: 'make-partial', icon: 'fa-puzzle-piece', text: t`Save as partial profile`, title: t`Save only some of these settings, to put them on top of any profile`,
+            class: getManualChanges(loaded, live).length ? 'menu_button_default' : '', disabled: manager.busy, onClick: () => manager.editPartial(),
         }),
         button({ key: 'all-settings', icon: 'fa-sliders', text: t`All settings`, title: t`Close this window and open the AI response configuration`, onClick: () => manager.openAllSettings() }),
     ];
@@ -56,19 +57,23 @@ export function renderLive(manager) {
  * @param {import('./manager.js').ConnectionProfileManager} manager The manager
  * @param {string} key Field key
  * @param {string} iconName Icon of the field
- * @param {{saved: any, live: any}|undefined} change Difference to the settings preset
+ * @param {{value: any, isPreset: boolean}|undefined} expected Value without manual changes
  * @returns {HTMLElement|null} Setting with its origin
  */
-function renderControl(manager, key, iconName, change) {
+function renderControl(manager, key, iconName, expected) {
     const description = describeGenerationControl(key);
     if (!description) return null;
 
     const label = getFieldLabel(key);
     const value = manager.live.values[key];
     const id = `cpm_live_${key}`;
-    const origin = change
-        ? button({ key: `revert-preset:${key}`, icon: 'fa-rotate-left', text: t`Preset: ${formatValue(key, change.saved)}`, title: t`Set "${label}" back to the value of the settings preset`, class: 'cpm-origin cpm-changed', disabled: manager.busy, onClick: () => manager.setGeneration(key, change.saved) })
-        : manager.live.presetValues[key] !== undefined && create('small', { class: 'cpm-origin', text: manager.live.values.preset, title: t`Comes from this settings preset` });
+    const source = !expected ? '' : expected.isPreset ? t`Preset` : t`Profile`;
+    const origin = expected && (isSameValue(key, expected.value, value)
+        ? create('small', { class: 'cpm-origin', text: expected.isPreset ? manager.live.values.preset : source, title: expected.isPreset ? t`Comes from this settings preset` : t`Comes from the profile or its stack` })
+        : button({
+            key: `revert-preset:${key}`, icon: 'fa-rotate-left', text: `${source}: ${formatValue(key, expected.value)}`, class: 'cpm-origin cpm-changed', disabled: manager.busy,
+            title: expected.isPreset ? t`Set "${label}" back to the value of the settings preset` : t`Set "${label}" back to the value of the profile`, onClick: () => manager.setGeneration(key, expected.value),
+        }));
 
     if (description.type === 'toggle') {
         return create('div', { class: 'cpm-control cpm-control-inline' }, [
