@@ -211,7 +211,7 @@ test.describe('Skills', () => {
         await setupToolCallChat(page, true, []);
         await openDrawer(page);
         await expect(entry(page).locator('.tool_call_source.isThirdParty')).toHaveText('Harbour');
-        const state = entry(page).getByLabel(`When ${name} is active`);
+        const state = entry(page).getByLabel(`State of ${name}`);
         await expect(state).toHaveValue('always');
         await entry(page).getByRole('button', { name }).click();
         await expect(entry(page).getByRole('button', { name: 'Remove' })).toHaveCount(0);

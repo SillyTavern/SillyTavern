@@ -363,7 +363,7 @@ function createKindFields(connection) {
     const getNames = (names, separator) => (names ?? []).map(name => name + separator);
     return {
         http: create('div', { class: 'tools_fields' },
-            createField(t`Address`, createInput('url', connection?.url, { placeholder: 'https://example.com/mcp', inputmode: 'url', readonly: !!connection?.extension }), connection?.extension && t`This comes from the extension.`),
+            createField(t`Address`, createInput('url', connection?.url, { placeholder: 'https://example.com/mcp', inputmode: 'url', readonly: !!connection?.extension }), connection?.extension && t`Defined by the extension.`),
             ...createLoginFields(connection, getNames(connection?.headers, ':'))),
         stdio: create('div', { class: 'tools_fields' },
             create('p', { class: 'tools_quiet' }, t`Runs a program on the SillyTavern server. Only add programs you trust.`),
