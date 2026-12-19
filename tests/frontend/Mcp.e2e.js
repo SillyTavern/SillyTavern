@@ -1,0 +1,171 @@
+import { gunzipSync } from 'node:zlib';
+import { expect, test } from '@playwright/test';
+import { createMcpHttpServer } from '../util/mcp-server.js';
+import { getPrompt, send, setupToolCallChat, toolCall, WEATHER_TOOL } from './tool-call-test-utils.js';
+
+const KEY = 'synthetic-mcp-key';
+
+test.describe('Tools of an MCP server', () => {
+    let server;
+    let url;
+
+    test.beforeEach(async ({ page }) => {
+        server = createMcpHttpServer({ key: KEY });
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+        url = `http://127.0.0.1:${server.address().port}`;
+        await page.goto('/');
+    });
+
+    test.afterEach(async ({ page }) => {
+        // Only the own connection: tests that run at the same time share the user
+        await page.evaluate(async name => {
+            const { deleteMcpConnection, getMcpConnections } = await import('./scripts/mcp.js');
+            const connection = getMcpConnections().find(x => x.name === name);
+            if (connection) await deleteMcpConnection(connection.id);
+        }, `Test harbour ${url}`);
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+    });
+
+    /**
+     * Adds a connection to the test server.
+     * @param {import('@playwright/test').Page} page Page
+     * @param {Record<string, string>} [rules] How tools may run
+     * @returns {Promise<string>} Id of the connection
+     */
+    const connect = (page, rules = {}) => page.evaluate(async ({ url, key, rules, name }) => {
+        const { refreshMcpTools, saveMcpConnection, setMcpRule } = await import('./scripts/mcp.js');
+        const { id } = await saveMcpConnection({ name, type: 'http', url, auth: { mode: 'bearer' }, key });
+        Object.entries(rules).forEach(([tool, rule]) => setMcpRule(id, tool, rule));
+        await refreshMcpTools(id);
+        return id;
+    }, { url, key: KEY, rules, name: `Test harbour ${url}` });
+
+    const offeredTools = request => (request.tools ?? []).map(tool => tool.function.name);
+    const question = page => page.locator('dialog[open]').filter({ has: page.locator('.mcp_question') });
+
+    test('are offered to the model and run after the user allowed it', async ({ page }) => {
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'echo', { text: 'Ahoy' })] },
+            { content: 'It said ahoy.' },
+        ]);
+        await connect(page, { slow: 'blocked' });
+
+        await send(page, 'Say ahoy.');
+        await expect(question(page)).toContainText('Ahoy');
+        expect(server.mcp.seen).not.toContain('tools/call echo');
+        await question(page).getByText('Run once').click();
+
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('It said ahoy.');
+        expect(offeredTools(requests[0])).toEqual([WEATHER_TOOL, 'echo', 'fail', 'environment', 'files_read', 'map']);
+        expect(getPrompt(requests[1])).toContain('result call_1: Ahoy');
+        expect(JSON.stringify(requests)).not.toContain(KEY);
+    });
+
+    test('do not run when the user does not allow it', async ({ page }) => {
+        const requests = await setupToolCallChat(page, false, [
+            { content: '', tool_calls: [toolCall('call_1', 'echo', { text: 'Ahoy' })] },
+            { content: 'Fine, then not.' },
+        ]);
+        await connect(page);
+
+        await send(page, 'Say ahoy.');
+        await question(page).getByText('Don\'t run').click();
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Fine, then not.');
+        expect(server.mcp.seen).not.toContain('tools/call echo');
+        expect(getPrompt(requests[1]).at(-1)).toMatch(/^result call_1: The user did not allow/);
+    });
+
+    test('ask only once when they are always allowed', async ({ page }) => {
+        await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'files_read')] },
+            { tool_calls: [toolCall('call_2', 'files_read')] },
+            { content: 'Read it twice.' },
+        ]);
+        await connect(page);
+
+        await send(page, 'Read the file twice.');
+        await question(page).getByText('Always allow').click();
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Read it twice.');
+        expect(server.mcp.seen.filter(x => x === 'tools/call files.read')).toHaveLength(2);
+    });
+
+    test('show their images in the chat', async ({ page }) => {
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'map')] },
+            { content: 'Here is the map.' },
+        ]);
+        await connect(page, { map: 'free' });
+
+        await send(page, 'Show me the map.');
+        const image = page.locator('.last_mes .tool_call_block img');
+        await expect(image).toHaveAttribute('src', /^\/?user\/images\/mcp\/.+\.png$/);
+        await expect.poll(() => image.evaluate(x => /** @type {HTMLImageElement} */(x).naturalWidth)).toBe(1);
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Here is the map.');
+        expect(getPrompt(requests[1]).at(-1)).toContain('The harbour is north.');
+    });
+
+    test('give the model their structured results, but not twice', async ({ page }) => {
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'files_read'), { ...toolCall('call_2', 'files_read', { repeated: true }), index: 1 }] },
+            { content: 'Two lines.' },
+        ]);
+        await connect(page, { 'files.read': 'free' });
+        await send(page, 'What is in the file?');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Two lines.');
+        const results = requests[1].messages.filter(message => message.role === 'tool').map(message => message.content);
+        expect(results[0]).toBe('file\n\n{"name":"tides.txt","lines":2}');
+        expect(JSON.parse(results[1])).toEqual({ name: 'tides.txt', lines: 2 });
+    });
+
+    test('are cancelled when the user stops the reply', async ({ page }) => {
+        const requests = await setupToolCallChat(page, true, [{ tool_calls: [toolCall('call_1', 'slow')] }, { content: 'Went on anyway.' }]);
+        await connect(page, { slow: 'free' });
+
+        await send(page, 'Take your time.');
+        await expect.poll(() => server.mcp.seen).toContain('tools/call slow');
+        await page.locator('#mes_stop').click();
+        await expect.poll(() => server.mcp.cancelled.length).toBe(1);
+        expect(requests).toHaveLength(1);
+    });
+
+    test('close their question when the user stops the reply', async ({ page }) => {
+        await setupToolCallChat(page, true, [{ tool_calls: [toolCall('call_1', 'echo')] }, { content: 'Went on anyway.' }]);
+        await connect(page);
+
+        await send(page, 'Say something.');
+        await expect(question(page)).toBeVisible();
+        await page.evaluate(() => SillyTavern.getContext().stopGeneration());
+        await expect(question(page)).toBeHidden();
+        expect(server.mcp.seen).not.toContain('tools/call echo');
+    });
+
+    test('are only there while the connection is on, also after a reload', async ({ page }) => {
+        await setupToolCallChat(page, true, []);
+        await connect(page);
+        const getTools = () => page.evaluate(async () => (await import('./scripts/tool-calling.js')).ToolManager.tools.map(x => x.toFunctionOpenAI().function.name));
+        const setState = state => page.evaluate(({ state, name }) => SillyTavern.getContext().executeSlashCommandsWithOptions(`/mcp-state state=${state} ${name}`).then(x => x.pipe), { state, name: `Test harbour ${url}` });
+
+        expect(await getTools()).toContain('echo');
+        expect(await setState('off')).toBe('off');
+        expect(await getTools()).not.toContain('echo');
+        expect(await setState('always')).toBe('always');
+        expect(await getTools()).toContain('echo');
+
+        // Keeps the settings in this test, because other tests save theirs to the same file
+        let settings = '';
+        await page.route('**/api/settings/save', async route => {
+            const body = route.request().postDataBuffer();
+            settings = (route.request().headers()['content-encoding'] === 'gzip' ? gunzipSync(body) : body).toString();
+            await route.fulfill({ json: { result: 'ok' } });
+        });
+        await page.route('**/api/settings/get', async route => {
+            const response = await route.fetch();
+            await route.fulfill({ response, json: { ...await response.json(), settings } });
+        });
+        await page.evaluate(async () => (await import('./script.js')).saveSettings());
+        await page.reload();
+        await page.waitForFunction(() => window.SillyTavern?.getContext().eventSource.autoFireLastArgs.has('app_ready'));
+        await expect.poll(getTools).toContain('echo');
+    });
+});
