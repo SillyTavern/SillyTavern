@@ -1581,7 +1581,7 @@ export function initDefaultSlashCommands() {
             ),
             new SlashCommandNamedArgument(
                 'keepTools',
-                t`Whether to write a new reply that keeps the tool calls of the current one`,
+                t`keep the tool calls of the current reply in the new one`,
                 [ARGUMENT_TYPE.BOOLEAN],
                 false,
                 false,
@@ -1596,7 +1596,7 @@ export function initDefaultSlashCommands() {
             ${t`If <code>await=true</code> named argument is passed, the command will await for the swipe action before proceeding.`}
         </div>
         <div>
-            ${t`With <code>keepTools=true</code>, a new reply goes on after the last tool call of the current one, so no tool runs again.`}
+            ${t`With <code>keepTools=true</code>, the new reply keeps the tool calls of the current one and continues after the last one.`}
         </div>
     `,
     }));

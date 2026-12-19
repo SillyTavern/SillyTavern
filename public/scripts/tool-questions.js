@@ -110,7 +110,7 @@ function createTextArea(properties) {
  */
 function createChoice(field, onPick) {
     const { name, options = [], multiple = false, freeText = false, required = false, value } = field;
-    const text = freeText ? createTextArea({ ariaLabel: t`Your own answer`, placeholder: field.placeholder || t`Something else…` }) : null;
+    const text = freeText ? createTextArea({ ariaLabel: t`Custom answer`, placeholder: field.placeholder || t`Custom answer…` }) : null;
     if (onPick) {
         const buttons = options.map(option => create('button', { type: 'button', className: 'tool_ask_option', onclick: () => onPick(option.value) }, createOptionText(option)));
         if (text) {
@@ -131,7 +131,7 @@ function createChoice(field, onPick) {
         const max = field.maxItems ?? Infinity;
         // An optional choice may also stay empty
         const isMissing = length < min && (length || required);
-        inputs[0]?.setCustomValidity(isMissing ? t`Pick at least ${min}.` : length > max ? t`Pick at most ${max}.` : '');
+        inputs[0]?.setCustomValidity(isMissing ? t`Select at least ${min}.` : length > max ? t`Select at most ${max}.` : '');
     };
     inputs.forEach(input => input.addEventListener('change', check));
     text?.addEventListener('input', check);
@@ -234,7 +234,7 @@ export function placeQuestion() {
  */
 function createHint(card) {
     const onclick = () => card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    const hint = create('button', { type: 'button', className: 'tool_ask_hint', hidden: true, onclick }, t`A question is waiting for you`);
+    const hint = create('button', { type: 'button', className: 'tool_ask_hint', hidden: true, onclick }, t`Unanswered question`);
     document.getElementById('form_sheld').prepend(hint);
     const observer = new IntersectionObserver(entries => {
         hint.hidden = entries.at(-1).isIntersecting;

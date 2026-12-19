@@ -28,7 +28,7 @@ function canUseLocalPrograms(request) {
  */
 function checkAllowed(request, connection) {
     if (connection.type === 'stdio' && !canUseLocalPrograms(request)) {
-        throw new McpInputError('Local programs are turned off. An admin can allow them with mcp.allowLocalPrograms in config.yaml.');
+        throw new McpInputError('Local programs are disabled. They require an admin account and mcp.allowLocalPrograms in config.yaml.');
     }
 }
 
@@ -57,7 +57,7 @@ function handle(action) {
                 return response.status(502).json({ error: error.message, needsLogin: error.needsLogin });
             }
             console.error('MCP request failed:', error);
-            return response.status(500).json({ error: 'Something went wrong. The server console has the details.' });
+            return response.status(500).json({ error: 'Something went wrong. See the server console for details.' });
         }
     };
 }
@@ -180,14 +180,14 @@ router.post('/sign-out', handle(async ({ request, store, sessions }) => {
 // The login server sends the browser of the user here. The state in the address proves that the user started the sign-in.
 router.get('/callback', async (request, response) => {
     let id = '';
-    let message = 'You are signed in. You can close this window.';
+    let message = 'Signed in. This window can be closed.';
     try {
         const user = request.user.profile.handle;
         id = await finishSignIn(user, new URLSearchParams(request.url.split('?')[1]));
         await new McpSessions(user, new McpConnectionStore(request.user.directories)).close(id);
     } catch (error) {
         const isKnown = error instanceof McpInputError || error instanceof McpServerError;
-        message = isKnown ? error.message : 'Something went wrong. The server console has the details.';
+        message = isKnown ? error.message : 'Sign-in failed. See the server console for details.';
         isKnown || console.error('MCP sign-in failed:', error);
     }
     const script = id ? `<script>new BroadcastChannel('mcp-sign-in').postMessage(${JSON.stringify(id).replaceAll('<', '\\u003c')}); window.close();</script>` : '';

@@ -23,7 +23,7 @@ test.describe('Tools profiles', () => {
     const create = (page, name) => page.evaluate(async name => (await import('./scripts/tools-profiles.js')).createToolsProfile(name), name);
     const getStates = async (page, names = [WEATHER_TOOL, OTHER_TOOL]) => Promise.all(names.map(name => run(page, `/tools-state ${name}`)));
     const openDrawer = page => page.locator('#tools-settings-button .drawer-toggle').click();
-    const getState = (page, title) => page.getByLabel(`When ${title} is active`);
+    const getState = (page, title) => page.getByLabel(`State of ${title}`);
 
     test('turn tools on and off', async ({ page }) => {
         await run(page, `/tools-state state=off ${OTHER_TOOL}`);
@@ -103,7 +103,7 @@ test.describe('Tools profiles', () => {
         await expect(getState(page, OTHER_TOOL)).toHaveValue('always');
         await getState(page, OTHER_TOOL).selectOption('Off');
         await line.getByText('Save', { exact: true }).click();
-        await expect(line).not.toContainText('You changed the tools.');
+        await expect(line).not.toContainText('Unsaved changes');
 
         await line.getByLabel('Rename the tools profile').click();
         await popup.locator('.popup-input').fill('Night');

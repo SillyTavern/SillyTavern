@@ -138,7 +138,7 @@ test.describe('Pages of an MCP server', () => {
         // The model does not wait for the answer
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('Your move.');
         await expect(app.locator('iframe')).toHaveCount(0);
-        await app.getByText('Open without them').click();
+        await app.getByText('Don\'t allow').click();
         await expect(inside.locator('#state')).toContainText('Game one');
         await reopen();
         await expect(inside.locator('#state')).toContainText('Game one');
@@ -148,11 +148,11 @@ test.describe('Pages of an MCP server', () => {
         // It can be changed in the Tools menu
         await page.locator('#tools-settings-button .drawer-toggle').click();
         await page.locator('.tools_toggle').filter({ hasText: name }).click();
-        const setting = page.getByLabel(`Whether the pages of ${name} may load from other websites`);
+        const setting = page.getByLabel(`Load from other websites: ${name}`);
         await expect(setting).toHaveValue('ask');
-        const answers = page.locator('.tools_tool').filter({ hasText: 'Your answers for these websites' });
+        const answers = page.locator('.tools_tool').filter({ hasText: 'Saved answers' });
         await expect(answers).toContainText(`Not allowed: ${host}`);
-        await answers.getByRole('button', { name: 'Ask again' }).click();
+        await answers.getByRole('button', { name: 'Reset' }).click();
         await expect(answers).toHaveCount(0);
         await page.locator('#tools-settings-button .drawer-toggle').click();
         await reopen();
@@ -165,7 +165,7 @@ test.describe('Pages of an MCP server', () => {
         server.mcp.app.meta.csp.connectDomains = ['https://api.example.com'];
         await reopen();
         await expect(app.locator('.tool_app_websites')).toHaveText('api.example.com');
-        await app.getByText('Open without them').click();
+        await app.getByText('Don\'t allow').click();
         await expect.poll(isLogoLoaded).toBe(true);
         expect(await app.locator('iframe').getAttribute('src')).not.toContain('api.example.com');
         website.closeAllConnections();
@@ -253,7 +253,7 @@ test.describe('Pages of an MCP server', () => {
         await expect(app).toContainText('was changed or removed');
         server.mcp.seen.length = 0;
         await app.getByText('Try again').click();
-        await expect(app).toContainText('leads to another server now');
+        await expect(app).toContainText('now uses a different server');
         expect(server.mcp.seen).not.toContain('resources/read');
 
         // The page is there again with the server that it is from
