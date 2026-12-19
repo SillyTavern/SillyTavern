@@ -265,6 +265,7 @@ import { AbortReason } from './scripts/util/AbortReason.js';
 import { initSystemPrompts } from './scripts/sysprompt.js';
 import { registerExtensionSlashCommands as initExtensionSlashCommands } from './scripts/extensions-slashcommands.js';
 import { ToolManager } from './scripts/tool-calling.js';
+import { createThoughtLine, createToolCallLines } from './scripts/tool-call-display.js';
 import { addShowdownPatch } from './scripts/util/showdown-patch.js';
 import { applyBrowserFixes } from './scripts/browser-fixes.js';
 import { initServerHistory } from './scripts/server-history.js';
@@ -2645,22 +2646,44 @@ function getSwipeToolCalls(message) {
 /**
  * Builds the prompt messages for the tool calls of the active swipe: the text written before each call, then the call itself.
  * @param {ChatMessage} message Assistant message
+ * @param {boolean} includeCalls Whether to include the calls. If false, only the text is left.
  * @returns {ChatMessage[]} Messages that go before the swipe in the prompt
  */
-function expandSwipeToolCalls(message) {
-    return getSwipeToolCalls(message).flatMap(({ text, tool_invocations, api, model }) => {
+function expandSwipeToolCalls(message, includeCalls) {
+    return getSwipeToolCalls(message).flatMap(({ text, reasoning, reasoning_signature, tool_invocations, api, model }) => {
+        const textMessage = { ...message, mes: text, extra: { api, model, reasoning, reasoning_signature } };
         const toolMessage = { name: systemUserName, is_system: true, is_user: false, mes: '', extra: { tool_invocations, api, model } };
-        return text ? [{ ...message, mes: text, extra: { api, model } }, toolMessage] : [toolMessage];
+        // Thoughts without text can also be part of the prompt. They belong to the calls, so they are sent with them.
+        const hasThoughts = reasoning && (includeCalls || power_user.reasoning.add_to_prompts);
+        return [...(text || hasThoughts ? [textMessage] : []), ...(includeCalls ? [toolMessage] : [])];
     });
 }
 
-function renderSwipeToolCalls(message, messageElement) {
+/**
+ * Shows everything that came before the final text of a message, in the order it happened. Never runs a tool.
+ * @param {ChatMessage} message Assistant message
+ * @param {JQuery<HTMLElement>} messageElement Element of the message
+ * @param {(ToolInvocation|import('./scripts/tool-calling.js').PendingToolInvocation)[]} [runningCalls] Calls of the current round that are not saved yet
+ */
+function renderSwipeToolCalls(message, messageElement, runningCalls = []) {
     const container = messageElement.find('.mes_swipe_tool_calls').empty();
-    for (const call of getSwipeToolCalls(message)) {
-        if (call.text) {
-            container.append(messageFormatting(call.text, message.name, false, false, -1));
+    const steps = getSwipeToolCalls(message).map(({ text, display_text, reasoning, reasoning_display_text, tool_invocations }) =>
+        ({ text: display_text || text, reasoning: reasoning_display_text || reasoning, tool_invocations }));
+    if (runningCalls.length) {
+        // What was written before the running calls moves above them right away
+        const { display_text, reasoning, reasoning_display_text } = message.extra ?? {};
+        steps.push({ text: message.mes === '...' ? '' : display_text || message.mes, reasoning: reasoning_display_text || reasoning, tool_invocations: runningCalls });
+        messageElement.find('.mes_text').empty();
+        updateReasoningUI(messageElement, { reset: true });
+    }
+    for (const { text, reasoning, tool_invocations } of steps) {
+        if (reasoning) {
+            container.append(createThoughtLine(messageFormatting(reasoning, '', false, false, -1, {}, true)));
         }
-        container.append(ToolManager.formatToolInvocationMessage(call.tool_invocations));
+        if (text) {
+            container.append($('<div class="tool_call_text"></div>').html(messageFormatting(text, message.name, false, false, -1)));
+        }
+        container.append(createToolCallLines(tool_invocations));
     }
 }
 
@@ -2822,6 +2845,10 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
 
     appendMediaToMessage(mes, messageElement, adjustMediaScroll);
     messageElement.find('.mes_text').html(messageHTML);
+    if (mes.is_system && Array.isArray(mes.extra?.tool_invocations)) {
+        // Tool calls that are a message of their own look the same as those inside a reply
+        messageElement.find('.mes_text').empty().append(createToolCallLines(mes.extra.tool_invocations));
+    }
     renderSwipeToolCalls(mes, messageElement);
     addCopyToCodeBlocks(messageElement);
 
@@ -3679,8 +3706,9 @@ class StreamingProcessor {
      * @param {Date} timeStarted Date when generation was started
      * @param {string} continueMessage Previous message if the type is 'continue'
      * @param {PromptReasoning} promptReasoning Prompt reasoning instance
+     * @param {boolean} [continuesTurn=false] Whether the reply goes on in the last message, after its tool calls
      */
-    constructor(type, forceName2, timeStarted, continueMessage, promptReasoning) {
+    constructor(type, forceName2, timeStarted, continueMessage, promptReasoning, continuesTurn = false) {
         this.result = '';
         this.messageId = -1;
         /** @type {HTMLElement} */
@@ -3694,6 +3722,8 @@ class StreamingProcessor {
         /** @type {HTMLTextAreaElement} */
         this.sendTextarea = document.querySelector('#send_textarea');
         this.type = type;
+        /** Writes into the active swipe of the last message instead of a new message */
+        this.writesToSwipe = type === 'swipe' || continuesTurn;
         this.force_name2 = forceName2;
         this.isStopped = false;
         this.isFinished = false;
@@ -3738,7 +3768,7 @@ class StreamingProcessor {
     }
 
     #updateMessageBlockVisibility() {
-        if (this.type !== 'swipe' && this.messageDom instanceof HTMLElement && Array.isArray(this.toolCalls) && this.toolCalls.length > 0) {
+        if (!this.writesToSwipe && this.messageDom instanceof HTMLElement && Array.isArray(this.toolCalls) && this.toolCalls.length > 0) {
             const shouldHide = ['', '...'].includes(this.result) && !this.reasoningHandler.reasoning;
             this.messageDom.classList.toggle('displayNone', shouldHide);
         }
@@ -3764,7 +3794,7 @@ class StreamingProcessor {
             this.sendTextarea.value = '';
             this.sendTextarea.dispatchEvent(new Event('input', { bubbles: true }));
         } else {
-            await saveReply({ type: this.type, getMessage: text, fromStreaming: true });
+            await saveReply({ type: this.writesToSwipe ? 'swipe' : this.type, eventType: this.type, getMessage: text, fromStreaming: true });
             messageId = chat.length - 1;
             await this.#checkDomElements(messageId, continueOnReasoning);
             this.markUIGenStarted();
@@ -3836,7 +3866,7 @@ class StreamingProcessor {
                 }
             }
 
-            if ((this.type == 'swipe' || this.type === 'continue') && Array.isArray(chat[messageId].swipes)) {
+            if ((this.writesToSwipe || this.type === 'continue') && Array.isArray(chat[messageId].swipes)) {
                 chat[messageId].swipes[chat[messageId].swipe_id] = processedText;
                 chat[messageId].swipe_info[chat[messageId].swipe_id] = {
                     'send_date': chat[messageId].send_date,
@@ -4450,6 +4480,7 @@ function removeLastMessage() {
  * @property {string} [quietName] Name to use for the quiet prompt (defaults to "System:")
  * @property {number} [depth] Recursion depth for the generation. Used to prevent infinite loops in tool calls.
  * @property {JsonSchema} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
+ * @property {boolean} [continuesTurn] Whether the reply goes on in the last message, after the tool calls made there.
  */
 
 function canContinueMessage() {
@@ -4468,7 +4499,7 @@ function canContinueMessage() {
  * @param {boolean} dryRun Whether to actually generate a message or just assemble the prompt
  * @returns {Promise<any>} Returns a promise that resolves when the text is done generating.
  */
-export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0 } = {}, dryRun = false) {
+export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, continuesTurn = false } = {}, dryRun = false) {
     console.log('Generate entered');
     setGenerationProgress(0);
     generation_started = new Date();
@@ -4662,16 +4693,20 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     // Collect messages with usable content
     const canUseTools = ToolManager.isToolCallingSupported();
     const canPerformToolCalls = !dryRun && ToolManager.canPerformToolCalls(type) && depth < ToolManager.RECURSE_LIMIT;
+    const writesToSwipe = type === 'swipe' || continuesTurn;
     const coreMessages = [];
     for (let i = chat.length - 1; i >= 0; i--) {
         const message = chat[i];
+        const isLast = i === chat.length - 1;
         const isToolMessage = message.is_system && Array.isArray(message.extra?.tool_invocations);
-        const isSwipeTarget = type === 'swipe' && i === chat.length - 1;
-        const swipeToolCalls = canUseTools && (!isSwipeTarget || depth) ? expandSwipeToolCalls(message) : [];
+        const isSwipeTarget = writesToSwipe && isLast;
+        const swipeToolCalls = !isSwipeTarget || depth ? expandSwipeToolCalls(message, canUseTools) : [];
+        // A reply that stopped after its tool calls has no text of its own
+        const isOnlyToolCalls = !message.mes && !message.extra?.reasoning && !message.extra?.media?.length && getSwipeToolCalls(message).length > 0 && !(type === 'continue' && isLast);
         if (isSwipeTarget) {
             coreMessages.push(...swipeToolCalls.reverse());
         } else if (!message.is_system || (canUseTools && isToolMessage)) {
-            coreMessages.push(message, ...swipeToolCalls.reverse());
+            coreMessages.push(...(isOnlyToolCalls ? [] : [message]), ...swipeToolCalls.reverse());
         }
     }
     let coreChat = coreMessages.reverse();
@@ -5543,7 +5578,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         let additionalPromptStuff = {
             ...thisPromptBits[currentArrayEntry],
             rawPrompt: generate_data.prompt || generate_data.input,
-            mesId: getNextMessageId(type),
+            mesId: getNextMessageId(writesToSwipe ? 'swipe' : type),
             allAnchors: await getAllExtensionPrompts(),
             chatInjects: injectedIndices?.map(index => arrMes[arrMes.length - index - 1])?.join('') || '',
             summarizeString: (extension_prompts['1_memory']?.value || ''),
@@ -5586,7 +5621,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         console.debug(`pushed prompt bits to itemizedPrompts array. Length is now: ${itemizedPrompts.length}`);
 
         if (isStreamingEnabled() && type !== 'quiet') {
-            streamingProcessor = new StreamingProcessor(type, force_name2, generation_started, continue_mag, promptReasoning);
+            streamingProcessor = new StreamingProcessor(type, force_name2, generation_started, continue_mag, promptReasoning, continuesTurn);
             if (isContinue) {
                 // Save reply does add cycle text to the prompt, so it's not needed here
                 streamingProcessor.firstMessageText = '';
@@ -5612,25 +5647,13 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             if (canPerformToolCalls && isStreamFinished && isStreamWithToolCalls) {
                 const lastMessage = chat[chat.length - 1];
                 const hasToolCalls = ToolManager.hasToolCalls(streamingProcessor.toolCalls);
-                const shouldDeleteMessage = type !== 'swipe' && ['', '...'].includes(lastMessage?.mes) && !lastMessage?.extra?.reasoning && ['', '...'].includes(streamingProcessor?.result);
-                hasToolCalls && shouldDeleteMessage && await deleteLastMessage();
-                if (hasToolCalls && !shouldDeleteMessage) {
-                    await streamingProcessor.finalizeIntermediaryMessage(streamingProcessor.messageId, getMessage, { unlockUI: false });
-                }
-                const invocationResult = await runTools(streamingProcessor.toolCalls, streamingProcessor.reasoningHandler.reasoning);
-                const shouldStopGeneration = (!invocationResult.invocations.length && shouldDeleteMessage) || invocationResult.stealthCalls.length;
+                const isEmptyMessage = !writesToSwipe && ['', '...'].includes(lastMessage?.mes) && !streamingProcessor.reasoningHandler.reasoning && ['', '...'].includes(streamingProcessor.result);
                 if (hasToolCalls) {
-                    if (shouldStopGeneration) {
-                        if (Array.isArray(invocationResult.errors) && invocationResult.errors.length) {
-                            ToolManager.showToolCallError(invocationResult.errors);
-                        }
-                        unblockGeneration(type);
-                        streamingProcessor = null;
-                        return;
+                    if (!isEmptyMessage) {
+                        await streamingProcessor.finalizeIntermediaryMessage(streamingProcessor.messageId, getMessage, { unlockUI: false });
                     }
-
-                    streamingProcessor = null;
-                    return followUpToolCalls(invocationResult);
+                    const { toolCalls, reasoningHandler } = streamingProcessor;
+                    return performToolCalls(toolCalls, reasoningHandler.reasoning, isEmptyMessage);
                 }
             }
 
@@ -5651,41 +5674,82 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     return finishGenerating().then(onSuccess, onError);
 
     /**
-     * Runs the tools that the model called, until they are done or the user stops the reply.
+     * Runs the tools that the model called in the last message, then lets it go on with the results.
      * @param {any} data Response data or streamed tool calls
      * @param {string?} reasoningText Reasoning that came with the calls
-     * @returns {Promise<import('./scripts/tool-calling.js').ToolInvocationResult & { isStopped: boolean }>} Results
+     * @param {boolean} isEmptyMessage Whether the last message was only created for this response and has nothing in it
+     * @returns {Promise<any>} Result of the next generation, or undefined if there is none
      */
-    async function runTools(data, reasoningText) {
+    async function performToolCalls(data, reasoningText, isEmptyMessage) {
+        // Stealth tools leave nothing in the chat, so their empty message goes away before they run
+        const hasStealthCalls = ToolManager.hasStealthToolCalls(data);
+        if (isEmptyMessage && hasStealthCalls) {
+            await deleteLastMessage();
+        }
+        const message = isEmptyMessage && hasStealthCalls ? null : chat.at(-1);
+        const getElement = () => chatElement.children(`.mes[mesid="${chat.indexOf(message)}"]`).removeClass('displayNone');
+        const removeEmptyMessage = async () => {
+            if (isEmptyMessage && chat.includes(message)) {
+                await deleteMessage(chat.indexOf(message), undefined, false, false);
+            }
+        };
+
         // A tool can generate text itself, which replaces the global abort controller
         const toolAbortController = new AbortController();
-        const { signal } = toolAbortController;
+        const { signal: stopSignal } = toolAbortController;
         const stopTools = () => toolAbortController.abort();
         eventSource.on(event_types.GENERATION_STOPPED, stopTools);
         isRunningTools = true;
-        try {
-            const result = await ToolManager.invokeFunctionTools(data, { reasoningText, signal });
-            return { ...result, isStopped: signal.aborted };
-        } finally {
+        const { invocations, errors, stealthCalls } = await ToolManager.invokeFunctionTools(data, {
+            reasoningText,
+            signal: stopSignal,
+            onProgress: message && (calls => {
+                renderSwipeToolCalls(message, getElement(), calls);
+                scrollChatToBottom({ waitForFrame: true });
+            }),
+        }).finally(() => {
             isRunningTools = false;
             eventSource.removeListener(event_types.GENERATION_STOPPED, stopTools);
-        }
-    }
+        });
 
-    async function followUpToolCalls({ invocations, isStopped }) {
-        const swipeMessage = type === 'swipe' ? chat.at(-1) : null;
-        await ToolManager.saveFunctionToolInvocations(invocations, swipeMessage);
-        if (swipeMessage && invocations.length) {
-            syncMesToSwipe();
-            renderSwipeToolCalls(swipeMessage, chatElement.children('.mes').last());
-            await eventSource.emit(event_types.TOOL_CALLS_RENDERED, invocations);
+        if (stealthCalls.length || (isEmptyMessage && !invocations.length)) {
+            await removeEmptyMessage();
+            if (chat.includes(message)) {
+                // Nothing is saved with the message, so it goes back to how it was before the calls
+                updateMessageElement(message, { messageId: chat.indexOf(message), messageElement: getElement() });
+            }
+            if (errors.length) {
+                ToolManager.showToolCallError(errors);
+            }
+            unblockGeneration(type);
+            streamingProcessor = null;
+            return;
         }
-        if (isStopped) {
+
+        streamingProcessor = null;
+        // The model has to see the results last. If a tool added messages of its own, the results go behind them as a separate message.
+        const isLastMessage = message === chat.at(-1);
+        if (isLastMessage && invocations.length) {
+            await ToolManager.saveFunctionToolInvocations(invocations, message);
+            syncMesToSwipe();
+            updateMessageElement(message, { messageElement: getElement() });
+            await eventSource.emit(event_types.TOOL_CALLS_RENDERED, invocations);
             await saveChatConditional();
+        } else {
+            if (chat.includes(message)) {
+                updateMessageElement(message, { messageId: chat.indexOf(message), messageElement: getElement() });
+            }
+            await removeEmptyMessage();
+            await ToolManager.saveFunctionToolInvocations(invocations);
+        }
+
+        if (stopSignal.aborted) {
             unblockGeneration(type);
             return;
         }
-        return Generate(swipeMessage ? 'swipe' : 'normal', { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, depth: depth + 1 }, dryRun);
+
+        const goesOnInMessage = isLastMessage && (writesToSwipe || invocations.length > 0);
+        return Generate(type === 'swipe' && goesOnInMessage ? 'swipe' : 'normal', { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, depth: depth + 1, continuesTurn: goesOnInMessage }, dryRun);
     }
 
     /**
@@ -5764,7 +5828,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         } else {
             // Without streaming we'll be having a full message on continuation. Treat it as a last chunk.
             if (originalType !== 'continue') {
-                ({ type, getMessage } = await saveReply({ type, getMessage, title, swipes, reasoning, imageUrls, reasoningSignature }));
+                ({ type, getMessage } = await saveReply({ type: writesToSwipe ? 'swipe' : type, eventType: type, getMessage, title, swipes, reasoning, imageUrls, reasoningSignature }));
             } else {
                 ({ type, getMessage } = await saveReply({ type: 'appendFinal', getMessage, title, swipes, reasoning, imageUrls, reasoningSignature }));
             }
@@ -5774,21 +5838,9 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         }
 
         if (canPerformToolCalls) {
-            const hasToolCalls = ToolManager.hasToolCalls(data);
-            const shouldDeleteMessage = type !== 'swipe' && ['', '...'].includes(getMessage) && !reasoning;
-            hasToolCalls && shouldDeleteMessage && await deleteLastMessage();
-            const invocationResult = await runTools(data, reasoning);
-            const shouldStopGeneration = (!invocationResult.invocations.length && shouldDeleteMessage) || invocationResult.stealthCalls.length;
-            if (hasToolCalls) {
-                if (shouldStopGeneration) {
-                    if (Array.isArray(invocationResult.errors) && invocationResult.errors.length) {
-                        ToolManager.showToolCallError(invocationResult.errors);
-                    }
-                    unblockGeneration(type);
-                    return;
-                }
-
-                return followUpToolCalls(invocationResult);
+            if (ToolManager.hasToolCalls(data)) {
+                const isEmptyMessage = !writesToSwipe && ['', '...'].includes(getMessage) && !reasoning;
+                return performToolCalls(data, reasoning, isEmptyMessage);
             }
         }
 
@@ -6039,7 +6091,7 @@ export function getBiasStrings(textareaText, type) {
             if (type === 'swipe' && chat.length - 1 === i) {
                 continue;
             }
-            if (mes && (mes.is_user || mes.is_system || mes.extra?.type === system_message_types.NARRATOR)) {
+            if (mes && (mes.is_user || mes.is_system || mes.extra?.type === system_message_types.NARRATOR || getSwipeToolCalls(mes).length)) {
                 if (mes.extra?.bias?.trim()?.length > 0) {
                     promptBias = mes.extra.bias;
                 }
@@ -6868,12 +6920,13 @@ async function processImageAttachment(message, { imageUrls }) {
  * @property {string} [reasoning] Message reasoning
  * @property {string[]} [imageUrls] Links to images
  * @property {string?} [reasoningSignature] Encrypted signature of the reasoning text
+ * @property {string} [eventType] Generation type for events and stats, if it is not how the message is written
  *
  * @typedef {object} SaveReplyResult
  * @property {string} type Type of generation
  * @property {string} getMessage Generated message
  */
-export async function saveReply({ type, getMessage, fromStreaming = false, title = '', swipes = [], reasoning = '', imageUrls = [], reasoningSignature = null }) {
+export async function saveReply({ type, getMessage, fromStreaming = false, title = '', swipes = [], reasoning = '', imageUrls = [], reasoningSignature = null, eventType = undefined }) {
     // Backward compatibility
     if (arguments.length > 1 && typeof arguments[0] !== 'object') {
         console.trace('saveReply called with positional arguments. Please use an object instead.');
@@ -6885,7 +6938,9 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
     if (type != 'append' && type != 'continue' && type != 'appendFinal' && chat.length && (lastMessage.swipe_id === undefined ||
         lastMessage.is_user)) {
         type = 'normal';
+        eventType = 'normal';
     }
+    eventType ??= type;
 
     if (chat.length && (!lastMessage.extra || typeof lastMessage.extra !== 'object')) {
         lastMessage.extra = {};
@@ -6921,9 +6976,9 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
                 lastMessage.extra.token_count = await getTokenCountAsync(tokenCountText, 0);
             }
             const chat_id = (chat.length - 1);
-            !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, type);
+            !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, eventType);
             addOneMessage(chat[chat_id], { type: 'swipe' });
-            !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, type);
+            !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, eventType);
         } else {
             lastMessage.mes = getMessage;
         }
@@ -6946,9 +7001,9 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
             lastMessage.extra.token_count = await getTokenCountAsync(tokenCountText, 0);
         }
         const chat_id = (chat.length - 1);
-        !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, type);
+        !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, eventType);
         addOneMessage(chat[chat_id], { type: 'swipe' });
-        !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, type);
+        !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, eventType);
     } else if (type === 'appendFinal') {
         oldMessage = lastMessage.mes;
         console.debug('Trying to appendFinal.');
@@ -6968,9 +7023,9 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
             lastMessage.extra.token_count = await getTokenCountAsync(tokenCountText, 0);
         }
         const chat_id = (chat.length - 1);
-        !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, type);
+        !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, eventType);
         addOneMessage(chat[chat_id], { type: 'swipe' });
-        !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, type);
+        !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, eventType);
     } else {
         console.debug('entering chat update routine for non-swipe post');
         const newMessage = {};
@@ -7011,9 +7066,9 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         await processImageAttachment(newMessage, { imageUrls });
         const chat_id = (chat.length - 1);
 
-        !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, type);
+        !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, eventType);
         addOneMessage(chat[chat_id]);
-        !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, type);
+        !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, eventType);
     }
 
     const item = chat[chat.length - 1];
@@ -7059,8 +7114,8 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         item.swipe_info.push(...swipeInfoArray);
     }
 
-    statMesProcess(item, type, characters, this_chid, oldMessage);
-    return { type, getMessage };
+    statMesProcess(item, eventType, characters, this_chid, oldMessage);
+    return { type: eventType, getMessage };
 }
 
 /**

@@ -380,6 +380,7 @@ input[type='checkbox']:focus-visible {
 }
 
 .mes_text table,
+.tool_call_text table,
 .mes_reasoning table {
     border-spacing: 0;
     border-collapse: collapse;
@@ -388,7 +389,9 @@ input[type='checkbox']:focus-visible {
 
 .mes_text td,
 .mes_text th,
+.tool_call_text td,
 .mes_reasoning td,
+.tool_call_text th,
 .mes_reasoning th {
     border: 1px solid;
     border-collapse: collapse;
@@ -396,24 +399,29 @@ input[type='checkbox']:focus-visible {
 }
 
 .mes_text p,
+.tool_call_text p,
 .mes_reasoning p {
     margin-top: 0;
     margin-bottom: 10px;
 }
 
 .mes_text p:last-child,
+.tool_call_text p:last-child,
 .mes_reasoning p:last-child {
     margin-bottom: 0;
 }
 
 .mes_text li tt,
+.tool_call_text li tt,
 .mes_reasoning li tt {
     display: inline-block;
 }
 
 .mes_text ol,
 .mes_text ul,
+.tool_call_text ol,
 .mes_reasoning ol,
+.tool_call_text ul,
 .mes_reasoning ul {
     margin-top: 5px;
     margin-bottom: 5px;
@@ -421,6 +429,7 @@ input[type='checkbox']:focus-visible {
 
 .mes_text br,
 .mes_bias br,
+.tool_call_text br,
 .mes_reasoning br {
     content: ' ';
 }
@@ -538,7 +547,9 @@ input[type='checkbox']:focus-visible {
 }
 
 .mes_text i,
-.mes_text em {
+.mes_text em,
+.tool_call_text i,
+.tool_call_text em {
     color: var(--SmartThemeEmColor);
 }
 
@@ -548,7 +559,9 @@ input[type='checkbox']:focus-visible {
 }
 
 .mes_text q i,
-.mes_text q em {
+.mes_text q em,
+.tool_call_text q i,
+.tool_call_text q em {
     color: inherit;
 }
 
@@ -557,7 +570,8 @@ input[type='checkbox']:focus-visible {
     color: hsl(from var(--SmartThemeQuoteColor) h calc(s * var(--reasoning-saturation)) l);
 }
 
-.mes_text u {
+.mes_text u,
+.tool_call_text u {
     color: var(--SmartThemeUnderlineColor);
 }
 
@@ -565,7 +579,8 @@ input[type='checkbox']:focus-visible {
     color: hsl(from var(--SmartThemeUnderlineColor) h calc(s * var(--reasoning-saturation)) l);
 }
 
-.mes_text q {
+.mes_text q,
+.tool_call_text q {
     color: var(--SmartThemeQuoteColor);
 }
 
@@ -577,9 +592,13 @@ input[type='checkbox']:focus-visible {
 .mes_text font[color] i,
 .mes_text font[color] u,
 .mes_text font[color] q,
+.tool_call_text font[color] em,
 .mes_reasoning font[color] em,
+.tool_call_text font[color] i,
 .mes_reasoning font[color] i,
+.tool_call_text font[color] u,
 .mes_reasoning font[color] u,
+.tool_call_text font[color] q,
 .mes_reasoning font[color] q {
     color: inherit;
 }
@@ -589,6 +608,7 @@ input[type='checkbox']:focus-visible {
 }
 
 .mes_text blockquote,
+.tool_call_text blockquote,
 .mes_reasoning blockquote {
     border-left: 3px solid var(--SmartThemeQuoteColor);
     padding-left: 10px;
@@ -600,14 +620,19 @@ input[type='checkbox']:focus-visible {
 .mes_text strong,
 .mes_text h2,
 .mes_text h1,
+.tool_call_text strong em,
 .mes_reasoning strong em,
+.tool_call_text strong,
 .mes_reasoning strong,
+.tool_call_text h2,
 .mes_reasoning h2,
+.tool_call_text h1,
 .mes_reasoning h1 {
     font-weight: bold;
 }
 
 .mes_text pre code,
+.tool_call_text pre code,
 .mes_reasoning pre code {
     position: relative;
     display: block;
@@ -616,6 +641,7 @@ input[type='checkbox']:focus-visible {
 }
 
 .mes_text img:not(.mes_img),
+.tool_call_text img:not(.mes_img),
 .mes_reasoning img:not(.mes_img) {
     max-width: 100%;
     max-height: var(--doc-height);
@@ -1528,6 +1554,7 @@ body.hideAllSwipeButtons :is(.swipe_left, .swipe_right),
 }
 
 .mes_text,
+.tool_call_text,
 .mes_reasoning {
     font-weight: 500;
     line-height: calc(var(--mainFontSize) + .5rem);
