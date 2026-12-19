@@ -449,7 +449,7 @@ test.describe('Assistant reply with tool calls', () => {
             }, { id, isGroup });
 
             await setupToolCallChat(page, true, [{ content: 'Let me look.', tool_calls: [toolCall('done'), { ...toolCall('running', 'never_done'), index: 1 }] }]);
-            const avatar = await post('/api/characters/create', { ch_name: name, first_mes: '' });
+            const avatar = await post('/api/characters/create', { ch_name: name, first_mes: 'Ahoy.' });
             const group = isGroup && JSON.parse(await post('/api/groups/create', { name, members: [avatar], avatar_url: '', allow_self_responses: false, activation_strategy: 0, generation_mode: 0, disabled_members: [], fav: false, chat_id: name, chats: [name] }));
             await open(group ? group.id : avatar);
             await page.evaluate(() => SillyTavern.getContext().registerFunctionTool({
