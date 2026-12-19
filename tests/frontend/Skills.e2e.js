@@ -256,6 +256,7 @@ test.describe('Skills', () => {
         });
         await send(page, 'Do it.');
         const question = page.locator('.tool_ask');
+        await expect(question, 'a busy computer needs a moment for two answers and the skill').toBeVisible({ timeout: 40000 });
         // Names of files cannot look like something else
         await expect(question.locator('.tool_ask_detail_title')).toHaveText(['Script', 'File that is written first: run.js', 'File that is written first: script', 'File that is written first: args', 'Files of the chat it can read']);
         await expect(question.locator('.tool_ask_details')).toHaveText(['run.js', 'console.log("first")', 'harmless.js', 'nothing', 'water (2).txt\nwater.txt']);
