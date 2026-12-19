@@ -1,4 +1,4 @@
-import { scrollChatToBottom } from '../script.js';
+import { messageFormatting, name2, scrollChatToBottom } from '../script.js';
 import { t } from './i18n.js';
 import { playMessageSound } from './power-user.js';
 
@@ -32,6 +32,7 @@ import { playMessageSound } from './power-user.js';
 /**
  * @typedef {object} Question
  * @property {string} message What the user is asked
+ * @property {boolean} [isFormatted] Whether the message looks like a message of the chat, with Markdown. Only for what the model asks itself.
  * @property {string} [source] Who asks
  * @property {QuestionField[]} [fields] What the user can answer
  * @property {string} [url] Page that the user has to open
@@ -63,6 +64,13 @@ let lastQuestion = Promise.resolve();
  * @type {HTMLElement|null}
  */
 let openCard = null;
+
+/**
+ * Formats what the model asks like its messages.
+ * @param {string} question What the user is asked
+ * @returns {string} Sanitized HTML
+ */
+export const formatQuestion = question => messageFormatting(question, name2, false, false, -1);
 
 /**
  * Creates an element. All texts are added as text, never as HTML.
@@ -177,7 +185,7 @@ function createDetail(detail) {
  * @param {(answer: QuestionAnswer) => void} onAnswer Called with the answer
  * @returns {HTMLElement} The card
  */
-function createCard({ message, source, fields = [], url = '', details = '', actions = [], skipLabel = t`Skip` }, onAnswer) {
+function createCard({ message, isFormatted = false, source, fields = [], url = '', details = '', actions = [], skipLabel = t`Skip` }, onAnswer) {
     const [first] = fields;
     const isSingle = fields.length === 1;
     const onPick = isSingle && first.type === 'choice' && !first.multiple ? value => onAnswer({ action: 'accept', content: { [first.name]: value } }) : null;
@@ -199,7 +207,9 @@ function createCard({ message, source, fields = [], url = '', details = '', acti
     const card = create('form', { className: 'tool_ask', tabIndex: -1, onsubmit },
         create('div', { className: 'tool_ask_content' },
             source && create('div', { className: 'tool_ask_quiet' }, source),
-            create('p', { className: 'tool_ask_message', id: 'tool_ask_message' }, message),
+            isFormatted
+                ? create('div', { className: 'tool_call_text', id: 'tool_ask_message', innerHTML: formatQuestion(message) })
+                : create('p', { className: 'tool_ask_message', id: 'tool_ask_message' }, message),
             url && create('p', { className: 'tool_ask_url' }, url),
             ...[details].flat().filter(Boolean).flatMap(createDetail),
             ...parts.map(createField)),
@@ -312,13 +322,15 @@ export function getAnsweredQuestion({ message, fields = [] }, { action, content 
  * @param {boolean} [question.multiple] Whether the user can pick several options
  * @param {boolean} [question.freeText] Whether the user can write an own answer. Default: only if there are no options
  * @param {string} [question.placeholder] Hint inside the text field
+ * @param {boolean} [question.isFormatted] Whether the question looks like a message of the chat
  * @param {string} source Who asks
  * @param {(question: Question) => Promise<QuestionAnswer>} ask Asks the user
  * @returns {Promise<string|string[]|null>} The value of the picked option or the own answer, a list if several can be picked. Null if the user skipped the question.
  */
-export async function askForAnswer({ question, options = [], multiple = false, freeText = !options.length, placeholder = '' }, source, ask) {
+export async function askForAnswer({ question, options = [], multiple = false, freeText = !options.length, placeholder = '', isFormatted = false }, source, ask) {
     const { action, content } = await ask({
         message: String(question),
+        isFormatted,
         source,
         fields: [{
             name: 'answer',
