@@ -1,3 +1,4 @@
+import { lodash } from '../../../lib.js';
 import { saveSettingsDebounced } from '../../../script.js';
 import { PROFILE_SETTINGS, resolveComposition } from '../../connection-profiles/composition.js';
 import { getLiveLayers } from '../../connection-profiles/composition-store.js';
@@ -9,7 +10,8 @@ import { getReleasedSettings, getStackChange, keepManualChanges, rememberReplace
 
 /**
  * Keeps track of what was loaded from the selected profile and its stack, and loads what changes about it.
- * Everything here is only about this page: after a reload, the saved stack of the selected profile counts as loaded.
+ * After a reload, the saved stack of the selected profile and what is on top for now count as loaded.
+ * What they replaced is saved with the current settings, because only they still have the new values then.
  */
 
 /** @typedef {import('./stack-changes.js').PartialChange} PartialChange */
@@ -44,6 +46,29 @@ function getSelectedId() {
 }
 
 /**
+ * @param {string|null} profileId Selected profile
+ * @returns {import('./stack-changes.js').ReplacedSettings} What is saved as replaced for it
+ */
+function getSavedReplaced(profileId) {
+    const saved = extension_settings.connectionManager.replacedSettings;
+    return saved?.profileId === profileId && saved.replaced?.values ? structuredClone(saved.replaced) : { values: {} };
+}
+
+/**
+ * Saves what is replaced. Nothing stays behind when it is not needed anymore, because it can contain request headers.
+ * @param {string|null} profileId Selected profile
+ * @param {import('./stack-changes.js').ReplacedSettings} replaced What its stack replaced
+ */
+function saveReplaced(profileId, replaced) {
+    const isEmpty = !replaced.mode && Object.keys(replaced.values).length === 0;
+    const next = isEmpty ? undefined : { profileId, replaced: structuredClone(replaced) };
+    if (lodash.isEqual(extension_settings.connectionManager.replacedSettings, next)) return;
+    if (next) extension_settings.connectionManager.replacedSettings = next;
+    else delete extension_settings.connectionManager.replacedSettings;
+    saveSettingsDebounced();
+}
+
+/**
  * Remembers that the selected profile, as it is saved now, is what is in use.
  * @param {import('./stack-changes.js').ReplacedSettings} [replaced] What it replaced. Default: what is known for this profile.
  */
@@ -53,8 +78,9 @@ export function markAsLoaded(replaced) {
         profileId,
         profiles: structuredClone(extension_settings.connectionManager.profiles),
         layers: getLiveLayers(),
-        replaced: replaced ?? (loaded?.profileId === profileId ? loaded.replaced : { values: {} }),
+        replaced: replaced ?? (loaded?.profileId === profileId ? loaded.replaced : getSavedReplaced(profileId)),
     };
+    saveReplaced(profileId, loaded.replaced);
 }
 
 /**
