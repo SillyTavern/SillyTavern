@@ -5678,8 +5678,12 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             }
 
             if (isStreamFinished) {
-                await streamingProcessor.onFinishStreaming(streamingProcessor.messageId, getMessage);
-                streamingProcessor = null;
+                const finishedProcessor = streamingProcessor;
+                await finishedProcessor.onFinishStreaming(finishedProcessor.messageId, getMessage);
+                // This saves the chat. After a stop, the next reply may have started meanwhile.
+                if (streamingProcessor === finishedProcessor) {
+                    streamingProcessor = null;
+                }
                 triggerAutoContinue(messageChunk, isImpersonate, connection.api);
                 return Object.defineProperties(new String(getMessage), {
                     'messageChunk': { value: messageChunk },
