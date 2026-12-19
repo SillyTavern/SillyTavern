@@ -7,6 +7,7 @@ import isDocker from 'is-docker';
 
 import { filterValidIpPatterns, getClaimedForwardedIp, getIpFromRequest, ipMatchesAny } from '../express-common.js';
 import { color, getConfigValue, safeReadFileSync } from '../util.js';
+import { DOCKER_HOSTNAMES } from '../docker-networks.js';
 
 const whitelistPath = path.join(process.cwd(), './whitelist.txt');
 const enableForwardedWhitelist = !!getConfigValue('enableForwardedWhitelist', false, 'boolean');
@@ -36,9 +37,7 @@ async function addDockerHostsToWhitelist() {
         return;
     }
 
-    const whitelistHosts = ['host.docker.internal', 'gateway.docker.internal'];
-
-    for (const entry of whitelistHosts) {
+    for (const entry of DOCKER_HOSTNAMES) {
         try {
             const result = await dns.promises.lookup(entry);
             console.info(`Resolved whitelist hostname ${color.green(entry)} to IPv${result.family} address ${color.green(result.address)}`);

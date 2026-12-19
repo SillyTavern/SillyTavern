@@ -49,6 +49,7 @@ import multerMonkeyPatch, { getUploadMiddleware, removeUploadWhenDone } from './
 import { forwardRouteRejections, routeErrorMiddleware } from './middleware/routeErrors.js';
 import initRequestProxy from './request-proxy.js';
 import initPrivateRequestFilter from './private-request-filter.js';
+import { getDockerPrivateRanges } from './docker-networks.js';
 import cacheBuster from './middleware/cacheBuster.js';
 import corsProxyMiddleware from './middleware/corsProxy.js';
 import hostWhitelistMiddleware from './middleware/hostWhitelist.js';
@@ -339,6 +340,7 @@ async function preSetupTasks() {
         userAccounts: !!getConfigValue('enableUserAccounts', false, 'boolean'),
         mode: getConfigValue('privateAddressWhitelist.mode', 'auto'),
         privateAddressWhitelist: getConfigValue('privateAddressWhitelist.allowedRanges', ['127.0.0.0/8', '::1/128']),
+        dockerRanges: await getDockerPrivateRanges(),
         logBlocked: !!getConfigValue('privateAddressWhitelist.log.blockedRequests', true, 'boolean'),
         logAllowed: !!getConfigValue('privateAddressWhitelist.log.allowedRequests', false, 'boolean'),
         allowUnresolvedHosts: !!getConfigValue('privateAddressWhitelist.allowUnresolvedHosts', false, 'boolean'),
