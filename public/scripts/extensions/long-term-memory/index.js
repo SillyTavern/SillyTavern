@@ -1,0 +1,455 @@
+import {
+    chat_metadata,
+    characters,
+    eventSource,
+    event_types,
+    extension_prompt_roles,
+    extension_prompt_types,
+    getCurrentChatId,
+    getRequestHeaders,
+    name1,
+    saveMetadata,
+    saveSettingsDebounced,
+    setExtensionPrompt,
+    this_chid,
+} from '../../../script.js';
+import { debounce_timeout } from '../../constants.js';
+import { extension_settings, renderExtensionTemplateAsync } from '../../extensions.js';
+import { selected_group } from '../../group-chats.js';
+import { t } from '../../i18n.js';
+import { user_avatar } from '../../personas.js';
+import { Popup, POPUP_TYPE } from '../../popup.js';
+import { power_user } from '../../power-user.js';
+import { debounce, timestampToMoment } from '../../utils.js';
+
+const MODULE_NAME = 'long-term-memory';
+/** Key of the settings, the prompt, and the choice for a chat in `chat_metadata`. The server reads the latter from the chat file. */
+const KEY = 'long_term_memory';
+const PROMPT_DEPTH = 4;
+const MEMORIES_PLACEHOLDER = '{{memories}}';
+/** Messages at the end of the chat that decide what is looked up */
+const QUERY_MESSAGES = 3;
+const STATUS_INTERVAL = 3000;
+
+const defaultSettings = {
+    max_tokens: 600,
+    prompt: `[Memories of earlier events and conversations. They may be incomplete. Use them where they fit:\n${MEMORIES_PLACEHOLDER}]`,
+};
+
+const settings = { ...defaultSettings };
+
+/** Last answer of the server about its state */
+let status = null;
+/** Memories that were used for the last reply, and the chat they were used in */
+let lastRecall = { chatId: null, memories: [], problem: '' };
+let statusTimer = null;
+/** Content of the panel while it is open */
+let panel = null;
+
+/**
+ * @param {string} path Route
+ * @param {object} [body] JSON body
+ * @returns {Promise<any>} Answer. Throws with a message for the user if it did not work
+ */
+async function request(path, body = {}) {
+    const response = await fetch(`/api/memory/${path}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+        throw new Error(data?.error ?? response.statusText);
+    }
+    return data;
+}
+
+/**
+ * Runs something that the user asked for, and tells them if it did not work.
+ * @param {() => Promise<any>} action Action
+ */
+async function attempt(action) {
+    try {
+        await action();
+    } catch (error) {
+        console.error('Long-term Memory:', error);
+        toastr.error(error.message, t`Long-term Memory`);
+    }
+}
+
+/** @returns {{ avatar?: string, group?: string, file: string }|null} The open chat */
+function getOpenChat() {
+    const file = getCurrentChatId();
+    if (!file) {
+        return null;
+    }
+    return selected_group ? { group: String(selected_group), file } : { avatar: characters[this_chid].avatar, file };
+}
+
+/** @returns {string} Identity of the persona, in the form in which the server reads it from the messages */
+function getPersona() {
+    return user_avatar in power_user.personas ? `avatar:${user_avatar}` : `name:${name1}`;
+}
+
+/**
+ * Adds memories to the prompt. Called before each generation.
+ * @param {object[]} messages Messages for the prompt
+ * @param {number} _contextSize Size of the context
+ * @param {function} _abort Stops the generation
+ * @param {string} type Type of the generation
+ */
+async function recall(messages, _contextSize, _abort, type) {
+    setExtensionPrompt(KEY, '', extension_prompt_types.IN_CHAT, PROMPT_DEPTH);
+    const openChat = getOpenChat();
+    if (type === 'quiet' || !status?.settings.enabled || !openChat) {
+        return;
+    }
+    const chatId = getCurrentChatId();
+    const result = lastRecall = { chatId, memories: [], problem: '' };
+    try {
+        const { memories } = await request('recall', {
+            chat: openChat,
+            persona: getPersona(),
+            query: messages.slice(-QUERY_MESSAGES).map(x => `${x.name}: ${x.mes}`).join('\n'),
+            // The chat starts to leave the prompt at this message. A new chat has no value yet, and fits completely.
+            contextStart: Number(chat_metadata.lastInContextMessageId) || 0,
+            maxTokens: settings.max_tokens,
+        });
+        // The user may have opened another chat in the meantime.
+        if (getCurrentChatId() !== chatId || !memories.length) {
+            return;
+        }
+        result.memories = memories;
+        // Macros that someone wrote in a chat must not run again here.
+        const text = memories.map(x => `- ${x.text.replace(/\s+/g, ' ')}`).join('\n').replaceAll('{{', '{ {');
+        setExtensionPrompt(KEY, settings.prompt.replace(MEMORIES_PLACEHOLDER, () => text), extension_prompt_types.IN_CHAT, PROMPT_DEPTH, false, extension_prompt_roles.SYSTEM);
+    } catch (error) {
+        // A reply without memories is better than none.
+        console.warn('Long-term Memory:', error);
+        result.problem = error.message;
+    }
+}
+
+globalThis.longTermMemory_recall = recall;
+
+/** Tells the server which chat is open and that something may have changed. It looks at the saved chats itself. */
+async function sync() {
+    if (!status?.settings.enabled) {
+        return;
+    }
+    try {
+        await request('open', { chat: getOpenChat() });
+    } catch (error) {
+        console.warn('Long-term Memory:', error);
+    }
+    await refreshStatus();
+}
+
+const syncDebounced = debounce(sync, debounce_timeout.relaxed);
+
+/** @returns {{ text: string, isProblem: boolean }} What to tell the user about the connection and the progress */
+function describeStatus() {
+    if (!status) {
+        return { text: t`The state of the memory could not be loaded.`, isProblem: true };
+    }
+    if (!status.settings.url) {
+        return { text: t`Not set up yet. Enter the address of Hindsight and connect.`, isProblem: false };
+    }
+    if (!status.settings.enabled) {
+        return { text: t`Off. Nothing is learned or recalled.`, isProblem: false };
+    }
+    if (status.problem) {
+        return { text: t`Waiting for Hindsight: ${status.problem}`, isProblem: true };
+    }
+    const parts = [t`${status.ready} learned`];
+    if (status.waiting) {
+        parts.push(t`${status.waiting} waiting`);
+    }
+    if (status.deleting) {
+        parts.push(t`${status.deleting} being deleted`);
+    }
+    if (status.unreadable) {
+        parts.push(t`${status.unreadable} chats can't be read`);
+    }
+    if (status.error) {
+        parts.push(t`Hindsight could not learn something and tries again: ${status.error}`);
+    }
+    return { text: parts.join(' · '), isProblem: !!status.error || !!status.unreadable };
+}
+
+/** Loads the state from the server and shows it, as long as someone can see it. */
+async function refreshStatus() {
+    clearTimeout(statusTimer);
+    try {
+        status = await request('status', { chat: getOpenChat() });
+    } catch (error) {
+        console.warn('Long-term Memory:', error);
+        status = null;
+    }
+    const { text, isProblem } = describeStatus();
+    const elements = $('.long_term_memory_status');
+    elements.text(text).toggleClass('has_problem', isProblem);
+    $('#long_term_memory_enabled').prop('checked', !!status?.settings.enabled);
+    $('#long_term_memory_hidden').prop('checked', !!status?.settings.includeHidden);
+    showChatState();
+    clearTimeout(statusTimer);
+    if (elements.is(':visible')) {
+        statusTimer = setTimeout(refreshStatus, STATUS_INTERVAL);
+    }
+}
+
+/**
+ * Saves settings of the server.
+ * @param {object} changes New values
+ * @returns {Promise<boolean>} False if the user decided against it
+ */
+async function saveServerSettings(changes) {
+    let { isSaved } = await request('settings', changes);
+    if (!isSaved) {
+        const isConfirmed = await Popup.show.confirm(
+            t`Use another server?`,
+            t`Everything that is remembered is sent to the new address and learned again there. This can take a while and cost money. The old server keeps its copy.`,
+        );
+        if (isConfirmed) {
+            ({ isSaved } = await request('settings', { ...changes, sendAgain: true }));
+        }
+    }
+    await refreshStatus();
+    await sync();
+    return isSaved;
+}
+
+/** Vector Storage can also bring back old messages. Both together fill the prompt with the same things twice. */
+async function offerToReplaceVectors() {
+    if (!extension_settings.vectors?.enabled_chats) {
+        return;
+    }
+    const isConfirmed = await Popup.show.confirm(
+        t`Turn off Vector Storage for chat messages?`,
+        t`It also looks for old messages of a chat, so the same things would be in the prompt twice. Vector Storage for files, Data Bank and World Info stays as it is.`,
+        { okButton: t`Turn off`, cancelButton: t`Keep both` },
+    );
+    if (isConfirmed) {
+        $('#vectors_enabled_chats').prop('checked', false).trigger('input');
+    }
+}
+
+async function connect() {
+    const url = String($('#long_term_memory_url').val()).trim();
+    if (!url) {
+        toastr.info(t`Enter the address of Hindsight first.`, t`Long-term Memory`);
+        return;
+    }
+    const { version } = await request('test', { url });
+    if (await saveServerSettings({ url })) {
+        toastr.success(t`Connected to Hindsight ${version}`, t`Long-term Memory`);
+    }
+    $('#long_term_memory_url').val(status?.settings.url ?? '');
+}
+
+/** @param {boolean} isEnabled Whether memory is used */
+async function setEnabled(isEnabled) {
+    if (isEnabled && !status?.settings.url) {
+        $('#long_term_memory_enabled').prop('checked', false);
+        toastr.info(t`Enter the address of Hindsight and connect first.`, t`Long-term Memory`);
+        return;
+    }
+    await saveServerSettings({ enabled: isEnabled });
+    if (isEnabled) {
+        await offerToReplaceVectors();
+    }
+}
+
+async function clearAll() {
+    const isConfirmed = await Popup.show.confirm(
+        t`Delete all memories?`,
+        t`This also deletes what you wrote yourself. Your chats stay. It can't be undone, but SillyTavern can learn a chat again.`,
+    );
+    if (isConfirmed) {
+        await request('clear');
+        await refreshStatus();
+    }
+}
+
+/**
+ * @param {string} name Name of a part of the panel
+ * @returns {JQuery} The part
+ */
+const getPart = name => panel.find(`[data-part="${name}"]`);
+
+/**
+ * @param {string[]} texts Lines
+ * @param {string[]} details Where it comes from
+ * @param {string|null} id Document id, null if it can't be forgotten alone
+ * @returns {JQuery} Entry of a list
+ */
+function createItem(texts, details, id) {
+    const content = $('<div></div>').append(texts.map(text => $('<p></p>').text(text)), details.map(text => $('<small></small>').text(text)));
+    const item = $('<div class="long_term_memory_item"></div>').append(content);
+    if (id) {
+        item.append($('<div class="menu_button fa-solid fa-trash-can" data-action="forget"></div>').attr({ 'data-id': id, title: t`Forget this` }));
+    }
+    return item;
+}
+
+/**
+ * @param {string} name Part of the panel
+ * @param {JQuery[]} items Entries
+ * @param {string} emptyText Text if there are none
+ */
+function showItems(name, items, emptyText) {
+    getPart(name).empty().append(items.length ? items : $('<small></small>').text(emptyText));
+}
+
+/**
+ * @param {object} source Source of a memory
+ * @returns {string} Description
+ */
+function describeSource(source) {
+    if (source.note) {
+        return t`Written by you`;
+    }
+    const date = timestampToMoment(source.date);
+    const messages = t`messages ${source.first}–${source.last}`;
+    return [source.isOpenChat ? t`This chat` : source.file, messages, date.isValid() ? date.format('ll') : ''].filter(Boolean).join(', ');
+}
+
+function showChatState() {
+    if (!panel || !status) {
+        return;
+    }
+    const { chat: state, notes } = status;
+    panel.find('#long_term_memory_mode').prop('disabled', !state).not(':focus').val(state?.mode ?? 'shared');
+    getPart('count').text(state ? t`${state.ready} of ${state.total} exchanges are learned.` : t`Nothing is learned from this chat yet.`);
+
+    const scopes = Object.fromEntries(getPart('scope').find('option').toArray().map(x => [$(x).val(), $(x).text()]));
+    const openChat = getOpenChat();
+    const isHere = note => (!note.persona || note.persona === getPersona())
+        && (note.scope !== 'chat' || note.isOpenChat)
+        && (!['character', 'relationship'].includes(note.scope) || (note.group ?? note.avatar) === (openChat?.group ?? openChat?.avatar));
+    showItems('notes', notes.filter(isHere).map(x => createItem([x.text], [scopes[x.scope]], x.id)), '');
+}
+
+async function showLearned() {
+    const { exchanges } = await request('list', { chat: getOpenChat() });
+    if (!panel) {
+        return;
+    }
+    const states = { waiting: t`Waiting`, retaining: t`Being learned`, failed: t`Failed, tries again`, ready: t`Nothing worth remembering` };
+    showItems('learned', exchanges.map(x => createItem(x.facts.length ? x.facts : [states[x.state]], [describeSource(x)], x.id)), t`Nothing yet.`);
+}
+
+function showRecalled() {
+    const isHere = lastRecall.chatId === getCurrentChatId();
+    const emptyText = isHere && lastRecall.problem ? t`Hindsight could not be asked: ${lastRecall.problem}` : t`None.`;
+    const memories = isHere ? lastRecall.memories : [];
+    showItems('recalled', memories.map(({ text, sources }) => createItem([text], sources.map(describeSource), sources.length === 1 ? sources[0].id : null)), emptyText);
+}
+
+/** @param {string} mode One of the options of the panel */
+async function setChatMode(mode) {
+    chat_metadata[KEY] = { mode, chat: chat_metadata.integrity };
+    await saveMetadata();
+    await sync();
+}
+
+/** @param {boolean} learn Whether to learn or to forget the whole chat */
+async function setChatLearned(learn) {
+    const total = status?.chat?.total ?? 0;
+    const isConfirmed = learn
+        ? await Popup.show.confirm(t`Learn the whole chat?`, t`${total} exchanges are sent to Hindsight and its language model. This can take a while and cost money.`)
+        : await Popup.show.confirm(t`Forget this chat?`, t`The messages stay. What you write from now on is learned again.`);
+    if (isConfirmed) {
+        await request('learn-chat', { chat: getOpenChat(), learn });
+    }
+}
+
+/** @type {Record<string, (button: JQuery) => Promise<any>>} */
+const panelActions = {
+    'learn': () => setChatLearned(true),
+    'forget-chat': () => setChatLearned(false),
+    'forget': async button => {
+        const id = button.attr('data-id');
+        await request('forget', { id });
+        lastRecall.memories = lastRecall.memories.filter(x => !x.sources.some(source => source.id === id));
+    },
+    'add-note': async () => {
+        const text = String(getPart('note').val()).trim();
+        if (!text) {
+            return;
+        }
+        const { isSaved } = await request('note', { text, scope: getPart('scope').val(), chat: getOpenChat(), persona: getPersona() });
+        if (isSaved) {
+            getPart('note').val('');
+        } else {
+            toastr.info(t`Write something in the chat first.`, t`Long-term Memory`);
+        }
+    },
+};
+
+async function openPanel() {
+    if (!getOpenChat()) {
+        toastr.info(t`Open a chat first.`, t`Long-term Memory`);
+        return;
+    }
+    if (!status?.settings.enabled) {
+        toastr.info(t`Long-term Memory is off. You can turn it on in the Extensions menu.`, t`Long-term Memory`);
+        return;
+    }
+    panel = $(await renderExtensionTemplateAsync(MODULE_NAME, 'panel'));
+    const refresh = async () => {
+        showRecalled();
+        await refreshStatus();
+        await showLearned();
+    };
+    panel.on('click', '[data-action]', event => attempt(async () => {
+        const button = $(event.currentTarget);
+        await panelActions[button.attr('data-action')](button);
+        await refresh();
+    }));
+    panel.find('#long_term_memory_mode').on('change', event => attempt(async () => {
+        await setChatMode(String($(event.currentTarget).trigger('blur').val()));
+        await refresh();
+    }));
+    const popup = new Popup(panel, POPUP_TYPE.DISPLAY, '', { wide: true, allowVerticalScrolling: true });
+    const closed = popup.show();
+    await attempt(refresh);
+    await closed;
+    panel = null;
+}
+
+function loadSettings() {
+    extension_settings[KEY] = Object.assign(settings, extension_settings[KEY]);
+    $('#long_term_memory_tokens').val(settings.max_tokens).on('input', event => {
+        settings.max_tokens = Math.max(Number($(event.currentTarget).val()) || defaultSettings.max_tokens, 50);
+        saveSettingsDebounced();
+    });
+    $('#long_term_memory_prompt').val(settings.prompt).on('input', event => {
+        const text = String($(event.currentTarget).val());
+        // Without the placeholder, the memories would be missing.
+        settings.prompt = text.includes(MEMORIES_PLACEHOLDER) ? text : defaultSettings.prompt;
+        saveSettingsDebounced();
+    });
+}
+
+export async function init() {
+    $('#extensions_settings2').append(await renderExtensionTemplateAsync(MODULE_NAME, 'settings'));
+    $('#extensionsMenu').append($('<div id="long_term_memory_wand_container" class="extension_container"></div>').append(
+        $('<div id="long_term_memory_wand" class="list-group-item flex-container flexGap5 interactable" tabindex="0"></div>')
+            .append($('<div class="fa-solid fa-brain extensionsMenuExtensionButton"></div>'), $('<span></span>').text(t`Memories of this chat`)),
+    ));
+    loadSettings();
+
+    $('#long_term_memory_connect').on('click', () => attempt(connect));
+    $('#long_term_memory_enabled').on('change', event => attempt(() => setEnabled($(event.currentTarget).prop('checked'))));
+    $('#long_term_memory_hidden').on('change', event => attempt(() => saveServerSettings({ includeHidden: $(event.currentTarget).prop('checked') })));
+    $('#long_term_memory_clear').on('click', () => attempt(clearAll));
+    $('#long_term_memory_open, #long_term_memory_wand').on('click', () => attempt(openPanel));
+    $('.long_term_memory_settings .inline-drawer-toggle').on('click', () => void refreshStatus());
+
+    await refreshStatus();
+    $('#long_term_memory_url').val(status?.settings.url ?? '');
+
+    const events = [
+        event_types.CHAT_CHANGED, event_types.CHAT_DELETED, event_types.GROUP_CHAT_DELETED, event_types.CHARACTER_DELETED,
+        event_types.MESSAGE_SENT, event_types.MESSAGE_RECEIVED, event_types.MESSAGE_UPDATED, event_types.MESSAGE_DELETED, event_types.MESSAGE_SWIPED,
+    ];
+    events.forEach(event => eventSource.on(event, () => syncDebounced()));
+    syncDebounced();
+}

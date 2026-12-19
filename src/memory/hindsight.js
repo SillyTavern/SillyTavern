@@ -1,0 +1,240 @@
+import fetch from 'node-fetch';
+
+/**
+ * The only place that knows the API of Hindsight (https://github.com/hindsightai/hindsight).
+ * Written for and tested with version 1.3.3.
+ */
+
+/** A request to Hindsight that did not work. `status` is 0 when there was no answer. */
+export class HindsightError extends Error {
+    /**
+     * @param {string} message What went wrong
+     * @param {number} [status] HTTP status
+     */
+    constructor(message, status = 0) {
+        super(message);
+        this.name = 'HindsightError';
+        this.status = status;
+    }
+}
+
+const REQUEST_TIMEOUT = 15000;
+
+/** What the model that extracts memories should know about the text it gets. */
+const RETAIN_MISSION = 'The text is an exchange from a chat between a user and one or more characters. It is often fiction or roleplay. '
+    + 'Remember what happened, what was said and promised, how people feel about each other, and lasting facts about the people, places and things in it. '
+    + 'Always name who said, did or believes something. A claim of a character is a claim, not a truth. Do not add anything that is not in the text.';
+
+/** Keeps a text as it is, without a language model. */
+const VERBATIM_STRATEGY = 'verbatim';
+
+export class HindsightClient {
+    /**
+     * @param {string} url Address of the Hindsight API
+     * @param {string} bank Id of the memory bank
+     * @param {string} [apiKey] API key, if the server needs one
+     */
+    constructor(url, bank, apiKey = '') {
+        this.url = url.replace(/\/+$/, '');
+        this.bankPath = `/v1/default/banks/${encodeURIComponent(bank)}`;
+        this.apiKey = apiKey;
+    }
+
+    /**
+     * @param {string} method HTTP method
+     * @param {string} path Path of the route
+     * @param {object} [body] JSON body
+     * @param {object} [options]
+     * @param {number} [options.timeout] Time limit in milliseconds
+     * @param {number[]} [options.accept] Error statuses that are an expected answer. They return null
+     * @returns {Promise<any>} Parsed answer
+     */
+    async request(method, path, body, { timeout = REQUEST_TIMEOUT, accept = [] } = {}) {
+        const headers = { 'Content-Type': 'application/json' };
+        if (this.apiKey) {
+            headers.Authorization = `Bearer ${this.apiKey}`;
+        }
+        let response;
+        let text;
+        try {
+            response = await fetch(this.url + path, {
+                method,
+                headers,
+                body: body === undefined ? undefined : JSON.stringify(body),
+                // The key must not follow a redirect to another server.
+                redirect: 'error',
+                signal: AbortSignal.timeout(timeout),
+            });
+            text = await response.text();
+        } catch (error) {
+            throw new HindsightError(error.name === 'AbortError' || error.name === 'TimeoutError' ? 'Hindsight did not answer in time' : `Hindsight can't be reached: ${error.message}`);
+        }
+        if (accept.includes(response.status)) {
+            return null;
+        }
+        if (!response.ok) {
+            throw new HindsightError(`Hindsight answered ${method} with ${response.status}: ${text.slice(0, 300)}`, response.status);
+        }
+        try {
+            return text ? JSON.parse(text) : {};
+        } catch {
+            throw new HindsightError('The answer is not from Hindsight', response.status);
+        }
+    }
+
+    /**
+     * @returns {Promise<string>} Version of the server. Throws if it can't be used
+     */
+    async check() {
+        const health = await this.request('GET', '/health', undefined, { timeout: 5000 });
+        if (health?.status !== 'healthy') {
+            throw new HindsightError('Hindsight is running but not ready');
+        }
+        const version = await this.request('GET', '/version', undefined, { timeout: 5000 });
+        // Also shows whether the key is accepted.
+        await this.request('GET', '/v1/default/banks?limit=1', undefined, { timeout: 5000 });
+        return String(version?.api_version ?? version?.version ?? '');
+    }
+
+    /** Creates the bank, or brings its settings up to date. */
+    async prepareBank() {
+        await this.request('PUT', this.bankPath, {});
+        await this.request('PATCH', `${this.bankPath}/config`, {
+            updates: {
+                retain_mission: RETAIN_MISSION,
+                // An observation that is written while one of its sources is deleted keeps the deleted content.
+                // So SillyTavern starts the consolidation itself, and never deletes while one is running.
+                enable_auto_consolidation: false,
+                retain_strategies: { [VERBATIM_STRATEGY]: { retain_extraction_mode: 'chunks' } },
+            },
+        });
+    }
+
+    async deleteBank() {
+        await this.request('DELETE', this.bankPath, undefined, { accept: [404], timeout: 60000 });
+    }
+
+    /**
+     * Starts to learn one document. Sending the same operation again does nothing.
+     * @param {object} document
+     * @param {string} document.id Document id
+     * @param {string} document.text Content
+     * @param {string} document.date Date of the content. Ignored if it is not an ISO date
+     * @param {string} document.tag Scope that it belongs to
+     * @param {boolean} [document.isVerbatim] Whether to keep the text as it is, instead of extracting what matters
+     * @param {string} operationId UUID of the operation
+     */
+    async retain({ id, text, date, tag, isVerbatim = false }, operationId) {
+        const isIsoDate = /^\d{4}-\d{2}-\d{2}T/.test(date) && Number.isFinite(Date.parse(date));
+        await this.request('POST', `${this.bankPath}/memories`, {
+            async: true,
+            operation_id: operationId,
+            items: [{
+                content: text,
+                document_id: id,
+                timestamp: isIsoDate ? date : 'unset',
+                tags: [tag],
+                observation_scopes: [[tag]],
+                ...(isVerbatim ? { strategy: VERBATIM_STRATEGY } : {}),
+            }],
+        });
+    }
+
+    /**
+     * @param {string} operationId UUID of the operation
+     * @returns {Promise<{ status: string, error: string }>} Status, 'not_found' if the server does not know it
+     */
+    async getOperation(operationId) {
+        const operation = await this.request('GET', `${this.bankPath}/operations/${operationId}`, undefined, { accept: [404] });
+        return { status: operation?.status ?? 'not_found', error: String(operation?.error_message ?? '') };
+    }
+
+    /**
+     * Moves a document to another scope, without learning it again. Observations that come from it are made again.
+     * @param {string} id Document id
+     * @param {string} tag Scope that it belongs to
+     */
+    async setTag(id, tag) {
+        await this.request('PATCH', `${this.bankPath}/documents/${id}`, { tags: [tag], observation_scopes: [[tag]] });
+    }
+
+    /**
+     * Deletes a document with all facts and observations that come from it.
+     * @param {string} id Document id
+     */
+    async deleteDocument(id) {
+        await this.request('DELETE', `${this.bankPath}/documents/${id}`, undefined, { accept: [404] });
+    }
+
+    /**
+     * @returns {Promise<Set<string>>} Ids of all documents in the bank
+     */
+    async listDocuments() {
+        const ids = new Set();
+        const limit = 100;
+        for (let offset = 0; ; offset += limit) {
+            const page = await this.request('GET', `${this.bankPath}/documents?limit=${limit}&offset=${offset}`);
+            const items = page?.items ?? [];
+            items.forEach(item => ids.add(item.id));
+            if (items.length < limit) {
+                return ids;
+            }
+        }
+    }
+
+    /** Starts to combine new facts into observations. */
+    async consolidate() {
+        await this.request('POST', `${this.bankPath}/consolidate`, {});
+    }
+
+    /**
+     * @returns {Promise<boolean>} Whether observations are being written, or are about to be
+     */
+    async isConsolidating() {
+        for (const status of ['processing', 'pending']) {
+            const answer = await this.request('GET', `${this.bankPath}/operations?type=consolidation&status=${status}&limit=1`);
+            if (answer?.operations?.length) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @param {string[]} tags Scopes
+     * @returns {Promise<object[]>} All facts in these scopes, without observations
+     */
+    async listFacts(tags) {
+        const facts = [];
+        const limit = 1000;
+        const scopes = tags.map(tag => `tags=${encodeURIComponent(tag)}`).join('&');
+        for (let offset = 0; ; offset += limit) {
+            const page = await this.request('GET', `${this.bankPath}/memories/list?${scopes}&tags_match=any_strict&limit=${limit}&offset=${offset}`);
+            const items = page?.items ?? [];
+            facts.push(...items.filter(item => item.document_id));
+            if (items.length < limit) {
+                return facts;
+            }
+        }
+    }
+
+    /**
+     * @param {string} query What to look for
+     * @param {string[]} tags Only facts and observations with one of these tags
+     * @param {object} options
+     * @param {number} options.maxTokens Size of the answer
+     * @param {number} options.timeout Time limit in milliseconds
+     * @returns {Promise<{ results: object[], sourceFacts: Record<string, object> }>} Facts, the most relevant first, and the facts behind each observation
+     */
+    async recall(query, tags, { maxTokens, timeout }) {
+        const answer = await this.request('POST', `${this.bankPath}/memories/recall`, {
+            query,
+            tags,
+            tags_match: 'any_strict',
+            budget: 'low',
+            max_tokens: maxTokens,
+            include: { entities: null, source_facts: { max_tokens: -1 } },
+        }, { timeout });
+        return { results: answer?.results ?? [], sourceFacts: answer?.source_facts ?? {} };
+    }
+}

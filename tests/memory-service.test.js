@@ -1,0 +1,495 @@
+/* eslint playwright/no-standalone-expect: "off", jest/no-standalone-expect: ["error", { "additionalTestBlockFunctions": ["onlyFake"] }] */
+import { afterEach, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { FakeHindsight } from './util/fake-hindsight.js';
+
+// The memory service reads chats with chats.js, which reads these values when it is loaded.
+process.env.SILLYTAVERN_BACKUPS_CHAT_ENABLED = 'false';
+process.env.SILLYTAVERN_BACKUPS_CHAT_MAXTOTALBACKUPS = '-1';
+process.env.SILLYTAVERN_BACKUPS_CHAT_THROTTLEINTERVAL = '0';
+process.env.SILLYTAVERN_BACKUPS_CHAT_CHECKINTEGRITY = 'true';
+
+// Set this to the address of a disposable Hindsight server to run the same tests with a real one.
+// Its language model has to turn every line into a fact, or the texts that the tests look for are not there.
+const REAL_URL = process.env.HINDSIGHT_TEST_URL;
+const URL = REAL_URL ?? 'http://hindsight.test';
+const WAIT_TIME = REAL_URL ? 60000 : 4000;
+const onlyFake = REAL_URL ? test.skip : test;
+
+jest.setTimeout(REAL_URL ? 180000 : 10000);
+
+/** @type {typeof import('../src/memory/service.js').MemoryService} */
+let MemoryService;
+let root;
+let directories;
+/** @type {FakeHindsight} */
+let server;
+let services;
+let clock;
+
+beforeAll(async () => {
+    ({ MemoryService } = await import('../src/memory/service.js'));
+});
+
+beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-memory-'));
+    directories = Object.fromEntries(['chats', 'groupChats', 'characters', 'memory'].map(x => [x, path.join(root, x)]));
+    Object.values(directories).forEach(x => fs.mkdirSync(x));
+    server = new FakeHindsight();
+    services = [];
+    clock = Date.parse('2026-01-01T00:00:00.000Z');
+    jest.spyOn(console, 'warn').mockImplementation(() => { });
+});
+
+afterEach(async () => {
+    for (const service of services) {
+        await service.stop();
+    }
+    if (REAL_URL && services.length) {
+        await services[0].clear();
+        await services[0].stop();
+    }
+    jest.restoreAllMocks();
+    fs.rmSync(root, { recursive: true, force: true });
+});
+
+async function start({ settleTime = 0, enable = true } = {}) {
+    const service = new MemoryService(/** @type {any} */ (directories), {
+        settleTime, pollTime: REAL_URL ? 200 : 5, ...(REAL_URL ? {} : { createClient: /** @type {any} */ (server.createClient) }),
+    });
+    services.unshift(service);
+    if (enable) {
+        await service.updateSettings({ enabled: true, url: URL });
+    }
+    return service;
+}
+
+async function until(check) {
+    const end = Date.now() + WAIT_TIME;
+    while (!await check()) {
+        if (Date.now() > end) {
+            throw new Error(`Waited too long for ${check}`);
+        }
+        await new Promise(resolve => setTimeout(resolve, REAL_URL ? 200 : 5));
+    }
+}
+
+/** Waits until Hindsight has exactly what the chats contain, and all observations are written. */
+async function finish(service) {
+    service.wake();
+    await until(async () => {
+        const { waiting, deleting, problem } = await service.getStatus(null);
+        return !waiting && !deleting && !problem && service.state.unconsolidated === 0;
+    });
+    const client = service.createClient(URL, service.state.bank, '');
+    await until(async () => !await client.isConsolidating());
+}
+
+const says = (name, mes, persona = null) => ({
+    name, mes, is_user: !!persona, is_system: false, send_date: new Date(clock += 60000).toISOString(),
+    ...(persona ? { force_avatar: `/thumbnail?type=persona&file=${persona}` } : {}),
+});
+/** One exchange. The persona is `wolf.png` unless another one is given. */
+const exchange = (question, answer, persona = 'wolf.png') => [says('Wolf', question, persona), says('Sera', answer)];
+
+const getPath = ({ avatar, group, file }) => path.join(group ? directories.groupChats : path.join(directories.chats, avatar.replace('.png', '')), `${file}.jsonl`);
+
+function save(ref, messages, metadata = {}) {
+    fs.mkdirSync(path.dirname(getPath(ref)), { recursive: true });
+    const header = { user_name: 'unused', character_name: 'unused', chat_metadata: { integrity: `id-${ref.avatar ?? ref.group}-${ref.file}`, ...metadata } };
+    fs.writeFileSync(getPath(ref), [header, ...messages].map(x => JSON.stringify(x)).join('\n'));
+}
+
+const withMode = mode => ({ long_term_memory: { mode } });
+const sera = file => ({ avatar: 'Sera.png', file });
+
+/** Gets everything that is recalled, as one text. */
+async function recall(service, chat, { persona = 'avatar:wolf.png', contextStart = 9999, query = 'Where is the harbor, the lighthouse, the cello or the amulet?' } = {}) {
+    const { memories } = await service.recall({ chat, persona, query, contextStart, maxTokens: 4000 });
+    return memories.map(x => x.text).join('\n');
+}
+
+describe('messages that change', () => {
+    test('a removed swipe is not recalled, and comes back when it is selected again', async () => {
+        const service = await start();
+        const chat = sera('one');
+        const first = exchange('Where do we meet?', 'At the harbor.');
+        const second = exchange('And then?', 'We go home.');
+        save(chat, first);
+        await service.open(chat);
+        save(chat, [...first, ...second]);
+        await finish(service);
+        expect(await recall(service, chat)).toContain('At the harbor.');
+
+        const swiped = { ...first[1], mes: 'At the lighthouse.', send_date: says('', '').send_date };
+        save(chat, [first[0], swiped, ...second]);
+        // At once, before anything was deleted in Hindsight.
+        expect(await recall(service, chat)).not.toContain('harbor');
+        await finish(service);
+        expect(await recall(service, chat)).toContain('At the lighthouse.');
+        expect(await recall(service, chat)).not.toContain('harbor');
+
+        save(chat, [...first, ...second]);
+        await finish(service);
+        expect(await recall(service, chat)).toContain('At the harbor.');
+        expect(await recall(service, chat)).not.toContain('lighthouse');
+    });
+
+    test('edited and deleted messages are forgotten, also while SillyTavern was closed', async () => {
+        const service = await start();
+        const chat = sera('one');
+        const messages = [...exchange('I lost my amulet.', 'I will look for it.'), ...exchange('I play the cello.', 'How nice.'), ...exchange('Bye.', 'See you.')];
+        save(chat, messages);
+        await service.open(chat);
+        await service.setChatLearned(chat, true);
+        await finish(service);
+        expect(await recall(service, chat)).toMatch(/amulet[^]*cello|cello[^]*amulet/);
+        await service.stop();
+
+        save(chat, [{ ...messages[0], mes: 'I lost my keys.' }, messages[1], ...messages.slice(4)]);
+        const restarted = await start({ enable: false });
+        expect(await recall(restarted, chat)).not.toMatch(/amulet|cello/);
+        await finish(restarted);
+        expect(await recall(restarted, chat)).not.toMatch(/amulet|cello/);
+        expect(await recall(restarted, chat)).toContain('I lost my keys.');
+    });
+
+    test('the memories of a deleted chat are gone for the other chats', async () => {
+        const service = await start();
+        save(sera('one'), exchange('I play the cello.', 'How nice.'));
+        save(sera('two'), exchange('The harbor is closed.', 'What a pity.'));
+        await service.open(sera('one'));
+        await service.open(sera('two'));
+        await finish(service);
+        expect(await recall(service, sera('two'))).toContain('cello');
+
+        fs.rmSync(getPath(sera('one')));
+        expect(await recall(service, sera('two'))).not.toContain('cello');
+        await finish(service);
+        expect(await recall(service, sera('two'))).toContain('harbor');
+        expect(await recall(service, sera('two'))).not.toContain('cello');
+        expect(Object.keys(service.state.documents)).toHaveLength(1);
+    });
+
+    onlyFake('the last exchange of the open chat waits until the chat goes on', async () => {
+        const service = await start({ settleTime: 60000 });
+        const chat = sera('one');
+        const first = exchange('Where do we meet?', 'At the harbor.');
+        save(chat, first);
+        await service.open(chat);
+        await until(() => server.calls.includes('listDocuments'));
+        save(chat, [first[0], { ...first[1], mes: 'At the lighthouse.' }, ...exchange('Okay.', 'Good.')]);
+        await service.open(chat);
+        await until(async () => (await service.getStatus(chat)).chat.ready === 1);
+        expect(server.learned).toEqual(['Wolf: Where do we meet?\nSera: At the lighthouse.']);
+        await service.open(null);
+        await until(() => server.learned.length === 2);
+    });
+
+    test('what is in the prompt anyway is not recalled', async () => {
+        const service = await start();
+        const chat = sera('one');
+        save(chat, [...exchange('I play the cello.', 'How nice.'), ...exchange('The harbor is closed.', 'What a pity.')]);
+        await service.open(chat);
+        await service.setChatLearned(chat, true);
+        await finish(service);
+        const { memories } = await service.recall({ chat, persona: 'avatar:wolf.png', query: 'cello and harbor', contextStart: 2, maxTokens: 4000 });
+        const facts = memories.filter(x => !x.isSummary).map(x => x.text).join('\n');
+        expect(facts).not.toContain('harbor');
+        expect(memories.map(x => x.text).join('\n')).toContain('cello');
+        expect(await recall(service, chat, { contextStart: 0 })).toBe('');
+    });
+});
+
+describe('observations', () => {
+    onlyFake('nothing is deleted while an observation is being written', async () => {
+        const service = await start();
+        const chat = sera('one');
+        const messages = [...exchange('I play the cello.', 'How nice.'), ...exchange('The harbor is closed.', 'What a pity.')];
+        server.isConsolidationHeld = true;
+        save(chat, messages);
+        await service.open(chat);
+        await service.setChatLearned(chat, true);
+        await until(() => server.calls.includes('consolidate'));
+
+        save(chat, messages.slice(2));
+        service.wake();
+        await until(() => server.calls.filter(x => x === 'isConsolidating').length > 3);
+        expect(server.calls).not.toContain('deleteDocument');
+        server.release();
+        // Now there is an observation that quotes the deleted message. It must not be shown before it is gone.
+        expect(await recall(service, chat)).not.toContain('cello');
+        await finish(service);
+        expect(await recall(service, chat)).not.toContain('cello');
+        expect(await recall(service, chat)).toContain('harbor');
+    });
+
+    test('an observation is withheld if one of its sources belongs to another timeline', async () => {
+        const service = await start();
+        const start1 = exchange('The harbor is closed.', 'What a pity.');
+        save(sera('one'), start1);
+        await service.open(sera('one'));
+        save(sera('one'), [...start1, ...exchange('I sold the amulet.', 'Oh no.')]);
+        save(sera('branch'), start1, { main_chat: 'one' });
+        await service.open(sera('branch'));
+        await finish(service);
+        const { memories, withheld } = await service.recall({ chat: sera('branch'), persona: 'avatar:wolf.png', query: 'harbor and amulet', contextStart: 9999, maxTokens: 4000 });
+        expect(memories.map(x => x.text).join('\n')).toContain('harbor');
+        expect(memories.map(x => x.text).join('\n')).not.toContain('amulet');
+        expect(withheld).toBeGreaterThan(0);
+    });
+});
+
+describe('who knows what', () => {
+    test('memories belong to one character and one persona', async () => {
+        const service = await start();
+        save(sera('one'), exchange('I play the cello.', 'How nice.'));
+        save(sera('as juno'), exchange('I lost my amulet.', 'Oh.', 'juno.png'));
+        save({ avatar: 'Nyx.png', file: 'one' }, exchange('The harbor is closed.', 'So?'));
+        save({ group: 'both', file: 'one' }, exchange('The lighthouse is dark.', 'Scary.'));
+        for (const chat of [sera('one'), sera('as juno'), { avatar: 'Nyx.png', file: 'one' }, { group: 'both', file: 'one' }]) {
+            await service.open(chat);
+        }
+        save(sera('new'), [says('Sera', 'Hello!')]);
+        await finish(service);
+
+        const asWolf = await recall(service, sera('new'));
+        expect(asWolf).toContain('cello');
+        expect(asWolf).not.toMatch(/amulet|harbor|lighthouse/);
+        const asJuno = await recall(service, sera('new'), { persona: 'avatar:juno.png' });
+        expect(asJuno).toContain('amulet');
+        expect(asJuno).not.toMatch(/cello|harbor|lighthouse/);
+    });
+
+    test('a branch knows its own past, but not how the original chat went on', async () => {
+        const service = await start();
+        const past = exchange('The harbor is closed.', 'What a pity.');
+        save(sera('other'), exchange('I play the cello.', 'How nice.'));
+        await service.open(sera('other'));
+        save(sera('one'), past);
+        await service.open(sera('one'));
+        save(sera('branch'), past, { main_chat: 'one' });
+        await service.open(sera('branch'));
+        save(sera('one'), [...past, ...exchange('I sold the amulet.', 'Oh no.')]);
+        save(sera('branch'), [...past, ...exchange('I climbed the lighthouse.', 'Wow.')], { main_chat: 'one' });
+        await finish(service);
+
+        const branch = await recall(service, sera('branch'));
+        expect(branch).toContain('harbor');
+        expect(branch).toContain('lighthouse');
+        expect(branch).toContain('cello');
+        expect(branch).not.toContain('amulet');
+        const original = await recall(service, sera('one'));
+        expect(original).toContain('amulet');
+        expect(original).not.toContain('lighthouse');
+        // The common past is learned once, not once for each branch.
+        expect(Object.keys(service.state.documents)).toHaveLength(4);
+    });
+
+    test('the past of a deleted original stays for its branch', async () => {
+        const service = await start();
+        const past = exchange('The harbor is closed.', 'What a pity.');
+        save(sera('one'), [...past, ...exchange('I sold the amulet.', 'Oh no.')]);
+        await service.open(sera('one'));
+        await service.setChatLearned(sera('one'), true);
+        save(sera('branch'), past, { main_chat: 'one' });
+        await service.open(sera('branch'));
+        await finish(service);
+        fs.rmSync(getPath(sera('one')));
+        await finish(service);
+        expect(await recall(service, sera('branch'))).toContain('harbor');
+        save(sera('new'), [says('Sera', 'Hello!')]);
+        expect(await recall(service, sera('new'))).toBe('');
+    });
+
+    test('an isolated chat keeps its memories, and does not know others', async () => {
+        const service = await start();
+        save(sera('one'), exchange('I play the cello.', 'How nice.'));
+        save(sera('alone'), exchange('I lost my amulet.', 'Oh.'), withMode('isolated'));
+        save(sera('off'), exchange('The harbor is closed.', 'Oh.'), withMode('off'));
+        for (const file of ['one', 'alone', 'off']) {
+            await service.open(sera(file));
+        }
+        await service.addNote('Wolf loves the lighthouse.', 'global', null, 'avatar:wolf.png');
+        await finish(service);
+        expect(await recall(service, sera('alone'))).toMatch(/amulet/);
+        expect(await recall(service, sera('alone'))).not.toMatch(/cello|lighthouse/);
+        expect(await recall(service, sera('one'))).not.toMatch(/amulet|harbor/);
+        expect(await recall(service, sera('one'))).toContain('lighthouse');
+        expect(await recall(service, sera('off'))).toBe('');
+        expect(Object.keys(service.state.documents)).toHaveLength(3);
+    });
+
+    test('notes reach the scope they were written for', async () => {
+        const service = await start();
+        const nyx = { avatar: 'Nyx.png', file: 'one' };
+        save(sera('one'), exchange('Hi.', 'Hello.'));
+        save(nyx, exchange('Hi.', 'Yes?'));
+        await service.addNote('Everyone knows the harbor.', 'global', null, '');
+        await service.addNote('Wolf has an amulet.', 'persona', null, 'avatar:wolf.png');
+        await service.addNote('Sera plays the cello.', 'character', sera('one'), '');
+        await service.addNote('They met at the lighthouse.', 'relationship', sera('one'), 'avatar:wolf.png');
+        await finish(service);
+        expect(await recall(service, sera('one'))).toMatch(/(?=[^]*harbor)(?=[^]*amulet)(?=[^]*cello)(?=[^]*lighthouse)/);
+        const asJuno = await recall(service, sera('one'), { persona: 'avatar:juno.png' });
+        expect(asJuno).toMatch(/(?=[^]*harbor)(?=[^]*cello)/);
+        expect(asJuno).not.toMatch(/amulet|lighthouse/);
+        expect(await recall(service, nyx)).toMatch(/(?=[^]*harbor)(?=[^]*amulet)/);
+        expect(await recall(service, nyx)).not.toMatch(/cello|lighthouse/);
+    });
+});
+
+describe('what is learned', () => {
+    test('old messages are only sent when the user asks for it', async () => {
+        const service = await start();
+        const chat = sera('old');
+        const old = [...exchange('I play the cello.', 'How nice.'), ...exchange('The harbor is closed.', 'What a pity.')];
+        save(chat, old);
+        await service.open(chat);
+        save(chat, [...old, ...exchange('I lost my amulet.', 'Oh.')]);
+        await finish(service);
+        expect(await recall(service, chat)).toContain('amulet');
+        expect(await recall(service, chat)).not.toMatch(/cello|harbor/);
+        expect((await service.getStatus(chat)).chat).toEqual({ mode: 'shared', total: 3, wanted: 1, ready: 1 });
+
+        await service.setChatLearned(chat, true);
+        await finish(service);
+        expect(await recall(service, chat)).toContain('cello');
+
+        await service.setChatLearned(chat, false);
+        expect(await recall(service, chat)).toBe('');
+        await finish(service);
+        expect(Object.keys(service.state.documents)).toHaveLength(0);
+    });
+
+    test('a single exchange can be forgotten', async () => {
+        const service = await start();
+        const chat = sera('one');
+        save(chat, [...exchange('I play the cello.', 'How nice.'), ...exchange('The harbor is closed.', 'What a pity.')]);
+        await service.open(chat);
+        await service.setChatLearned(chat, true);
+        await finish(service);
+        const list = await service.list(chat);
+        expect(list.map(x => x.facts.length)).toEqual([2, 2]);
+        expect(list[1]).toMatchObject({ first: 0, last: 1, state: 'ready', isOpenChat: true });
+        service.forget(list[1].id);
+        expect(await recall(service, chat)).not.toContain('cello');
+        await finish(service);
+        expect(await recall(service, chat)).toContain('harbor');
+        expect(await recall(service, chat)).not.toContain('cello');
+    });
+});
+
+describe('files that move or break', () => {
+    onlyFake('a renamed chat and a renamed character keep their memories', async () => {
+        const service = await start();
+        save(sera('one'), exchange('I play the cello.', 'How nice.'));
+        await service.open(sera('one'));
+        await service.addNote('Sera likes the harbor.', 'character', sera('one'), '');
+        await finish(service);
+
+        fs.renameSync(getPath(sera('one')), getPath(sera('two')));
+        await service.open(sera('two'));
+        await finish(service);
+        fs.renameSync(path.join(directories.chats, 'Sera'), path.join(directories.chats, 'Serafina'));
+        const renamed = { avatar: 'Serafina.png', file: 'two' };
+        await service.open(renamed);
+        await finish(service);
+        expect(await recall(service, renamed)).toMatch(/(?=[^]*cello)(?=[^]*harbor)/);
+        expect(server.learned).toHaveLength(2);
+        expect(Object.keys(service.state.chats)).toHaveLength(1);
+    });
+
+    onlyFake('nothing is deleted when chats can not be read', async () => {
+        const service = await start();
+        save(sera('one'), exchange('I play the cello.', 'How nice.'));
+        await service.open(sera('one'));
+        await finish(service);
+
+        const content = fs.readFileSync(getPath(sera('one')), 'utf8');
+        fs.writeFileSync(getPath(sera('one')), content.slice(0, -20));
+        expect(await recall(service, sera('one'))).toBe('');
+        fs.renameSync(directories.chats, `${directories.chats}-away`);
+        service.wake();
+        await until(() => service.problem);
+        fs.renameSync(`${directories.chats}-away`, directories.chats);
+        service.wake();
+        await until(() => !service.problem);
+        expect((await service.getStatus(null)).unreadable).toBe(1);
+        expect(server.calls).not.toContain('deleteDocument');
+
+        fs.writeFileSync(getPath(sera('one')), content);
+        expect(await recall(service, sera('one'))).toContain('cello');
+        expect(server.learned).toHaveLength(1);
+    });
+
+    test('a damaged memory file is not replaced', async () => {
+        fs.writeFileSync(path.join(directories.memory, 'state.json'), '{"version":1');
+        await expect(start()).rejects.toThrow();
+        expect(fs.readFileSync(path.join(directories.memory, 'state.json'), 'utf8')).toBe('{"version":1');
+    });
+});
+
+describe('trouble with the server', () => {
+    onlyFake('a document that was being learned is deleted after that, not before', async () => {
+        const service = await start();
+        server.isLearningHeld = true;
+        save(sera('one'), exchange('I play the cello.', 'How nice.'));
+        await service.open(sera('one'));
+        await until(() => server.learned.length === 1);
+        fs.rmSync(getPath(sera('one')));
+        service.wake();
+        await until(() => server.calls.filter(x => x === 'getOperation').length > 3);
+        expect(server.calls).not.toContain('deleteDocument');
+        server.release();
+        await finish(service);
+        expect([...server.banks.values()][0].documents.size).toBe(0);
+    });
+
+    onlyFake('learns again what never arrived, and deletes what nobody knows', async () => {
+        const service = await start();
+        save(sera('one'), exchange('I play the cello.', 'How nice.'));
+        await service.open(sera('one'));
+        await finish(service);
+        await service.stop();
+
+        // SillyTavern was closed right before the request was sent, and Hindsight has a document of an older state.
+        const [id] = Object.keys(service.state.documents);
+        service.state.documents[id] = { state: 'retaining', tag: service.state.documents[id].tag, operation: 'never-arrived' };
+        service.store.save();
+        const [bank] = server.banks.values();
+        bank.documents.set('stranger', { tag: 'global', facts: [] });
+        const restarted = await start({ enable: false });
+        await finish(restarted);
+        expect(server.learned).toHaveLength(2);
+        expect([...bank.documents.keys()]).toEqual([id]);
+    });
+
+    onlyFake('goes on when the server is back', async () => {
+        const service = await start();
+        await until(() => server.calls.includes('listDocuments'));
+        server.isDown = true;
+        save(sera('one'), exchange('I play the cello.', 'How nice.'));
+        await service.open(sera('one'));
+        await until(() => service.problem);
+        expect(await recall(service, sera('one'))).toBe('');
+        server.isDown = false;
+        await finish(service);
+        expect(await recall(service, sera('one'))).toContain('cello');
+    });
+
+    onlyFake('memories are not sent to another server without a question', async () => {
+        const service = await start();
+        save(sera('one'), exchange('I play the cello.', 'How nice.'));
+        await service.open(sera('one'));
+        await finish(service);
+        expect(await service.updateSettings({ url: 'http://elsewhere.test' })).toBe(false);
+        expect(service.state.settings.url).toBe(URL);
+        expect(await service.updateSettings({ url: 'http://elsewhere.test' }, { sendAgain: true })).toBe(true);
+        await finish(service);
+        expect(await recall(service, sera('one'))).toContain('cello');
+        expect(server.learned).toHaveLength(2);
+    });
+});

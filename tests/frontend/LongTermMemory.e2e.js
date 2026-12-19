@@ -1,0 +1,146 @@
+import { test, expect } from '@playwright/test';
+import { testSetup } from './frontent-test-utils.js';
+
+// Address of a disposable Hindsight server. Its language model has to keep every line of a chat as a fact.
+const HINDSIGHT_URL = process.env.HINDSIGHT_TEST_URL;
+
+test.describe.configure({ mode: 'serial' });
+// eslint-disable-next-line playwright/no-skipped-test
+test.skip(!HINDSIGHT_URL, 'Needs HINDSIGHT_TEST_URL');
+
+/** Opens SillyTavern with a text API that gives the replies in order. Returns the prompts that were sent. */
+async function setup(page, replies) {
+    await page.route('**/api/settings/get', async route => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const settings = JSON.parse(data.settings);
+        settings.firstRun = false;
+        settings.main_api = 'kobold';
+        settings.kai_settings = { ...settings.kai_settings, streaming_kobold: false };
+        data.settings = JSON.stringify(settings);
+        await route.fulfill({ response, json: data });
+    });
+    await page.route('**/api/settings/save', route => route.fulfill({ json: { result: 'ok' } }));
+    const prompts = [];
+    await page.route('**/api/backends/kobold/generate', route => {
+        prompts.push(route.request().postDataJSON().prompt);
+        return route.fulfill({ json: { results: [{ text: replies.shift() ?? 'Yes.' }] } });
+    });
+    await testSetup.awaitST({ page });
+    await page.waitForFunction(() => {
+        const { eventSource, eventTypes } = window.SillyTavern.getContext();
+        return eventSource.autoFireLastArgs.has(eventTypes.APP_READY);
+    });
+    return prompts;
+}
+
+const call = (page, path, body) => page.evaluate(async ([path, body]) => {
+    const { getRequestHeaders } = window.SillyTavern.getContext();
+    const response = await fetch(path, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
+    return response.headers.get('content-type')?.includes('json') ? response.json() : response.text();
+}, [path, body]);
+
+/** Deletes what this or an earlier run has left. */
+async function reset(page) {
+    await call(page, '/api/memory/clear', {});
+    await call(page, '/api/memory/settings', { enabled: false, url: '' });
+}
+
+/** Creates a character with this name and opens a new chat with it. */
+const openCharacter = (page, name) => page.evaluate(async name => {
+    const { getRequestHeaders, getCharacters, selectCharacterById } = window.SillyTavern.getContext();
+    const body = new FormData();
+    body.append('ch_name', name);
+    body.append('first_mes', 'Hello there.');
+    await fetch('/api/characters/create', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body });
+    await getCharacters();
+    await selectCharacterById(window.SillyTavern.getContext().characters.findIndex(x => x.name === name));
+}, name);
+
+async function say(page, text) {
+    // The check of the connection finds no API behind the replies of this test.
+    await page.evaluate(async () => (await import('/script.js')).setOnlineStatus('Test'));
+    const count = await page.locator('#chat .mes').count();
+    await page.locator('#send_textarea').fill(text);
+    await page.locator('#send_textarea').press('Enter');
+    await expect(page.locator('#chat .mes')).toHaveCount(count + 2);
+    await expect(page.locator('body')).not.toHaveAttribute('data-generating', 'true');
+}
+
+async function closePanel(page) {
+    await page.locator('dialog[open] .popup-button-close').click();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+}
+
+const newChat = page => page.evaluate(async () => {
+    const { doNewChat } = await import('/script.js');
+    await doNewChat();
+});
+
+/** Waits until everything that the chats contain was learned, and everything else is deleted. */
+async function waitForMemory(page, ready) {
+    await expect(async () => {
+        const status = await call(page, '/api/memory/status', { chat: null });
+        expect(status).toMatchObject({ problem: '', waiting: 0, deleting: 0, ready });
+    }).toPass({ timeout: 40000 });
+}
+
+test('characters remember other chats, but not a swipe that is gone or a deleted chat', async ({ page }) => {
+    test.setTimeout(60000);
+    const prompts = await setup(page, ['Meet me at the harbor.', 'Meet me at the lighthouse.', 'Of course.']);
+    await reset(page);
+
+    await page.locator('#extensions-settings-button .drawer-toggle').click();
+    await page.locator('.long_term_memory_settings .inline-drawer-toggle').click();
+    await page.locator('#long_term_memory_url').fill(HINDSIGHT_URL);
+    await page.locator('#long_term_memory_connect').click();
+    await expect(page.locator('#long_term_memory_status')).toHaveText(/^Off/);
+    await page.locator('label[for="long_term_memory_enabled"]').click();
+    await expect(page.locator('#long_term_memory_status')).toHaveText('0 learned');
+    await page.locator('#extensions-settings-button .drawer-toggle').click();
+
+    await openCharacter(page, `Sera ${Date.now()}`);
+    await say(page, 'My sister plays the cello in Kyoto.');
+    await page.locator('#chat .last_mes .swipe_right').click();
+    await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('Meet me at the lighthouse.');
+    const firstChat = await page.evaluate(() => window.SillyTavern.getContext().getCurrentChatId());
+
+    await newChat(page);
+    await waitForMemory(page, 1);
+    await say(page, 'Where does my sister live, and where do we meet?');
+    expect(prompts.at(-1)).toContain('My sister plays the cello in Kyoto.');
+    expect(prompts.at(-1)).toContain('Meet me at the lighthouse.');
+    expect(prompts.at(-1)).not.toContain('harbor');
+
+    // The panel shows what was used, and where it comes from.
+    await page.evaluate(() => $('#long_term_memory_wand').trigger('click'));
+    const panel = page.locator('.long_term_memory_panel');
+    await expect(panel.locator('[data-part="recalled"]')).toContainText('lighthouse');
+    await expect(panel.locator('[data-part="recalled"]')).toContainText(firstChat);
+    await panel.locator('[data-part="note"]').fill('Sera is afraid of storms.');
+    await panel.locator('[data-action="add-note"]').click();
+    await expect(panel.locator('[data-part="notes"]')).toContainText('Sera is afraid of storms.');
+    await closePanel(page);
+
+    const avatar = await page.evaluate(() => {
+        const { characters, characterId } = window.SillyTavern.getContext();
+        return characters[characterId].avatar;
+    });
+    await call(page, '/api/chats/delete', { avatar_url: avatar, chatfile: `${firstChat}.jsonl` });
+    await say(page, 'Where does my sister live, and is there a storm?');
+    expect(prompts.at(-1)).not.toContain('Kyoto');
+    expect(prompts.at(-1)).not.toContain('lighthouse');
+    await newChat(page);
+    await waitForMemory(page, 3);
+    await say(page, 'Is there a storm?');
+    expect(prompts.at(-1)).toContain('Sera is afraid of storms.');
+
+    // A chat that only knows itself.
+    await page.evaluate(() => $('#long_term_memory_wand').trigger('click'));
+    await panel.locator('#long_term_memory_mode').selectOption('isolated');
+    await closePanel(page);
+    await say(page, 'Is there a storm now?');
+    expect(prompts.at(-1)).not.toContain('afraid of storms');
+
+    await reset(page);
+});

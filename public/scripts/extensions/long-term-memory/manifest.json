@@ -1,0 +1,15 @@
+{
+    "display_name": "Long-term Memory",
+    "loading_order": 90,
+    "requires": [],
+    "optional": [],
+    "generate_interceptor": "longTermMemory_recall",
+    "js": "index.js",
+    "css": "style.css",
+    "author": "SillyTavern",
+    "version": "1.0.0",
+    "homePage": "https://github.com/SillyTavern/SillyTavern",
+    "hooks": {
+        "activate": "init"
+    }
+}

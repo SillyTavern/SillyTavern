@@ -1,0 +1,54 @@
+.long_term_memory_status:not(:empty) {
+    padding: 5px 10px;
+    border-radius: 5px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    background-color: var(--black30a);
+    overflow-wrap: anywhere;
+}
+
+.long_term_memory_status.has_problem {
+    border-color: var(--fullred);
+}
+
+.long_term_memory_panel {
+    text-align: left;
+    gap: 15px;
+}
+
+.long_term_memory_panel h4 {
+    margin: 0 0 5px;
+}
+
+.long_term_memory_list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.long_term_memory_item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 5px 10px;
+    border-radius: 5px;
+    background-color: var(--black30a);
+}
+
+.long_term_memory_item > div:first-child {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.long_term_memory_item p {
+    margin: 0;
+}
+
+.long_term_memory_item small {
+    display: block;
+    opacity: 0.7;
+}
+
+.long_term_memory_item .menu_button {
+    margin: 0;
+}

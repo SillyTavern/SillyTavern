@@ -1,0 +1,97 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { sync as writeFileAtomicSync } from 'write-file-atomic';
+
+const VERSION = 1;
+
+/**
+ * @typedef {object} ChatRef Where a chat is
+ * @property {string} [avatar] Avatar file of the character, for a solo chat
+ * @property {string} [group] Id of the group, for a group chat
+ * @property {string} file Name of the chat file, without extension
+ */
+
+/**
+ * @typedef {ChatRef & { integrity: string, parent: string|null, since: number }} SavedChat
+ * `parent` is the id of the chat that this one is a branch of. Only messages after `since` are learned.
+ */
+
+/**
+ * @typedef {object} SavedDocument What was sent to Hindsight
+ * @property {'retaining'|'ready'|'failed'} state
+ * @property {string} tag Scope that it has in Hindsight
+ * @property {string} [operation] Id of the operation while it is learned
+ * @property {string} [error] Why the last attempt failed
+ * @property {number} [tries] Number of failed attempts
+ * @property {number} [retryAt] When to try again
+ */
+
+/**
+ * @typedef {object} MemoryNote A memory that the user wrote
+ * @property {string} text
+ * @property {'global'|'persona'|'character'|'relationship'|'chat'} scope
+ * @property {string} [persona]
+ * @property {string} [avatar]
+ * @property {string} [group]
+ * @property {string} [chat]
+ * @property {string} date
+ */
+
+/**
+ * @typedef {object} MemoryState
+ * @property {number} version
+ * @property {{ enabled: boolean, url: string, includeHidden: boolean }} settings
+ * @property {string} bank Id of the memory bank in Hindsight
+ * @property {Record<string, SavedChat>} chats
+ * @property {Record<string, SavedDocument>} documents By document id: the key of a unit, or the id of a note
+ * @property {Record<string, MemoryNote>} notes
+ * @property {string[]} forgotten Keys of units that the user wants to be forgotten
+ * @property {number} unconsolidated Changes since the last consolidation
+ */
+
+/** @returns {string} Id for a new memory bank */
+export function createBankId() {
+    return `sillytavern-${crypto.randomUUID()}`;
+}
+
+/** Keeps what SillyTavern knows about the memories of one user in a file. The chats themselves stay the truth. */
+export class MemoryStore {
+    /**
+     * @param {string} directory Folder for the file
+     */
+    constructor(directory) {
+        this.file = path.join(directory, 'state.json');
+        /** @type {MemoryState} */
+        this.state = this.#load();
+    }
+
+    /** @returns {MemoryState} */
+    #load() {
+        let text;
+        try {
+            text = fs.readFileSync(this.file, 'utf8');
+        } catch (error) {
+            if (error.code !== 'ENOENT') {
+                throw error;
+            }
+            return {
+                version: VERSION,
+                settings: { enabled: false, url: '', includeHidden: false },
+                bank: createBankId(),
+                chats: {}, documents: {}, notes: {}, forgotten: [], unconsolidated: 0,
+            };
+        }
+        // Without this file nobody knows which memories are whose. So it is never replaced if it can't be read.
+        const state = JSON.parse(text);
+        if (state?.version !== VERSION || !state.settings || !state.bank || !state.chats || !state.documents || !state.notes) {
+            throw new Error('The memory file is damaged, or from another version of SillyTavern');
+        }
+        return state;
+    }
+
+    save() {
+        fs.mkdirSync(path.dirname(this.file), { recursive: true });
+        writeFileAtomicSync(this.file, JSON.stringify(this.state, null, 4), 'utf8');
+    }
+}
