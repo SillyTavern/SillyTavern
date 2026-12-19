@@ -135,6 +135,12 @@ describe('deepMerge', () => {
     test('should handle empty source', () => {
         expect(deepMerge({ a: 1 }, {})).toEqual({ a: 1 });
     });
+
+    test('should replace a non-object target value with a source object', () => {
+        expect(deepMerge({ a: 1 }, { a: { b: 2 } })).toEqual({ a: { b: 2 } });
+        expect(deepMerge({ a: null }, { a: { b: 2 } })).toEqual({ a: { b: 2 } });
+        expect(deepMerge({ a: [1] }, { a: { b: 2 } })).toEqual({ a: { b: 2 } });
+    });
 });
 
 describe('uuidv4', () => {
