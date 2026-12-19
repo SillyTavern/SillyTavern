@@ -1,5 +1,6 @@
 /** The page of one extension: what it is, how to try it, what it touches, and what can be done with it. */
 import { t } from '../i18n.js';
+import { versionCompare } from '../utils.js';
 import { getRepositoryKey, TOUCHES_QUESTIONS } from './catalog.js';
 import { createChips, createMarker, getOrigins, sortTags } from './chips.js';
 import { createCover, createPicture, createTile } from './covers.js';
@@ -41,7 +42,7 @@ function createFacts(item) {
 }
 
 /** @param {LibraryItem} item */
-function createTouches({ origin, touches }) {
+function createTouches({ origin, touches, installed, signals }) {
     const title = t`Access and requirements`;
     if (!touches) return section(title, h('p', { class: 'extlib-quiet' }, t`No information available. Check the source code before installing.`));
     const labels = {
@@ -54,6 +55,8 @@ function createTouches({ origin, touches }) {
         source = touches.statedBy === 'author'
             ? touches.version ? t`Provided by the author for version ${touches.version}.` : t`Provided by the author.`
             : touches.version ? t`Provided by the list maintainers for version ${touches.version}. Not confirmed by the author.` : t`Provided by the list maintainers. Not confirmed by the author.`;
+        const version = installed?.manifest.version || signals.version;
+        if (touches.version && version && !versionCompare(touches.version, version)) source += ' ' + t`Current version: ${version}.`;
     }
     return section(title, source ? h('p', { class: 'extlib-quiet' }, source) : null, h('dl', { class: 'extlib-touches' }, TOUCHES_QUESTIONS.map(question => {
         const { answer, note } = touches.answers[question] ?? {};

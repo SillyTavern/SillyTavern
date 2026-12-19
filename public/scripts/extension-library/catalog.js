@@ -62,6 +62,7 @@
  * @property {number} [stars]
  * @property {number} [trend] Stars gained in the last 30 days
  * @property {string} [changed] ISO date of the last commit
+ * @property {string} [version] Version in the manifest of the default branch
  * @property {{tag: string, date: string}} [release] Latest stable release
  * @property {boolean} [archived]
  */
@@ -290,6 +291,7 @@ export function readSignals(json) {
             stars: number(value.stars),
             trend: number(value.trend),
             changed: date(value.changed) || undefined,
+            version: text(value.version, 50) || undefined,
             release: release.tag && release.date ? release : undefined,
             archived: value.archived === true,
         };
