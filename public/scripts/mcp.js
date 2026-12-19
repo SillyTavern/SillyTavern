@@ -1,7 +1,7 @@
 import { getRequestHeaders } from '../script.js';
 import { t } from './i18n.js';
 import { createMcpQuestion } from './mcp-questions.js';
-import { forgetToolAccess, getToolAccess, setToolState, toolEvents, TOOL_STATE } from './tool-access.js';
+import { checkPermissions, forgetToolAccess, getToolAccess, setToolState, toolEvents, TOOL_STATE } from './tool-access.js';
 import { ToolManager, ToolResult } from './tool-calling.js';
 import { saveBase64AsFile } from './utils.js';
 
@@ -9,6 +9,7 @@ import { saveBase64AsFile } from './utils.js';
  * @typedef {object} McpConnection
  * @property {string} id Unique id
  * @property {string} name Name shown to the user
+ * @property {string} target Identifies the server it leads to
  * @property {'http'|'stdio'} type Server with a web address, or program on the computer that runs SillyTavern
  * @property {string} [url] Address of the server
  * @property {{mode: 'auto'|'key'|'client', clientId?: string, scope?: string}} [auth] How SillyTavern logs in
@@ -117,19 +118,24 @@ function updateStatus(id, changes) {
 }
 
 /**
+ * Replaces the known connections. What the user allowed for one counts only as long as it leads to the same server.
+ * @param {McpConnection[]} list Connections
+ */
+function setConnections(list) {
+    connections = list;
+    connections.forEach(({ id, target }) => checkPermissions(id, target));
+}
+
+/**
  * Adds a connection and turns it on, or changes an existing one.
  * @param {object} details Connection, with its secret values if they change
  * @returns {Promise<McpConnection>} The saved connection. Its tools are not loaded yet.
  */
 export async function saveMcpConnection(details) {
     const connection = await request('save', details);
-    const index = connections.findIndex(x => x.id === connection.id);
-    if (index === -1) {
-        connections.push(connection);
-        setToolState(connection.id, TOOL_STATE.ALWAYS);
-    } else {
-        connections[index] = connection;
-    }
+    const isNew = !connections.some(x => x.id === connection.id);
+    setConnections(isNew ? [...connections, connection] : connections.map(x => x.id === connection.id ? connection : x));
+    isNew && setToolState(connection.id, TOOL_STATE.ALWAYS);
     return connection;
 }
 
@@ -169,7 +175,7 @@ export async function finishMcpSignIn(address) {
  */
 export async function signOutOfMcp(id) {
     const connection = await request('sign-out', { id });
-    connections = connections.map(x => x.id === id ? connection : x);
+    setConnections(connections.map(x => x.id === id ? connection : x));
     // Now the server asks for a login again, which is what the user wanted
     await refreshMcpTools(id).catch(() => { });
 }
@@ -180,7 +186,7 @@ export async function signOutOfMcp(id) {
  */
 async function loadSignedInConnection(id) {
     const { connections: current } = await request('list');
-    connections = connections.map(x => x.id === id ? current.find(y => y.id === id) ?? x : x);
+    setConnections(connections.map(x => x.id === id ? current.find(y => y.id === id) ?? x : x));
     await refreshMcpTools(id);
 }
 
@@ -247,7 +253,7 @@ function registerTool(connection, tool) {
         displayName: tool.title || tool.name,
         description: tool.description ?? '',
         parameters: tool.inputSchema,
-        connection: { id: connection.id, name: connection.name, tool: tool.name },
+        connection: { id: connection.id, name: connection.name, tool: tool.name, target: connection.target },
         action: async (args, { signal, askForm }) => {
             try {
                 return await createToolResult(await callTool(connection, tool.name, args ?? {}, signal, askForm), tool);
@@ -271,7 +277,9 @@ function registerTool(connection, tool) {
  * @returns {Promise<any>} Result of the server
  */
 async function callTool(connection, name, args, signal, askForm) {
-    let result = await request('call', { id: connection.id, name, args }, signal);
+    // The user may have changed the connection while a question was open
+    const { id, target } = getUsableConnection(connection.id, connection.target);
+    let result = await request('call', { id, target, name, args }, signal);
     while (result.question) {
         const { callId, question } = result;
         let answer;
@@ -284,6 +292,26 @@ async function callTool(connection, name, args, signal, askForm) {
         result = await request('call/answer', { callId, ...answer }, signal);
     }
     return result;
+}
+
+/**
+ * Gets a connection that is on and still leads to the same server.
+ * @param {string} id Id of the connection
+ * @param {string} target What identifies the server
+ * @returns {McpConnection} The connection
+ */
+function getUsableConnection(id, target) {
+    const connection = connections.find(x => x.id === id);
+    if (!connection) {
+        throw new Error(t`The connection does not exist anymore.`);
+    }
+    if (connection.target !== target) {
+        throw new Error(t`"${connection.name}" leads to another server now.`);
+    }
+    if (!isOn(id)) {
+        throw new Error(t`Turn on "${connection.name}" in the Tools menu first.`);
+    }
+    return connection;
 }
 
 /**
@@ -349,7 +377,9 @@ export function showConnectionError(connection, error) {
  */
 export async function initMcp() {
     try {
-        ({ connections, redirectUrl, localPrograms: canUseLocalPrograms } = await request('list'));
+        const result = await request('list');
+        ({ redirectUrl, localPrograms: canUseLocalPrograms } = result);
+        setConnections(result.connections);
         toolEvents.dispatchEvent(new Event('change'));
     } catch (error) {
         console.error('[MCP] Could not load the connections:', error);

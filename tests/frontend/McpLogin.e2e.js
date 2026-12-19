@@ -76,6 +76,25 @@ test.describe('Login to an MCP server', () => {
         await expect(entry(page).getByRole('button', { name: 'Sign in' })).toBeVisible();
     });
 
+    test('is offered right away with an own app, also when the server shows its tools without a login', async ({ page }) => {
+        const redirectUrl = new URL('/api/mcp/callback', page.url()).href;
+        loginServer.login.canRegister = false;
+        loginServer.login.apps.set('own-app', { client_id: 'own-app', client_secret: SECRET, redirect_uris: [redirectUrl] });
+        await drawer(page).getByLabel('Address').fill(`${url}open`);
+        await drawer(page).getByText('More options').click();
+        await drawer(page).getByLabel('Client ID', { exact: true }).fill('own-app');
+        await drawer(page).getByLabel('Client secret', { exact: true }).fill(SECRET);
+        await connect(page);
+        await expect(entry(page)).toContainText('6 tools');
+
+        const opened = page.context().waitForEvent('page');
+        await entry(page).getByRole('button', { name: 'Sign in' }).click();
+        await opened;
+        await expect(entry(page).getByRole('button', { name: 'Sign out' })).toBeVisible();
+        await expect(entry(page).getByRole('button', { name: 'Sign in' })).toHaveCount(0);
+        expect(loginServer.login.accessTokens.size).toBe(1);
+    });
+
     test('gives a link when the browser blocks the window', async ({ page, context }) => {
         await page.evaluate(() => window.open = () => null);
         await connect(page);
