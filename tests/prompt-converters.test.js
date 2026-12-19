@@ -728,6 +728,27 @@ describe('mergeMessages', () => {
         expect(types).toContain('text');
         expect(types).toContain('image_url');
     });
+
+    test('preserves image in a named image-only message', () => {
+        const imageContent = { type: 'image_url', image_url: { url: 'data:image/png;base64,abc' } };
+        const messages = [
+            { role: 'user', name: 'Alice', content: [imageContent] },
+        ];
+        const result = mod.mergeMessages(messages, names);
+        expect(Array.isArray(result[0].content)).toBe(true);
+        expect(result[0].content).toContainEqual(imageContent);
+        expect(result[0].content[0]).toEqual({ type: 'text', text: 'Alice: ' });
+    });
+
+    test('preserves image in single mode for an image-only message', () => {
+        const imageContent = { type: 'image_url', image_url: { url: 'data:image/png;base64,abc' } };
+        const messages = [
+            { role: 'user', content: [imageContent] },
+        ];
+        const result = mod.mergeMessages(messages, names, { single: true });
+        expect(Array.isArray(result[0].content)).toBe(true);
+        expect(result[0].content).toContainEqual(imageContent);
+    });
 });
 
 

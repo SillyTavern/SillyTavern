@@ -930,20 +930,44 @@ export function mergeMessages(messages, names, { strict = false, placeholders = 
             const hasValidToken = Array.from(contentTokens.keys()).some(token => message.content.includes(token));
 
             if (hasValidToken) {
-                const splitContent = message.content.split('\n\n');
+                // A token is not always a whole '\n\n'-separated chunk: a
+                // name prefix (for example "Alice: ") is prepended directly
+                // to the flattened content, so an image-only or image-first
+                // message glues the prefix onto the token. Scan for tokens
+                // anywhere in the string instead of matching whole chunks,
+                // otherwise the media is lost and the random token is sent
+                // to the model as plain text.
                 const mergedContent = [];
-
-                splitContent.forEach((content) => {
-                    if (contentTokens.has(content)) {
-                        mergedContent.push(contentTokens.get(content));
+                const pushText = (text) => {
+                    if (!text) {
+                        return;
+                    }
+                    if (mergedContent.length > 0 && mergedContent[mergedContent.length - 1].type === 'text') {
+                        mergedContent[mergedContent.length - 1].text += `\n\n${text}`;
                     } else {
-                        if (mergedContent.length > 0 && mergedContent[mergedContent.length - 1].type === 'text') {
-                            mergedContent[mergedContent.length - 1].text += `\n\n${content}`;
-                        } else {
-                            mergedContent.push({ type: 'text', text: content });
+                        mergedContent.push({ type: 'text', text: text });
+                    }
+                };
+
+                let rest = message.content;
+                while (rest) {
+                    let token = null;
+                    let tokenIndex = -1;
+                    for (const candidate of contentTokens.keys()) {
+                        const index = rest.indexOf(candidate);
+                        if (index !== -1 && (tokenIndex === -1 || index < tokenIndex)) {
+                            token = candidate;
+                            tokenIndex = index;
                         }
                     }
-                });
+                    if (token === null) {
+                        pushText(rest);
+                        break;
+                    }
+                    pushText(rest.slice(0, tokenIndex).replace(/\n\n$/, ''));
+                    mergedContent.push(contentTokens.get(token));
+                    rest = rest.slice(tokenIndex + token.length).replace(/^\n\n/, '');
+                }
 
                 message.content = mergedContent;
             }
