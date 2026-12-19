@@ -124,6 +124,8 @@ export const event_types = {
     POPUP_OPENED: 'popup_opened',
     /** A popup was answered and is gone. Receives the `Popup`, with its `result` and `value`. */
     POPUP_CLOSED: 'popup_closed',
+    /** A status line above the chat input was added, changed or removed. */
+    STATUS_LINES_CHANGED: 'status_lines_changed',
 };
 
 export const eventSource = new EventEmitter([event_types.APP_READY, event_types.APP_INITIALIZED]);

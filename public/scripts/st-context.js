@@ -120,6 +120,7 @@ import { IGNORE_SYMBOL } from './constants.js';
 import { macros } from './macros/macro-system.js';
 import { MessageFormatter } from './message-formatter.js';
 import { listActions, registerAction } from './actions.js';
+import { listStatusLines, removeStatusLine, setStatusLine } from './status-lines.js';
 
 /**
  * Registers a Custom provider for the extension the call comes from.
@@ -300,6 +301,12 @@ export function getContext() {
         actions: {
             register: registerAction,
             list: listActions,
+        },
+        /** Short texts to keep in view above the chat input, such as the current task. Setting one again updates it. */
+        statusLines: {
+            set: setStatusLine,
+            remove: removeStatusLine,
+            list: listStatusLines,
         },
         swipe: {
             left: swipe_left,
