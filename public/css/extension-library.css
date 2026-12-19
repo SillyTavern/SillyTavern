@@ -380,6 +380,7 @@
 
 .extlib .extlib-card {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto 1fr auto;
     gap: 8px;
     width: 100%;
@@ -407,7 +408,6 @@
 }
 
 .extlib-card .tags {
-    flex-wrap: nowrap;
     white-space: nowrap;
     min-height: 1.6em;
 }
