@@ -15,11 +15,12 @@ const VERSION = 1;
  * @property {boolean} extract Whether a language model picks out what matters. Otherwise messages are kept as they are
  * @property {boolean} summarize Whether Hindsight combines memories into observations
  * @property {boolean} includeHidden Whether messages hidden from the prompt are learned
- * @property {string} newChats CHAT_MODE of chats that are opened for the first time
+ * @property {string} newChats CHAT_MODE or PRIVATE_BY_DEFAULT, for chats that are opened for the first time
+ * @property {'forget'|'keep'|'ask'} deletedChats What happens to the memories of a chat that is deleted
  */
 
 /** @type {MemorySettings} */
-const DEFAULT_SETTINGS = { enabled: false, local: true, url: '', model: null, learn: true, extract: true, summarize: true, includeHidden: false, newChats: 'shared' };
+const DEFAULT_SETTINGS = { enabled: false, local: true, url: '', model: null, learn: true, extract: true, summarize: true, includeHidden: false, newChats: 'shared', deletedChats: 'forget' };
 
 /**
  * @typedef {object} ChatRef Where a chat is
@@ -29,10 +30,18 @@ const DEFAULT_SETTINGS = { enabled: false, local: true, url: '', model: null, le
  */
 
 /**
- * @typedef {ChatRef & { integrity: string, parent: string|null, since: number, defaultMode?: string }} SavedChat
- * `parent` is the id of the chat that this one is a branch of. Only messages after `since` are learned. `defaultMode` is
- * the setting for new chats from the time when this one was opened first.
+ * @typedef {object} ChatMemory
+ * @property {string} integrity Id that the chat file contains
+ * @property {string|null} parent Id of the chat that this one is a branch of
+ * @property {number} since Only messages after this time are learned
+ * @property {string} [defaultMode] The setting for new chats from the time when this one was opened first
+ * @property {boolean} [isPrivate] Whether nothing new was learned when it was read the last time
+ * @property {string[]} [skipped] Keys of the units that were written while nothing was learned
+ * @property {{ mode: string, units: object[], isDecided: boolean }} [deleted] What is left of a chat that was deleted, if its memories are kept.
+ * Not decided if the user still has to be asked
  */
+
+/** @typedef {ChatRef & ChatMemory} SavedChat */
 
 /**
  * @typedef {object} SavedDocument What was sent to Hindsight

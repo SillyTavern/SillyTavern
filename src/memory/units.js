@@ -28,6 +28,9 @@ export const CHAT_MODE = Object.freeze({
     OFF: 'off',
 });
 
+/** Instead of a CHAT_MODE for new chats: they know what the others know, but nothing is learned from them. */
+export const PRIVATE_BY_DEFAULT = 'private';
+
 /** Where the extension keeps its choice for a chat inside `chat_metadata`. */
 export const CHAT_METADATA_KEY = 'long_term_memory';
 
@@ -157,10 +160,11 @@ export function getChatUnits(messages, { includeHidden = false } = {}) {
 /**
  * Reads how a chat takes part in memory.
  * @param {object} metadata Saved `chat_metadata`
- * @param {string} [defaultMode] Used if nothing was chosen for this chat
+ * @param {string} [defaultMode] One of CHAT_MODE or PRIVATE_BY_DEFAULT. Used if nothing was chosen for this chat
  * @returns {string} One of CHAT_MODE
  */
 export function getChatMode(metadata, defaultMode = CHAT_MODE.SHARED) {
+    defaultMode = defaultMode === PRIVATE_BY_DEFAULT ? CHAT_MODE.SHARED : defaultMode;
     const saved = metadata?.[CHAT_METADATA_KEY];
     const mode = Object.values(CHAT_MODE).includes(saved?.mode) ? saved.mode : null;
     // A branch copies the metadata of its parent. What the parent shares does not decide for another timeline.
@@ -169,6 +173,16 @@ export function getChatMode(metadata, defaultMode = CHAT_MODE.SHARED) {
         return mode;
     }
     return metadata?.main_chat && defaultMode === CHAT_MODE.SHARED ? CHAT_MODE.BRANCH : defaultMode;
+}
+
+/**
+ * Reads whether something new may be learned from a chat. A branch of a private chat is private too.
+ * @param {object} metadata Saved `chat_metadata`
+ * @param {string} [defaultMode] Used if nothing was chosen for this chat
+ * @returns {boolean} False if this chat is private
+ */
+export function getChatLearns(metadata, defaultMode) {
+    return metadata?.[CHAT_METADATA_KEY]?.learn ?? defaultMode !== PRIVATE_BY_DEFAULT;
 }
 
 /**

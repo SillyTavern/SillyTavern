@@ -6,7 +6,7 @@ import { getChatData } from '../endpoints/chats.js';
 import { isPathUnderParent, tryParse } from '../util.js';
 import { HindsightClient, HindsightError } from './hindsight.js';
 import { createBankId, MemoryStore } from './store.js';
-import { CHAT_MODE, getCharacterTag, getChatMode, getChatTag, getChatUnits, getPersonaTag, getRelationshipTag, GLOBAL_TAG, shortHash } from './units.js';
+import { CHAT_MODE, getCharacterTag, getChatLearns, getChatMode, getChatTag, getChatUnits, getPersonaTag, getRelationshipTag, GLOBAL_TAG, shortHash } from './units.js';
 
 /** @typedef {import('./store.js').ChatRef} ChatRef */
 /** @typedef {import('./store.js').SavedChat} SavedChat */
@@ -17,6 +17,7 @@ import { CHAT_MODE, getCharacterTag, getChatMode, getChatTag, getChatUnits, getP
  * @typedef {object} ChatView What the saved file of a chat says right now
  * @property {string} stamp Changes when the file changes
  * @property {string} mode One of CHAT_MODE
+ * @property {boolean} learns Whether something new is learned from it
  * @property {UnitInfo[]} units
  * @property {number} changed When the file was last changed
  * @property {boolean} unreadable Whether the file exists but can't be read
@@ -232,6 +233,10 @@ export class MemoryService {
     async #readChatsNow() {
         let isChanged = false;
         for (const [id, chat] of Object.entries(this.state.chats)) {
+            if (chat.deleted) {
+                this.#views.set(id, this.#getDeletedView(chat));
+                continue;
+            }
             let stat = fs.statSync(this.#getChatPath(chat), { throwIfNoEntry: false });
             if (!stat) {
                 // A folder that is not there is a missing disk or a wrong path, not a thousand deleted chats.
@@ -239,7 +244,7 @@ export class MemoryService {
                 const place = this.#findMovedChat(chat);
                 isChanged = true;
                 if (!place) {
-                    this.#removeChat(id);
+                    this.#keepDeletedChat(id) || this.#removeChat(id);
                     continue;
                 }
                 this.#moveChat(chat, place);
@@ -253,14 +258,25 @@ export class MemoryService {
                 const { metadata, messages } = this.#readChat(chat);
                 // Without the text, because all chats together would be a lot to keep.
                 const units = getChatUnits(messages, this.#unitOptions).map(unit => ({ ...unit, text: undefined, context: undefined }));
-                this.#views.set(id, { stamp, mode: getChatMode(metadata, chat.defaultMode), units, changed: stat.mtimeMs, unreadable: false });
+                const mode = getChatMode(metadata, chat.defaultMode);
+                const learns = mode !== CHAT_MODE.OFF && getChatLearns(metadata, chat.defaultMode);
+                if (learns && chat.isPrivate) {
+                    // What was written while the chat was private stays private.
+                    const isSkipped = new Set(chat.skipped);
+                    chat.skipped = units.map(x => x.key).filter(x => isSkipped.has(x) || !this.state.documents[x]);
+                }
+                if (learns === !!chat.isPrivate) {
+                    chat.isPrivate = !learns;
+                    isChanged = true;
+                }
+                this.#views.set(id, { stamp, mode, learns, units, changed: stat.mtimeMs, unreadable: false });
                 if (metadata.integrity && metadata.integrity !== chat.integrity) {
                     chat.integrity = metadata.integrity;
                     isChanged = true;
                 }
             } catch (error) {
                 console.warn('Memory: a chat can not be read.', error.message);
-                this.#views.set(id, { stamp, mode: CHAT_MODE.OFF, units: [], changed: stat.mtimeMs, unreadable: true });
+                this.#views.set(id, { stamp, mode: CHAT_MODE.OFF, learns: false, units: [], changed: stat.mtimeMs, unreadable: true });
             }
         }
         if (isChanged) {
@@ -268,10 +284,43 @@ export class MemoryService {
         }
     }
 
+    /**
+     * Keeps what was learned from a chat that was deleted, if the user wants that or has to be asked.
+     * @param {string} id Chat
+     * @returns {boolean} False if there is nothing to keep. Also if the chat was deleted before it was read since the start
+     */
+    #keepDeletedChat(id) {
+        const { deletedChats } = this.state.settings;
+        const view = this.#views.get(id);
+        const units = view?.units.filter(x => this.state.documents[x.key]?.state === 'ready') ?? [];
+        // What only this chat knew would be of no use to any other.
+        if (deletedChats === 'forget' || view?.mode !== CHAT_MODE.SHARED || !units.length) {
+            return false;
+        }
+        const chat = this.state.chats[id];
+        this.#removeNotes(id);
+        chat.deleted = { mode: view.mode, units, isDecided: deletedChats === 'keep' };
+        this.#views.set(id, this.#getDeletedView(chat));
+        return true;
+    }
+
+    /**
+     * @param {SavedChat} chat Chat that was deleted, but whose memories are kept
+     * @returns {ChatView} What it said at the end. Nothing can be learned from it any more
+     */
+    #getDeletedView({ deleted: { mode, units } }) {
+        return { stamp: '', mode, learns: false, units: /** @type {UnitInfo[]} */ (units), changed: 0, unreadable: false };
+    }
+
     /** @param {string} id Chat that does not exist any more */
     #removeChat(id) {
         this.#views.delete(id);
         delete this.state.chats[id];
+        this.#removeNotes(id);
+    }
+
+    /** @param {string} id Chat whose own notes nobody can see any more */
+    #removeNotes(id) {
         for (const [noteId, note] of Object.entries(this.state.notes)) {
             if (note.chat === id) {
                 delete this.state.notes[noteId];
@@ -288,7 +337,8 @@ export class MemoryService {
         Object.assign(chat, place);
         // The character was renamed if the old one is gone. What the user wrote about it goes with it.
         if (oldAvatar && oldAvatar !== place.avatar && !fs.existsSync(path.join(this.directories.characters, oldAvatar))) {
-            Object.values(this.state.notes).filter(x => x.avatar === oldAvatar).forEach(x => { x.avatar = place.avatar; });
+            [...Object.values(this.state.notes), ...Object.values(this.state.chats).filter(x => x.deleted)]
+                .filter(x => x.avatar === oldAvatar).forEach(x => { x.avatar = place.avatar; });
         }
     }
 
@@ -297,7 +347,7 @@ export class MemoryService {
      * @returns {string|null} Id of the chat, null if it is not known yet
      */
     #findChat(ref) {
-        return Object.entries(this.state.chats).find(([, chat]) => isSameChat(chat, ref))?.[0] ?? null;
+        return Object.entries(this.state.chats).find(([, chat]) => !chat.deleted && isSameChat(chat, ref))?.[0] ?? null;
     }
 
     /**
@@ -324,6 +374,7 @@ export class MemoryService {
             parent,
             defaultMode: parent ? this.state.chats[parent].defaultMode : this.state.settings.newChats,
             since: isNew ? 0 : parent ? this.state.chats[parent].since : this.#getEnd(units),
+            skipped: parent ? this.state.chats[parent].skipped : undefined,
         };
         this.store.save();
         await this.#readChats();
@@ -345,13 +396,16 @@ export class MemoryService {
         /** @type {Map<string, WantedMemory>} */
         const wanted = new Map();
         const forgotten = new Set(this.state.forgotten);
-        for (const [id, { since }] of Object.entries(this.state.chats)) {
+        for (const [id, { since, skipped, deleted }] of Object.entries(this.state.chats)) {
             const view = this.#views.get(id);
             if (!view || view.mode === CHAT_MODE.OFF) {
                 continue;
             }
+            const isSkipped = new Set(skipped);
+            const isKnown = key => ['ready', 'retaining'].includes(this.state.documents[key]?.state);
             for (const unit of view.units) {
-                if ((since === 0 || unit.time > since) && !forgotten.has(unit.key)) {
+                const isAllowed = view.learns ? !isSkipped.has(unit.key) : isKnown(unit.key) && !isSkipped.has(unit.key);
+                if (isAllowed && (deleted || since === 0 || unit.time > since) && !forgotten.has(unit.key)) {
                     const memory = wanted.get(unit.key) ?? { tag: '', persona: unit.persona, holders: [] };
                     memory.holders.push({ id, unit });
                     wanted.set(unit.key, memory);
@@ -692,7 +746,8 @@ export class MemoryService {
      * @param {WantedMemory} memory Memory
      */
     async #learn(client, id, { tag, holders, note }) {
-        const source = note ?? getChatUnits(this.#readChat(this.state.chats[holders[0].id]).messages, this.#unitOptions).find(x => x.key === id);
+        const holder = holders.find(x => this.#views.get(x.id).learns);
+        const source = note ?? (holder && getChatUnits(this.#readChat(this.state.chats[holder.id]).messages, this.#unitOptions).find(x => x.key === id));
         if (!source) {
             // The chat has just changed. The next step sees that.
             return;
@@ -811,8 +866,8 @@ export class MemoryService {
             return { id, note: note.scope };
         }
         const { id: holder, unit } = holders.find(x => x.id === chatId) ?? holders[0];
-        const { avatar, group, file } = this.state.chats[holder];
-        return { id, avatar, group, file, isOpenChat: holder === chatId, first: unit.firstIndex, last: unit.lastIndex, date: unit.date };
+        const { avatar, group, file, deleted } = this.state.chats[holder];
+        return { id, avatar, group, file, isDeleted: !!deleted, isOpenChat: holder === chatId, first: unit.firstIndex, last: unit.lastIndex, date: unit.date };
     }
 
     /**
@@ -863,7 +918,6 @@ export class MemoryService {
         return {
             // Without the connection of the model. It can contain headers that nobody else should see.
             settings: { ...settings, model: settings.model && { profile: settings.model.profile, name: settings.model.name } },
-            isInstalled: !!this.local?.isInstalled,
             isStarting: this.#isUsingLocal && !!this.local?.isStarting,
             modelProblem: this.#isUsingLocal && this.local?.modelProblem || '',
             problem,
@@ -875,7 +929,9 @@ export class MemoryService {
             error: Object.values(documents).find(x => x.error)?.error ?? '',
             notes: Object.entries(notes).map(([noteId, { text, scope, persona, avatar, group, chat }]) =>
                 ({ id: noteId, text, scope, persona, avatar, group, isOpenChat: !!chat && chat === id })),
-            chat: view && { mode: view.mode, total: view.units.length, wanted: learned.length, ready: learned.filter(x => isReady(x.key)).length },
+            undecided: Object.entries(this.state.chats).filter(([, x]) => x.deleted?.isDecided === false)
+                .map(([chatId, x]) => ({ id: chatId, avatar: x.avatar, group: x.group, file: x.file, count: x.deleted.units.length })),
+            chat: view && { mode: view.mode, learns: view.learns, total: view.units.length, wanted: learned.length, ready: learned.filter(x => isReady(x.key)).length },
         };
     }
 
@@ -915,7 +971,8 @@ export class MemoryService {
             this.problem = '';
             this.#failures = 0;
             this.#prepared = '';
-            this.#views.clear();
+            // Every chat is read again, but what it said until now is still needed if it gets deleted before that.
+            this.#views.forEach(view => { view.stamp = ''; });
             this.store.save();
         });
         return true;
@@ -949,6 +1006,7 @@ export class MemoryService {
         }
         const { units } = this.#views.get(id);
         this.state.chats[id].since = learn ? 0 : this.#getEnd(units);
+        delete this.state.chats[id].skipped;
         if (learn) {
             const keys = new Set(units.map(x => x.key));
             this.state.forgotten = this.state.forgotten.filter(x => !keys.has(x));
@@ -958,10 +1016,31 @@ export class MemoryService {
     }
 
     /**
+     * Answers what happens to the memories of chats that were deleted.
+     * @param {string[]} ids Chats
+     * @param {boolean} keep Whether to keep their memories
+     */
+    async decideDeleted(ids, keep) {
+        for (const id of ids.filter(x => this.state.chats[x]?.deleted)) {
+            if (keep) {
+                this.state.chats[id].deleted.isDecided = true;
+            } else {
+                this.#removeChat(id);
+            }
+        }
+        this.store.save();
+        this.wake();
+    }
+
+    /**
      * Forgets one exchange or deletes one note.
      * @param {string} id Document id
+     * @returns {boolean} False if nothing with this id is remembered
      */
     forget(id) {
+        if (!this.#getWanted().has(id)) {
+            return false;
+        }
         if (this.state.notes[id]) {
             delete this.state.notes[id];
         } else if (!this.state.forgotten.includes(id)) {
@@ -969,6 +1048,7 @@ export class MemoryService {
         }
         this.store.save();
         this.wake();
+        return true;
     }
 
     /**
@@ -977,15 +1057,16 @@ export class MemoryService {
      * @param {MemoryNote['scope']} scope Who may know it
      * @param {ChatRef|null} ref Chat that is open
      * @param {string} persona Persona that is talking
-     * @returns {Promise<boolean>} False if there is no chat to add it to
+     * @returns {Promise<string>} Its document id, empty if there is no chat to add it to
      */
     async addNote(text, scope, ref, persona) {
         await this.#readChats();
         const chat = scope === 'chat' && ref ? await this.#followChat(ref) : null;
         if ((scope === 'chat' && !chat) || (['character', 'relationship'].includes(scope) && !ref)) {
-            return false;
+            return '';
         }
-        this.state.notes[`note-${shortHash(crypto.randomUUID())}`] = {
+        const id = `note-${shortHash(crypto.randomUUID())}`;
+        this.state.notes[id] = {
             text, scope, date: new Date().toISOString(),
             ...(['persona', 'relationship'].includes(scope) ? { persona } : {}),
             ...(['character', 'relationship'].includes(scope) ? (ref.group ? { group: ref.group } : { avatar: ref.avatar }) : {}),
@@ -993,7 +1074,7 @@ export class MemoryService {
         };
         this.store.save();
         this.wake();
-        return true;
+        return id;
     }
 
     /** Deletes all memories and notes. Chats are not touched, and only what comes next is learned. */
@@ -1004,7 +1085,11 @@ export class MemoryService {
             }
             await this.#readChats();
             for (const [id, chat] of Object.entries(this.state.chats)) {
-                chat.since = this.#getEnd(this.#views.get(id).units);
+                if (chat.deleted) {
+                    this.#removeChat(id);
+                } else {
+                    chat.since = this.#getEnd(this.#views.get(id).units);
+                }
             }
             Object.assign(this.state, { startedAt: Date.now(), bank: createBankId(), documents: {}, notes: {}, forgotten: [], unconsolidated: 0 });
             this.store.save();

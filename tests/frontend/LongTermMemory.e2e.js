@@ -3,7 +3,9 @@ import { testSetup } from './frontent-test-utils.js';
 
 // Address of a disposable Hindsight server. Its language model has to keep every line of a chat as a fact.
 const HINDSIGHT_URL = process.env.HINDSIGHT_TEST_URL;
-// Address of such a language model, if the server can start Hindsight itself (`memory.hindsightPython`).
+// Its API key, if it needs one.
+const HINDSIGHT_KEY = process.env.HINDSIGHT_TEST_KEY;
+// Address of such a language model, if the server has the package sillytavern-hindsight. Hindsight is installed if it is not there yet.
 const MODEL_URL = process.env.HINDSIGHT_TEST_MODEL_URL;
 
 test.describe.configure({ mode: 'serial' });
@@ -40,6 +42,12 @@ async function setup(page, replies, profiles = []) {
     return prompts;
 }
 
+/** Runs a script like the user. Returns what it leaves in the pipe. */
+const run = (page, script) => page.evaluate(async script => {
+    const result = await window.SillyTavern.getContext().executeSlashCommandsWithOptions(script, { handleParserErrors: false });
+    return result.pipe;
+}, script);
+
 const call = (page, path, body) => page.evaluate(async ([path, body]) => {
     const { getRequestHeaders } = window.SillyTavern.getContext();
     const response = await fetch(path, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
@@ -48,8 +56,9 @@ const call = (page, path, body) => page.evaluate(async ([path, body]) => {
 
 /** Deletes what this or an earlier run has left. */
 async function reset(page) {
+    await call(page, '/api/secrets/write', { key: 'api_key_hindsight', value: HINDSIGHT_KEY ?? '', label: 'Test' });
     await call(page, '/api/memory/clear', {});
-    await call(page, '/api/memory/settings', { enabled: false, local: true, url: '' });
+    await call(page, '/api/memory/settings', { enabled: false, local: true, url: '', deletedChats: 'forget' });
 }
 
 /** Creates a character with this name and opens a new chat with it. */
@@ -164,6 +173,103 @@ test('characters remember other chats, but not a swipe that is gone or a deleted
     await reset(page);
 });
 
+test('scripts and other extensions can use memory, and a chat can be private', async ({ page }) => {
+    // eslint-disable-next-line playwright/no-skipped-test
+    test.skip(!HINDSIGHT_URL, 'Needs HINDSIGHT_TEST_URL');
+    test.setTimeout(120000);
+    const prompts = await setup(page, []);
+    await reset(page);
+    expect(await run(page, '/memory-state')).toBe('setup');
+    expect(await run(page, '/memory-search cello | /echo {{pipe}} | /pass x{{pipe}}')).toBe('x');
+    await call(page, '/api/memory/settings', { local: false, url: HINDSIGHT_URL });
+    expect(await run(page, '/memory')).toBe('false');
+    expect(await run(page, '/memory on')).toBe('true');
+    expect(await run(page, '/memory nonsense')).toBe('');
+    expect(await run(page, '/memory-state')).toBe('ready');
+    // Without a chat, nothing happens.
+    expect(await run(page, '/memory-add Nobody hears this')).toBe('');
+    expect(await run(page, '/memory-chat-mode off')).toBe('');
+    expect(await run(page, '/memory-list return=object')).toBe('[]');
+
+    await openCharacter(page, `Ines ${Date.now()}`);
+    await say(page, 'My sister plays the cello in Kyoto.');
+    await newChat(page);
+    await waitForMemory(page, 1);
+    const id = await run(page, '/memory-add scope=character Ines is afraid of storms.');
+    expect(id).toMatch(/^note-/);
+    await waitForMemory(page, 2);
+    expect(await run(page, '/memory-search tokens=200 Where does my sister live?')).toContain('Kyoto');
+    expect(await run(page, '/let x {: /memory-search storms | /return {{pipe}} :} | /:x')).toContain('afraid of storms');
+
+    // A private chat knows what the others know, but tells them nothing.
+    await say(page, 'Nice to see you.');
+    expect(await run(page, '/memory-chat-learning')).toBe('true');
+    expect(await run(page, '/memory-chat-learning off')).toBe('false');
+    await say(page, 'Where does my sister live? I found an amulet.');
+    expect(prompts.at(-1)).toContain('Kyoto');
+    expect(JSON.parse(await run(page, '/memory-used return=object'))[0]).toMatchObject({ text: expect.any(String), sources: [expect.any(Object)] });
+    expect(await run(page, '/memory-chat-mode off')).toBe('off');
+    expect(await run(page, '/memory-chat-mode shared || /memory-chat-learning')).toBe('false');
+    const privateChat = await page.evaluate(() => window.SillyTavern.getContext().getCurrentChatId());
+    await newChat(page);
+    await waitForMemory(page, 2);
+    expect(await run(page, '/memory-search return=object amulet')).not.toContain('amulet');
+
+    // The same for extensions.
+    const result = await page.evaluate(async id => {
+        const { memory } = window.SillyTavern.getContext();
+        return {
+            state: memory.getState(),
+            found: await memory.search('storms'),
+            isForgotten: await memory.forget(id),
+            isForgottenTwice: await memory.forget(id),
+            isSet: await memory.setChat({ mode: 'isolated' }),
+            isSetWrong: await memory.setChat(/** @type {any} */ ({ mode: 'nonsense' })),
+            chat: memory.getChat(),
+            list: await memory.list(),
+        };
+    }, id);
+    expect(result).toMatchObject({ state: 'ready', isForgotten: true, isForgottenTwice: false, isSet: true, isSetWrong: false, chat: { mode: 'isolated', learn: true }, list: [] });
+    expect(result.found.map(x => x.text).join()).toContain('afraid of storms');
+
+    // The user can be asked what happens to the memories of a deleted chat.
+    await call(page, '/api/memory/settings', { deletedChats: 'ask' });
+    const avatar = await page.evaluate(() => window.SillyTavern.getContext().characters[window.SillyTavern.getContext().characterId].avatar);
+    const chats = Object.values(await call(page, '/api/characters/chats', { avatar_url: avatar, simple: true })).map(x => x.file_name);
+    const current = await page.evaluate(() => window.SillyTavern.getContext().getCurrentChatId());
+    for (const file of chats.filter(x => ![`${current}.jsonl`, `${privateChat}.jsonl`].includes(x))) {
+        await call(page, '/api/chats/delete', { avatar_url: avatar, chatfile: file });
+    }
+    expect(await run(page, '/memory-state')).toBe('ready');
+    await page.locator('#extensions-settings-button .drawer-toggle').click();
+    await page.locator('.long_term_memory_settings .inline-drawer-toggle').click();
+    await expect(page.locator('dialog[open]')).toContainText('Forget the deleted chats too?');
+    await page.locator('dialog[open] .popup-button-ok').click();
+    await waitForMemory(page, 0);
+
+    await reset(page);
+});
+
+test('nothing breaks while the extension is turned off', async ({ page }) => {
+    await page.route('**/api/settings/get', async route => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const settings = JSON.parse(data.settings);
+        settings.firstRun = false;
+        settings.extension_settings.disabledExtensions = ['long-term-memory'];
+        data.settings = JSON.stringify(settings);
+        await route.fulfill({ response, json: data });
+    });
+    await page.route('**/api/settings/save', route => route.fulfill({ json: { result: 'ok' } }));
+    await testSetup.awaitST({ page });
+    const result = await page.evaluate(async () => {
+        const { memory } = window.SillyTavern.getContext();
+        return [memory.getState(), await memory.search('x'), memory.getUsed(), await memory.list(), await memory.add('x'), await memory.forget('x'), memory.getChat(), await memory.setChat({ mode: 'off' })];
+    });
+    expect(result).toEqual(['disabled', [], [], [], '', false, null, false]);
+    await expect(page.locator('.long_term_memory_settings')).toHaveCount(0);
+});
+
 test('the settings decide what is learned and how memories get into the prompt', async ({ page }) => {
     // eslint-disable-next-line playwright/no-skipped-test
     test.skip(!HINDSIGHT_URL, 'Needs HINDSIGHT_TEST_URL');
@@ -210,7 +316,7 @@ test('the settings decide what is learned and how memories get into the prompt',
 test('SillyTavern runs Hindsight and lets it use a saved connection', async ({ page }) => {
     // eslint-disable-next-line playwright/no-skipped-test
     test.skip(!MODEL_URL, 'Needs HINDSIGHT_TEST_MODEL_URL');
-    test.setTimeout(400000);
+    test.setTimeout(900000);
     const profile = { id: 'memory-test', name: 'Model for memories', mode: 'cc', api: 'custom', 'api-url': MODEL_URL, model: 'scripted', exclude: [] };
     const prompts = await setup(page, [], [profile]);
     await call(page, '/api/memory/settings', { enabled: false, local: true });
@@ -219,6 +325,16 @@ test('SillyTavern runs Hindsight and lets it use a saved connection', async ({ p
     await toggleSettings(page);
     await page.locator('.long_term_memory_settings .inline-drawer-toggle').click();
     await expect(page.locator('#long_term_memory_url')).toBeHidden();
+    await expect(page.locator('#long_term_memory_install, #long_term_memory_uninstall').filter({ visible: true })).toHaveCount(1);
+    const { installation } = await call(page, '/api/memory/status', { chat: null });
+    // eslint-disable-next-line playwright/no-conditional-in-test
+    if (installation.state === 'missing') {
+        await page.locator('#long_term_memory_install').click();
+        await page.locator('dialog[open] .popup-button-ok').click();
+        await expect(page.locator('#long_term_memory_status')).toContainText(/Step \d of 5/);
+        await expect(page.locator('#long_term_memory_cancel_install')).toBeVisible();
+        await expect(page.locator('#long_term_memory_uninstall')).toBeVisible({ timeout: 600000 });
+    }
     await page.locator('#long_term_memory_model').selectOption(profile.id);
     await expect(page.locator('#long_term_memory_status')).toHaveText(/^Off/);
     await page.locator('label[for="long_term_memory_enabled"]').click();

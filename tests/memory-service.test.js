@@ -328,6 +328,92 @@ describe('who knows what', () => {
         expect(Object.keys(service.state.documents)).toHaveLength(3);
     });
 
+    test('a private chat knows the others, but nothing new is learned from it', async () => {
+        const service = await start();
+        const before = exchange('I play the cello.', 'How nice.');
+        const secret = exchange('The harbor is my secret.', 'I will tell nobody.');
+        const after = exchange('I bought an amulet.', 'Show me.');
+        const withLearn = learn => ({ long_term_memory: { mode: 'shared', chat: 'id-Sera.png-one', learn } });
+        save(sera('other'), exchange('I live in the lighthouse.', 'I know.'));
+        save(sera('one'), before);
+        await service.open(sera('other'));
+        await service.open(sera('one'));
+        await finish(service);
+
+        save(sera('one'), [...before, ...secret], withLearn(false));
+        await service.open(sera('one'));
+        await finish(service);
+        expect(await recall(service, sera('one'))).toMatch(/(?=[^]*cello)(?=[^]*lighthouse)/);
+        expect(await recall(service, sera('other'))).toContain('cello');
+        expect((await service.getStatus(sera('one'))).chat).toMatchObject({ mode: 'shared', learns: false, total: 2, ready: 1 });
+        expect(Object.keys(service.state.documents)).toHaveLength(2);
+
+        // What was private stays private when the chat is not any more, and in its branches.
+        save(sera('one'), [...before, ...secret], withLearn(true));
+        await service.open(sera('one'));
+        save(sera('one'), [...before, ...secret, ...after], withLearn(true));
+        await service.open(sera('one'));
+        save(sera('branch'), [...before, ...secret], { ...withLearn(true), main_chat: 'one' });
+        await service.open(sera('branch'));
+        await finish(service);
+        expect(await recall(service, sera('other'))).toMatch(/(?=[^]*cello)(?=[^]*amulet)/);
+        expect(await recall(service, sera('branch'))).not.toContain('harbor');
+        expect(Object.keys(service.state.documents)).toHaveLength(3);
+
+        await service.setChatLearned(sera('one'), true);
+        await finish(service);
+        expect(await recall(service, sera('other'))).toContain('harbor');
+    });
+
+    test('the user can keep the memories of a chat that is deleted', async () => {
+        const service = await start();
+        const deleteChats = async () => {
+            ['one', 'alone'].forEach(x => fs.rmSync(getPath(sera(x))));
+            return (await service.getStatus(null)).undecided;
+        };
+        const create = async () => {
+            save(sera('one'), exchange('I play the cello.', 'How nice.'));
+            save(sera('alone'), exchange('I lost my amulet.', 'Oh.'), withMode('isolated'));
+            await service.open(sera('one'));
+            await service.addNote('The harbor is closed.', 'chat', sera('one'), '');
+            await service.open(sera('alone'));
+            await finish(service);
+        };
+        save(sera('new'), [says('Sera', 'Hello!')]);
+        await service.open(sera('new'));
+
+        await create();
+        await service.updateSettings({ deletedChats: 'ask' });
+        await finish(service);
+        const undecided = await deleteChats();
+        expect(undecided).toMatchObject([{ avatar: 'Sera.png', file: 'one', count: 1 }]);
+        await finish(service);
+        expect(Object.keys(service.state.documents)).toHaveLength(1);
+        expect(await recall(service, sera('new'))).toContain('cello');
+        await service.decideDeleted(undecided.map(x => x.id), false);
+        await finish(service);
+        expect(await recall(service, sera('new'))).toBe('');
+
+        expect(service.forget('nothing')).toBe(false);
+        await create();
+        await finish(service);
+        // Also if the chats are deleted before they are read again.
+        await service.updateSettings({ deletedChats: 'keep' });
+        expect(await deleteChats()).toEqual([]);
+        const restarted = await start({ enable: false });
+        await finish(restarted);
+        const { memories } = await restarted.recall({ chat: sera('new'), persona: 'avatar:wolf.png', query: 'cello', contextStart: 0, maxTokens: 400 });
+        expect(memories.map(x => x.sources[0])).toMatchObject(memories.map(() => ({ file: 'one', isDeleted: true })));
+        expect(memories.length).toBeGreaterThan(0);
+
+        // A new chat with the same name is another chat.
+        save(sera('one'), [says('Sera', 'Hello!')]);
+        await restarted.open(sera('one'));
+        expect((await restarted.getStatus(sera('one'))).chat.total).toBe(0);
+        await restarted.clear();
+        expect(Object.keys(restarted.state.chats)).toHaveLength(2);
+    });
+
     test('notes reach the scope they were written for', async () => {
         const service = await start();
         const nyx = { avatar: 'Nyx.png', file: 'one' };
@@ -358,7 +444,7 @@ describe('what is learned', () => {
         await finish(service);
         expect(await recall(service, chat)).toContain('amulet');
         expect(await recall(service, chat)).not.toMatch(/cello|harbor/);
-        expect((await service.getStatus(chat)).chat).toEqual({ mode: 'shared', total: 3, wanted: 1, ready: 1 });
+        expect((await service.getStatus(chat)).chat).toEqual({ mode: 'shared', learns: true, total: 3, wanted: 1, ready: 1 });
 
         await service.setChatLearned(chat, true);
         await finish(service);

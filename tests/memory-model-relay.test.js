@@ -9,8 +9,6 @@ setConfigFilePath(new URL('../default/config.yaml', import.meta.url).pathname.re
 
 /** @type {typeof import('../src/memory/model-relay.js')} */
 let relayModule;
-/** @type {typeof import('../src/memory/local-server.js').LocalHindsight} */
-let LocalHindsight;
 /** @type {typeof import('../src/endpoints/secrets.js')} */
 let secrets;
 let root;
@@ -26,7 +24,6 @@ let relay;
 
 beforeAll(async () => {
     relayModule = await import('../src/memory/model-relay.js');
-    ({ LocalHindsight } = await import('../src/memory/local-server.js'));
     secrets = await import('../src/endpoints/secrets.js');
 });
 
@@ -157,22 +154,5 @@ describe('trouble', () => {
         expect(relayModule.parseModel({ profile: 'id', name: 'x', api: 'novel', request: {} })).toBeNull();
         expect(relayModule.parseModel({ profile: 'id', name: 'x', api: 'constructor', request: {} })).toBeNull();
         expect(relayModule.parseModel(null)).toBeNull();
-    });
-
-    test('a Hindsight that does not start says why, and is tried again', async () => {
-        // Node.js instead of Python ends at once, because it does not know the arguments.
-        for (const [python, expected] of [['', 'not installed'], [path.join(root, 'missing.exe'), 'can\'t be started'], [process.execPath, 'has ended']]) {
-            const local = new LocalHindsight({ python, directory: path.join(root, 'memory'), cacheDirectory: path.join(root, 'cache'), relay });
-            for (let i = 0; i < 2; i++) {
-                expect(local.getConnection()).toBeNull();
-                while (local.isStarting) {
-                    await new Promise(resolve => setTimeout(resolve, 20));
-                }
-                expect(() => local.getConnection()).toThrow(expected);
-            }
-            local.getConnection();
-            await local.stop();
-            expect(local.isStarting).toBe(false);
-        }
     });
 });

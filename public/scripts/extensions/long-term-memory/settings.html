@@ -38,6 +38,20 @@
                 Your messages are sent to this address, and from there to the language model that is set up in Hindsight.
             </small>
             <div id="long_term_memory_status" class="long_term_memory_status marginTop10" role="status"></div>
+            <div data-memory-server="local" class="flex-container">
+                <div id="long_term_memory_install" class="menu_button menu_button_icon">
+                    <i class="fa-solid fa-download"></i>
+                    <span>Install Hindsight</span>
+                </div>
+                <div id="long_term_memory_cancel_install" class="menu_button menu_button_icon">
+                    <i class="fa-solid fa-xmark"></i>
+                    <span data-i18n="Cancel">Cancel</span>
+                </div>
+                <div id="long_term_memory_uninstall" class="menu_button menu_button_icon">
+                    <i class="fa-solid fa-box-archive"></i>
+                    <span data-i18n="Remove Hindsight">Remove Hindsight</span>
+                </div>
+            </div>
             <div class="flex-container marginTop10">
                 <div id="long_term_memory_open" class="menu_button menu_button_icon">
                     <i class="fa-solid fa-brain"></i>
@@ -69,8 +83,15 @@
             <label for="long_term_memory_new_chats" title="Used when you open a chat for the first time. You can change it for each chat in the memories of this chat." data-i18n="[title]Used when you open a chat for the first time. You can change it for each chat in the memories of this chat.;New chats">New chats</label>
             <select id="long_term_memory_new_chats" class="text_pole">
                 <option value="shared" data-i18n="share their memories with the other chats of this character and persona">share their memories with the other chats of this character and persona</option>
+                <option value="private" data-i18n="are private: they know the other chats, but nothing is learned from them">are private: they know the other chats, but nothing is learned from them</option>
                 <option value="isolated" data-i18n="only know themselves">only know themselves</option>
                 <option value="off" data-i18n="have no memory">have no memory</option>
+            </select>
+            <label for="long_term_memory_deleted_chats" title="Only for chats that share their memories. What other chats contain too, like the beginning of a branch, always stays." data-i18n="[title]Only for chats that share their memories. What other chats contain too, like the beginning of a branch, always stays.;When you delete a chat">When you delete a chat</label>
+            <select id="long_term_memory_deleted_chats" class="text_pole">
+                <option value="forget" data-i18n="forget it">forget it</option>
+                <option value="ask" data-i18n="ask me">ask me</option>
+                <option value="keep" data-i18n="keep its memories">keep its memories</option>
             </select>
             <hr>
             <b data-i18n="Replies">Replies</b>

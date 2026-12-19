@@ -3,11 +3,12 @@ import express from 'express';
 import sanitize from 'sanitize-filename';
 
 import { HindsightError } from '../memory/hindsight.js';
+import { installation } from '../memory/installation.js';
 import { LocalHindsight } from '../memory/local-server.js';
 import { ModelRelay, parseModel } from '../memory/model-relay.js';
 import { MemoryService } from '../memory/service.js';
-import { CHAT_MODE } from '../memory/units.js';
-import { getConfigValue } from '../util.js';
+import { CHAT_MODE, PRIVATE_BY_DEFAULT } from '../memory/units.js';
+import { requireAdminMiddleware } from '../users.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
 
 export const router = express.Router();
@@ -16,7 +17,9 @@ const MAX_QUERY_LENGTH = 2000;
 const MAX_NOTE_LENGTH = 4000;
 const MAX_TOKENS = 8000;
 const SWITCHES = ['enabled', 'local', 'learn', 'extract', 'summarize', 'includeHidden'];
-const MODES_OF_NEW_CHATS = [CHAT_MODE.SHARED, CHAT_MODE.ISOLATED, CHAT_MODE.OFF];
+const MODES_OF_NEW_CHATS = [CHAT_MODE.SHARED, PRIVATE_BY_DEFAULT, CHAT_MODE.ISOLATED, CHAT_MODE.OFF];
+const DELETED_CHATS = ['forget', 'keep', 'ask'];
+const MAX_DECISIONS = 10000;
 const NOTE_SCOPES = ['global', 'persona', 'character', 'relationship', 'chat'];
 
 /** @type {Map<string, MemoryService>} */
@@ -33,9 +36,7 @@ function getService(request) {
         service = new MemoryService(directories, {
             getApiKey: () => readSecret(directories, SECRET_KEYS.HINDSIGHT),
             createLocalServer: getModel => new LocalHindsight({
-                python: String(getConfigValue('memory.hindsightPython', '') ?? ''),
                 directory: path.resolve(directories.memory, 'hindsight'),
-                cacheDirectory: path.resolve(globalThis.DATA_ROOT, '_cache', 'hindsight'),
                 relay: new ModelRelay(directories, getModel),
             }),
         });
@@ -46,7 +47,7 @@ function getService(request) {
 
 /** Stops everything that works in the background, before SillyTavern ends. */
 export async function stopMemory() {
-    await Promise.allSettled([...services.values()].map(x => x.shutdown()));
+    await Promise.allSettled([installation.cancel(), ...[...services.values()].map(x => x.shutdown())]);
 }
 
 /** A request that can't be used. */
@@ -84,12 +85,12 @@ function parseUrl(value) {
 /**
  * Adds a route that works with the memories of the user.
  * @param {string} path Path
- * @param {(service: MemoryService, body: any) => any} handler Returns the answer
+ * @param {(service: MemoryService, body: any, locals: Record<string, any>) => any} handler Returns the answer
  */
 function addRoute(path, handler) {
     router.post(path, async (request, response) => {
         try {
-            return response.send(await handler(getService(request), request.body ?? {}) ?? { ok: true });
+            return response.send(await handler(getService(request), request.body ?? {}, response.locals) ?? { ok: true });
         } catch (error) {
             if (error instanceof BadRequest) {
                 return response.status(400).send({ error: error.message });
@@ -101,16 +102,39 @@ function addRoute(path, handler) {
     });
 }
 
-addRoute('/status', (service, { chat }) => service.getStatus(parseChat(chat)));
+router.post('/status', async (request, response, next) => {
+    // Only administrators can do something about the installation.
+    response.locals.canInstall = request.user.profile.admin && installation.isAllowed;
+    next();
+});
+
+addRoute('/status', async (service, { chat }, { canInstall }) => ({
+    ...await service.getStatus(parseChat(chat)),
+    installation: { ...await installation.getState(), canInstall },
+}));
+
+router.use('/installation', requireAdminMiddleware, (_request, response, next) => {
+    return installation.isAllowed ? next() : response.sendStatus(403);
+});
+
+addRoute('/installation/install', () => installation.install(() => services.forEach(x => x.wake())));
+
+addRoute('/installation/cancel', () => installation.cancel());
+
+addRoute('/installation/remove', async () => {
+    await Promise.all([...services.values()].map(x => x.local?.stop()));
+    await installation.remove();
+});
 
 addRoute('/open', (service, { chat }) => service.open(parseChat(chat)));
 
 addRoute('/test', async (service, { url }) => ({ version: await service.testConnection(parseUrl(url)) }));
 
-addRoute('/settings', async (service, { url, newChats, sendAgain, ...others }) => {
+addRoute('/settings', async (service, { url, newChats, deletedChats, sendAgain, ...others }) => {
     const isSaved = await service.updateSettings({
         ...Object.fromEntries(SWITCHES.filter(x => typeof others[x] === 'boolean').map(x => [x, others[x]])),
         ...(MODES_OF_NEW_CHATS.includes(newChats) ? { newChats } : {}),
+        ...(DELETED_CHATS.includes(deletedChats) ? { deletedChats } : {}),
         ...(url !== undefined ? { url: parseUrl(url) } : {}),
     }, { sendAgain: sendAgain === true });
     return { isSaved };
@@ -142,18 +166,25 @@ addRoute('/learn-chat', (service, { chat, learn }) => {
     return service.setChatLearned(ref, learn);
 });
 
+addRoute('/decide-deleted', (service, { ids, keep }) => {
+    if (!Array.isArray(ids) || ids.length > MAX_DECISIONS || !ids.every(x => typeof x === 'string') || typeof keep !== 'boolean') {
+        throw new BadRequest('Not a decision');
+    }
+    return service.decideDeleted(ids, keep);
+});
+
 addRoute('/forget', (service, { id }) => {
     if (typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) {
         throw new BadRequest('Not a memory');
     }
-    return service.forget(id);
+    return { isFound: service.forget(id) };
 });
 
 addRoute('/note', async (service, { text, scope, chat, persona }) => {
     if (typeof text !== 'string' || !text.trim() || text.length > MAX_NOTE_LENGTH || !NOTE_SCOPES.includes(scope)) {
         throw new BadRequest('Not a memory');
     }
-    return { isSaved: await service.addNote(text.trim(), scope, parseChat(chat), String(persona)) };
+    return { id: await service.addNote(text.trim(), scope, parseChat(chat), String(persona)) };
 });
 
 addRoute('/clear', service => service.clear());

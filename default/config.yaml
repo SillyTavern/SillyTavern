@@ -420,11 +420,9 @@ nanogpt:
   useDirectApi: false
 # -- LONG-TERM MEMORY CONFIGURATION --
 memory:
-  # Path to the Python program of an environment that Hindsight is installed in (package "hindsight-api-slim[local-onnx,embedded-db]").
-  # SillyTavern then starts and stops Hindsight itself for everyone who turns on the long-term memory, and lets it use
-  # their connections. Each user needs about 2 GB of memory for it.
-  # Leave empty to only allow a Hindsight server that is already running somewhere.
-  hindsightPython: ''
+  # Allow administrators to install Hindsight on this computer from the settings of the long-term memory. It needs about
+  # 2 GB on the disk, and more than 1 GB of memory for each user who turns the long-term memory on.
+  allowInstall: true
 # -- SERVER PLUGIN CONFIGURATION --
 enableServerPlugins: false
 # Attempt to automatically update server plugins on startup
