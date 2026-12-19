@@ -216,6 +216,7 @@ import {
     applyCharacterTagsToMessageDivs,
 } from './scripts/tags.js';
 import { checkOpenRouterAuth, initSecrets, readSecretState } from './scripts/secrets.js';
+import { initDecisionSlashCommands } from './scripts/decisions/commands.js';
 import { markdownExclusionExt } from './scripts/showdown-exclusion.js';
 import { markdownUnderscoreExt } from './scripts/showdown-underscore.js';
 import { NOTE_MODULE_NAME, initAuthorsNote, metadata_keys, setFloatingPrompt, shouldWIAddPrompt } from './scripts/authors-note.js';
@@ -774,6 +775,7 @@ async function firstLoadInit() {
     initSystemPrompts();
     await initExtensions();
     initExtensionSlashCommands();
+    initDecisionSlashCommands();
     ToolManager.initToolSlashCommands();
     await initPresetManager();
     await initSystemMessages();

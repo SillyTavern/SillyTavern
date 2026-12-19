@@ -447,14 +447,28 @@ export class ConnectionManagerRequestService {
      * @returns {Promise<import('../custom-request.js').ExtractedData | (() => AsyncGenerator<import('../custom-request.js').StreamResponse>)>} If not streaming, returns extracted data; if streaming, returns a function that creates an AsyncGenerator
      */
     static async sendRequest(profileId, prompt, maxTokens, custom = this.defaultSendRequestParams, overridePayload = {}) {
-        const { stream, signal, extractData, includePreset, includeInstruct, instructSettings } = { ...this.defaultSendRequestParams, ...custom };
-
         const context = SillyTavern.getContext();
         if (context.extensionSettings.disabledExtensions.includes('connection-manager')) {
             throw new Error('Connection Manager is not available');
         }
 
-        const profile = this.getProfile(profileId);
+        return await this.sendProfileRequest(this.getProfile(profileId), prompt, maxTokens, custom, overridePayload);
+    }
+
+    /**
+     * Sends a request with the given profile data. Unlike `sendRequest`, this works with a copy of a profile,
+     * so a request keeps its connection when the saved profile changes, and it does not need the Connection Manager interface.
+     * @param {import('./connection-manager/index.js').ConnectionProfile} profile Profile data
+     * @param {string | (import('../custom-request.js').ChatCompletionMessage & {ignoreInstruct?: boolean})[]} prompt See `sendRequest`
+     * @param {number} maxTokens See `sendRequest`
+     * @param {object} [custom] See `sendRequest`
+     * @param {Record<string, any>} [overridePayload] See `sendRequest`
+     * @returns {Promise<import('../custom-request.js').ExtractedData | (() => AsyncGenerator<import('../custom-request.js').StreamResponse>)>} See `sendRequest`
+     */
+    static async sendProfileRequest(profile, prompt, maxTokens, custom = this.defaultSendRequestParams, overridePayload = {}) {
+        const { stream, signal, extractData, includePreset, includeInstruct, instructSettings } = { ...this.defaultSendRequestParams, ...custom };
+
+        const context = SillyTavern.getContext();
         const selectedApiMap = this.validateProfile(profile);
 
         try {
