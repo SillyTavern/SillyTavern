@@ -21,11 +21,15 @@
     padding: 0;
 }
 
-.cpm {
+.cpm,
+.cpm-quick {
     --cpm-accent: var(--SmartThemeQuoteColor);
     --cpm-line: 1px solid var(--SmartThemeBorderColor);
     --cpm-raised: color-mix(in srgb, var(--SmartThemeBodyColor) 5%, transparent);
     --cpm-selected: color-mix(in srgb, var(--cpm-accent) 14%, transparent);
+}
+
+.cpm {
     display: flex;
     flex-direction: column;
     flex: 1;
@@ -33,7 +37,8 @@
     min-height: 0;
 }
 
-.cpm .menu_button {
+.cpm .menu_button,
+.cpm-quick .menu_button {
     margin: 0;
     width: auto;
     white-space: nowrap;
@@ -43,7 +48,8 @@
     outline: none;
 }
 
-.cpm .menu_button_default {
+.cpm .menu_button_default,
+.cpm-quick .menu_button_default {
     border-color: var(--cpm-accent);
     background-color: color-mix(in srgb, var(--cpm-accent) 35%, transparent);
     box-shadow: none;
@@ -377,7 +383,7 @@
     padding: 8px 12px;
 }
 
-.cpm-card > * + * {
+.cpm-card:not(.cpm-connection) > * + * {
     border-top: var(--SmartThemeBorderColor) solid 1px;
 }
 
@@ -723,12 +729,6 @@ input[type="checkbox"].cpm-switch:checked::before {
     min-height: 36px;
 }
 
-.cpm-quick-row > select {
-    width: auto;
-    max-width: 55%;
-    margin: 0;
-}
-
 .cpm-field-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -785,7 +785,8 @@ input[type="checkbox"].cpm-switch:checked::before {
     display: none;
 }
 
-body.reduced-motion .cpm-popup * {
+body.reduced-motion .cpm-popup *,
+body.reduced-motion .cpm-quick * {
     transition: none;
 }
 
@@ -882,20 +883,134 @@ body.reduced-motion .cpm-popup * {
     }
 }
 
-/* Manager access in the API drawer */
+/* The API drawer: the profile in use, and all profiles to switch to */
 .cpm-quick {
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    margin: 5px 0;
+    gap: 10px;
+    margin: 8px 0 12px;
+}
+
+.cpm-quick h4,
+.cpm-quick p {
+    margin: 0;
+}
+
+.cpm-quick small {
+    color: var(--SmartThemeEmColor);
+}
+
+.cpm-quick-card {
+    gap: 10px;
+    padding: 12px;
+}
+
+.cpm-quick-card .cpm-hero-top {
+    align-items: center;
+    gap: 12px;
+}
+
+.cpm-quick-name {
+    font-size: calc(var(--mainFontSize) * 1.25);
+    font-weight: 600;
 }
 
 .cpm-quick-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: 6px;
 }
 
-.cpm-quick .cpm-changed {
-    color: var(--SmartThemeQuoteColor);
+.cpm-quick-row > .cpm-row-text {
+    flex: 1 1 180px;
+}
+
+.cpm-quick-row > .cpm-quick-changes > * {
+    white-space: normal;
+}
+
+.cpm-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    min-height: 30px;
+    padding: 2px 12px 2px 8px;
+    border: var(--cpm-line);
+    border-radius: 15px;
+    background: var(--cpm-raised);
+    color: var(--SmartThemeEmColor);
+    font: inherit;
+    cursor: pointer;
+    transition: background-color var(--animation-duration) ease, border-color var(--animation-duration) ease, color var(--animation-duration) ease;
+}
+
+.cpm-pill > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cpm-pill:disabled {
+    cursor: default;
+}
+
+.cpm-pill:hover:not(:disabled) {
+    border-color: var(--cpm-accent);
+}
+
+.cpm-pill[aria-checked="true"] {
+    border-color: color-mix(in srgb, var(--cpm-accent) 60%, transparent);
+    background-color: color-mix(in srgb, var(--cpm-accent) 25%, transparent);
+    color: var(--SmartThemeBodyColor);
+}
+
+.cpm-quick-row > select {
+    width: auto;
+    max-width: 60%;
+    margin: 0;
+}
+
+.cpm-quick-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.cpm-quick-head > .cpm-group-title {
+    flex: 1;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 0;
+}
+
+/* About three and a half rows, so it shows that there are more */
+.cpm-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 165px), 1fr));
+    gap: 6px;
+    max-height: calc(var(--mainFontSize) * 13.5);
+    overflow-y: auto;
+}
+
+.cpm-tiles > .cpm-group-title,
+.cpm-tiles > .cpm-empty {
+    grid-column: 1 / -1;
+    padding: 4px 0 0;
+}
+
+.cpm-tiles > .cpm-row {
+    min-width: 0;
+    border-color: var(--SmartThemeBorderColor);
+    background-color: var(--cpm-raised);
+}
+
+.cpm-tiles > .cpm-row:hover {
+    border-color: color-mix(in srgb, var(--cpm-accent) 45%, transparent);
+}
+
+.cpm-tiles > .cpm-row[aria-current] {
+    background-color: var(--cpm-selected);
 }

@@ -185,7 +185,7 @@ test('changes in the live setup become a partial profile on top, with only the c
     await expect(page.getByRole('button', { name: 'Put a profile on top' })).toBeFocused();
     expect(await saved('calm')).toMatchObject({ name: 'Calm', description: 'Quiet talk', values: { temperature: 0.4, 'top-p': 1 }, onlyFor: [] });
     expect(await saved('story')).toEqual({ ...STORY, stack: [{ id: 'on-calm', profileId: 'calm' }] });
-    await expect(page.locator('.cpm-group-title')).toHaveText([/Profiles\s*1/, /Partial profiles\s*1/]);
+    await expect(page.locator('.cpm-library .cpm-group-title')).toHaveText([/Profiles\s*1/, /Partial profiles\s*1/]);
     await expect(row('Calm')).toContainText('Temperature: 0.4 · Top P: 1');
     await expect(entry('Changed by hand'), 'the change comes from the profile now').toHaveCount(0);
 });
@@ -302,9 +302,9 @@ test('the drawer has the stack of the selected profile', async () => {
         const { eventSource, event_types } = SillyTavern.getContext();
         await eventSource.emit(event_types.SETTINGS_UPDATED);
     });
-    const quick = page.locator('#connection_profile_quick .cpm-quick-row');
-    await expect(quick.locator('.cpm-row-name')).toHaveText(['Mood', 'Wild']);
-    const select = quick.locator('select');
+    const quick = page.locator('#connection_profile_quick');
+    await expect(quick.locator('.cpm-pill')).toHaveText(['Mood', 'Wild']);
+    const select = quick.getByLabel('Mood', { exact: true }).and(quick.locator('select'));
     await expect(select.locator('option')).toHaveText(['Decide for each reply', 'Calm', 'Wild']);
     await select.evaluate((/** @type {HTMLSelectElement} */ element) => { element.value = 'wild'; element.dispatchEvent(new Event('change')); });
     await expect.poll(temperature).toBe(1.4);

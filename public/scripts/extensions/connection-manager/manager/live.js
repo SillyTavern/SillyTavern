@@ -205,6 +205,39 @@ export function setGenerationValue(key, value) {
 }
 
 /**
+ * Sets everything back to what the selected profile has saved. What is on top for now is gone then.
+ * @param {import('./operations.js').ProfileOperations} operations What can be done with profiles
+ */
+export async function restoreLoadedSetup(operations) {
+    await operations.use(operations.getSelectedId());
+    // A settings preset that is already selected is not loaded a second time
+    resetGeneration(operations, await readLiveSetup());
+}
+
+/**
+ * Takes back what was changed by hand. What is on top for now stays, unless the connection or another part of the profile itself was changed.
+ * @param {import('./operations.js').ProfileOperations} operations What can be done with profiles
+ */
+export async function undoManualChanges(operations) {
+    const live = await readLiveSetup();
+    if (getLiveChanges(getLoadedSetup(operations), live.values).length) {
+        await restoreLoadedSetup(operations);
+    } else {
+        resetGeneration(operations, live);
+    }
+}
+
+/**
+ * @param {import('./operations.js').ProfileOperations} operations What can be done with profiles
+ * @param {LiveSetup} live Current setup
+ */
+function resetGeneration(operations, live) {
+    for (const [key, { value }] of Object.entries(getExpectedGeneration(getLoadedSetup(operations), live))) {
+        if (!isSameValue(key, value, live.values[key])) setGenerationValue(key, value);
+    }
+}
+
+/**
  * Sets the generation settings of a profile. Those that the current API or model does not have are left out.
  * @param {Record<string, any>} [values] Values by field key
  */

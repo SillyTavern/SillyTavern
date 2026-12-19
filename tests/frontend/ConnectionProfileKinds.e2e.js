@@ -120,7 +120,7 @@ test('a profile with a stack shows its parts, and every setting names where it c
     await expect(detail.locator('.cpm-value', { hasText: /From: Connection of "Fast"/ })).toHaveCount(3);
     await expect(detail, 'the preset and formatting of the other profile stay there').not.toContainText('FAST');
 
-    await expect(page.locator('.cpm-hero'), 'all of it is used').not.toContainText('only loads the own settings');
+    await expect(page.locator('.cpm-popup .cpm-hero'), 'all of it is used').not.toContainText('only loads the own settings');
     await expect(page.getByRole('button', { name: 'Next reply only' })).toBeVisible();
 
     await row('Style').click();

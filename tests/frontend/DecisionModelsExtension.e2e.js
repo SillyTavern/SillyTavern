@@ -86,7 +86,7 @@ test.describe('Decision model', () => {
         });
         expect(await run(page, '/profile await=true timeout=0 Before || /decision-profile')).toBe('Judge');
         await page.locator('#API-status-top .drawer-toggle, #sys-settings-button .drawer-toggle').first().click();
-        await page.locator('#view_connection_profile').click();
+        await page.locator('#view_connection_profile').dispatchEvent('click');
         await expect(page.locator('#connection_profile_details_content')).toContainText(/Decision Model:\s*Judge/);
 
         // An update without a decision model removes it. Such a profile leaves the current one alone, like profiles from before this feature.

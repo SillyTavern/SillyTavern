@@ -121,7 +121,7 @@ function renderHeader(manager, profile) {
                 attributes: { 'aria-pressed': String(isPinned) }, disabled: manager.busy, onClick: () => isPinned ? manager.run(async () => operations.routing.pin('')) : manager.pin(profile),
             }),
             isSelected && button({ key: 'save', icon: 'fa-save', text: t`Save current setup`, title: t`Save the current settings into this profile`, disabled: manager.busy, onClick: () => manager.update() }),
-            isSelected && button({ key: 'reload', icon: 'fa-recycle', text: t`Load again`, title: t`Set everything back to what this profile has saved`, disabled: manager.busy, onClick: () => manager.use(profile.id) }),
+            isSelected && button({ key: 'reload', icon: 'fa-recycle', text: t`Load again`, title: t`Set everything back to what this profile has saved`, disabled: manager.busy, onClick: () => manager.restore() }),
             isPartlyUsed(operations, profile) && create('small', { class: 'cpm-hint', text: t`This version only loads the own settings of this profile, not its stack, shared connection and generation settings.` }),
             isSelected && create('small', { class: 'cpm-hint', text: changes ? t`Changed since loading: ${changes}` : t`The current setup matches this profile.` }),
         ]),

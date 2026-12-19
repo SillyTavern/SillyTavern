@@ -36,7 +36,8 @@ export function getPresentation(profile) {
 export function createProfileIcon(profile) {
     const presentation = getPresentation(profile);
     const holder = create('span', { class: `cpm-icon cpm-icon-${presentation}`, 'aria-hidden': 'true' }, [icon(PRESENTATION_ICONS[presentation])]);
-    if (presentation === 'completion' && profile.api) {
+    // The logo of custom connections is a question mark, which looks like a problem here
+    if (presentation === 'completion' && profile.api && profile.api !== 'custom') {
         const showLogo = () => {
             const logo = logos.get(profile.api);
             if (logo) holder.replaceChildren(logo.cloneNode(true));
