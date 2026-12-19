@@ -1,0 +1,544 @@
+/* Tool calls inside an assistant message: one quiet line per call that opens for details. */
+.mes_swipe_tool_calls {
+    margin-right: var(--mes-right-spacing);
+    text-align: left;
+}
+
+.mes_swipe_tool_calls:empty {
+    display: none;
+}
+
+.tool_calls {
+    --tool-call-color: color-mix(in srgb, var(--SmartThemeBodyColor) 72%, transparent);
+    margin: 0.35em 0;
+    font-size: calc(var(--mainFontSize) * 0.9);
+}
+
+.tool_call_line > summary {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.45em;
+    max-width: 100%;
+    padding: 2px 6px 2px 0;
+    list-style: none;
+    cursor: pointer;
+    color: var(--tool-call-color);
+    border-radius: 5px;
+    transition: color var(--animation-duration);
+}
+
+.tool_call_line > summary::-webkit-details-marker {
+    display: none;
+}
+
+.tool_call_line > summary:hover,
+.tool_call_line[open] > summary,
+.tool_call_copy:hover {
+    color: var(--SmartThemeBodyColor);
+}
+
+.tool_call_line > summary > i {
+    font-size: 0.85em;
+}
+
+/* Themes color every <i> in a message as emphasis. */
+.mes_text .tool_calls summary i {
+    color: inherit;
+}
+
+.tool_call_title,
+.tool_call_hint {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+/* The title gives way last. */
+.tool_call_hint {
+    flex-shrink: 1000;
+}
+
+.tool_call_hint::before {
+    content: "·";
+    margin-right: 0.45em;
+}
+
+.tool_call_line > summary > .tool_call_arrow {
+    font-size: 0.65em;
+    opacity: 0;
+    transition: transform var(--animation-duration), opacity var(--animation-duration);
+}
+
+.tool_call_line > summary:hover > .tool_call_arrow,
+.tool_call_line > summary:focus-visible > .tool_call_arrow,
+.tool_call_line[open] > summary > .tool_call_arrow {
+    opacity: 1;
+}
+
+.tool_call_line[open] > summary > .tool_call_arrow {
+    transform: rotate(90deg);
+}
+
+.tool_call_line[data-state="running"] > summary > i:first-child {
+    animation: tool-call-spin 900ms linear infinite;
+}
+
+.tool_calls .tool_call_line[data-state="failed"] > summary > i:first-child {
+    color: #e5a13a;
+}
+
+@keyframes tool-call-spin {
+    to {
+        transform: rotate(1turn);
+    }
+}
+
+.tool_call_body,
+.tool_call_group,
+.tool_calls .tool_call_text {
+    padding: 4px 0 8px 1.75em;
+}
+
+.tool_calls .tool_call_text {
+    color: var(--tool-call-color);
+}
+
+.tool_call_body dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 2px 1em;
+    margin: 0;
+}
+
+.tool_call_body dt {
+    color: var(--tool-call-color);
+    font-weight: inherit;
+}
+
+.tool_call_body dd {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.tool_calls .tool_call_result {
+    margin: 8px 0 0;
+    padding: 0;
+    max-height: 14em;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: inherit;
+    background: none;
+    border: 0;
+}
+
+.tool_call_footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 1.2em;
+    margin-top: 8px;
+    color: var(--tool-call-color);
+}
+
+.tool_call_source > i {
+    margin-right: 0.35em;
+    font-size: 0.9em;
+}
+
+/* Same colors as the source marks of slash commands. */
+.tool_call_source.isThirdParty > i {
+    color: #F89406;
+}
+
+.tool_call_source.isCore > i {
+    color: #51A351;
+}
+
+.tool_call_copy {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+/* What a tool shows to the user. Stays visible below the line of its call. */
+.tool_call_block {
+    margin: 4px 0 10px;
+    max-width: 100%;
+    overflow-x: auto;
+    font-size: var(--mainFontSize);
+}
+
+.tool_call_block img {
+    max-width: 100%;
+    max-height: 60vh;
+    border-radius: 8px;
+}
+
+.tool_call_block audio {
+    max-width: 100%;
+}
+
+/* A file that a tool made. */
+.tool_call_file {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.6em;
+    max-width: 100%;
+    padding: 8px 14px;
+    color: var(--SmartThemeBodyColor);
+    text-decoration: none;
+    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor) 22%, transparent);
+    border-radius: 8px;
+    transition: background-color var(--animation-duration);
+}
+
+.tool_call_file:hover {
+    background: color-mix(in srgb, var(--SmartThemeBodyColor) 8%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tool_ask_place > .tool_ask {
+        animation: none;
+    }
+
+    .tool_call_line > summary > i {
+        animation-duration: 3s !important;
+        transition: none !important;
+    }
+}
+
+/* Only the last reply can be written again, and only if it has tool calls to keep. */
+.mes:not(.last_mes:has(.mes_swipe_tool_calls > *)) .mes_swipe_after_tools {
+    display: none;
+}
+
+/* What stays of a question: it belongs to the reply, so it is shown in full. */
+.tool_call_question {
+    padding: 2px 0;
+    color: var(--tool-call-color);
+}
+
+.tool_call_question > i {
+    font-size: 0.85em;
+}
+
+.tool_call_line[data-state="answered"] > summary {
+    display: block;
+}
+
+:is(.tool_call_question, .tool_call_line[data-state="answered"] > summary) > :is(.tool_call_title, .tool_call_hint) {
+    margin-left: 0.45em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+:is(.tool_call_question, .tool_call_line[data-state="answered"] > summary) > .tool_call_hint {
+    color: var(--SmartThemeBodyColor);
+}
+
+/* The reply waits for the user, not for the tool. */
+.tool_call_line[data-state="running"]:has(+ .tool_ask_place > .tool_ask) > summary > i:first-child {
+    animation: none;
+}
+
+/* Page that a server offers for the result of its tool. It runs in a frame, below the line of its call. */
+tool-call-app {
+    --tool-app-line: color-mix(in srgb, var(--SmartThemeBodyColor) 18%, transparent);
+    display: flex;
+    flex-direction: column;
+    margin: 4px 0 10px;
+    overflow: hidden;
+    color: inherit;
+    font-size: var(--mainFontSize);
+    border: 1px solid var(--tool-app-line);
+    border-radius: 10px;
+}
+
+tool-call-app[data-state="open"][data-border="false"]:not(:popover-open) {
+    border-color: transparent;
+}
+
+.tool_app_bar {
+    display: flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 0 4px 0 12px;
+    font-size: 0.9em;
+}
+
+.tool_app_title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: color-mix(in srgb, var(--SmartThemeBodyColor) 72%, transparent);
+}
+
+.tool_app_bar > button:not(.menu_button) {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    color: inherit;
+    background: none;
+    border: 0;
+    border-radius: 8px;
+    opacity: 0.72;
+    cursor: pointer;
+    transition: opacity var(--animation-duration);
+}
+
+.tool_app_bar > button:not(.menu_button):is(:hover, :focus-visible) {
+    opacity: 1;
+}
+
+.tool_app_bar > .menu_button {
+    width: auto;
+    margin: 4px 0;
+}
+
+tool-call-app:not([data-mode="fullscreen"]) button:has(> .tool_app_compress),
+tool-call-app[data-mode="fullscreen"] button:has(> .tool_app_expand) {
+    display: none;
+}
+
+tool-call-app > iframe {
+    display: block;
+    width: 100%;
+    height: 320px;
+    max-height: 70dvh;
+    border: 0;
+    border-top: 1px solid var(--tool-app-line);
+}
+
+tool-call-app > p {
+    margin: 0;
+    padding: 0 12px 10px;
+}
+
+tool-call-app > .tool_app_websites {
+    max-height: 8em;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+
+.tool_app_choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 0 12px 12px;
+}
+
+.tool_app_choices > .menu_button {
+    width: auto;
+    margin: 0;
+}
+
+.tool_app_loading {
+    color: color-mix(in srgb, var(--SmartThemeBodyColor) 72%, transparent);
+}
+
+tool-call-app:popover-open {
+    position: fixed;
+    inset: 0;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background-color: var(--SmartThemeBlurTintColor);
+    border: 0;
+    border-radius: 0;
+}
+
+/* The height that the page wants does not count here. */
+tool-call-app:popover-open > iframe {
+    flex: 1;
+    height: auto !important;
+    max-height: none;
+}
+
+/* Question of a tool to the user, in the message of the tool or above the input of the chat. */
+.tool_ask {
+    --tool-ask-line: color-mix(in srgb, var(--SmartThemeBodyColor) 18%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 55dvh;
+    padding: 10px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+    background-color: var(--SmartThemeBlurTintColor);
+    backdrop-filter: blur(var(--SmartThemeBlurStrength));
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-bottom: 0;
+    outline: none;
+}
+
+.tool_ask_place > .tool_ask {
+    margin: 4px 0 10px;
+    padding: 12px;
+    font-size: var(--mainFontSize);
+    background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 5%, transparent);
+    backdrop-filter: none;
+    border: 1px solid var(--tool-ask-line);
+    border-radius: 10px;
+    animation: tool-ask-in var(--animation-duration) ease-out;
+}
+
+@keyframes tool-ask-in {
+    from {
+        opacity: 0;
+        translate: 0 6px;
+    }
+}
+
+/* Leads back to a question that is out of view. */
+.tool_ask_hint {
+    display: block;
+    width: 100%;
+    min-height: 36px;
+    padding: 6px 12px;
+    font: inherit;
+    color: inherit;
+    background-color: var(--SmartThemeBlurTintColor);
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-bottom: 0;
+    cursor: pointer;
+}
+
+.tool_ask_hint[hidden] {
+    display: none;
+}
+
+.tool_ask .tool_ask_detail_title {
+    font-size: calc(var(--mainFontSize) * 0.9);
+    opacity: 0.7;
+    overflow-wrap: anywhere;
+}
+
+.tool_ask .tool_ask_details {
+    flex: none;
+    max-height: 30dvh;
+    margin: 0;
+    padding: 10px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--black30a);
+    border: 0;
+    border-radius: 5px;
+}
+
+/* A long form scrolls, its buttons stay in view. The padding keeps the focus ring visible. */
+.tool_ask_content {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    padding: 2px;
+    overflow-y: auto;
+}
+
+.tool_ask :is(p, fieldset, legend, .text_pole, .menu_button) {
+    margin: 0;
+}
+
+.tool_ask .tool_ask_message {
+    white-space: pre-wrap;
+    text-wrap: pretty;
+}
+
+.tool_ask .tool_call_text > :not(:last-child) {
+    margin-bottom: 8px;
+}
+
+.tool_ask_quiet {
+    color: color-mix(in srgb, var(--SmartThemeBodyColor) 72%, transparent);
+    font-size: 0.93em;
+}
+
+.tool_ask_url {
+    font-family: var(--monoFontFamily);
+    font-size: 0.87em;
+}
+
+.tool_ask_field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+}
+
+.tool_ask_field legend {
+    padding: 4px 0;
+}
+
+.tool_ask_option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 6px 12px;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    background: none;
+    border: 1px solid var(--tool-ask-line);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background-color var(--animation-duration);
+}
+
+.tool_ask_option:is(:hover, :has(:checked)) {
+    background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent);
+}
+
+.tool_ask_option:is(:focus-visible, :has(:focus-visible)) {
+    outline: 2px solid var(--SmartThemeBodyColor);
+    outline-offset: -2px;
+}
+
+.tool_ask_option input {
+    flex: none;
+    margin: 0;
+}
+
+.tool_ask_option_text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.tool_ask .text_pole {
+    min-height: 40px;
+    padding: 8px 12px;
+}
+
+.tool_ask textarea {
+    max-height: 30dvh;
+    resize: none;
+    field-sizing: content;
+}
+
+.tool_ask_actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.tool_ask_actions .menu_button {
+    width: auto;
+    min-width: 5em;
+}

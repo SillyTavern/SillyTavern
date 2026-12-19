@@ -341,6 +341,22 @@ export const power_user = {
     click_to_edit: false,
     media_display: MEDIA_DISPLAY.LIST,
     image_overswipe: IMAGE_OVERSWIPE.GENERATE,
+    tools: {
+        /** @type {Record<string, string>} When the model gets a tool or the tools of a connection, see tool-access.js */
+        states: {},
+        /** @type {Record<string, Record<string, string>>} How tools may run, by entry and tool name */
+        rules: {},
+        /** @type {Record<string, string>} Whether the pages of a connection may load from other websites */
+        pageRules: {},
+        /** @type {Record<string, Record<string, boolean>>} Websites that the user allowed or refused for the pages of a connection */
+        websites: {},
+        /** @type {Record<string, string>} State of a connection or skill for which the user allowed something */
+        versions: {},
+        /** @type {import('./tool-access.js').ToolsProfile[]} */
+        profiles: [],
+        /** Id of the selected tools profile, empty for none */
+        selectedProfile: '',
+    },
 };
 
 let themes = [];

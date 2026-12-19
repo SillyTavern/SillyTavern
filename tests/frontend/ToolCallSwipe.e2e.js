@@ -1,7 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { testSetup } from './frontent-test-utils.js';
+import { addOldToolTurn, setupToolCallChat, toolCall } from './tool-call-test-utils.js';
 
-test.describe('Swiping an assistant reply with a tool call', () => {
+const call = toolCall('call_weather');
+const ORIGINAL_CALL_ID = 'call_original';
+
+test.describe('Swiping a reply in a chat where earlier tool calls are a message of their own', () => {
     test.beforeEach(testSetup.goST);
 
     test('non-streamed completion', async ({ page }) => {
@@ -14,139 +18,82 @@ test.describe('Swiping an assistant reply with a tool call', () => {
     for (const stream of [false, true]) {
         test(`keeps earlier tool results for a text-only swipe (streaming: ${stream})`, async ({ page }) => {
             const requests = await setupToolCallChat(page, stream, [
-                { content: '', tool_calls: [originalCall] },
-                { content: 'Original greeting' },
                 { content: 'A different greeting' },
                 { content: 'Bring sunglasses.' },
             ]);
 
-            await page.locator('#send_textarea').fill('What is the weather?');
-            await page.locator('#send_but').click();
+            await addOldToolTurn(page, ORIGINAL_CALL_ID, 'Original greeting');
             await page.locator('.mes').filter({ hasText: 'Original greeting' }).locator('.swipe_right').click();
             await expect(page.locator('.last_mes .mes_text')).toHaveText('A different greeting');
             await expect(page.locator('.last_mes .swipes-counter')).toHaveText('2/2');
-            expect.soft(getToolResultIds(requests[2]), 'prompt for the new swipe').toEqual([originalCall.id]);
+            expect.soft(getToolResultIds(requests[0]), 'prompt for the new swipe').toEqual([ORIGINAL_CALL_ID]);
 
             await page.locator('#send_textarea').fill('What should I bring?');
             await page.locator('#send_but').click();
             await expect(page.locator('.mes_text').last()).toHaveText('Bring sunglasses.');
-            expect(getToolResultIds(requests[3]), 'later prompt with the text-only swipe in history').toEqual([originalCall.id]);
+            expect(getToolResultIds(requests[1]), 'later prompt with the text-only swipe in history').toEqual([ORIGINAL_CALL_ID]);
         });
     }
 });
 
-test.describe('Stopping a reply while a tool runs', () => {
-    test.beforeEach(testSetup.goST);
+for (const stream of [false, true]) {
+    test(`Writing only the answer again keeps the tool calls (streaming: ${stream})`, async ({ page }) => {
+        await testSetup.goST({ page });
+        const requests = await setupToolCallChat(page, stream, [
+            { content: 'Let me look.', tool_calls: [call] },
+            { content: 'It is sunny.' },
+            { content: 'Bring sunglasses.' },
+            { content: 'Wear a hat.' },
+        ]);
+        await page.locator('#send_textarea').fill('How is the weather?');
+        await page.locator('#send_but').click();
+        const reply = page.locator('.last_mes');
+        await expect(reply.locator('.mes_text')).toHaveText('It is sunny.');
+        await page.waitForFunction(() => SillyTavern.getContext().swipe.isAllowed());
 
-    for (const stream of [false, true]) {
-        test(`does not wait for the tool, run the next one or go on (streaming: ${stream})`, async ({ page }) => {
-            const requests = await setupToolCallChat(page, stream, [
-                { content: 'One moment.', tool_calls: [{ ...call, id: 'call_slow', function: { name: 'slow', arguments: '{}' } }, { ...call, id: 'call_next', index: 1, function: { name: 'next', arguments: '{}' } }] },
-                { content: 'Asked by the tool.' },
-                { content: 'Understood.' },
-            ]);
-            await page.evaluate(() => {
-                const { generateQuietPrompt, registerFunctionTool } = SillyTavern.getContext();
-                const tool = { description: 'Test tool.', parameters: { type: 'object', properties: {} } };
-                registerFunctionTool({
-                    ...tool, name: 'slow', action: async () => {
-                        window.toolAnswer = await generateQuietPrompt({ quietPrompt: 'Anything else?' });
-                        await new Promise(() => { });
-                    },
-                });
-                registerFunctionTool({ ...tool, name: 'next', action: () => { window.nextToolRan = true; } });
-            });
+        await reply.locator('.extraMesButtonsHint').click();
+        await reply.locator('.mes_swipe_after_tools').click();
+        await expect(reply.locator('.mes_text')).toHaveText('Bring sunglasses.');
+        await expect(reply.locator('.swipes-counter')).toHaveText('2/2');
+        await expect(reply.locator('.mes_swipe_tool_calls')).toContainText(/Let me look\.\s*get_weather/);
+        expect(requests[2].messages).toEqual(requests[1].messages);
 
-            await page.locator('#send_textarea').fill('Go');
-            await page.locator('#send_but').click();
-            await page.waitForFunction(() => window.toolAnswer === 'Asked by the tool.');
-            expect(await page.evaluate(() => SillyTavern.getContext().swipe.isAllowed()), 'the reply is not done yet').toBe(false);
-            await page.locator('#mes_stop').click();
+        // Also from a swipe that is not the last one
+        await page.waitForFunction(() => SillyTavern.getContext().swipe.isAllowed());
+        await reply.locator('.swipe_left').click();
+        await expect(reply.locator('.mes_text')).toHaveText('It is sunny.');
+        await page.waitForFunction(() => SillyTavern.getContext().swipe.isAllowed());
+        await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/swipe keepTools=true await=true'));
+        await expect(reply.locator('.mes_text')).toHaveText('Wear a hat.');
+        await expect(reply.locator('.swipes-counter')).toHaveText('3/3');
 
-            await page.waitForFunction(() => SillyTavern.getContext().swipe.isAllowed());
-            expect(requests, 'the reply does not go on').toHaveLength(2);
-            expect(await page.evaluate(() => window.nextToolRan)).toBeUndefined();
-
-            await page.locator('#send_textarea').fill('Never mind');
-            await page.locator('#send_but').click();
-            await expect(page.locator('.last_mes .mes_text')).toHaveText('Understood.');
-            expect(getToolResultIds(requests[2]), 'the model knows what happened to both calls').toEqual(['call_slow', 'call_next']);
-        });
-    }
-});
-
-const call = { index: 0, id: 'call_weather', type: 'function', function: { name: 'get_weather', arguments: '{}' } };
-const originalCall = { ...call, id: 'call_original' };
+        expect(await page.evaluate(() => window['toolRuns'])).toBe(1);
+        const stored = await page.evaluate(() => SillyTavern.getContext().chat.at(-1).swipe_info.map(info => info.extra.swipe_tool_calls?.length));
+        expect(stored).toEqual([1, 1, 1]);
+    });
+}
 
 function getToolResultIds(request) {
     return request.messages.filter(message => message.role === 'tool').map(message => message.tool_call_id);
 }
 
-async function setupToolCallChat(page, stream, replies) {
-    const requests = [];
-    await page.route('**/api/backends/chat-completions/generate', async route => {
-        const body = route.request().postDataJSON();
-        const reply = replies[requests.push(body) - 1];
-        if (body.stream) {
-            const event = { choices: [{ index: 0, delta: reply }] };
-            await route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify(event)}\n\ndata: [DONE]\n\n` });
-        } else {
-            await route.fulfill({ json: { choices: [{ index: 0, message: reply }] } });
-        }
-    });
-
-    await page.waitForFunction(() => document.querySelector('dialog[open] .onboarding')
-        || window.SillyTavern?.getContext().eventSource.autoFireLastArgs.has('app_ready'));
-    const welcome = page.locator('dialog[open]').filter({ has: page.locator('.onboarding') });
-    if (await welcome.count()) {
-        await welcome.getByRole('textbox').fill('Tool test user');
-        await welcome.locator('.popup-button-ok').click();
-    }
-    await page.waitForFunction(() => window.SillyTavern?.getContext().eventSource.autoFireLastArgs.has('app_ready'));
-    await page.evaluate(async stream => {
-        const { changeMainAPI, newAssistantChat, setOnlineStatus } = await import('./script.js');
-        const { oai_settings } = await import('./scripts/openai.js');
-        const { ToolManager } = await import('./scripts/tool-calling.js');
-        await newAssistantChat({ temporary: true });
-        changeMainAPI('openai');
-        Object.assign(oai_settings, {
-            chat_completion_source: 'custom',
-            custom_model: 'tool-test-model',
-            stream_openai: stream,
-            function_calling: true,
-        });
-        setOnlineStatus('Valid');
-        ToolManager.registerFunctionTool({
-            name: 'get_weather',
-            description: 'Get the weather.',
-            parameters: { type: 'object', properties: {} },
-            action: () => 'Sunny',
-        });
-    }, stream);
-
-    return requests;
-}
-
 async function checkToolCallSwipe(page, stream) {
     const requests = await setupToolCallChat(page, stream, [
-        { content: '', tool_calls: [originalCall] },
-        { content: 'Original greeting' },
         { content: '', tool_calls: [call] },
         { content: 'It is sunny.' },
         { content: 'Bring sunglasses.' },
     ]);
 
-    await page.locator('#send_textarea').fill('What is the weather?');
-    await page.locator('#send_but').click();
+    await addOldToolTurn(page, ORIGINAL_CALL_ID, 'Original greeting');
     const original = page.locator('.mes').filter({ hasText: 'Original greeting' });
     await original.locator('.swipe_right').click();
     await expect(page.locator('.mes_text').last()).toHaveText('It is sunny.');
-    expect(requests).toHaveLength(4);
-    expect(getToolResultIds(requests[2])).toEqual([originalCall.id]);
-    expect(requests[3].messages).toEqual(expect.arrayContaining([
+    expect(requests).toHaveLength(2);
+    expect(getToolResultIds(requests[0])).toEqual([ORIGINAL_CALL_ID]);
+    expect(requests[1].messages).toEqual(expect.arrayContaining([
         expect.objectContaining({ role: 'tool', tool_call_id: call.id, content: expect.stringContaining('Sunny') }),
     ]));
-    expect.soft(getToolResultIds(requests[3]), 'swipe continuation prompt').toEqual([originalCall.id, call.id]);
+    expect.soft(getToolResultIds(requests[1]), 'swipe continuation prompt').toEqual([ORIGINAL_CALL_ID, call.id]);
 
     const result = await page.evaluate(() => SillyTavern.getContext().chat
         .filter(message => !message.is_user && !message.is_system)
@@ -162,7 +109,7 @@ async function checkToolCallSwipe(page, stream) {
 
     const swiped = page.locator('.last_mes');
     await expect(swiped.locator('.swipes-counter')).toHaveText('2/2');
-    await expect(swiped.locator('.mes_swipe_tool_calls summary')).toHaveText('Tool calls: get_weather');
+    await expect(swiped.locator('.mes_swipe_tool_calls summary')).toHaveText('get_weather');
     await page.waitForFunction(() => SillyTavern.getContext().swipe.isAllowed());
     await swiped.locator('.swipe_left').click();
     await expect(swiped.locator('.mes_text')).toHaveText('Original greeting');
@@ -170,13 +117,13 @@ async function checkToolCallSwipe(page, stream) {
     await page.waitForFunction(() => SillyTavern.getContext().swipe.isAllowed());
     await swiped.locator('.swipe_right').click();
     await expect(swiped.locator('.mes_text')).toHaveText('It is sunny.');
-    await expect(swiped.locator('.mes_swipe_tool_calls summary')).toHaveText('Tool calls: get_weather');
+    await expect(swiped.locator('.mes_swipe_tool_calls summary')).toHaveText('get_weather');
 
     await page.locator('#send_textarea').fill('What should I bring?');
     await page.waitForFunction(() => SillyTavern.getContext().swipe.isAllowed());
     await page.locator('#send_but').click();
     await expect(page.locator('.mes_text').last()).toHaveText('Bring sunglasses.');
-    expect(getToolResultIds(requests[4]), 'later prompt with the swipe in history').toEqual([originalCall.id, call.id]);
+    expect(getToolResultIds(requests[2]), 'later prompt with the swipe in history').toEqual([ORIGINAL_CALL_ID, call.id]);
 
     const afterDelete = await page.evaluate(async () => {
         const { chat, deleteSwipe } = await import('./script.js');

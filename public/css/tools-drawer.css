@@ -1,0 +1,372 @@
+/* Drawer with the MCP connections and the tools of extensions. */
+#tools_drawer {
+    --tools-quiet: color-mix(in srgb, var(--SmartThemeBodyColor) 72%, transparent);
+    --tools-line: color-mix(in srgb, var(--SmartThemeBodyColor) 14%, transparent);
+    --tools-hover: color-mix(in srgb, var(--SmartThemeBodyColor) 8%, transparent);
+    padding: 8px 10px 14px;
+    text-align: left;
+}
+
+#tools_drawer .menu_button {
+    width: auto;
+    margin: 0;
+    white-space: nowrap;
+    gap: 0.4em;
+}
+
+#tools_drawer .text_pole {
+    margin: 0;
+}
+
+#tools_drawer :is(h3, h4) {
+    margin: 0;
+}
+
+#tools_drawer [hidden] {
+    display: none;
+}
+
+.tools_head,
+.tools_section_head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.tools_section_head {
+    min-height: 34px;
+    margin: 18px 0 4px;
+}
+
+.tools_totals {
+    min-height: 1.4em;
+    margin: 4px 0 12px;
+    text-wrap: pretty;
+}
+
+.tools_profile {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin-bottom: 12px;
+}
+
+.tools_profile_pick,
+.tools_profile_actions,
+.tools_profile_note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.tools_profile_pick > span {
+    white-space: nowrap;
+}
+
+#tools_drawer .tools_profile_pick > .tools_select {
+    flex: 0 1 auto;
+    max-width: 18em;
+}
+
+.tools_quiet,
+#tools_drawer .tool_call_source {
+    color: var(--tools-quiet);
+    font-size: 0.93em;
+}
+
+.tools_problem {
+    color: #e5a13a;
+    font-size: 0.93em;
+}
+
+.tools_problem:empty {
+    display: none;
+}
+
+.tools_error {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.tools_disabled {
+    opacity: 0.6;
+}
+
+.tools_entry {
+    border-top: 1px solid var(--tools-line);
+}
+
+.tools_entry_head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-right: 2px;
+}
+
+.tools_toggle {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    gap: 8px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 4px;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background-color var(--animation-duration);
+}
+
+.tools_toggle:hover {
+    background: var(--tools-hover);
+}
+
+.tools_toggle:focus-visible {
+    outline: 2px solid var(--SmartThemeBodyColor);
+    outline-offset: -2px;
+}
+
+.tools_chevron {
+    font-size: 0.65em;
+    transition: transform var(--animation-duration);
+}
+
+.tools_toggle[aria-expanded="true"] .tools_chevron {
+    transform: rotate(90deg);
+}
+
+.tools_label,
+.tools_meta {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+}
+
+.tools_name,
+.tools_meta > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tools_entry[data-state="off"] .tools_name,
+#tools_drawer .tools_select:is([data-value="off"], [data-value="blocked"]) {
+    color: var(--tools-quiet);
+}
+
+#tools_drawer .tools_select {
+    flex: none;
+    width: auto;
+    min-width: 8.4em;
+    padding-block: 5px;
+}
+
+/* As wide as the other icons. The shadow keeps dark images visible on dark themes. */
+.tools_image {
+    flex: none;
+    width: 1.25em;
+    height: 1.25em;
+    object-fit: contain;
+    vertical-align: -0.25em;
+    filter: drop-shadow(0 0 1px color-mix(in srgb, var(--SmartThemeBodyColor) 60%, transparent));
+}
+
+.tools_all {
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--tools-line);
+}
+
+/* The content stays laid out while closed, so opening it can move smoothly. */
+.tools_fold {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows var(--animation-duration);
+}
+
+.tools_entry:has(> .tools_entry_head > [aria-expanded="true"]) > .tools_fold {
+    grid-template-rows: 1fr;
+}
+
+.tools_fold_content {
+    min-height: 0;
+    padding-left: 28px;
+    overflow: hidden;
+}
+
+.tools_fold_content[inert] {
+    visibility: hidden;
+}
+
+.tools_fold_content p {
+    margin: 4px 0 8px;
+}
+
+.tools_where {
+    font-family: var(--monoFontFamily);
+    font-size: 0.87em;
+    color: var(--tools-quiet);
+    overflow-wrap: anywhere;
+}
+
+.tools_tool {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 2px 6px 0;
+}
+
+.tools_tool_text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.tools_about {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+}
+
+.tools_actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 2px 14px;
+}
+
+.tools_form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 14px;
+    padding: 12px;
+    border: 1px solid var(--tools-line);
+    border-radius: 8px;
+}
+
+.tools_form p {
+    margin: 0;
+}
+
+.tools_form .tools_actions {
+    padding: 2px 0 0;
+}
+
+.tools_fields {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.tools_form summary {
+    cursor: pointer;
+}
+
+.tools_form details > :not(summary) {
+    margin-top: 10px;
+}
+
+.tools_field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+@media (max-width: 1000px) {
+    .tools_toggle {
+        min-height: 48px;
+    }
+
+    .tools_fold_content {
+        padding-left: 8px;
+    }
+}
+
+@media (max-width: 480px) {
+    .tools_label {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0;
+    }
+}
+
+/* Skills */
+.skill_active {
+    color: var(--SmartThemeQuoteColor);
+    font-size: 0.93em;
+}
+
+.skill_about {
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+}
+
+.skill_expand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.skill_choices {
+    max-height: 45vh;
+    overflow-y: auto;
+    border-block: 1px solid var(--tools-line);
+}
+
+.skill_choice {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 8px 2px;
+    cursor: pointer;
+}
+
+.skill_choice + .skill_choice {
+    border-top: 1px solid var(--tools-line);
+}
+
+.skill_choice:has(:disabled) {
+    cursor: default;
+}
+
+.skill_choice .tools_tool_text > span {
+    display: block;
+}
+
+.skill_choice .tools_tool_text > .tools_about {
+    display: -webkit-box;
+}
+
+.skill_choice_name {
+    font-weight: 600;
+}
+
+.skill_permission {
+    overflow-wrap: anywhere;
+}
+
+.skill_text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.skill_view li {
+    overflow-wrap: anywhere;
+}
+
+/* Ten icons have to fit where nine did. */
+@media (max-width: 400px) {
+    #top-settings-holder .drawer-icon {
+        font-size: min(var(--topBarIconSize), 7.2vw);
+        padding-inline: 1px;
+    }
+}

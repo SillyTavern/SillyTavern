@@ -43,6 +43,8 @@
     <link rel="stylesheet" type="text/css" href="css/select2-overrides.css">
     <link rel="stylesheet" type="text/css" href="css/mobile-styles.css">
     <link rel="stylesheet" type="text/css" href="css/macros.css">
+    <link rel="stylesheet" type="text/css" href="css/tool-calls.css">
+    <link rel="stylesheet" type="text/css" href="css/tools-drawer.css">
     <link rel="stylesheet" type="text/css" href="css/user.css">
     <link rel="icon" type="image/x-icon" href="favicon.ico">
     <!-- Scripts are loaded at the end of the body to improve page load speed -->
@@ -5865,6 +5867,14 @@
                 </button>
             </div>
         </div>
+        <div id="tools-settings-button" class="drawer">
+            <div class="drawer-toggle">
+                <div class="drawer-icon fa-solid fa-screwdriver-wrench fa-fw closedIcon" title="Tools" data-i18n="[title]Tools"></div>
+            </div>
+            <div id="tools_settings_block" class="drawer-content closedDrawer">
+                <div id="tools_drawer"></div>
+            </div>
+        </div>
         <div id="extensions-settings-button" class="drawer">
             <div class="drawer-toggle">
                 <div class="drawer-icon fa-solid fa-cubes fa-fw closedIcon" title="Extensions" data-i18n="[title]Extensions"></div>
@@ -7535,6 +7545,7 @@
                                 <div title="Toggle media display style" class="mes_button mes_media_gallery fa-solid fa-photo-film" data-i18n="[title]Toggle media display style"></div>
                                 <div title="Toggle media display style" class="mes_button mes_media_list fa-solid fa-table-cells-large" data-i18n="[title]Toggle media display style"></div>
                                 <div title="Embed file or image" class="mes_button mes_embed fa-solid fa-paperclip" data-i18n="[title]Embed file or image"></div>
+                                <div title="Generate a new swipe and keep the tool calls" class="mes_button mes_swipe_after_tools fa-solid fa-rotate-right" data-i18n="[title]Generate a new swipe and keep the tool calls"></div>
                                 <div title="Jump to swipe history" class="mes_button mes_swipe_picker fa-solid fa-bookmark" data-i18n="[title]Jump to swipe history" style="display: none;"></div>
                                 <div title="Create checkpoint" class="mes_button mes_create_bookmark fa-regular fa-solid fa-flag-checkered" data-i18n="[title]Create checkpoint"></div>
                                 <div title="Create branch" class="mes_button mes_create_branch fa-regular fa-code-branch" data-i18n="[title]Create Branch"></div>
@@ -7553,6 +7564,7 @@
                             <div class="mes_edit_cancel menu_button  fa-solid fa-xmark" title="Cancel" data-i18n="[title]Cancel"></div>
                         </div>
                     </div>
+                    <div class="mes_swipe_tool_calls"></div>
                     <details class="mes_reasoning_details">
                         <summary class="mes_reasoning_summary flex-container">
                             <div class="mes_reasoning_header_block flex-container">
@@ -7573,7 +7585,6 @@
                         <div class="mes_reasoning"></div>
                     </details>
                     <div class="mes_text"></div>
-                    <div class="mes_swipe_tool_calls"></div>
                     <div class="mes_media_wrapper"></div>
                     <div class="mes_file_wrapper"></div>
                     <div class="mes_bias"></div>

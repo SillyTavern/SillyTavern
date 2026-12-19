@@ -79,7 +79,7 @@ import { renderTemplateAsync } from './templates.js';
 import { SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { t } from './i18n.js';
-import { ToolManager } from './tool-calling.js';
+import { getToolResultForPrompt, getToolResultImages, ToolManager } from './tool-calling.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { COMETAPI_IGNORE_PATTERNS, IGNORE_SYMBOL, MEDIA_DISPLAY, MEDIA_TYPE } from './constants.js';
 import { syncNanoGptProvidersForModel, syncOpenRouterProvidersForModel, updateNanoGptProvidersWarning, updateOpenRouterProvidersWarning } from './textgen-models.js';
@@ -1053,8 +1053,17 @@ async function populateChatHistory(messages, prompts, chatCompletion, type = nul
                 return clone;
             });
             const toolCallMessage = await Message.createAsync(chatMessage.role, undefined, 'toolCall-' + chatMessage.identifier);
-            const toolResultMessages = await Promise.all(invocations.slice().reverse().map((invocation) => Message.createAsync('tool', invocation.result || '[No content]', invocation.id)));
+            const toolResultMessages = await Promise.all(invocations.slice().reverse().map((invocation) => Message.createAsync('tool', getToolResultForPrompt(invocation), invocation.id)));
             await toolCallMessage.setToolCalls(invocations, includeSignature, includeToolReasoning);
+            // Only a message of the user can have images, so they come right after the results
+            const images = imageInlining ? invocations.flatMap(getToolResultImages) : [];
+            if (images.length) {
+                const imageMessage = await Message.createAsync('user', '[Images from the tool results above]', 'toolImages-' + chatMessage.identifier);
+                for (const url of images) {
+                    await imageMessage.addImage(url);
+                }
+                toolResultMessages.unshift(imageMessage);
+            }
             if (chatCompletion.canAffordAll([toolCallMessage, ...toolResultMessages])) {
                 for (const resultMessage of toolResultMessages) {
                     chatCompletion.insertAtStart(resultMessage, 'chatHistory');
@@ -2875,8 +2884,9 @@ export async function createGenerationParameters(settings, model, type, messages
         }
     }
 
+    let offeredTools = new Map();
     if (!canMultiSwipe && ToolManager.canPerformToolCalls(type, settings, model)) {
-        await ToolManager.registerFunctionToolsOpenAI(generate_data);
+        offeredTools = await ToolManager.registerFunctionToolsOpenAI(generate_data);
     }
 
     // Empty array will produce a validation error
@@ -3172,7 +3182,7 @@ export async function createGenerationParameters(settings, model, type, messages
         generate_data.json_schema = jsonSchema;
     }
 
-    return { generate_data, stream, canMultiSwipe, customProviderId };
+    return { generate_data, stream, canMultiSwipe, customProviderId, offeredTools };
 }
 
 /**
@@ -3184,16 +3194,17 @@ export async function createGenerationParameters(settings, model, type, messages
  * @returns {Promise<unknown>}
  * @throws {Error}
  */
-async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } = {}) {
+async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, onToolsOffered = null } = {}) {
     // Provide default abort signal
     if (!signal) {
         signal = new AbortController().signal;
     }
 
     const model = getChatCompletionModel(oai_settings);
-    const { generate_data, stream, canMultiSwipe, customProviderId } = await createGenerationParameters(oai_settings, model, type, messages, { jsonSchema });
+    const { generate_data, stream, canMultiSwipe, customProviderId, offeredTools } = await createGenerationParameters(oai_settings, model, type, messages, { jsonSchema });
     // The second argument tells a provider extension whose request this is. The selected provider may have changed since.
     await eventSource.emit(event_types.CHAT_COMPLETION_SETTINGS_READY, generate_data, { customProviderId });
+    onToolsOffered?.(ToolManager.getSentTools(generate_data, offeredTools));
 
     const generate_url = '/api/backends/chat-completions/generate';
     const response = await fetch(generate_url, {
