@@ -59,6 +59,8 @@ import { CHAT_MODE, getCharacterTag, getChatLearns, getChatMode, getChatTag, get
 
 /** The last exchange of an open chat is often swiped or edited. It is learned when the chat goes on, is left, or rests this long. */
 const SETTLE_TIME = 10 * 60 * 1000;
+/** A chat that began before this is not new any more, even if it was not seen until now. */
+const MAX_AGE_OF_NEW_CHAT = 24 * 60 * 60 * 1000;
 /** How often to look whether Hindsight is done. */
 const POLL_TIME = 2000;
 const RETRY_TIME = 5000;
@@ -398,6 +400,7 @@ export class MemoryService {
         }
         const chat = this.state.chats[id];
         this.#removeNotes(id);
+        this.#keepSkipped(id);
         chat.deleted = { mode: view.mode, units, isDecided: deletedChats === 'keep' };
         this.#views.set(id, this.#getDeletedView(chat));
         return true;
@@ -413,9 +416,27 @@ export class MemoryService {
 
     /** @param {string} id Chat that does not exist any more */
     #removeChat(id) {
+        this.#keepSkipped(id);
         this.#views.delete(id);
         delete this.state.chats[id];
         this.#removeNotes(id);
+    }
+
+    /**
+     * What was written while nothing was learned must not be learned if the same chat is imported again.
+     * @param {string} id Chat that is deleted
+     */
+    #keepSkipped(id) {
+        const { chats, skipped } = this.state;
+        const view = this.#views.get(id);
+        const unknown = view && !view.learns ? view.units.filter(x => !this.#isKnown(x)).map(x => x.source) : [];
+        if (!unknown.length && !chats[id].skipped?.length) {
+            return;
+        }
+        // Another chat can contain the same messages, and may learn them.
+        const others = Object.keys(chats).filter(x => x !== id && this.#views.get(x)?.learns);
+        const isLearned = new Set(others.flatMap(x => this.#views.get(x).units.map(unit => unit.source)));
+        this.state.skipped = [...new Set([...skipped, ...[...chats[id].skipped ?? [], ...unknown].filter(x => !isLearned.has(x))])];
     }
 
     /** @param {string} id Chat whose own notes nobody can see any more */
@@ -464,7 +485,8 @@ export class MemoryService {
         const units = getChatUnits(messages, this.#unitOptions);
         const parent = metadata.main_chat ? this.#findChat({ ...ref, file: String(metadata.main_chat) }) : null;
         // A chat can be far ahead when it is noticed, because the interface waits for a quiet moment to tell about it.
-        const isNew = units.length <= 1 || units.every(x => x.time > this.state.startedAt);
+        // But one that began long ago was imported or restored.
+        const isNew = units.length <= 1 || units.every(x => x.time > Math.max(this.state.startedAt, Date.now() - MAX_AGE_OF_NEW_CHAT));
         const id = crypto.randomUUID();
         this.state.chats[id] = {
             ...(ref.group ? { group: ref.group } : { avatar: ref.avatar }),
@@ -510,6 +532,7 @@ export class MemoryService {
     #getWanted() {
         /** @type {Map<string, WantedMemory>} */
         const wanted = new Map();
+        const isAlwaysSkipped = new Set(this.state.skipped);
         for (const [id, { since, skipped, deleted }] of Object.entries(this.state.chats)) {
             const view = this.#views.get(id);
             if (!view || view.mode === CHAT_MODE.OFF) {
@@ -517,7 +540,7 @@ export class MemoryService {
             }
             const isSkipped = new Set(skipped);
             for (const unit of view.units) {
-                const isAllowed = !isSkipped.has(unit.source) && (view.learns || this.#isKnown(unit)) && (deleted || since === 0 || unit.time > since);
+                const isAllowed = !isSkipped.has(unit.source) && (!isAlwaysSkipped.has(unit.source) || this.#isKnown(unit)) && (view.learns || this.#isKnown(unit)) && (deleted || since === 0 || unit.time > since);
                 (isAllowed ? this.#getDocumentIds(unit) : []).forEach((documentId, index) => {
                     const fact = this.state.corrections[unit.source]?.[index];
                     const memory = wanted.get(documentId) ?? { tag: '', persona: unit.persona, holders: [], fact };
@@ -751,6 +774,12 @@ export class MemoryService {
         await this.#readChats();
         const wanted = this.#getWanted();
         const { documents } = this.state;
+        if (this.state.isRestored) {
+            // Nobody knows whether the rest was learned before. Only the user decides whether that is paid again.
+            [...wanted].filter(([id, { note, fact }]) => !note && !fact && !documents[id]).forEach(([id]) => { documents[id] = { state: 'lost', tag: '' }; });
+            delete this.state.isRestored;
+            this.store.save();
+        }
 
         let isBusy = learning > 0;
         const delays = [];
@@ -1416,6 +1445,8 @@ export class MemoryService {
         if (learn) {
             units.filter(x => !this.state.corrections[x.source]?.length).forEach(x => delete this.state.corrections[x.source]);
             units.filter(x => this.state.documents[x.key]?.state === 'lost').forEach(x => delete this.state.documents[x.key]);
+            const sources = new Set(units.map(x => x.source));
+            this.state.skipped = this.state.skipped.filter(x => !sources.has(x));
         }
         this.store.save();
         this.wake();
@@ -1649,7 +1680,7 @@ export class MemoryService {
                     chat.since = this.#getEnd(this.#views.get(id).units);
                 }
             }
-            Object.assign(this.state, { startedAt: Date.now(), bank: createBankId(), banks: {}, documents: {}, notes: {}, corrections: {}, unconsolidated: 0 });
+            Object.assign(this.state, { startedAt: Date.now(), bank: createBankId(), banks: {}, documents: {}, notes: {}, corrections: {}, skipped: [], unconsolidated: 0 });
             this.#restorable.clear();
             this.store.save();
         });

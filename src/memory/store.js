@@ -4,6 +4,8 @@ import crypto from 'node:crypto';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 
 const VERSION = 1;
+/** Not part of a backup, see MemoryStore */
+export const DECISIONS_FILE = 'decisions.json';
 
 /**
  * @typedef {object} MemorySettings
@@ -77,6 +79,7 @@ const DEFAULT_SETTINGS = { enabled: false, local: true, url: '', model: null, le
 /**
  * @typedef {object} MemoryState
  * @property {number} version
+ * @property {number} revision Goes up each time it is saved
  * @property {MemorySettings} settings
  * @property {number} startedAt When memory was turned on or cleared the last time. A chat that began later is learned as a whole
  * @property {string} bank Id of the memory bank in Hindsight
@@ -86,56 +89,158 @@ const DEFAULT_SETTINGS = { enabled: false, local: true, url: '', model: null, le
  * @property {Record<string, MemoryNote>} notes
  * @property {Record<string, MemoryFact[]>} corrections What counts instead of what was learned from a unit, by its source.
  * Empty if the unit was forgotten
+ * @property {string[]} skipped Like `skipped` of a chat, from chats that were deleted. They may be imported again
  * @property {number} unconsolidated Changes since the last consolidation
+ * @property {boolean} [isRestored] Whether a part of it was lost, and it was not compared with Hindsight since
  */
+
+class DamagedFileError extends Error { }
 
 /** @returns {string} Id for a new memory bank */
 export function createBankId() {
     return `sillytavern-${crypto.randomUUID()}`;
 }
 
-/** Keeps what SillyTavern knows about the memories of one user in a file. The chats themselves stay the truth. */
+/**
+ * @param {MemoryState} state State
+ * @returns {string} Everything that nobody else knows. What was learned is not in it, because Hindsight can tell that
+ */
+function getDecisions({ revision, documents, unconsolidated, isRestored, ...decisions }) {
+    return JSON.stringify(decisions);
+}
+
+/**
+ * Keeps what SillyTavern knows about the memories of one user in a file. The chats themselves stay the truth.
+ *
+ * A second file contains only the decisions of the user. It replaces the first one if that is lost or damaged. It is not
+ * part of a backup, so it also shows that the first one was replaced by an older one.
+ */
 export class MemoryStore {
     /**
-     * @param {string} directory Folder for the file
+     * @param {string} directory Folder for the files
      */
     constructor(directory) {
         this.file = path.join(directory, 'state.json');
+        this.copy = path.join(directory, DECISIONS_FILE);
+        /** What the second file contains */
+        this.saved = '';
         /** @type {MemoryState} */
         this.state = this.#load();
     }
 
-    /** @returns {MemoryState} */
-    #load() {
+    /**
+     * @param {string} file Path
+     * @returns {MemoryState|null} Content, null if there is no such file. Throws if it is damaged
+     */
+    #read(file) {
         let text;
         try {
-            text = fs.readFileSync(this.file, 'utf8');
+            text = fs.readFileSync(file, 'utf8');
         } catch (error) {
             if (error.code !== 'ENOENT') {
                 throw error;
             }
-            return {
-                version: VERSION,
-                settings: { ...DEFAULT_SETTINGS },
-                startedAt: Date.now(),
-                bank: createBankId(),
-                banks: {},
-                chats: {}, documents: {}, notes: {}, corrections: {}, unconsolidated: 0,
-            };
+            return null;
+        }
+        let state = null;
+        try {
+            state = JSON.parse(text);
+        } catch {
+            // The same as if something is missing in it
+        }
+        if (!state?.version || !state.settings || !state.bank || !state.chats || !state.notes) {
+            throw new DamagedFileError(`Memory data is corrupted: ${file}`);
+        }
+        if (state.version !== VERSION) {
+            throw new Error(`Memory data is from another version of SillyTavern: ${file}`);
+        }
+        return {
+            ...state,
+            revision: state.revision ?? 0,
+            settings: { ...DEFAULT_SETTINGS, ...state.settings },
+            documents: state.documents ?? {}, corrections: state.corrections ?? {}, banks: state.banks ?? {}, skipped: state.skipped ?? [],
+        };
+    }
+
+    /** @returns {MemoryState} */
+    #load() {
+        let state = null;
+        let copy = null;
+        /** @type {Error|null} */
+        let problem = null;
+        const read = file => {
+            try {
+                return this.#read(file);
+            } catch (error) {
+                if (!(error instanceof DamagedFileError)) {
+                    throw error;
+                }
+                problem = error;
+                return null;
+            }
+        };
+        copy = read(this.copy);
+        problem = null;
+        state = read(this.file);
+        if (copy) {
+            this.saved = getDecisions(copy);
+        }
+        if (copy && (!state || state.revision < copy.revision)) {
+            console.warn(`Memory: ${this.file} is ${problem ? 'damaged' : state ? 'older than expected' : 'missing'}. What was changed since is taken from ${this.copy}`);
+            return this.#merge(copy, state);
         }
         // Without this file nobody knows which memories are whose. So it is never replaced if it can't be read.
-        const state = JSON.parse(text);
-        if (state?.version !== VERSION || !state.settings || !state.bank || !state.chats || !state.documents || !state.notes) {
-            throw new Error('The memory file is corrupted or from another version of SillyTavern');
+        if (problem) {
+            throw problem;
         }
-        state.settings = { ...DEFAULT_SETTINGS, ...state.settings };
-        state.corrections ??= {};
-        state.banks ??= {};
-        return state;
+        return state ?? {
+            version: VERSION,
+            revision: 0,
+            settings: { ...DEFAULT_SETTINGS },
+            startedAt: Date.now(),
+            bank: createBankId(),
+            banks: {},
+            skipped: [],
+            chats: {}, documents: {}, notes: {}, corrections: {}, unconsolidated: 0,
+        };
+    }
+
+    /**
+     * Brings an older state up to date. What the user has deleted since then comes back with a backup, but not what was
+     * learned from a message and then changed, forgotten, or kept private.
+     * @param {MemoryState} copy The newest decisions
+     * @param {MemoryState|null} old State from a backup, null if there is none
+     * @returns {MemoryState} State
+     */
+    #merge(copy, old) {
+        const { local, url, model } = copy.settings;
+        const getFile = ({ avatar, group, file }) => JSON.stringify([avatar, group, file]);
+        // One that was deleted and imported again has another id now.
+        const files = new Set(Object.values(copy.chats).map(getFile));
+        return {
+            ...copy,
+            settings: { ...copy.settings, ...old?.settings, local, url, model },
+            chats: { ...Object.fromEntries(Object.entries(old?.chats ?? {}).filter(([, x]) => !files.has(getFile(x)))), ...copy.chats },
+            notes: { ...old?.notes, ...copy.notes },
+            corrections: { ...old?.corrections, ...copy.corrections },
+            skipped: [...new Set([...old?.skipped ?? [], ...copy.skipped])],
+            // Nobody knows how the rest of it went on.
+            documents: Object.fromEntries(Object.entries(old?.documents ?? {}).filter(([, x]) => ['ready', 'lost'].includes(x.state))
+                .map(([id, { state, tag, version }]) => [id, { state, tag, version }])),
+            unconsolidated: 0,
+            isRestored: true,
+        };
     }
 
     save() {
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
+        this.state.revision++;
         writeFileAtomicSync(this.file, JSON.stringify(this.state, null, 4), 'utf8');
+        // Second, because it must never be newer.
+        const decisions = getDecisions(this.state);
+        if (decisions !== this.saved) {
+            writeFileAtomicSync(this.copy, JSON.stringify({ ...JSON.parse(decisions), revision: this.state.revision }, null, 4), 'utf8');
+            this.saved = decisions;
+        }
     }
 }

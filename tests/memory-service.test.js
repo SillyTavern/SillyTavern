@@ -994,6 +994,179 @@ describe('files that move or break', () => {
     });
 });
 
+describe('a memory file that is lost or old', () => {
+    const getFile = () => path.join(directories.memory, 'state.json');
+    const one = sera('one');
+    let cello, amulet, harbor, secret;
+
+    beforeEach(() => {
+        // Now, so that the chats have begun after memory was turned on
+        clock = Date.now();
+        cello = exchange('I play the cello.', 'How nice.');
+        amulet = exchange('I lost my amulet.', 'Oh.');
+        secret = exchange('The lighthouse is a secret.', 'I tell nobody.');
+        harbor = exchange('The harbor is closed.', 'Too bad.');
+    });
+
+    /** Learns a chat, and stops. */
+    async function learn(messages, change = async () => { }) {
+        const service = await start();
+        save(one, messages);
+        await service.open(one);
+        await service.setChatLearned(one, true);
+        await finish(service);
+        await change(service);
+        await finish(service);
+        await service.stop();
+        return service;
+    }
+
+    /** Starts again and opens a chat, like a user who notices nothing. */
+    async function startAgain(chat = one) {
+        const service = await start({ enable: false });
+        await service.open(chat);
+        await finish(service);
+        return service;
+    }
+
+    for (const [name, damage] of /** @type {const} */ ([
+        ['empty', () => fs.writeFileSync(getFile(), '')],
+        ['cut off', () => fs.truncateSync(getFile(), 300)],
+        ['gone', () => fs.rmSync(getFile())],
+    ])) {
+        test(`if it is ${name}, everything that the user decided is still there`, async () => {
+            const old = await learn([...cello, ...amulet, ...harbor], async service => {
+                expect(await service.forget((await findId(service, one, 'amulet')).split('-')[0])).toBe(true);
+                await service.edit(await findId(service, one, 'cello'), { text: 'Wolf plays the cello badly.' }, one, 'avatar:wolf.png');
+                await service.addNote({ text: 'Wolf is afraid of storms.', scope: 'global', isPinned: true }, one, 'avatar:wolf.png');
+            });
+            damage();
+            const count = server.learned.length;
+            const service = await startAgain();
+            expect(service.state).toMatchObject(JSON.parse(JSON.stringify({ bank: old.state.bank, settings: old.state.settings, notes: old.state.notes, corrections: old.state.corrections })));
+            const text = await recall(service, one);
+            expect(text).toMatch(/(?=[^]*cello badly)(?=[^]*harbor)(?=[^]*storms)/);
+            expect(text).not.toMatch(/amulet|I play the cello/);
+            expect(await service.getStatus(one)).toMatchObject({ lost: 0, outdated: 0 });
+            expect(server.learned).toHaveLength(count);
+        });
+    }
+
+    onlyFake('if it and Hindsight are lost together, nothing is learned again without asking', async () => {
+        await learn([...cello, ...amulet], async service => {
+            await service.forget((await findId(service, one, 'amulet')).split('-')[0]);
+        });
+        fs.writeFileSync(getFile(), '');
+        server.banks.clear();
+        server.learned = [];
+        const service = await startAgain();
+        expect(server.learned).toEqual([]);
+        expect((await service.getStatus(one)).lost).toBe(1);
+        expect(await service.relearn()).toBe(1);
+        await finish(service);
+        expect(server.learned.join()).toMatch(/^(?=[^]*cello)(?![^]*amulet)/);
+    });
+
+    test('an older backup does not cost the memories of newer chats', async () => {
+        await learn(cello);
+        const backup = fs.readFileSync(getFile());
+        const service = await start({ enable: false });
+        save(sera('two'), [...amulet, ...harbor]);
+        await service.open(sera('two'));
+        await finish(service);
+        await service.stop();
+        server.learned = [];
+
+        // The archive is unpacked over the folder. Newer chats stay.
+        fs.writeFileSync(getFile(), backup);
+        const restored = await startAgain();
+        expect(await recall(restored, one)).toMatch(/(?=[^]*cello)(?=[^]*amulet)(?=[^]*harbor)/);
+        await restored.open(sera('two'));
+        await finish(restored);
+        expect(await recall(restored, one)).toContain('amulet');
+        expect(server.learned).toEqual([]);
+    });
+
+    test('an older backup keeps who may know the newer chats, and what the user wrote since', async () => {
+        await learn(cello, async service => { await service.addNote({ text: 'Wolf is afraid of storms.', scope: 'global' }, one, 'avatar:wolf.png'); });
+        const backup = fs.readFileSync(getFile());
+        const service = await start({ enable: false });
+        await service.updateSettings({ newChats: 'isolated' });
+        save(sera('two'), [...amulet, ...harbor]);
+        await service.open(sera('two'));
+        await service.addNote({ text: 'Wolf likes tea.', scope: 'global' }, one, 'avatar:wolf.png');
+        await finish(service);
+        await service.stop();
+
+        fs.writeFileSync(getFile(), backup);
+        const restored = await startAgain();
+        expect(restored.state.settings.newChats).toBe('shared');
+        expect(await recall(restored, one)).toMatch(/^(?=[^]*cello)(?=[^]*storms)(?=[^]*tea)(?![^]*(amulet|harbor))/);
+        expect(await recall(restored, sera('two'))).toMatch(/(?=[^]*amulet)(?=[^]*harbor)/);
+        // Only once. After that, it is a normal start.
+        await restored.stop();
+        console.warn.mockClear();
+        await startAgain();
+        expect(console.warn).not.toHaveBeenCalled();
+    });
+
+    test('an older backup does not bring back what was forgotten or private since', async () => {
+        await learn([...cello, ...amulet]);
+        const backup = fs.readFileSync(getFile());
+        const service = await start({ enable: false });
+        await service.open(one);
+        await service.forget((await findId(service, one, 'amulet')).split('-')[0]);
+        // Something private, and then it is learned from again
+        const setLearn = learn => save(one, [...cello, ...amulet, ...secret], { long_term_memory: { learn } });
+        setLearn(false);
+        await finish(service);
+        setLearn(true);
+        await finish(service);
+        await service.stop();
+        server.learned = [];
+
+        fs.writeFileSync(getFile(), backup);
+        const restored = await startAgain();
+        expect(await recall(restored, one)).toMatch(/^(?=[^]*cello)(?![^]*(amulet|secret))/);
+        expect((await restored.getStatus(one)).lost).toBe(0);
+        expect(await restored.relearn()).toBe(0);
+        await finish(restored);
+        expect(await recall(restored, one)).not.toMatch(/amulet|secret/);
+        expect(server.learned).toEqual([]);
+
+        // That is what this is for.
+        await restored.setChatLearned(one, true);
+        await finish(restored);
+        expect(await recall(restored, one)).toMatch(/(?=[^]*amulet)(?=[^]*secret)/);
+    });
+
+    test('a deleted chat that is imported again stays private and forgotten where it was', async () => {
+        const service = await start();
+        save(one, [...cello, ...amulet]);
+        await service.open(one);
+        await service.setChatLearned(one, true);
+        await finish(service);
+        await service.forget((await findId(service, one, 'amulet')).split('-')[0]);
+        const all = [...cello, ...amulet, ...secret, ...harbor];
+        save(one, all.slice(0, 6), { long_term_memory: { learn: false } });
+        await finish(service);
+        save(one, all.slice(0, 6), { long_term_memory: { learn: true } });
+        await finish(service);
+        save(one, all, { long_term_memory: { learn: true } });
+        await finish(service);
+        expect(await recall(service, one)).toMatch(/^(?=[^]*cello)(?=[^]*harbor)(?![^]*(amulet|secret))/);
+
+        fs.rmSync(getPath(one));
+        await finish(service);
+        expect(Object.keys(service.state.documents)).toEqual([]);
+
+        save(sera('imported'), all, { long_term_memory: { learn: true } });
+        await service.open(sera('imported'));
+        await finish(service);
+        expect(await recall(service, sera('imported'))).not.toMatch(/amulet|secret/);
+    });
+});
+
 describe('trouble with the server', () => {
     onlyFake('a document that was being learned is deleted after that, not before', async () => {
         const service = await start();
