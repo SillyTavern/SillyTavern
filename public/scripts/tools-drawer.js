@@ -6,7 +6,7 @@ import { oai_settings } from './openai.js';
 import { Popup, POPUP_RESULT } from './popup.js';
 import { power_user } from './power-user.js';
 import { getTokenCountAsync } from './tokenizers.js';
-import { getPageRule, getSelectedToolsProfile, setPageRule, setToolRule, toolEvents, TOOL_RULE, TOOL_STATE } from './tool-access.js';
+import { getPageRule, getSelectedToolsProfile, getWebsiteAnswers, setPageRule, setToolRule, toolEvents, TOOL_RULE, TOOL_STATE } from './tool-access.js';
 import { createSourceMark } from './tool-call-display.js';
 import { ToolManager } from './tool-calling.js';
 import { getToolsToLookUp } from './tool-lookup.js';
@@ -21,7 +21,7 @@ import { escapeHtml } from './utils.js';
 const getStateLabels = () => ({ [TOOL_STATE.ALWAYS]: t`Always on`, [TOOL_STATE.DEMAND]: t`On demand`, [TOOL_STATE.OFF]: t`Off` });
 const getRuleLabels = () => ({ [TOOL_RULE.FREE]: t`Runs freely`, [TOOL_RULE.ASK]: t`Asks first`, [TOOL_RULE.BLOCKED]: t`Blocked` });
 
-const getPageRuleLabels = () => ({ [TOOL_RULE.FREE]: t`Allowed`, [TOOL_RULE.ASK]: t`Asks once`, [TOOL_RULE.BLOCKED]: t`Blocked` });
+const getPageRuleLabels = () => ({ [TOOL_RULE.FREE]: t`Allowed`, [TOOL_RULE.ASK]: t`Asks once for each`, [TOOL_RULE.BLOCKED]: t`Blocked` });
 
 const getLoginLabels = () => ({ auto: t`Automatic`, key: t`Key`, client: t`Client ID and secret` });
 
@@ -161,6 +161,8 @@ function createConnectionDetails(entry) {
             await deleteMcpConnection(entry.id).catch(error => showConnectionError(connection, error));
         }
     };
+    const answers = Object.entries(getWebsiteAnswers(entry.id));
+    const getWebsites = isAllowed => answers.filter(([, answer]) => answer === isAllowed).map(([website]) => website).join(', ');
     return [
         create('p', { class: 'tools_where' }, connection.type === 'stdio' ? [connection.command, ...connection.args].join(' ') : connection.url),
         error && create('p', { class: 'tools_problem tools_error' }, error.message),
@@ -170,6 +172,10 @@ function createConnectionDetails(entry) {
             t`Load from other websites`,
             t`For the pages of this server.`,
             createSelect(getPageRuleLabels(), getPageRule(entry.id), t`Whether the pages of ${connection.name} may load from other websites`, `pages ${entry.id}`, rule => setPageRule(entry.id, rule))),
+        answers.length > 0 && createRow(
+            t`Your answers for these websites`,
+            [getWebsites(true) && t`Allowed: ${getWebsites(true)}`, getWebsites(false) && t`Not allowed: ${getWebsites(false)}`].filter(Boolean).join(' · '),
+            createButton(t`Ask again`, () => setPageRule(entry.id, TOOL_RULE.ASK), `websites ${entry.id}`)),
         create('div', { class: 'tools_actions' },
             !isOff && !isLoading && (canSignIn(connection, error) || canSignInEarly(connection)) && createButton(t`Sign in`, () => signIn(connection), `login ${entry.id}`),
             !isOff && !isLoading && createButton(error ? t`Try again` : t`Refresh tools`, () => changeToolState(entry, entry.state), `refresh ${entry.id}`),

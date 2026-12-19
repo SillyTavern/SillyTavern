@@ -104,8 +104,8 @@ router.post('/tools', handle(async ({ request, store, sessions }) => {
 }));
 
 router.post('/resource', handle(async ({ request, store, sessions }) => {
-    const { id, uri } = request.body;
-    checkAllowed(request, store.get(id));
+    const { id, target, uri } = request.body;
+    checkAllowed(request, store.getForTarget(id, target));
     if (typeof uri !== 'string' || !uri) {
         throw new McpInputError('The address of the resource is missing.');
     }

@@ -205,7 +205,9 @@ describe('MCP servers over HTTP', () => {
         const target = await getTarget(id);
         await addServer({ id, url: server.redirectTo });
         expect(await getTarget(id)).not.toBe(target);
-        expect(await ask('/call', { id, target, name: 'echo', args: { text: 'secret' } })).toMatchObject({ status: 400, error: expect.stringContaining('another server') });
+        for (const [route, body] of [['/call', { name: 'echo', args: { text: 'secret' } }], ['/resource', { uri: 'ui://test/board' }]]) {
+            expect(await ask(route, { id, target, ...body })).toMatchObject({ status: 400, error: expect.stringContaining('another server') });
+        }
         expect(other.requests).toEqual([]);
     });
 
@@ -229,7 +231,7 @@ describe('Pages of an MCP server', () => {
         const { tools } = await ask('/tools', { id });
         expect(server.mcp.capabilities.extensions).toEqual({ 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } });
         expect(tools.find(x => x.name === 'board')._meta.ui.resourceUri).toBe('ui://test/board');
-        const { contents: [page] } = await ask('/resource', { id, uri: 'ui://test/board' });
+        const { contents: [page] } = await ask('/resource', { id, target: await getTarget(id), uri: 'ui://test/board' });
         expect(page).toMatchObject({ text: html, _meta: { ui: { csp: { connectDomains: ['https://api.example.com'] } } } });
     });
 
