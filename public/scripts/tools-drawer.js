@@ -1,45 +1,27 @@
 import { main_api } from '../script.js';
 import { t } from './i18n.js';
-import { areLocalProgramsAllowed, deleteMcpConnection, getMcpConnections, getMcpStatus, mcpEvents, refreshMcpTools, saveMcpConnection, showConnectionError } from './mcp.js';
+import { areLocalProgramsAllowed, deleteMcpConnection, getMcpStatus, refreshMcpTools, saveMcpConnection, showConnectionError } from './mcp.js';
 import { oai_settings } from './openai.js';
 import { Popup, POPUP_RESULT } from './popup.js';
-import { SlashCommand } from './slash-commands/SlashCommand.js';
-import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
-import { enumIcons } from './slash-commands/SlashCommandCommonEnumsProvider.js';
-import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
-import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
+import { power_user } from './power-user.js';
 import { getTokenCountAsync } from './tokenizers.js';
-import { getToolAccess, setToolRule, setToolState, TOOL_RULE, TOOL_STATE } from './tool-access.js';
+import { getSelectedToolsProfile, setToolRule, toolEvents, TOOL_RULE, TOOL_STATE } from './tool-access.js';
 import { createSourceMark } from './tool-call-display.js';
 import { ToolManager } from './tool-calling.js';
+import { getToolsToLookUp } from './tool-lookup.js';
+import { changeToolState, getToolEntries, registerToolStateCommand } from './tool-entries.js';
+import { createToolsProfile, deleteToolsProfile, findToolsProfile, isToolsProfileChanged, registerToolsProfileCommand, renameToolsProfile, selectToolsProfile, updateToolsProfile } from './tools-profiles.js';
 
 /** @typedef {import('./mcp.js').McpConnection} McpConnection */
+/** @typedef {import('./tool-entries.js').ToolEntry} ToolEntry */
+/** @typedef {import('./tool-entries.js').ToolRow} ToolRow */
 
-/**
- * @typedef {object} ToolRow A single tool in an opened entry.
- * @property {string} tool Name of the tool in its entry
- * @property {string} title Name shown to the user
- * @property {string} about What the tool does
- * @property {string} rule One of TOOL_RULE
- */
-
-/**
- * @typedef {object} ToolEntry An entry of the list: a connection with all its tools, or a tool of an extension.
- * @property {string} id Id of the entry
- * @property {string} title Name shown to the user
- * @property {string} icon Font Awesome icon name
- * @property {string} state One of TOOL_STATE
- * @property {ToolRow[]} tools Tools of the entry
- * @property {McpConnection} [connection] The connection
- * @property {import('./utils.js').ExtensionSource?} [extension] The extension that added the tool
- */
-
-const getStateLabels = () => ({ [TOOL_STATE.ALWAYS]: t`Always on`, [TOOL_STATE.OFF]: t`Off` });
+const getStateLabels = () => ({ [TOOL_STATE.ALWAYS]: t`Always on`, [TOOL_STATE.DEMAND]: t`On demand`, [TOOL_STATE.OFF]: t`Off` });
 const getRuleLabels = () => ({ [TOOL_RULE.FREE]: t`Always allow`, [TOOL_RULE.ASK]: t`Ask first`, [TOOL_RULE.BLOCKED]: t`Blocked` });
 
 const openEntries = new Set();
 let search = '';
-/** @type {{root: HTMLElement, useTools: HTMLInputElement, totals: HTMLElement, form: HTMLElement, list: HTMLElement}} */
+/** @type {{root: HTMLElement, useTools: HTMLInputElement, totals: HTMLElement, profile: HTMLElement, form: HTMLElement, list: HTMLElement}} */
 let elements;
 let totalsRun = 0;
 
@@ -86,45 +68,8 @@ function createSelect(options, value, label, key, onchange) {
  */
 function focusControl(key) {
     /** @type {NodeListOf<HTMLElement>} */
-    const controls = elements.list.querySelectorAll('[data-key]');
+    const controls = elements.root.querySelectorAll('[data-key]');
     [...controls].find(control => control.dataset.key === key)?.focus({ preventScroll: true });
-}
-
-/**
- * Gets everything that can be listed.
- * @returns {ToolEntry[]} Connections first, then the tools of extensions
- */
-function getEntries() {
-    const connections = getMcpConnections().map(connection => {
-        const getAccess = tool => getToolAccess('', { id: connection.id, name: connection.name, tool });
-        return {
-            id: connection.id,
-            title: connection.name,
-            icon: connection.type === 'stdio' ? 'fa-terminal' : 'fa-globe',
-            state: getAccess('').state,
-            tools: getMcpStatus(connection.id).tools.map(({ name, title, description }) => ({ tool: name, title: title || name, about: description ?? '', rule: getAccess(name).rule })),
-            connection,
-        };
-    });
-    const tools = ToolManager.tools.filter(tool => !tool.connection).map(tool => {
-        const { entry, state, rule } = tool.access;
-        const title = tool.displayName || tool.name;
-        return { id: entry, title, icon: 'fa-wrench', state, extension: tool.extension, tools: [{ tool: tool.name, title, about: tool.description ?? '', rule }] };
-    });
-    return [...connections, ...tools];
-}
-
-/**
- * Changes when the model gets the tools of an entry.
- * @param {ToolEntry} entry The entry
- * @param {string} state One of TOOL_STATE
- */
-async function changeState(entry, state) {
-    setToolState(entry.id, state);
-    drawList();
-    if (entry.connection) {
-        await refreshMcpTools(entry.id).catch(error => showConnectionError(entry.connection, error));
-    }
 }
 
 /**
@@ -133,10 +78,7 @@ async function changeState(entry, state) {
  * @returns {HTMLElement} Select for how the tool may run
  */
 function createRuleSelect(entry, tool) {
-    return createSelect(getRuleLabels(), tool.rule, t`Permission for ${tool.title}`, `rule ${entry.id} ${tool.tool}`, rule => {
-        setToolRule(entry.id, tool.tool, rule);
-        drawList();
-    });
+    return createSelect(getRuleLabels(), tool.rule, t`Permission for ${tool.title}`, `rule ${entry.id} ${tool.tool}`, rule => setToolRule(entry.id, tool.tool, rule));
 }
 
 /**
@@ -181,7 +123,7 @@ function createConnectionDetails(entry) {
                 tool.about && create('div', { class: 'tools_quiet tools_about', title: tool.about }, tool.about)),
             createRuleSelect(entry, tool))),
         create('div', { class: 'tools_actions' },
-            !isOff && !isLoading && createButton(error ? t`Try again` : t`Refresh tools`, () => changeState(entry, entry.state), `refresh ${entry.id}`),
+            !isOff && !isLoading && createButton(error ? t`Try again` : t`Refresh tools`, () => changeToolState(entry, entry.state), `refresh ${entry.id}`),
             createButton(t`Edit`, () => showForm(connection), `edit ${entry.id}`),
             createButton(t`Remove`, remove, `remove ${entry.id}`)),
     ].filter(Boolean);
@@ -214,7 +156,7 @@ function createEntry(entry) {
     return create('div', { class: 'tools_entry', 'data-state': entry.state },
         create('div', { class: 'tools_entry_head' },
             toggle,
-            createSelect(getStateLabels(), entry.state, t`State of ${entry.title}`, `state ${entry.id}`, state => changeState(entry, state))),
+            createSelect(getStateLabels(), entry.state, t`State of ${entry.title}`, `state ${entry.id}`, state => changeToolState(entry, state))),
         create('div', { class: 'tools_fold' }, details));
 }
 
@@ -236,11 +178,55 @@ function createSection(title, entries, emptyText, button = null) {
         !entries.length && create('p', { class: 'tools_quiet' }, emptyText));
 }
 
-/** Draws the list again. The focus stays where it is. */
-function drawList() {
+/**
+ * Asks for the name of a tools profile.
+ * @param {string} title What the name is for
+ * @param {string} current Name to start with
+ * @param {(name: string) => void} action What to do with the name
+ */
+async function askForName(title, current, action) {
+    const name = await Popup.show.input(title, null, current);
+    if (name === null) {
+        return;
+    }
+    try {
+        action(name);
+    } catch (error) {
+        toastr.error(error.message);
+    }
+}
+
+/**
+ * Creates the line with the tools profiles.
+ * @returns {HTMLElement[]} Content
+ */
+function createProfileLine() {
+    const profile = getSelectedToolsProfile();
+    const options = { '': t`None`, ...Object.fromEntries(power_user.tools.profiles.map(({ id, name }) => [id, name])) };
+    const createAction = (icon, label, key, onclick) => create('button', { type: 'button', class: 'menu_button', title: label, 'aria-label': label, 'data-key': key, onclick }, createIcon(icon));
+    const remove = async () => {
+        const answer = await Popup.show.confirm(t`Delete the tools profile "${profile.name}"?`, t`This action cannot be undone.`);
+        answer === POPUP_RESULT.AFFIRMATIVE && deleteToolsProfile(profile);
+    };
+    return [
+        create('label', { class: 'tools_profile_pick' }, create('span', {}, t`Tools profile`), createSelect(options, profile?.id ?? '', t`Tools profile`, 'profile', id => selectToolsProfile(findToolsProfile(id) ?? null))),
+        create('div', { class: 'tools_profile_actions' },
+            createAction('fa-file-circle-plus', t`Save as a new tools profile`, 'profile new', () => askForName(t`Name of the new tools profile`, '', createToolsProfile)),
+            profile && createAction('fa-pencil', t`Rename the tools profile`, 'profile rename', () => askForName(t`New name of the tools profile`, profile.name, name => renameToolsProfile(profile, name))),
+            profile && createAction('fa-trash-can', t`Delete the tools profile`, 'profile delete', remove)),
+        profile && isToolsProfileChanged(profile) && create('div', { class: 'tools_profile_note', role: 'status' },
+            create('span', {}, t`Unsaved changes`),
+            createButton(t`Save`, () => updateToolsProfile(profile), 'profile save'),
+            createButton(t`Undo`, () => selectToolsProfile(profile), 'profile undo')),
+    ].filter(Boolean);
+}
+
+/** Draws everything that can change. The focus stays where it is. */
+function draw() {
     const focused = document.activeElement;
-    const focusKey = focused instanceof HTMLElement && elements.list.contains(focused) ? focused.dataset.key : null;
-    const entries = getEntries().filter(entry => [entry.title, entry.extension?.name, ...entry.tools.flatMap(tool => [tool.title, tool.tool])]
+    const focusKey = focused instanceof HTMLElement && elements.root.contains(focused) ? focused.dataset.key : null;
+    elements.profile.replaceChildren(...createProfileLine());
+    const entries = getToolEntries().filter(entry => [entry.title, entry.extension?.name, ...entry.tools.flatMap(tool => [tool.title, tool.tool])]
         .join(' ').toLowerCase().includes(search.toLowerCase()));
     const addButton = create('button', { type: 'button', class: 'menu_button', 'data-key': 'add', onclick: () => showForm() }, createIcon('fa-plus'), t`Add connection`);
 
@@ -279,9 +265,11 @@ async function getTotalsText() {
         return t`No tools are sent to the model.`;
     }
     const tokens = (await getTokenCountAsync(JSON.stringify(offered))).toLocaleString();
-    return offered.length === 1
+    const now = offered.length === 1
         ? t`1 tool sent with each request, about ${tokens} tokens.`
         : t`${offered.length} tools sent with each request, about ${tokens} tokens.`;
+    const { length: more } = await getToolsToLookUp();
+    return more ? `${now} ${t`${more} more on demand.`}` : now;
 }
 
 /** Updates the text with the totals. A slower, older count does not replace a newer one. */
@@ -399,57 +387,6 @@ function readForm(data, type, connection) {
     return { name: get('name') || (URL.canParse(url) ? new URL(url).hostname : t`MCP server`), url, key, auth };
 }
 
-function registerSlashCommands() {
-    const states = Object.values(TOOL_STATE);
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'tools-state',
-        returns: t`the state, always or off`,
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'state',
-                description: t`new state`,
-                typeList: [ARGUMENT_TYPE.STRING],
-                enumList: states,
-                forceEnum: true,
-            }),
-        ],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: t`name of an MCP connection or a tool of an extension`,
-                typeList: [ARGUMENT_TYPE.STRING],
-                isRequired: true,
-                enumProvider: () => getEntries().map(entry => new SlashCommandEnumValue(entry.title, entry.state, enumTypes.enum, entry.connection ? enumIcons.server : enumIcons.closure)),
-                forceEnum: true,
-            }),
-        ],
-        helpString: `
-            <div>${t`Gets or sets when the model gets a tool, or all tools of an MCP connection.`}</div>
-            <div>
-                <strong>${t`Example:`}</strong>
-                <ul><li><pre><code class="language-stscript">/tools-state state=off Story notes</code></pre></li></ul>
-            </div>
-        `,
-        callback: async (args, value) => {
-            const name = String(value).trim().toLowerCase();
-            const entry = getEntries().find(x => x.title.toLowerCase() === name || (!x.connection && x.tools[0].tool.toLowerCase() === name));
-            if (!entry) {
-                toastr.warning(t`There is no connection or tool with the name "${value}".`);
-                return '';
-            }
-            if (args.state === undefined) {
-                return entry.state;
-            }
-            const state = String(args.state).toLowerCase();
-            if (!states.includes(state)) {
-                toastr.warning(t`The state must be one of: ${states.join(', ')}.`);
-                return '';
-            }
-            await changeState(entry, state);
-            return state;
-        },
-    }));
-}
-
 /** Creates the drawer with the connections and the tools. */
 export function initToolsDrawer() {
     const useTools = create('input', {
@@ -457,39 +394,40 @@ export function initToolsDrawer() {
         // The setting belongs to the chat completion preset, so it is changed there
         onchange: () => {
             $('#openai_function_calling').prop('checked', useTools.checked).trigger('input');
-            drawList();
+            draw();
         },
     });
     const searchInput = create('input', {
         class: 'text_pole', type: 'search', placeholder: t`Search tools`, 'aria-label': t`Search tools`,
         oninput: () => {
             search = searchInput.value.trim();
-            drawList();
+            draw();
         },
     });
     elements = {
         root: document.getElementById('tools_drawer'),
         useTools,
         totals: create('p', { class: 'tools_totals', role: 'status' }),
+        profile: create('div', { class: 'tools_profile' }),
         form: create('div'),
         list: create('div'),
     };
     elements.root.append(
         create('div', { class: 'tools_head' }, create('h3', {}, t`Tools`), create('label', { class: 'checkbox_label' }, useTools, create('span', {}, t`Enable function calling`))),
         elements.totals,
+        elements.profile,
         searchInput,
         elements.form,
         elements.list,
     );
 
-    const isVisible = () => elements.root.parentElement.classList.contains('openDrawer');
-    document.querySelector('#tools-settings-button .drawer-toggle').addEventListener('click', drawList);
+    document.querySelector('#tools-settings-button .drawer-toggle').addEventListener('click', draw);
     // A redraw while a button is pressed would replace the button, and the click would be lost. So it waits for the release.
     let isPressed = false;
     let isDrawDue = false;
     const drawIfVisible = () => {
         isDrawDue = isPressed;
-        !isPressed && isVisible() && drawList();
+        !isPressed && elements.root.parentElement.classList.contains('openDrawer') && draw();
     };
     const onRelease = () => {
         isPressed = false;
@@ -498,6 +436,7 @@ export function initToolsDrawer() {
     elements.root.addEventListener('pointerdown', () => { isPressed = true; });
     window.addEventListener('pointerup', onRelease);
     window.addEventListener('pointercancel', onRelease);
-    mcpEvents.addEventListener('change', drawIfVisible);
-    registerSlashCommands();
+    toolEvents.addEventListener('change', drawIfVisible);
+    registerToolStateCommand();
+    registerToolsProfileCommand();
 }
