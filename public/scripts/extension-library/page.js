@@ -100,7 +100,7 @@ function createFooter(item, actions) {
     }, props);
     return h('footer', {},
         h('p', {}, icon('fa-triangle-exclamation'), ' ', t`Extensions can read and change all data in SillyTavern, including chats and settings.`,
-            item.origin === 'third' ? [' ', t`Third-party extensions are not reviewed by the SillyTavern team.`] : null),
+            item.origin === 'third' ? [' ', t`Only install extensions from sources you trust.`] : null),
         h('div', { class: 'extlib-actions' }, install(t`Install`, false, { class: 'extlib-primary' }), actions.canInstallForAll ? install(t`Install for all users`, true) : null));
 }
 
