@@ -150,6 +150,23 @@ describe('trouble', () => {
         expect((await ask()).status).toBe(400);
     });
 
+    test('a model that does not let anyone choose how much it thinks is asked without that', async () => {
+        choose('openai', { chat_completion_source: 'custom', custom_url: `${address}/v1`, model: 'gpt-5-mini', reasoning_effort: 'low' });
+        expect((await ask()).status).toBe(200);
+        expect(requests[0].body.reasoning_effort).toBe('low');
+
+        const good = answer;
+        const refused = { status: 400, body: { error: { message: 'Reasoning is mandatory' } } };
+        const efforts = [];
+        for (const next of [refused, good, good, refused, good]) {
+            answer = next;
+            expect((await ask()).status).toBe(next === good ? 200 : 502);
+            efforts.push(requests[requests.length - 1].body.reasoning_effort);
+        }
+        // The last refusal came without it, so that was not the reason.
+        expect(efforts).toEqual(['low', undefined, undefined, undefined, 'low']);
+    });
+
     test('a connection that is not supported is not accepted', () => {
         expect(relayModule.parseModel({ profile: 'id', name: 'x', api: 'novel', request: {} })).toBeNull();
         expect(relayModule.parseModel({ profile: 'id', name: 'x', api: 'constructor', request: {} })).toBeNull();

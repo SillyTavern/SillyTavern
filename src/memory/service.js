@@ -4,14 +4,14 @@ import crypto from 'node:crypto';
 
 import { getChatData } from '../endpoints/chats.js';
 import { isPathUnderParent, tryParse } from '../util.js';
-import { HindsightClient, HindsightError } from './hindsight.js';
+import { getFactText, HindsightClient, HindsightError } from './hindsight.js';
 import { createBankId, MemoryStore } from './store.js';
 import { CHAT_MODE, getCharacterTag, getChatLearns, getChatMode, getChatTag, getChatUnits, getPersonaTag, getRelationshipTag, GLOBAL_TAG, shortHash } from './units.js';
 
 /** @typedef {import('./store.js').ChatRef} ChatRef */
 /** @typedef {import('./store.js').SavedChat} SavedChat */
 /** @typedef {import('./store.js').MemoryNote} MemoryNote */
-/** @typedef {Omit<import('./units.js').MemoryUnit, 'text'|'context'>} UnitInfo */
+/** @typedef {Omit<import('./units.js').MemoryUnit, 'text'|'context'|'people'>} UnitInfo */
 
 /**
  * @typedef {object} ChatView What the saved file of a chat says right now
@@ -49,6 +49,20 @@ const RECALL_RESERVE = 4;
 const CHARACTERS_PER_TOKEN = 3.5;
 
 const delayAfter = tries => Math.min(RETRY_TIME * 2 ** (tries - 1), MAX_RETRY_TIME);
+
+/**
+ * Mixes what two searches found. The first one counts double.
+ * @param {object[][]} lists Results of each search, the most relevant first
+ * @returns {object[]} All results, each one once
+ */
+function mergeResults([first, second = []]) {
+    const merged = new Map();
+    for (let i = 0; i < Math.max(first.length / 2, second.length); i++) {
+        [first[i * 2], first[i * 2 + 1], second[i]].filter(x => x && !merged.has(x.id)).forEach(x => merged.set(x.id, x));
+    }
+    return [...merged.values()];
+}
+
 const isSameOwner = (a, b) => a.group || b.group ? a.group === b.group : a.avatar === b.avatar;
 const isSameChat = (a, b) => a.file === b.file && isSameOwner(a, b);
 
@@ -257,7 +271,7 @@ export class MemoryService {
             try {
                 const { metadata, messages } = this.#readChat(chat);
                 // Without the text, because all chats together would be a lot to keep.
-                const units = getChatUnits(messages, this.#unitOptions).map(unit => ({ ...unit, text: undefined, context: undefined }));
+                const units = getChatUnits(messages, this.#unitOptions).map(unit => ({ ...unit, text: undefined, context: undefined, people: undefined }));
                 const mode = getChatMode(metadata, chat.defaultMode);
                 const learns = mode !== CHAT_MODE.OFF && getChatLearns(metadata, chat.defaultMode);
                 if (learns && chat.isPrivate) {
@@ -762,7 +776,7 @@ export class MemoryService {
         this.state.documents[id] = { state: 'retaining', tag, operation, tries: this.state.documents[id]?.tries ?? 0 };
         this.store.save();
         try {
-            await client.retain({ id, text: source.text, context: source.context, date: source.date, tag, isVerbatim: !!note || !this.state.settings.extract }, operation);
+            await client.retain({ id, text: source.text, context: source.context, people: source.people, date: source.date, tag, isVerbatim: !!note || !this.state.settings.extract }, operation);
         } catch (error) {
             const isRefused = error instanceof HindsightError && [400, 413, 422].includes(error.status);
             if (!isRefused) {
@@ -798,11 +812,12 @@ export class MemoryService {
      * @param {ChatRef} request.chat Chat
      * @param {string} request.persona Persona that is talking
      * @param {string} request.query Text to find memories for
+     * @param {string} [request.conversation] The last messages, with the query in them. Tells what a short query is about
      * @param {number} request.contextStart Index of the first message that is in the prompt anyway
      * @param {number} request.maxTokens Space in the prompt
      * @returns {Promise<{ memories: object[], withheld: number }>} The most relevant memories from the oldest to the newest, and the number of results that this chat may not know
      */
-    async recall({ chat: ref, persona, query, contextStart, maxTokens }) {
+    async recall({ chat: ref, persona, query, conversation = '', contextStart, maxTokens }) {
         const nothing = { memories: [], withheld: 0 };
         if (!this.isActive || !query.trim()) {
             return nothing;
@@ -813,7 +828,12 @@ export class MemoryService {
         if (!tags.size) {
             return nothing;
         }
-        const { results, sourceFacts } = await this.#getClient().recall(query, [...tags], { maxTokens: maxTokens * RECALL_RESERVE, timeout: RECALL_TIMEOUT });
+        // In one search, the last reply would drown what the user says now. Alone, "yes, that one" finds nothing.
+        const client = this.#getClient();
+        const queries = [query, conversation].filter((x, i, all) => x.trim() && all.indexOf(x) === i);
+        const answers = await Promise.all(queries.map(x => client.recall(x, [...tags], { maxTokens: maxTokens * RECALL_RESERVE, timeout: RECALL_TIMEOUT })));
+        const results = mergeResults(answers.map(x => x.results));
+        const sourceFacts = Object.assign({}, ...answers.map(x => x.sourceFacts));
 
         // The search took a while. What counts is what the chats say now.
         await this.#readChats();
@@ -835,14 +855,15 @@ export class MemoryService {
             if (!documentIds.length || !documentIds.every(x => visible.has(x))) {
                 withheld++;
             } else if (documentIds.some(x => !inPrompt.has(x))) {
-                found.push({ fact, isSummary, factIds, documentIds: [...new Set(documentIds)] });
+                const text = visible.get(documentIds[0]).note ? fact.text : getFactText(fact.text);
+                found.push({ fact, text, isSummary, factIds, documentIds: [...new Set(documentIds)] });
             }
         }
         const covered = new Set(found.filter(x => x.isSummary).flatMap(x => x.factIds));
         let space = maxTokens * CHARACTERS_PER_TOKEN;
-        const memories = found.filter(x => x.isSummary || !covered.has(x.fact.id)).filter(({ fact }) => {
-            const fits = fact.text.length <= space;
-            space -= fits ? fact.text.length : 0;
+        const memories = found.filter(x => x.isSummary || !covered.has(x.fact.id)).filter(({ text }) => {
+            const fits = text.length <= space;
+            space -= fits ? text.length : 0;
             return fits;
         });
         // Things change. In this order, the last word on something comes last. It matters when it was said, not when it happened.
@@ -851,8 +872,8 @@ export class MemoryService {
         memories.sort((a, b) => getTime(a) - getTime(b));
         return {
             withheld,
-            memories: memories.map(({ fact, isSummary, documentIds }) => ({
-                text: fact.text,
+            memories: memories.map(({ fact, text, isSummary, documentIds }) => ({
+                text,
                 isSummary,
                 date: getDate(fact),
                 sources: documentIds.map(x => this.#describeSource(x, visible.get(x), id)),
@@ -893,7 +914,7 @@ export class MemoryService {
         /** @type {Map<string, string[]>} */
         const facts = new Map();
         for (const fact of tags.size && this.isActive ? await this.#getClient().listFacts([...tags]) : []) {
-            facts.set(fact.document_id, [...facts.get(fact.document_id) ?? [], fact.text]);
+            facts.set(fact.document_id, [...facts.get(fact.document_id) ?? [], getFactText(fact.text)]);
         }
         return units.map(({ key }) => ({
             ...this.#describeSource(key, wanted.get(key), id),

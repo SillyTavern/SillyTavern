@@ -157,12 +157,12 @@ addRoute('/model', (service, { model: choice }) => {
     return service.setModel(model);
 });
 
-addRoute('/recall', (service, { chat, persona, query, contextStart, maxTokens }) => {
+addRoute('/recall', (service, { chat, persona, query, conversation = '', contextStart, maxTokens }) => {
     const ref = parseChat(chat);
-    if (!ref || typeof query !== 'string' || !Number.isInteger(contextStart) || !(maxTokens > 0)) {
+    if (!ref || typeof query !== 'string' || typeof conversation !== 'string' || !Number.isInteger(contextStart) || !(maxTokens > 0)) {
         throw new BadRequest('Not a recall');
     }
-    return service.recall({ chat: ref, persona: String(persona), query: query.slice(-MAX_QUERY_LENGTH), contextStart, maxTokens: Math.min(maxTokens, MAX_TOKENS) });
+    return service.recall({ chat: ref, persona: String(persona), query: query.slice(-MAX_QUERY_LENGTH), conversation: conversation.slice(-MAX_QUERY_LENGTH), contextStart, maxTokens: Math.min(maxTokens, MAX_TOKENS) });
 });
 
 addRoute('/list', async (service, { chat }) => ({ exchanges: await service.list(parseChat(chat) ?? { file: '' }) }));

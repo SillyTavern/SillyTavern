@@ -3,17 +3,18 @@ import crypto from 'node:crypto';
 /**
  * Turns a saved chat into the pieces that memory is made of.
  *
- * A unit is one exchange: the user's message(s) and the replies to them. Its key is a hash of everything in it, so a
- * unit never changes. An edit, a swipe or a deleted message makes the old unit disappear and a new one appear. Going
- * back to an earlier swipe brings back the same key. The saved chat needs no message ids for this, and chats from any
- * version work.
+ * A unit is one exchange: the user's message(s) and the replies to them. Its key is a hash of everything in it and of
+ * what is sent along to understand it, so a unit never changes. An edit, a swipe or a deleted message makes the old unit
+ * disappear and a new one appear. Going back to an earlier swipe brings back the same key. The saved chat needs no
+ * message ids for this, and chats from any version work.
  */
 
 /** Change this when the text of a unit is built in another way, so that everything is learned again. */
-const UNIT_VERSION = 1;
+const UNIT_VERSION = 2;
 /** An exchange that gets longer than this is split between two messages. */
 const MAX_UNIT_LENGTH = 8000;
-/** How much of the greeting is sent along. */
+/** How many exchanges before it are sent along, and how much of them. */
+const CONTEXT_EXCHANGES = 2;
 const MAX_CONTEXT_LENGTH = 2000;
 
 /** How a chat takes part in memory. */
@@ -40,7 +41,8 @@ export const GLOBAL_TAG = 'global';
  * @typedef {object} MemoryUnit
  * @property {string} key Hash of the content. Also the id of the document in Hindsight
  * @property {string} text The exchange as text, one "Name: message" per message
- * @property {string} context What the characters said before the user's first message. Only helps to understand the text
+ * @property {string} context What was said right before. Only helps to understand the text
+ * @property {{ users: string[], characters: string[] }} people Names of everyone who speaks in the text or the context
  * @property {string|null} persona Identity of the persona that spoke, or null if only characters did
  * @property {string} date Date of the first message as it is saved
  * @property {number} time Time of the last message, 0 if the saved date can't be read
@@ -130,6 +132,8 @@ export function getChatUnits(messages, { includeHidden = false } = {}) {
     /** @type {string|null} */
     let persona = null;
     const units = [];
+    /** @type {{ persona: string|null, exchange: { message: object, index: number }[] }[]} */
+    let previous = [];
     const toText = list => list.map(({ message }) => `${message.name}: ${message.mes.trim()}`).join('\n');
     const firstUserIndex = messages.findIndex(x => x.is_user && isStoryMessage(x, includeHidden));
     for (const exchange of exchanges) {
@@ -140,19 +144,25 @@ export function getChatUnits(messages, { includeHidden = false } = {}) {
         }
         const userMessage = exchange.find(x => x.message.is_user)?.message;
         persona = userMessage ? getMessagePersona(userMessage) : persona;
+        // Never what another persona said, because a name from it may get into the memories of this one.
+        previous = previous.filter(x => x.persona === persona).slice(-CONTEXT_EXCHANGES);
+        const before = [...previous.flatMap(x => x.exchange), ...exchange.filter(x => x.index < firstUserIndex)];
+        const getNames = isUser => [...new Set([...before, ...story].filter(x => !!x.message.is_user === isUser).map(x => String(x.message.name)))];
         const last = exchange[exchange.length - 1];
         const time = Date.parse(String(last.message.send_date ?? ''));
         units.push({
-            key: shortHash(JSON.stringify([UNIT_VERSION, ...exchange.map(({ message }) =>
-                [message.is_user ? 'user' : 'character', String(message.send_date ?? ''), message.mes])])),
+            key: shortHash(JSON.stringify([UNIT_VERSION, ...[before, story].map(list => list.map(({ message }) =>
+                [message.is_user ? 'user' : 'character', String(message.send_date ?? ''), message.mes]))])),
             text: toText(story),
-            context: toText(exchange.filter(x => x.index < firstUserIndex)).slice(-MAX_CONTEXT_LENGTH),
+            context: toText(before).slice(-MAX_CONTEXT_LENGTH),
+            people: { users: getNames(true), characters: getNames(false) },
             persona,
             date: String(exchange[0].message.send_date ?? ''),
             time: Number.isFinite(time) ? time : 0,
             firstIndex: exchange[0].index,
             lastIndex: last.index,
         });
+        previous.push({ persona, exchange });
     }
     return units;
 }

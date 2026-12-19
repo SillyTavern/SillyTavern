@@ -562,9 +562,10 @@ export class ConnectionManagerRequestService {
     /**
      * Describes the connection of a profile, for a part of the server that sends its own requests with it.
      * @param {string} profileId Profile ID
+     * @param {object} [overridePreset] Values to use instead of those in the preset of the profile
      * @returns {Promise<{ api: string, request: object }>} Kind of the connection, and a request without a prompt. A proxy is only given by the name of its preset
      */
-    static async getConnectionRequest(profileId) {
+    static async getConnectionRequest(profileId, overridePreset = {}) {
         const profile = this.getProfile(profileId);
         const { selected, source, type } = this.validateProfile(profile);
         if (selected === 'textgenerationwebui') {
@@ -576,7 +577,7 @@ export class ConnectionManagerRequestService {
         }
         const { ChatCompletionService } = SillyTavern.getContext();
         const preset = getPresetManager('openai')?.getCompletionPresetByName(profile.preset) ?? {};
-        const request = await ChatCompletionService.presetToGeneratePayload(preset, {}, { messages: [], ...this.#getChatCompletionConnection(profile, source) }, customConnection);
+        const request = await ChatCompletionService.presetToGeneratePayload(preset, overridePreset, { messages: [], ...this.#getChatCompletionConnection(profile, source) }, customConnection);
         const isProxyUsed = proxies.some(x => x.name === profile.proxy && x.url);
         return { api: selected, request: { ...request, proxy: isProxyUsed ? profile.proxy : undefined } };
     }

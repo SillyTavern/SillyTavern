@@ -61,7 +61,7 @@ async function start({ settleTime = 0, enable = true } = {}) {
     });
     services.unshift(service);
     if (enable) {
-        await service.updateSettings({ enabled: true, local: false, url: URL });
+        await service.updateSettings({ enabled: true, local: false, url: URL, summarize: true });
     }
     return service;
 }
@@ -575,10 +575,77 @@ describe('what the prompt gets', () => {
         await service.setChatLearned(chat, true);
         await finish(service);
         expect(server.documents.map(x => [x.context, x.text]).sort()).toEqual([
-            ['', 'Wolf: I play the cello.\nSera: How nice.'],
+            ['Sera: Welcome to the lighthouse!\nWolf: Thanks.\nSera: Sit down.', 'Wolf: I play the cello.\nSera: How nice.'],
             ['Sera: Welcome to the lighthouse!', 'Wolf: Thanks.\nSera: Sit down.'],
         ]);
+        expect(server.documents[0].people).toEqual({ users: ['Wolf'], characters: ['Sera'] });
         expect(await recall(service, chat)).not.toContain('lighthouse');
+    });
+
+    onlyFake('an answer is learned again when the question before it changes', async () => {
+        const service = await start();
+        const chat = sera('one');
+        const [first, second, third, fourth] = [exchange('Hello.', 'Coffee?'), exchange('Yes.', 'Here.'), exchange('I play the cello.', 'Nice.'), exchange('Bye.', 'Bye.')];
+        save(chat, [...first, ...second, ...third, ...fourth]);
+        await service.open(chat);
+        await service.setChatLearned(chat, true);
+        await finish(service);
+        expect(server.learned).toHaveLength(4);
+
+        save(chat, [first[0], { ...first[1], mes: 'Tea?' }, ...second, ...third, ...fourth]);
+        await finish(service);
+        // The first one itself and the two that it was sent along with.
+        expect(server.learned.slice(4).sort()).toEqual(['Wolf: Hello.\nSera: Tea?', 'Wolf: I play the cello.\nSera: Nice.', 'Wolf: Yes.\nSera: Here.']);
+        expect(server.documents.map(x => x.context).slice(4).join()).not.toContain('Coffee');
+    });
+
+    onlyFake('what another persona said is not sent along', async () => {
+        const service = await start();
+        const chat = sera('one');
+        save(chat, [...exchange('My name is secret.', 'I tell nobody.'), ...exchange('I play the cello.', 'How nice.', 'juno.png'), ...exchange('In Kyoto.', 'Far away.', 'juno.png')]);
+        await service.open(chat);
+        await service.setChatLearned(chat, true);
+        await finish(service);
+        const contexts = Object.fromEntries(server.documents.map(x => [x.text.split('\n')[0], x.context]));
+        expect(contexts['Wolf: I play the cello.']).toBe('');
+        expect(contexts['Wolf: In Kyoto.']).toBe('Wolf: I play the cello.\nSera: How nice.');
+    });
+
+    onlyFake('the new message counts more than the conversation around it', async () => {
+        const service = await start();
+        await service.updateSettings({ summarize: false });
+        const chat = sera('one');
+        save(chat, ['a1', 'a2', 'a3', 'b1', 'b2'].map(x => says('Wolf', x, 'wolf.png')).flatMap(x => [x, says('Sera', 'Yes.')]));
+        await service.open(chat);
+        await service.setChatLearned(chat, true);
+        await finishLearning(service, 5);
+        const facts = [...server.banks.values()][0].documents;
+        const find = names => ({ results: names.map(name => [...facts.values()].flatMap(x => x.facts).find(x => x.text === `Wolf: ${name}`)), sourceFacts: {} });
+        const queries = [];
+        service.createClient = (...args) => ({ ...server.createClient(...args), recall: async query => {
+            queries.push(query);
+            return query === 'new' ? find(['a1', 'a2', 'a3']) : find(['b1', 'a1', 'b2']);
+        } });
+        const getTexts = async (maxTokens, conversation) => (await service.recall({ chat, persona: 'avatar:wolf.png', query: 'new', conversation, contextStart: 9999, maxTokens })).memories.map(x => x.text.slice(-2));
+        // Each of them has eight characters, so this is space for three.
+        expect(await getTexts(7, 'old\nnew')).toEqual(['a1', 'a2', 'b1']);
+        expect(queries).toEqual(['new', 'old\nnew']);
+        expect(await getTexts(99, 'old\nnew')).toEqual(['a1', 'a2', 'a3', 'b1', 'b2']);
+        expect(await getTexts(99, 'new')).toEqual(['a1', 'a2', 'a3']);
+        expect(queries).toHaveLength(5);
+    });
+
+    onlyFake('the prompt gets a fact without the details that Hindsight adds', async () => {
+        const service = await start();
+        await service.updateSettings({ summarize: false });
+        const chat = sera('one');
+        save(chat, [says('Wolf', 'I play the cello. | When: 2026 | Involving: Wolf', 'wolf.png'), says('Sera', 'a | b')]);
+        await service.open(chat);
+        await finishLearning(service, 1);
+        await service.addNote('Tea | When: at five', 'global', null, 'avatar:wolf.png');
+        await finishLearning(service, 2);
+        expect((await recall(service, chat)).split('\n').sort()).toEqual(['Sera: a | b', 'Tea | When: at five', 'Wolf: I play the cello.']);
+        expect((await service.list(chat)).flatMap(x => x.facts)).toContain('Wolf: I play the cello.');
     });
 
     onlyFake('memories are in the order of their dates', async () => {
@@ -720,7 +787,7 @@ describe('trouble with the server', () => {
         const local = { isEmpty: false, isStarting: false, modelProblem: '', getConnection: () => ({ url: URL, key: '' }), stop: async () => { }, clear: async () => { local.isEmpty = true; } };
         const service = new MemoryService(/** @type {any} */ (directories), { settleTime: 0, pollTime: 5, createClient: /** @type {any} */ (server.createClient), createLocalServer: /** @type {any} */ (() => local) });
         services.unshift(service);
-        await service.updateSettings({ enabled: true, local: true });
+        await service.updateSettings({ enabled: true, local: true, summarize: true });
         save(sera('one'), exchange('I play the cello.', 'How nice.'));
         await service.open(sera('one'));
         await service.setChatLearned(sera('one'), true);

@@ -20,7 +20,7 @@ const VERSION = 1;
  */
 
 /** @type {MemorySettings} */
-const DEFAULT_SETTINGS = { enabled: false, local: true, url: '', model: null, learn: true, extract: true, summarize: true, includeHidden: false, newChats: 'shared', deletedChats: 'forget' };
+const DEFAULT_SETTINGS = { enabled: false, local: true, url: '', model: null, learn: true, extract: true, summarize: false, includeHidden: false, newChats: 'shared', deletedChats: 'forget' };
 
 /**
  * @typedef {object} ChatRef Where a chat is

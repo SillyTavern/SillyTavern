@@ -28,6 +28,8 @@ const CONNECTION_FIELDS = {
         'provider', 'quantizations', 'allow_fallbacks', 'use_fallback', 'middleout', 'nanogpt_provider', 'nanogpt_payg_override',
         // Only whether they are there. The browser knows which of them a model accepts.
         'temperature', 'max_completion_tokens',
+        // As the API calls it. The browser knows that too.
+        'reasoning_effort',
     ],
     textgenerationwebui: ['api_type', 'api_server', 'model', 'secret_id'],
 };
@@ -86,6 +88,11 @@ export class ModelRelay {
     /** @type {import('node:http').Server|null} */
     #server = null;
     #password = '';
+    /**
+     * Connection that does not let anyone choose how much its model thinks
+     * @type {Record<string, any>|null}
+     */
+    #thinksAlways = null;
 
     /**
      * @param {import('../users.js').UserDirectoryList} directories Folders of the user
@@ -151,6 +158,9 @@ export class ModelRelay {
                 return this.#answer(response, await this.#generateWithTextCompletion(model.request, prompt, isJson), isJson);
             }
             request.body = this.#getChatCompletionBody(model.request, prompt, isJson);
+            if (this.#thinksAlways === model.request) {
+                delete request.body.reasoning_effort;
+            }
         } catch (error) {
             return this.#fail(response, error.message);
         }
@@ -161,6 +171,11 @@ export class ModelRelay {
         const { send } = response;
         response.send = data => {
             response.send = send;
+            if (model.request.reasoning_effort && /bad request/i.test(data?.error?.message)) {
+                // Some models always think, and refuse a request that says otherwise. The route does not tell the reason, so the
+                // next try of Hindsight goes without it. If that is refused too, it was something else.
+                this.#thinksAlways = request.body.reasoning_effort ? model.request : null;
+            }
             return response.statusCode === 200 ? this.#answer(response, data, isJson) : this.#fail(response, data?.error?.message);
         };
         return next();

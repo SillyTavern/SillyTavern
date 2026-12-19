@@ -26,6 +26,8 @@ const MEMORIES_PLACEHOLDER = '{{memories}}';
 /** A long reply has little to do with the answer to it. Its end is what the user reacts to. */
 const REPLY_QUERY_LENGTH = 200;
 const STATUS_INTERVAL = 3000;
+/** Like the choices of the user in a preset. Each API has its own word for it */
+const LITTLE_THINKING = { reasoning_effort: 'min', show_thoughts: false };
 /** Deleted chats that are named in the question about them */
 const MAX_NAMES = 8;
 
@@ -62,11 +64,15 @@ async function attempt(action) {
 }
 
 /**
+ * Gets the text to find memories for. Without names, because they would find everything about these two.
  * @param {object[]} messages Messages for the prompt
- * @returns {string} Text to find memories for. Without names, because they would find everything about these two
+ * @returns {{ query: string, conversation: string }} What the user said last, and the last messages together
  */
 function getQuery(messages) {
-    return messages.slice(-settings.query_messages).map(x => x.is_user ? x.mes : x.mes.slice(-REPLY_QUERY_LENGTH)).join('\n');
+    const last = messages.slice(-settings.query_messages);
+    const getText = message => message.is_user ? message.mes : message.mes.slice(-REPLY_QUERY_LENGTH);
+    const newest = last.findLast(x => x.is_user) ?? last[last.length - 1];
+    return { query: newest ? getText(newest) : '', conversation: last.map(getText).join('\n') };
 }
 
 /**
@@ -104,7 +110,7 @@ async function recall(messages, _contextSize, _abort, type) {
         const { memories } = await request('recall', {
             chat: getOpenChat(),
             persona: getPersona(),
-            query: getQuery(messages),
+            ...getQuery(messages),
             // The chat starts to leave the prompt at this message. A new chat has no value yet, and fits completely.
             contextStart: Number(chat_metadata.lastInContextMessageId) || 0,
             maxTokens: settings.max_tokens,
@@ -375,7 +381,8 @@ async function setEnabled(isEnabled) {
  * @param {import('../connection-manager/index.js').ConnectionProfile} [profile] Connection Profile, none to stop using one
  */
 async function saveModel(profile) {
-    const model = profile ? { profile: profile.id, name: profile.name, ...await ConnectionManagerRequestService.getConnectionRequest(profile.id) } : null;
+    // Picking out facts is easy. Thinking about it first takes several times as long, costs more, and did not make it better.
+    const model = profile ? { profile: profile.id, name: profile.name, ...await ConnectionManagerRequestService.getConnectionRequest(profile.id, LITTLE_THINKING) } : null;
     await request('model', { model });
     await refreshStatus();
 }

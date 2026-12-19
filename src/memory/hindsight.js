@@ -23,12 +23,36 @@ const REQUEST_TIMEOUT = 15000;
 /** What the model that extracts memories should know about the text it gets. */
 const RETAIN_MISSION = 'The text is an exchange from a chat between a user and one or more characters. It is often fiction or roleplay. '
     + 'Remember what happened, what was said and promised, how people feel about each other, and lasting facts about the people, places and things in it. '
-    + 'Always name who said, did or believes something. A claim of a character is a claim, not a truth. Do not add anything that is not in the text.';
+    + 'Always name who said, did or believes something. A claim of a character is a claim, not a truth. Do not add anything that is not in the text. '
+    + 'Each fact is read alone later, without the text around it. So write the names of the people, animals, things and places it is about, not "he", "it" or "there", and what an answer like "yes" or "deal" was about. '
+    + 'Do not guess whether someone is a he or a she. If the text does not say it, repeat the name. '
+    + 'The context tells who and what is meant. It is already remembered, so never write a fact that is only in the context, and do not repeat it. '
+    + 'Leave out greetings, goodbyes, small gestures and everyday phrases that say nothing new about anyone. If nothing else is left, return no facts.';
+/** Hindsight adds these to a fact. The fact already says what matters of them, and they take up the space in the prompt. */
+const FACT_DETAILS = / \| (?:When|Where|Involving): [\s\S]*$/;
 
 /** Keeps a text as it is, without a language model. */
 const VERBATIM_STRATEGY = 'verbatim';
 /** Longer texts are kept in pieces of this many characters. A long reply as a whole would not fit into the prompt. */
 const VERBATIM_CHUNK_SIZE = 1000;
+
+/**
+ * @param {{ users: string[], characters: string[] }} people Who speaks
+ * @param {string} before What was said right before
+ * @returns {string} What the model is told about the text that it learns from
+ */
+function describeContext({ users, characters }, before) {
+    const names = [...users.map(x => `${x} (the user)`), ...characters].join(', ');
+    return `Chat between ${names}.${before ? ` This was said right before. It only helps to understand the content:\n<<<\n${before}\n>>>` : ''}`;
+}
+
+/**
+ * @param {string} text Text of a fact from Hindsight
+ * @returns {string} Only the fact
+ */
+export function getFactText(text) {
+    return text.replace(FACT_DETAILS, '');
+}
 
 export class HindsightClient {
     /**
@@ -107,6 +131,8 @@ export class HindsightClient {
                 // An observation that is written while one of its sources is deleted keeps the deleted content.
                 // So SillyTavern starts the consolidation itself, and never deletes while one is running.
                 enable_auto_consolidation: false,
+                // Follows names that memories have in common. In a chat all of them are about the same few people, so it finds everything.
+                enable_graph_retrieval: false,
                 retain_strategies: { [VERBATIM_STRATEGY]: { retain_extraction_mode: 'chunks', retain_chunk_size: VERBATIM_CHUNK_SIZE } },
             },
         });
@@ -124,10 +150,11 @@ export class HindsightClient {
      * @param {string} document.date Date of the content. Ignored if it is not an ISO date
      * @param {string} document.tag Scope that it belongs to
      * @param {string} [document.context] What came before. Helps to understand the content, but is not learned
+     * @param {{ users: string[], characters: string[] }} [document.people] Who speaks in the content and the context
      * @param {boolean} [document.isVerbatim] Whether to keep the text as it is, instead of extracting what matters
      * @param {string} operationId UUID of the operation
      */
-    async retain({ id, text, date, tag, context = '', isVerbatim = false }, operationId) {
+    async retain({ id, text, date, tag, context = '', people, isVerbatim = false }, operationId) {
         const isIsoDate = /^\d{4}-\d{2}-\d{2}T/.test(date) && Number.isFinite(Date.parse(date));
         await this.request('POST', `${this.bankPath}/memories`, {
             async: true,
@@ -138,7 +165,7 @@ export class HindsightClient {
                 timestamp: isIsoDate ? date : 'unset',
                 tags: [tag],
                 observation_scopes: [[tag]],
-                ...(context ? { context } : {}),
+                ...(people && !isVerbatim ? { context: describeContext(people, context) } : {}),
                 ...(isVerbatim ? { strategy: VERBATIM_STRATEGY } : {}),
             }],
         });
