@@ -304,7 +304,7 @@ export class SkillStore {
             const { name, content } = createSkillFile(skill);
             const folder = path.join(this.#folder, name);
             if (fs.existsSync(folder)) {
-                throw new SkillError(`There already is a skill with the name "${name}".`);
+                throw new SkillError(`A skill named "${name}" already exists.`);
             }
             fs.mkdirSync(folder, { recursive: true });
             writeFileAtomicSync(path.join(folder, SKILL_FILE), content);
@@ -312,7 +312,7 @@ export class SkillStore {
         }
         const { kind, source, folder } = this.get(id);
         if (kind !== 'own' || source?.url) {
-            throw new SkillError('This skill is from somewhere else, so it cannot be changed here.');
+            throw new SkillError('Only skills created in SillyTavern can be edited.');
         }
         const file = resolveInside(folder, SKILL_FILE);
         writeFileAtomicSync(file, createSkillFile(skill, fs.readFileSync(file, 'utf8')).content);

@@ -92,15 +92,15 @@ test.describe('Skills', () => {
         await setupToolCallChat(page, true, []);
         await openDrawer(page);
         await page.getByRole('button', { name: 'Add skill' }).click();
-        await page.getByRole('button', { name: 'Write your own' }).click();
+        await page.getByRole('button', { name: 'Create new' }).click();
         const form = page.locator('.tools_form');
         await form.getByLabel('Name').fill(name.replaceAll('-', ' '));
         await form.getByLabel('Instructions').fill('Look at {{user}} and the moon.');
         await form.getByRole('button', { name: 'Save' }).click();
-        await expect(form.getByRole('alert')).toContainText('needs a description');
+        await expect(form.getByRole('alert')).toContainText('No description entered');
         await form.getByLabel('Description').fill('Tells when the water is high.');
         await form.getByRole('button', { name: 'Save' }).click();
-        await expect(entry(page).getByLabel(`When ${name} is active`)).toHaveValue('always');
+        await expect(entry(page).getByLabel(`State of ${name}`)).toHaveValue('always');
 
         await entry(page).getByRole('button', { name: 'Use in this chat' }).click();
         await entry(page).getByRole('button', { name: 'Edit' }).click();

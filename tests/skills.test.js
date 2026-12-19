@@ -184,7 +184,7 @@ describe('Skills written in SillyTavern', () => {
         expect(id).toBe('campaign-journal');
         expect(await getSkills()).toEqual([expect.objectContaining({ id, name: id, description: skill.description, problems: [] })]);
         expect((await ask('load', { id })).instructions).toBe(skill.instructions);
-        expect((await ask('write', { ...skill, name: 'campaign journal' })).error).toContain('already is a skill');
+        expect((await ask('write', { ...skill, name: 'campaign journal' })).error).toContain('already exists');
     });
 
     test('can be changed, and keep what the form does not show', async () => {
@@ -211,7 +211,7 @@ describe('Skills written in SillyTavern', () => {
         write(folder, { 'SKILL.md': getSkill('linked') });
         const [linked] = await install(folder);
         for (const other of [id, linked]) {
-            expect((await ask('write', { ...skill, id: other })).error).toContain('from somewhere else');
+            expect((await ask('write', { ...skill, id: other })).error).toContain('Only skills created in SillyTavern');
         }
         expect((await ask('write', { ...skill, id: '../tides' })).status).toBe(400);
     });

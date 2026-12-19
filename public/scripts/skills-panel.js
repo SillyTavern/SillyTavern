@@ -44,7 +44,7 @@ async function showSkill(skill) {
     const content = create('div', { class: 'skill_view' },
         create('h3', {}, skill.name),
         create('p', {}, skill.description),
-        create('pre', { class: 'skill_text' }, instructions || t`This skill has no instructions.`),
+        create('pre', { class: 'skill_text' }, instructions || t`No instructions.`),
         create('h4', {}, t`Files`),
         create('ul', {}, ...skill.files.map(file => create('li', {}, `${file.path} (${humanFileSize(file.size)})`))));
     await new Popup(content, POPUP_TYPE.TEXT, '', { wide: true, large: true, allowVerticalScrolling: true, leftAlign: true }).show();
@@ -55,7 +55,7 @@ async function showSkill(skill) {
  * @param {Skill} skill The skill
  */
 async function confirmRemove(skill) {
-    const text = skill.kind === 'linked' ? t`SillyTavern forgets it. Its folder stays where it is.` : t`Its files are deleted.`;
+    const text = skill.kind === 'linked' ? t`The linked folder is kept.` : t`Its files will be deleted. This action cannot be undone.`;
     if (await Popup.show.confirm(t`Remove "${escapeHtml(skill.name)}"?`, text) === POPUP_RESULT.AFFIRMATIVE) {
         await removeSkill(skill);
     }
@@ -68,9 +68,9 @@ async function confirmRemove(skill) {
  */
 export function createSkillStatus({ skill }) {
     if (skill.error) {
-        return create('span', { class: 'tools_problem' }, t`Cannot be used`);
+        return create('span', { class: 'tools_problem' }, t`Not available`);
     }
-    return isSkillLoaded(skill) ? create('span', { class: 'skill_active' }, t`In use in this chat`) : null;
+    return isSkillLoaded(skill) ? create('span', { class: 'skill_active' }, t`In use`) : null;
 }
 
 /**
@@ -85,11 +85,11 @@ export function createSkillDetails({ skill, state }, showForm, close) {
     const where = skill.folder ?? skill.source?.url;
     const facts = [
         skill.license && t`License: ${skill.license}`,
-        skill.compatibility && t`Needs: ${skill.compatibility}`,
-        skill.allowedTools && t`Wants to use: ${skill.allowedTools}. This only tells you, it allows nothing.`,
+        skill.compatibility && t`Requirements: ${skill.compatibility}`,
+        skill.allowedTools && t`Requested tools: ${skill.allowedTools}`,
     ].filter(Boolean);
     const update = async () => {
-        toastr.info(await updateSkill(skill) ? t`The skill has its newest state now.` : t`There is nothing new.`, skill.name);
+        toastr.info(await updateSkill(skill) ? t`Skill updated.` : t`Already up to date.`, skill.name);
     };
     const edit = async () => showForm(createSkillEditor(close, skill, await getSkillInstructions(skill)));
     return {
@@ -101,11 +101,11 @@ export function createSkillDetails({ skill, state }, showForm, close) {
             ...skill.problems.map(problem => create('p', { class: 'tools_problem' }, problem)),
         ].filter(Boolean),
         actions: create('div', { class: 'tools_actions' },
-            !skill.error && state !== TOOL_STATE.OFF && createAction(skill, isLoaded ? t`Stop using it` : t`Use in this chat`, 'load', () => isLoaded ? unloadSkill(skill) : loadSkill(skill)),
+            !skill.error && state !== TOOL_STATE.OFF && createAction(skill, isLoaded ? t`Stop using` : t`Use in this chat`, 'load', () => isLoaded ? unloadSkill(skill) : loadSkill(skill)),
             !skill.error && createAction(skill, t`View`, 'view', () => showSkill(skill)),
             isSkillEditable(skill) && createAction(skill, t`Edit`, 'edit', edit),
             skill.source?.url && createAction(skill, t`Update`, 'update', update),
-            skill.canRestore && createAction(skill, t`Back to the version before`, 'restore', () => restoreSkill(skill)),
+            skill.canRestore && createAction(skill, t`Restore previous version`, 'restore', () => restoreSkill(skill)),
             skill.kind !== 'extension' && createAction(skill, t`Remove`, 'remove', () => confirmRemove(skill))),
     };
 }
@@ -142,10 +142,10 @@ function createChoices(found) {
 async function askToAllow(source, names) {
     const title = names.length === 1 ? t`Allow the skill "${escapeHtml(names[0])}"?` : t`Allow these ${names.length} skills?`;
     const content = create('div', { class: 'skill_permission' },
-        create('p', {}, t`From: ${source}`),
+        create('p', {}, t`Source: ${source}`),
         names.length > 1 && create('p', {}, names.join(', ')),
-        create('p', {}, t`A skill tells the model what to do, and somebody else wrote it. Only allow skills from a source you trust.`),
-        create('p', { class: 'tools_quiet' }, t`You are asked only once, not again when you update.`));
+        create('p', {}, t`Skills contain instructions for the model. Only allow skills from sources you trust.`),
+        create('p', { class: 'tools_quiet' }, t`Also applies to later updates.`));
     return await Popup.show.confirm(title, content.outerHTML, { okButton: t`Allow`, cancelButton: t`Don't allow` }) === POPUP_RESULT.AFFIRMATIVE;
 }
 
@@ -174,10 +174,10 @@ function createSkillEditor(close, skill = undefined, instructions = '') {
         }
     };
     const form = create('form', { class: 'tools_form', novalidate: true, onsubmit: onSubmit },
-        create('h4', {}, skill ? t`Change "${skill.name}"` : t`Write a skill`),
+        create('h4', {}, skill ? t`Edit "${skill.name}"` : t`Create skill`),
         createField(t`Name`, createInput('name', skill?.name, { placeholder: 'campaign-journal', spellcheck: 'false' }), t`Lowercase letters, digits and hyphens.`),
-        createField(t`Description`, createText('description', 2, t`Writes a journal of the adventure. Use it when the user asks for a journal or a recap.`, skill?.description), t`What it does, and when to use it. The model sees only this until it uses the skill.`),
-        createField(create('span', { class: 'skill_expand' }, t`Instructions`, expand), createText('instructions', 10, t`Write from the view of the user's character, in the past tense. Keep it under 200 words.`, instructions), t`The model gets them when it uses the skill. Macros are not replaced.`),
+        createField(t`Description`, createText('description', 2, t`Writes a journal of the adventure. Use it when the user asks for a journal or a recap.`, skill?.description), t`What the skill does and when the model should use it.`),
+        createField(create('span', { class: 'skill_expand' }, t`Instructions`, expand), createText('instructions', 10, t`Write from the view of the user's character, in the past tense. Keep it under 200 words.`, instructions), t`Sent to the model when the skill is used. Macros are not supported.`),
         problem,
         create('div', { class: 'tools_actions' }, submit, createButton(t`Cancel`, () => close(skill ? [skill] : []), 'cancel')));
     return form;
@@ -193,18 +193,20 @@ export function createSkillForm(close) {
     let found = null;
     const problem = create('p', { class: 'tools_problem', role: 'alert' });
     const address = createInput('address', '', { placeholder: 'https://github.com/…', spellcheck: 'false' });
-    const places = t`A GitHub repository or a folder in it, a website that offers skills, or a ZIP file.`;
+    const places = areSkillFoldersAllowed()
+        ? t`GitHub repository or folder, website with skills, ZIP file, or full path of a folder on the SillyTavern server.`
+        : t`GitHub repository or folder, website with skills, or ZIP file.`;
     const result = create('div', { class: 'tools_fields' });
     const submit = create('button', { type: 'submit', class: 'menu_button' }, t`Find skills`);
     const fileInput = create('input', { type: 'file', hidden: true, accept: '.zip,.skill,.gz,.tgz,.md', onchange: () => fileInput.files.length && find(fileInput.files[0]) });
-    const upload = createButton(t`Upload a file`, () => fileInput.click());
-    const writeOwn = createButton(t`Write your own`, () => {
+    const upload = createButton(t`Upload file`, () => fileInput.click());
+    const writeOwn = createButton(t`Create new`, () => {
         const editor = createSkillEditor(close);
         form.replaceWith(editor);
         editor.querySelector('input').focus();
     });
     const firstStep = create('div', { class: 'tools_fields' },
-        createField(t`Where is the skill?`, address, areSkillFoldersAllowed() ? `${places} ${t`It can also be the full path of a folder on the computer that runs SillyTavern.`}` : places));
+        createField(t`Skill source`, address, places));
 
     const run = async action => {
         const buttons = [submit, upload, writeOwn];
@@ -226,13 +228,13 @@ export function createSkillForm(close) {
         result.replaceChildren(
             ...createChoices(found.skills),
             ...(found.note ? [create('p', { class: 'tools_quiet' }, found.note)] : []),
-            ...(found.needsPermission ? [] : [create('p', { class: 'tools_quiet' }, t`A skill tells the model what to do. Only add skills you trust.`)]));
+            ...(found.needsPermission ? [] : [create('p', { class: 'tools_quiet' }, t`Skills contain instructions for the model. Only add skills you trust.`)]));
         /** @type {HTMLElement} */ (result.querySelector('input:not(:disabled)') ?? submit).focus();
     });
     const add = () => run(async () => {
         const roots = new FormData(form).getAll('root').map(String);
         if (!roots.length) {
-            throw new Error(t`Pick at least one skill.`);
+            throw new Error(t`No skill selected.`);
         }
         const names = found.skills.filter(skill => roots.includes(skill.root)).map(skill => skill.name);
         const isAllowed = found.needsPermission && await askToAllow(found.source, names);
