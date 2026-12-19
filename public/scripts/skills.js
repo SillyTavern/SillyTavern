@@ -214,7 +214,7 @@ export async function addSkillsToPrompt(isDryRun) {
         } catch (error) {
             loadedContents.delete(skill.id);
             console.error(`[Skills] ${skill.name}:`, error);
-            isDryRun || toastr.warning(error.message, t`The skill "${skill.name}" was left out`);
+            isDryRun || toastr.warning(error.message, t`Skill "${skill.name}" not added to the prompt`);
         }
     }));
     // What looks like a macro in a skill is an example or a template, so it has to stay

@@ -78,7 +78,7 @@ async function download(url, agent, size, { headers = {}, optional = false } = {
         return null;
     }
     if (response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0')) {
-        throw new SkillError(`${describeHost(String(url))} gets too many requests right now. Try again later.`);
+        throw new SkillError(`${describeHost(String(url))} reports too many requests. Try again later.`);
     }
     throw new SkillError(response.status === 404
         ? 'There is nothing at this address, or it is not public.'
@@ -160,7 +160,7 @@ async function loadFromIndex(url, download) {
             continue;
         }
         if (index.$schema !== undefined && index.$schema !== INDEX_SCHEMA) {
-            throw new SkillError('This website offers its skills in a newer format that SillyTavern does not know.');
+            throw new SkillError('The skill format of this website is not supported.');
         }
         const files = new Map();
         const skipped = [];
@@ -174,7 +174,7 @@ async function loadFromIndex(url, download) {
                 skipped.push(`${skill?.name}: ${error.message}`);
             }
             if (size > MAX_UNPACKED_SIZE) {
-                throw new SkillError('The skills of this website are too large together.');
+                throw new SkillError('The skills of this website are too large.');
             }
         }
         if (!files.size) {
@@ -210,7 +210,7 @@ async function loadIndexedSkill({ type, url, digest }, base, download) {
     }
     const { data } = await download(new URL(url, base));
     if (digest !== `sha256:${getDigest(data)}`) {
-        throw new SkillError('The downloaded file is not the one the website announced.');
+        throw new SkillError('The downloaded file does not match the checksum of the website.');
     }
     return type === 'archive' ? unpack(data) : new Map([[SKILL_FILE, data]]);
 }
@@ -267,7 +267,7 @@ export async function loadFromWeb(address) {
         throw new SkillError('Enter a web address that starts with https://');
     }
     if (url.username || url.password) {
-        throw new SkillError('The address must not have a password in it. Only public addresses work.');
+        throw new SkillError('The address must not contain a password.');
     }
     const download = createDownload(url);
     const repository = parseGitHubUrl(url);
@@ -282,7 +282,7 @@ export async function loadFromWeb(address) {
     const { data } = await download(url);
     const result = await readPackage(data);
     if (!result) {
-        throw new SkillError(`There are no skills at this address. It can be a GitHub repository, a ZIP or .tar.gz, or a ${SKILL_FILE}.`);
+        throw new SkillError(`No skills found at this address. Supported: GitHub repository, ZIP, .tar.gz or ${SKILL_FILE}.`);
     }
     return {
         files: result.files,

@@ -11,7 +11,7 @@ import { equalsIgnoreCaseAndAccents, isTrueBoolean } from './utils.js';
 export function registerSkillCommand() {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'skill',
-        returns: t`names of the skills in use in this chat, as a list`,
+        returns: t`list of the skills in use`,
         namedArgumentList: [
             SlashCommandNamedArgument.fromProps({
                 name: 'stop',
@@ -30,7 +30,7 @@ export function registerSkillCommand() {
             }),
         ],
         helpString: `
-            <div>${t`Puts the instructions of a skill into the prompt of this chat, like the model does when it picks one itself. Without a name, it only tells what skills are in use.`}</div>
+            <div>${t`Adds the instructions of a skill to the prompt of this chat. Returns the skills in use if no name is given.`}</div>
             <div>
                 <strong>${t`Example:`}</strong>
                 <ul>
@@ -43,7 +43,7 @@ export function registerSkillCommand() {
             const name = String(value ?? '').trim();
             const skill = getSkills().find(x => equalsIgnoreCaseAndAccents(x.modelName, name)) ?? getSkills().find(x => equalsIgnoreCaseAndAccents(x.name, name));
             if (name && !skill) {
-                toastr.warning(t`There is no skill with the name "${name}".`);
+                toastr.warning(t`Skill "${name}" not found.`);
             } else if (skill) {
                 try {
                     isTrueBoolean(String(args.stop)) ? unloadSkill(skill) : await loadSkill(skill);
