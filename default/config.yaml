@@ -418,6 +418,11 @@ nanogpt:
   # Requires a server restart after changing.
   # https://docs.nano-gpt.com/api-reference/miscellaneous/api-hosts
   useDirectApi: false
+# -- MCP CONFIGURATION --
+mcp:
+  # Allow admins to add MCP servers that run as programs on this computer, with the rights of SillyTavern.
+  # Requires a server restart after changing.
+  allowLocalPrograms: false
 # -- SERVER PLUGIN CONFIGURATION --
 enableServerPlugins: false
 # Attempt to automatically update server plugins on startup

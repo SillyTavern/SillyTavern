@@ -1,0 +1,244 @@
+/* eslint-disable playwright/no-standalone-expect, playwright/expect-expect -- Jest test.each is not recognized by the shared Playwright rule. */
+import { afterAll, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { setConfigFilePath } from '../src/util.js';
+import { createMcpHttpServer } from './util/mcp-server.js';
+
+setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
+process.env.SILLYTAVERN_MCP_ALLOWLOCALPROGRAMS = 'true';
+process.env.ST_TEST_UNRELATED = 'belongs to SillyTavern';
+jest.unstable_mockModule('../src/users.js', () => ({ getCookieSecret: () => 'synthetic-cookie' }));
+const { router } = await import('../src/endpoints/mcp.js');
+const { closeAllMcpSessions } = await import('../src/mcp/sessions.js');
+
+// Every test opens several connections, which takes longer on a busy computer
+jest.setTimeout(20 * 1000);
+
+const KEY = 'synthetic-mcp-key';
+const PROGRAM = fileURLToPath(new URL('./util/mcp-server.js', import.meta.url));
+const user = { profile: { handle: 'someone', admin: true }, directories: { root: '' } };
+let server;
+let other;
+let app;
+let base;
+let url;
+const folders = [];
+
+const listen = target => new Promise(resolve => target.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${target.address().port}`)));
+const post = (route, body = {}, options = {}) => fetch(base + route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), ...options });
+const ask = async (route, body) => {
+    const response = await post(route, body);
+    return { status: response.status, ...await response.json() };
+};
+const useNewFolder = () => {
+    user.directories.root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-mcp-'));
+    folders.push(user.directories.root);
+};
+const getTarget = async id => (await ask('/list')).connections.find(x => x.id === id).target;
+const call = async (id, name, args = {}) => ask('/call', { id, target: await getTarget(id), name, args });
+const addServer = async (details = {}) => (await ask('/save', { name: 'Harbour', type: 'http', url, ...details })).id;
+const addProgram = async (details = {}) => (await ask('/save', { name: 'Notes', type: 'stdio', command: process.execPath, args: [PROGRAM], ...details })).id;
+
+beforeAll(async () => {
+    server = createMcpHttpServer({ key: KEY });
+    other = createMcpHttpServer();
+    url = await listen(server);
+    server.redirectTo = await listen(other);
+
+    const api = express();
+    api.use(express.json());
+    api.use((request, _response, next) => {
+        request.user = user;
+        next();
+    });
+    api.use(router);
+    app = http.createServer(api);
+    base = await listen(app);
+});
+
+beforeEach(async () => {
+    await closeAllMcpSessions();
+    useNewFolder();
+    user.profile.admin = true;
+    for (const x of [server, other]) {
+        x.mcp.seen.length = x.mcp.cancelled.length = x.requests.length = 0;
+        x.sessions.clear();
+    }
+});
+
+afterAll(async () => {
+    await closeAllMcpSessions();
+    for (const x of [server, other, app]) {
+        x.closeAllConnections();
+        await new Promise(resolve => x.close(resolve));
+    }
+    folders.forEach(x => fs.rmSync(x, { recursive: true, force: true }));
+});
+
+describe('MCP connections', () => {
+    test('are listed without their key', async () => {
+        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        const { connections } = await ask('/list');
+        expect(connections).toEqual([{ id, name: 'Harbour', target: expect.any(String), type: 'http', url: `${url}/`, auth: { mode: 'bearer', name: 'Authorization', prefix: 'Bearer ' }, hasKey: true, env: [] }]);
+        expect(fs.readFileSync(path.join(user.directories.root, 'mcp.json'), 'utf8')).not.toContain(KEY);
+    });
+
+    test('keep their key when they are renamed, but not for another server', async () => {
+        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        const renamed = await ask('/save', { id, name: 'Ferries', type: 'http', url, auth: { mode: 'bearer' } });
+        expect(renamed).toMatchObject({ id, name: 'Ferries', hasKey: true });
+        const moved = await ask('/save', { id, name: 'Ferries', type: 'http', url: server.redirectTo, auth: { mode: 'bearer' } });
+        expect(moved).toMatchObject({ id, hasKey: false });
+    });
+
+    test('are gone with their key after deleting', async () => {
+        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        await ask('/delete', { id });
+        expect((await ask('/list')).connections).toEqual([]);
+        expect(fs.readFileSync(path.join(user.directories.root, 'secrets.json'), 'utf8')).not.toContain(KEY);
+    });
+
+    test.each([
+        ['no name', { name: ' ' }],
+        ['no address', { url: '' }],
+        ['a file address', { url: 'file:///etc/passwd' }],
+        ['a password in the address', { url: 'https://user:pass@example.com' }],
+        ['an unknown login', { auth: { mode: 'magic' } }],
+        ['a key with a line break', { auth: { mode: 'bearer' }, key: 'a\nb' }],
+        ['arguments that are no list', { type: 'stdio', command: 'node', args: 'a b' }],
+        ['an invalid variable name', { type: 'stdio', command: 'node', env: { 'A=B': 'x' } }],
+    ])('cannot be saved with %s', async (_label, details) => {
+        const result = await ask('/save', { name: 'Harbour', type: 'http', url, ...details });
+        expect(result.status).toBe(400);
+        expect((await ask('/list')).connections).toEqual([]);
+    });
+});
+
+describe('MCP servers over HTTP', () => {
+    test('offer the tools of all pages and run them in one session', async () => {
+        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        const { tools } = await ask('/tools', { id });
+        expect(tools.map(x => x.name)).toEqual(['echo', 'fail', 'slow', 'environment', 'files.read']);
+        expect(await call(id, 'echo', { text: 'Ahoy' })).toMatchObject({ status: 200, content: [{ type: 'text', text: 'Ahoy' }] });
+        expect(server.mcp.seen.filter(x => x === 'initialize')).toHaveLength(1);
+    });
+
+    test('open one session for requests at the same time', async () => {
+        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        await Promise.all([1, 2, 3].map(() => ask('/tools', { id })));
+        expect(server.sessions.size).toBe(1);
+    });
+
+    test('report a tool that failed as a result', async () => {
+        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        expect(await call(id, 'fail')).toMatchObject({ status: 200, isError: true });
+    });
+
+    test('tell the user when the key is wrong', async () => {
+        const id = await addServer({ auth: { mode: 'bearer' }, key: 'wrong' });
+        expect(await ask('/tools', { id })).toMatchObject({ status: 502, needsLogin: true });
+    });
+
+    test('cannot make the key appear in an error', async () => {
+        const id = await addServer({ url: `${url}/leaky`, auth: { mode: 'bearer' }, key: KEY });
+        const { status, error } = await ask('/tools', { id });
+        expect(status).toBe(502);
+        expect(error).not.toContain(KEY);
+    });
+
+    test('cannot send more than fits into the memory', async () => {
+        const id = await addServer({ url: `${url}/endless`, auth: { mode: 'bearer' }, key: KEY });
+        const { status, error } = await ask('/tools', { id });
+        expect(status).toBe(502);
+        expect(error).toContain('The server response is too large.');
+    });
+
+    test('cannot pass the key on to another server', async () => {
+        const id = await addServer({ url: `${url}/moved`, auth: { mode: 'bearer' }, key: KEY });
+        expect((await ask('/tools', { id })).status).toBe(502);
+        expect(other.requests).toEqual([]);
+    });
+
+    test('can be used again after a restart, without running a tool twice', async () => {
+        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        await call(id, 'echo', { text: 'one' });
+        server.sessions.clear();
+        expect((await call(id, 'echo', { text: 'two' })).content[0].text).toBe('two');
+        expect(server.mcp.seen.filter(x => x === 'tools/call echo')).toHaveLength(2);
+    });
+
+    test('are told when the user stops a tool', async () => {
+        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        const controller = new AbortController();
+        const result = post('/call', { id, target: await getTarget(id), name: 'slow' }, { signal: controller.signal });
+        while (!server.mcp.seen.includes('tools/call slow')) await new Promise(resolve => setTimeout(resolve, 10));
+        controller.abort();
+        await expect(result).rejects.toThrow();
+        for (let i = 0; i < 200 && !server.mcp.cancelled.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        expect(server.mcp.cancelled).toHaveLength(1);
+        expect((await call(id, 'echo', { text: 'still here' })).content[0].text).toBe('still here');
+    });
+
+    test('end their session when the user disconnects', async () => {
+        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        await ask('/tools', { id });
+        await ask('/disconnect', { id });
+        expect(server.sessions.size).toBe(0);
+    });
+
+    test('belong to one user', async () => {
+        const id = await addServer({ auth: { mode: 'bearer' }, key: KEY });
+        useNewFolder();
+        expect((await ask('/tools', { id })).status).toBe(400);
+    });
+
+    test('get nothing that was meant for the server before', async () => {
+        const id = await addServer();
+        const target = await getTarget(id);
+        await addServer({ id, url: server.redirectTo });
+        expect(await getTarget(id)).not.toBe(target);
+        expect(await ask('/call', { id, target, name: 'echo', args: { text: 'secret' } })).toMatchObject({ status: 400, error: expect.stringContaining('another server') });
+        expect(other.requests).toEqual([]);
+    });
+
+    test('that cannot be reached give an error', async () => {
+        const id = await addServer({ url: 'http://127.0.0.1:9' });
+        expect((await ask('/tools', { id })).status).toBe(502);
+    });
+});
+
+describe('MCP servers that are local programs', () => {
+    test('get their arguments, folder and variables, and nothing else of SillyTavern', async () => {
+        const cwd = fs.realpathSync(user.directories.root);
+        const id = await addProgram({ args: [PROGRAM, 'a b', '$HOME & whoami'], cwd, env: { TEST_TOKEN: 'synthetic-token' } });
+        const result = await call(id, 'environment');
+        expect(JSON.parse(result.content[0].text)).toEqual({ token: 'synthetic-token', other: null, args: ['a b', '$HOME & whoami'], cwd });
+        expect((await ask('/list')).connections[0]).toMatchObject({ env: ['TEST_TOKEN'] });
+        await ask('/disconnect', { id });
+    });
+
+    test('explain why they did not start, without the stored values', async () => {
+        const id = await addProgram({ args: [PROGRAM, '--broken'], env: { TEST_TOKEN: 'synthetic-token' } });
+        const { status, error } = await ask('/tools', { id });
+        expect(status).toBe(502);
+        expect(error).toContain('Cannot start with [redacted]');
+    });
+
+    test('that do not exist give an error', async () => {
+        const id = await addProgram({ command: 'st-no-such-program' });
+        expect((await ask('/tools', { id })).status).toBe(502);
+    });
+
+    test('are only for admins', async () => {
+        const id = await addProgram();
+        user.profile.admin = false;
+        expect((await ask('/tools', { id })).status).toBe(400);
+        expect((await ask('/save', { name: 'Notes', type: 'stdio', command: 'node' })).status).toBe(400);
+        expect((await ask('/list')).localPrograms).toBe(false);
+    });
+});
