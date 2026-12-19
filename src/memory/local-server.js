@@ -124,6 +124,8 @@ export class LocalHindsight {
         const child = spawn(this.python, ['-P', '-c', LAUNCHER], {
             stdio: ['pipe', log, log],
             windowsHide: true,
+            // Otherwise a terminal that is closed ends it at once, and its database goes on running
+            detached: process.platform !== 'win32',
             cwd: this.directory,
             env: {
                 HINDSIGHT_API_DATABASE_URL: `pg0://sillytavern-${name}?data_dir=${encodeURIComponent(path.join(this.directory, 'database'))}`,
