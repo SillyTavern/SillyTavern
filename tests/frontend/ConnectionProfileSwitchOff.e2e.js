@@ -92,6 +92,8 @@ test.afterEach(async ({ page }) => {
 });
 
 test('it can be switched off and on again without losing anything', async ({ page }) => {
+    // The app loads three times
+    test.setTimeout(120000);
     await load(page);
     await expect(page.locator('#connection_profile_quick')).toBeAttached();
 
