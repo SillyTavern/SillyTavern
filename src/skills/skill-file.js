@@ -57,7 +57,7 @@ export function parseSkillFile(content, folder = '') {
     const description = getText('description');
     const name = getText('name') || folder;
     if (!description) {
-        throw new SkillError(`The ${SKILL_FILE} has no description, so the model cannot know when to use it.`);
+        throw new SkillError(`The ${SKILL_FILE} has no description.`);
     }
     if (!name) {
         throw new SkillError(`The ${SKILL_FILE} has no name.`);

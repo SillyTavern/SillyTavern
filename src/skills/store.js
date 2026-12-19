@@ -172,7 +172,7 @@ export class SkillStore {
     get(id) {
         const skill = this.list().find(x => x.id === id);
         if (!skill) {
-            throw new SkillError('This skill does not exist anymore.');
+            throw new SkillError('This skill no longer exists.');
         }
         return skill;
     }
@@ -265,7 +265,7 @@ export class SkillStore {
         const { source } = this.get(id);
         const content = getFilesOf(files, source.root);
         if (!content.has(SKILL_FILE)) {
-            throw new SkillError('The skill is not at its address anymore. The installed one stays as it is.');
+            throw new SkillError('The skill no longer exists at its source.');
         }
         parseSkillFile(content.get(SKILL_FILE).toString('utf8'), id);
         this.#write(id, content, { ...source, version, installedAt: Date.now() });
@@ -278,7 +278,7 @@ export class SkillStore {
     restore(id) {
         const { folder, canRestore } = this.get(id);
         if (!canRestore) {
-            throw new SkillError('There is no older state of this skill.');
+            throw new SkillError('No previous version available.');
         }
         const previous = path.join(this.#folder, PREVIOUS_FOLDER, id);
         const swap = path.join(this.#folder, PREVIOUS_FOLDER, `.${randomUUID()}`);

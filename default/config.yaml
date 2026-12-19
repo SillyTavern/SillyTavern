@@ -425,7 +425,7 @@ mcp:
   allowLocalPrograms: false
 # -- SKILLS CONFIGURATION --
 skills:
-  # Let admins add skills from folders on this computer without copying them.
+  # Allow admins to add skills from folders on this computer.
   # Requires a server restart after changing.
   allowFolders: true
 # -- SERVER PLUGIN CONFIGURATION --
