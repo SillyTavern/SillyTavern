@@ -61,7 +61,7 @@ async function start({ settleTime = 0, enable = true } = {}) {
     });
     services.unshift(service);
     if (enable) {
-        await service.updateSettings({ enabled: true, url: URL });
+        await service.updateSettings({ enabled: true, local: false, url: URL });
     }
     return service;
 }

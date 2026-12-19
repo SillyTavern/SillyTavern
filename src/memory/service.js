@@ -97,14 +97,16 @@ export class MemoryService {
      * @param {import('../users.js').UserDirectoryList} directories Folders of the user
      * @param {object} [options]
      * @param {() => string} [options.getApiKey] Gets the key for Hindsight
+     * @param {(getModel: () => import('./model-relay.js').MemoryModel|null) => import('./local-server.js').LocalHindsight} [options.createLocalServer] Creates the Hindsight that SillyTavern can run itself
      * @param {(url: string, bank: string, key: string) => HindsightClient} [options.createClient] For tests
      * @param {number} [options.settleTime] For tests
      * @param {number} [options.pollTime] For tests
      */
-    constructor(directories, { getApiKey = () => '', createClient, settleTime = SETTLE_TIME, pollTime = POLL_TIME } = {}) {
+    constructor(directories, { getApiKey = () => '', createLocalServer, createClient, settleTime = SETTLE_TIME, pollTime = POLL_TIME } = {}) {
         this.directories = directories;
         this.store = new MemoryStore(directories.memory);
         this.getApiKey = getApiKey;
+        this.local = createLocalServer?.(() => this.state.settings.model) ?? null;
         this.createClient = createClient ?? ((url, bank, key) => new HindsightClient(url, bank, key));
         this.settleTime = settleTime;
         this.pollTime = pollTime;
@@ -118,7 +120,16 @@ export class MemoryService {
     }
 
     get isActive() {
-        return this.state.settings.enabled && !!this.state.settings.url;
+        return this.state.settings.enabled && !!this.#target;
+    }
+
+    /** Where the memories are kept, empty if nothing is chosen. With another place, everything has to be learned again. */
+    get #target() {
+        return this.state.settings.local ? 'local' : this.state.settings.url;
+    }
+
+    get #isUsingLocal() {
+        return this.isActive && this.state.settings.local;
     }
 
     /** Without a language model there is nothing that could write observations. */
@@ -133,6 +144,12 @@ export class MemoryService {
         this.#again = false;
         await this.#running;
         clearTimeout(this.#timer);
+    }
+
+    /** Stops everything, before SillyTavern ends. */
+    async shutdown() {
+        await this.stop();
+        await this.local?.stop();
     }
 
     // Chats on disk
@@ -425,9 +442,19 @@ export class MemoryService {
 
     // Work in the background
 
-    /** @returns {HindsightClient} */
+    /** @returns {HindsightClient} Throws if Hindsight is not running yet */
     #getClient() {
-        return this.createClient(this.state.settings.url, this.state.bank, this.getApiKey());
+        if (!this.state.settings.local) {
+            return this.createClient(this.state.settings.url, this.state.bank, this.getApiKey());
+        }
+        if (!this.local) {
+            throw new HindsightError('Hindsight is not installed');
+        }
+        const connection = this.local.getConnection();
+        if (!connection) {
+            throw new HindsightError('Hindsight is starting. The first time, this can take a few minutes');
+        }
+        return this.createClient(connection.url, this.state.bank, connection.key);
     }
 
     /** Compares the chats with Hindsight now, and goes on in the background until both agree. */
@@ -485,7 +512,7 @@ export class MemoryService {
      * @param {HindsightClient} client Client
      */
     async #prepare(client) {
-        const target = `${this.state.settings.url} ${this.state.bank}`;
+        const target = `${client.url} ${this.state.bank}`;
         if (this.#prepared === target) {
             return;
         }
@@ -512,6 +539,9 @@ export class MemoryService {
      * @returns {Promise<number|null>} Milliseconds until the next step, null if there is nothing left to do
      */
     async #compare() {
+        if (this.#isUsingLocal && this.local && !this.local.getConnection()) {
+            return this.pollTime;
+        }
         const client = this.#getClient();
         await this.#prepare(client);
         const learning = await this.#checkLearning(client);
@@ -831,7 +861,11 @@ export class MemoryService {
         const view = id ? this.#views.get(id) : null;
         const learned = view?.units.filter(x => wanted.has(x.key)) ?? [];
         return {
-            settings,
+            // Without the connection of the model. It can contain headers that nobody else should see.
+            settings: { ...settings, model: settings.model && { profile: settings.model.profile, name: settings.model.name } },
+            isInstalled: !!this.local?.isInstalled,
+            isStarting: this.#isUsingLocal && !!this.local?.isStarting,
+            modelProblem: this.#isUsingLocal && this.local?.modelProblem || '',
             problem,
             version: this.version,
             unreadable: [...this.#views.values()].filter(x => x.unreadable).length,
@@ -861,7 +895,8 @@ export class MemoryService {
      * @returns {Promise<boolean>} False if the server is another one and the user has to decide first
      */
     async updateSettings(settings, { sendAgain = false } = {}) {
-        const isOtherServer = settings.url !== undefined && settings.url !== this.state.settings.url;
+        const { local, url } = { ...this.state.settings, ...settings };
+        const isOtherServer = (local ? 'local' : url) !== this.#target;
         if (isOtherServer && Object.keys(this.state.documents).length && !sendAgain) {
             return false;
         }
@@ -874,6 +909,9 @@ export class MemoryService {
                 this.state.startedAt = Date.now();
             }
             Object.assign(this.state.settings, settings);
+            if (!this.#isUsingLocal) {
+                await this.local?.stop();
+            }
             this.problem = '';
             this.#failures = 0;
             this.#prepared = '';
@@ -881,6 +919,21 @@ export class MemoryService {
             this.store.save();
         });
         return true;
+    }
+
+    /**
+     * Changes the language model of the Hindsight that SillyTavern runs. What was learned stays.
+     * @param {import('./model-relay.js').MemoryModel|null} model Choice of the user
+     */
+    setModel(model) {
+        if (JSON.stringify(model) === JSON.stringify(this.state.settings.model)) {
+            return;
+        }
+        this.state.settings.model = model;
+        // The old one may have been the reason.
+        Object.values(this.state.documents).filter(x => x.state === 'failed').forEach(x => { x.retryAt = 0; });
+        this.store.save();
+        this.wake();
     }
 
     /**
@@ -946,7 +999,7 @@ export class MemoryService {
     /** Deletes all memories and notes. Chats are not touched, and only what comes next is learned. */
     async clear() {
         await this.#changeStopped(async () => {
-            if (this.state.settings.url) {
+            if (this.#target) {
                 await this.#getClient().deleteBank();
             }
             await this.#readChats();

@@ -8,7 +8,9 @@ const VERSION = 1;
 /**
  * @typedef {object} MemorySettings
  * @property {boolean} enabled
+ * @property {boolean} local Whether SillyTavern runs Hindsight itself, instead of using the one at `url`
  * @property {string} url Address of Hindsight
+ * @property {import('./model-relay.js').MemoryModel|null} model Language model for the Hindsight that SillyTavern runs
  * @property {boolean} learn Whether new messages are learned. What is known stays
  * @property {boolean} extract Whether a language model picks out what matters. Otherwise messages are kept as they are
  * @property {boolean} summarize Whether Hindsight combines memories into observations
@@ -17,7 +19,7 @@ const VERSION = 1;
  */
 
 /** @type {MemorySettings} */
-const DEFAULT_SETTINGS = { enabled: false, url: '', learn: true, extract: true, summarize: true, includeHidden: false, newChats: 'shared' };
+const DEFAULT_SETTINGS = { enabled: false, local: true, url: '', model: null, learn: true, extract: true, summarize: true, includeHidden: false, newChats: 'shared' };
 
 /**
  * @typedef {object} ChatRef Where a chat is

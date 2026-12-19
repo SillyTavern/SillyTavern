@@ -1,9 +1,13 @@
+import path from 'node:path';
 import express from 'express';
 import sanitize from 'sanitize-filename';
 
 import { HindsightError } from '../memory/hindsight.js';
+import { LocalHindsight } from '../memory/local-server.js';
+import { ModelRelay, parseModel } from '../memory/model-relay.js';
 import { MemoryService } from '../memory/service.js';
 import { CHAT_MODE } from '../memory/units.js';
+import { getConfigValue } from '../util.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
 
 export const router = express.Router();
@@ -11,7 +15,7 @@ export const router = express.Router();
 const MAX_QUERY_LENGTH = 2000;
 const MAX_NOTE_LENGTH = 4000;
 const MAX_TOKENS = 8000;
-const SWITCHES = ['enabled', 'learn', 'extract', 'summarize', 'includeHidden'];
+const SWITCHES = ['enabled', 'local', 'learn', 'extract', 'summarize', 'includeHidden'];
 const MODES_OF_NEW_CHATS = [CHAT_MODE.SHARED, CHAT_MODE.ISOLATED, CHAT_MODE.OFF];
 const NOTE_SCOPES = ['global', 'persona', 'character', 'relationship', 'chat'];
 
@@ -26,10 +30,23 @@ function getService(request) {
     const { directories } = request.user;
     let service = services.get(directories.root);
     if (!service) {
-        service = new MemoryService(directories, { getApiKey: () => readSecret(directories, SECRET_KEYS.HINDSIGHT) });
+        service = new MemoryService(directories, {
+            getApiKey: () => readSecret(directories, SECRET_KEYS.HINDSIGHT),
+            createLocalServer: getModel => new LocalHindsight({
+                python: String(getConfigValue('memory.hindsightPython', '') ?? ''),
+                directory: path.resolve(directories.memory, 'hindsight'),
+                cacheDirectory: path.resolve(globalThis.DATA_ROOT, '_cache', 'hindsight'),
+                relay: new ModelRelay(directories, getModel),
+            }),
+        });
         services.set(directories.root, service);
     }
     return service;
+}
+
+/** Stops everything that works in the background, before SillyTavern ends. */
+export async function stopMemory() {
+    await Promise.allSettled([...services.values()].map(x => x.shutdown()));
 }
 
 /** A request that can't be used. */
@@ -97,6 +114,14 @@ addRoute('/settings', async (service, { url, newChats, sendAgain, ...others }) =
         ...(url !== undefined ? { url: parseUrl(url) } : {}),
     }, { sendAgain: sendAgain === true });
     return { isSaved };
+});
+
+addRoute('/model', (service, { model: choice }) => {
+    const model = parseModel(choice);
+    if (choice && !model) {
+        throw new BadRequest('Not a connection');
+    }
+    return service.setModel(model);
 });
 
 addRoute('/recall', (service, { chat, persona, query, contextStart, maxTokens }) => {

@@ -3,19 +3,22 @@ import { testSetup } from './frontent-test-utils.js';
 
 // Address of a disposable Hindsight server. Its language model has to keep every line of a chat as a fact.
 const HINDSIGHT_URL = process.env.HINDSIGHT_TEST_URL;
+// Address of such a language model, if the server can start Hindsight itself (`memory.hindsightPython`).
+const MODEL_URL = process.env.HINDSIGHT_TEST_MODEL_URL;
 
 test.describe.configure({ mode: 'serial' });
 // eslint-disable-next-line playwright/no-skipped-test
-test.skip(!HINDSIGHT_URL, 'Needs HINDSIGHT_TEST_URL');
+test.skip(!HINDSIGHT_URL && !MODEL_URL, 'Needs HINDSIGHT_TEST_URL or HINDSIGHT_TEST_MODEL_URL');
 
 /** Opens SillyTavern with a text API that gives the replies in order. Returns the prompts that were sent. */
-async function setup(page, replies) {
+async function setup(page, replies, profiles = []) {
     await page.route('**/api/settings/get', async route => {
         const response = await route.fetch();
         const data = await response.json();
         const settings = JSON.parse(data.settings);
         settings.firstRun = false;
         settings.main_api = 'kobold';
+        settings.extension_settings.connectionManager = { selectedProfile: null, profiles };
         settings.kai_settings = { ...settings.kai_settings, streaming_kobold: false, api_server: 'http://127.0.0.1:1/api' };
         data.settings = JSON.stringify(settings);
         await route.fulfill({ response, json: data });
@@ -46,7 +49,7 @@ const call = (page, path, body) => page.evaluate(async ([path, body]) => {
 /** Deletes what this or an earlier run has left. */
 async function reset(page) {
     await call(page, '/api/memory/clear', {});
-    await call(page, '/api/memory/settings', { enabled: false, url: '' });
+    await call(page, '/api/memory/settings', { enabled: false, local: true, url: '' });
 }
 
 /** Creates a character with this name and opens a new chat with it. */
@@ -94,12 +97,15 @@ async function waitForMemory(page, ready) {
 }
 
 test('characters remember other chats, but not a swipe that is gone or a deleted chat', async ({ page }) => {
+    // eslint-disable-next-line playwright/no-skipped-test
+    test.skip(!HINDSIGHT_URL, 'Needs HINDSIGHT_TEST_URL');
     test.setTimeout(120000);
     const prompts = await setup(page, ['Meet me at the harbor.', 'Meet me at the lighthouse.', 'Of course.']);
     await reset(page);
 
     await page.locator('#extensions-settings-button .drawer-toggle').click();
     await page.locator('.long_term_memory_settings .inline-drawer-toggle').click();
+    await page.locator('#long_term_memory_server').selectOption('external');
     await page.locator('#long_term_memory_url').fill(HINDSIGHT_URL);
     await page.locator('#long_term_memory_connect').click();
     await expect(page.locator('#long_term_memory_status')).toHaveText(/^Off/);
@@ -159,10 +165,12 @@ test('characters remember other chats, but not a swipe that is gone or a deleted
 });
 
 test('the settings decide what is learned and how memories get into the prompt', async ({ page }) => {
+    // eslint-disable-next-line playwright/no-skipped-test
+    test.skip(!HINDSIGHT_URL, 'Needs HINDSIGHT_TEST_URL');
     test.setTimeout(120000);
     const prompts = await setup(page, []);
     await reset(page);
-    await call(page, '/api/memory/settings', { enabled: true, url: HINDSIGHT_URL, learn: true, extract: true, summarize: true, includeHidden: false, newChats: 'shared' });
+    await call(page, '/api/memory/settings', { enabled: true, local: false, url: HINDSIGHT_URL, learn: true, extract: true, summarize: true, includeHidden: false, newChats: 'shared' });
 
     await toggleSettings(page);
     await page.locator('.long_term_memory_settings .inline-drawer-toggle').click();
@@ -197,4 +205,36 @@ test('the settings decide what is learned and how memories get into the prompt',
 
     await call(page, '/api/memory/settings', { learn: true, extract: true, newChats: 'shared' });
     await reset(page);
+});
+
+test('SillyTavern runs Hindsight and lets it use a saved connection', async ({ page }) => {
+    // eslint-disable-next-line playwright/no-skipped-test
+    test.skip(!MODEL_URL, 'Needs HINDSIGHT_TEST_MODEL_URL');
+    test.setTimeout(400000);
+    const profile = { id: 'memory-test', name: 'Model for memories', mode: 'cc', api: 'custom', 'api-url': MODEL_URL, model: 'scripted', exclude: [] };
+    const prompts = await setup(page, [], [profile]);
+    await call(page, '/api/memory/settings', { enabled: false, local: true });
+    const { id } = await call(page, '/api/secrets/write', { key: 'api_key_custom', value: 'key-for-memories', label: 'Test' });
+
+    await toggleSettings(page);
+    await page.locator('.long_term_memory_settings .inline-drawer-toggle').click();
+    await expect(page.locator('#long_term_memory_url')).toBeHidden();
+    await page.locator('#long_term_memory_model').selectOption(profile.id);
+    await expect(page.locator('#long_term_memory_status')).toHaveText(/^Off/);
+    await page.locator('label[for="long_term_memory_enabled"]').click();
+    await expect(page.locator('#long_term_memory_status')).toContainText('Hindsight is starting');
+    await expect(page.locator('#long_term_memory_status')).toHaveText('0 learned', { timeout: 300000 });
+    await toggleSettings(page);
+
+    await openCharacter(page, `Mira ${Date.now()}`);
+    await say(page, 'My sister plays the cello in Kyoto.');
+    await newChat(page);
+    await waitForMemory(page, 1);
+    await say(page, 'Where does my sister live?');
+    expect(prompts.at(-1)).toContain('My sister plays the cello in Kyoto.');
+
+    await call(page, '/api/memory/clear', {});
+    await call(page, '/api/memory/settings', { enabled: false });
+    await call(page, '/api/memory/model', { model: null });
+    await call(page, '/api/secrets/delete', { key: 'api_key_custom', id });
 });

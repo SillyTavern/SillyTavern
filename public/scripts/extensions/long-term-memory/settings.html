@@ -12,8 +12,20 @@
                 <input id="long_term_memory_enabled" type="checkbox">
                 <span data-i18n="Enabled">Enabled</span>
             </label>
-            <label for="long_term_memory_url" data-i18n="Hindsight address">Hindsight address</label>
-            <div class="flex-container flexnowrap alignitemscenter">
+            <label for="long_term_memory_server" data-i18n="Where Hindsight runs">Where Hindsight runs</label>
+            <select id="long_term_memory_server" class="text_pole">
+                <option value="local" data-i18n="SillyTavern runs it">SillyTavern runs it</option>
+                <option value="external" data-i18n="On another server">On another server</option>
+            </select>
+            <div data-memory-server="local">
+                <label for="long_term_memory_model" data-i18n="Language model">Language model</label>
+                <select id="long_term_memory_model" class="text_pole"></select>
+                <small data-i18n="Your messages are sent to this connection, so that it picks out what matters. SillyTavern sends them itself. Hindsight never gets your API key.">
+                    Your messages are sent to this connection, so that it picks out what matters. SillyTavern sends them itself. Hindsight never gets your API key.
+                </small>
+            </div>
+            <label data-memory-server="external" for="long_term_memory_url" data-i18n="Hindsight address">Hindsight address</label>
+            <div data-memory-server="external" class="flex-container flexnowrap alignitemscenter">
                 <input id="long_term_memory_url" class="text_pole flex1" type="text" placeholder="http://127.0.0.1:8888" autocomplete="off" spellcheck="false">
                 <div class="menu_button menu_button_icon manage-api-keys" data-key="api_key_hindsight" title="API key, if the server needs one" data-i18n="[title]API key, if the server needs one">
                     <i class="fa-solid fa-key"></i>
@@ -22,7 +34,7 @@
                     <span data-i18n="Connect">Connect</span>
                 </div>
             </div>
-            <small data-i18n="Your messages are sent to this address, and from there to the language model that is set up in Hindsight.">
+            <small data-memory-server="external" data-i18n="Your messages are sent to this address, and from there to the language model that is set up in Hindsight.">
                 Your messages are sent to this address, and from there to the language model that is set up in Hindsight.
             </small>
             <div id="long_term_memory_status" class="long_term_memory_status marginTop10" role="status"></div>

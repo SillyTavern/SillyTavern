@@ -21,6 +21,7 @@ import { user_avatar } from '../../personas.js';
 import { Popup, POPUP_TYPE } from '../../popup.js';
 import { power_user } from '../../power-user.js';
 import { debounce, timestampToMoment } from '../../utils.js';
+import { ConnectionManagerRequestService } from '../shared.js';
 
 const MODULE_NAME = 'long-term-memory';
 /** Key of the settings, the prompt, and the choice for a chat in `chat_metadata`. The server reads the latter from the chat file. */
@@ -173,19 +174,35 @@ async function sync() {
 
 const syncDebounced = debounce(sync, debounce_timeout.relaxed);
 
+/** @returns {string} What the user has to do before memory can be used, empty if nothing */
+function getSetupProblem() {
+    const { local, url, model, extract } = status.settings;
+    if (!local) {
+        return url ? '' : t`Not set up yet. Enter the address of Hindsight and connect.`;
+    }
+    if (!status.isInstalled) {
+        return t`Hindsight is not installed. The setting memory.hindsightPython in config.yaml says where it is. You can also use another server.`;
+    }
+    return model || !extract ? '' : t`Not set up yet. Choose a connection for the language model.`;
+}
+
 /** @returns {{ text: string, isProblem: boolean }} What to tell the user about the connection and the progress */
 function describeStatus() {
     if (!status) {
         return { text: t`The state of the memory could not be loaded.`, isProblem: true };
     }
-    if (!status.settings.url) {
-        return { text: t`Not set up yet. Enter the address of Hindsight and connect.`, isProblem: false };
+    const setupProblem = getSetupProblem();
+    if (setupProblem) {
+        return { text: setupProblem, isProblem: false };
     }
     if (!status.settings.enabled) {
         return { text: t`Off. Nothing is learned or recalled.`, isProblem: false };
     }
     if (status.problem) {
         return { text: t`Waiting for Hindsight: ${status.problem}`, isProblem: true };
+    }
+    if (status.isStarting) {
+        return { text: t`Hindsight is starting. The first time, this can take a few minutes.`, isProblem: false };
     }
     const parts = [t`${status.ready} learned`];
     if (!status.settings.learn) {
@@ -203,7 +220,10 @@ function describeStatus() {
     if (status.error) {
         parts.push(t`Hindsight could not learn something and tries again: ${status.error}`);
     }
-    return { text: parts.join(' · '), isProblem: !!status.error || !!status.unreadable };
+    if (status.modelProblem) {
+        parts.push(t`The language model did not answer: ${status.modelProblem}`);
+    }
+    return { text: parts.join(' · '), isProblem: !!status.error || !!status.unreadable || !!status.modelProblem };
 }
 
 /** Loads the state from the server and shows it, as long as someone can see it. */
@@ -235,6 +255,9 @@ function showServerSettings() {
         $(`#long_term_memory_${id}`).prop({ checked: !!status?.settings[name], disabled: !status });
     }
     $('#long_term_memory_summarize').prop('disabled', !status?.settings.extract);
+    const server = status?.settings.local ? 'local' : 'external';
+    $('#long_term_memory_server').prop('disabled', !status).not(':focus').val(server);
+    $('[data-memory-server]').each((_, element) => void $(element).toggle(element.dataset.memoryServer === server));
     $('#long_term_memory_new_chats').prop('disabled', !status).not(':focus').val(status?.settings.newChats ?? 'shared');
 }
 
@@ -248,7 +271,7 @@ async function saveServerSettings(changes) {
     if (!isSaved) {
         const isConfirmed = await Popup.show.confirm(
             t`Use another server?`,
-            t`Everything that is remembered is sent to the new address and learned again there. This can take a while and cost money. The old server keeps its copy.`,
+            t`Everything that is remembered is sent to the other server and learned again there. This can take a while and cost money. The old server keeps its copy.`,
         );
         if (isConfirmed) {
             ({ isSaved } = await request('settings', { ...changes, sendAgain: true }));
@@ -289,14 +312,40 @@ async function connect() {
 
 /** @param {boolean} isEnabled Whether memory is used */
 async function setEnabled(isEnabled) {
-    if (isEnabled && !status?.settings.url) {
+    const problem = isEnabled && status && getSetupProblem();
+    if (problem) {
         $('#long_term_memory_enabled').prop('checked', false);
-        toastr.info(t`Enter the address of Hindsight and connect first.`, t`Long-term Memory`);
+        toastr.info(problem, t`Long-term Memory`);
         return;
     }
     await saveServerSettings({ enabled: isEnabled });
     if (isEnabled) {
         await offerToReplaceVectors();
+    }
+}
+
+/**
+ * Tells the server which connection it can use. It needs a copy, because it also learns while no browser is open.
+ * @param {import('../connection-manager/index.js').ConnectionProfile} [profile] Connection Profile, none to stop using one
+ */
+async function saveModel(profile) {
+    const model = profile ? { profile: profile.id, name: profile.name, ...await ConnectionManagerRequestService.getConnectionRequest(profile.id) } : null;
+    await request('model', { model });
+    await refreshStatus();
+}
+
+/** Fills the list of connections, and sends the chosen one again in case it was changed elsewhere. */
+async function setupModels() {
+    const chosenId = status?.settings.model?.profile;
+    try {
+        ConnectionManagerRequestService.handleDropdown('#long_term_memory_model', chosenId, profile => attempt(() => saveModel(profile)));
+    } catch (error) {
+        console.warn('Long-term Memory:', error);
+        $('#long_term_memory_model').prop('disabled', true).append($('<option></option>').text(t`Turn on the extension Connection Profiles first`));
+        return;
+    }
+    if (chosenId) {
+        await attempt(() => saveModel(ConnectionManagerRequestService.getSupportedProfiles().find(x => x.id === chosenId)));
     }
 }
 
@@ -507,6 +556,7 @@ export async function init() {
     for (const [id, name] of Object.entries(serverSwitches)) {
         $(`#long_term_memory_${id}`).on('change', event => attempt(() => saveServerSettings({ [name]: $(event.currentTarget).prop('checked') })));
     }
+    $('#long_term_memory_server').on('change', event => attempt(() => saveServerSettings({ local: $(event.currentTarget).trigger('blur').val() === 'local' })));
     $('#long_term_memory_new_chats').on('change', event => attempt(() => saveServerSettings({ newChats: String($(event.currentTarget).trigger('blur').val()) })));
     $('#long_term_memory_clear').on('click', () => attempt(clearAll));
     $('#long_term_memory_open, #long_term_memory_wand').on('click', () => attempt(openPanel));
@@ -514,6 +564,7 @@ export async function init() {
 
     await refreshStatus();
     $('#long_term_memory_url').val(status?.settings.url ?? '');
+    await setupModels();
 
     const events = [
         event_types.CHAT_CHANGED, event_types.CHAT_DELETED, event_types.GROUP_CHAT_DELETED, event_types.CHARACTER_DELETED,
