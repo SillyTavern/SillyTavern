@@ -4837,8 +4837,13 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         creatorNotes: creatorNotes,
         trigger: GENERATION_TYPE_TRIGGERS.includes(type) ? type : 'normal',
     };
-    const { worldInfoString, worldInfoBefore, worldInfoAfter, worldInfoExamples, worldInfoDepth, outletEntries } = await getWorldInfoPrompt(chatForWI, this_max_context, dryRun, globalScanData);
+    const { worldInfoString, worldInfoBefore, worldInfoAfter, worldInfoExamples, worldInfoDepth, outletEntries, isAborted: isWorldInfoAborted } = await getWorldInfoPrompt(chatForWI, this_max_context, dryRun, globalScanData, { signal: abortController.signal });
     setExtensionPrompt(inject_ids.QUIET_PROMPT, '', extension_prompt_types.IN_PROMPT, 0, true);
+    if (isWorldInfoAborted) {
+        console.debug('Generation aborted while checking World Info');
+        unblockGeneration(type);
+        return Promise.resolve();
+    }
 
     // Add message example WI
     for (const example of worldInfoExamples) {

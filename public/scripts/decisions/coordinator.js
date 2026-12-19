@@ -1,4 +1,4 @@
-import { ANSWER_STATUS, DecisionError, createErrorAnswer, finalizeAnswer } from './contract.js';
+import { ANSWER_STATUS, DecisionError, FATAL_ERRORS, createErrorAnswer, finalizeAnswer } from './contract.js';
 import { estimateTokens } from './protocols.js';
 
 /**
@@ -31,8 +31,6 @@ import { estimateTokens } from './protocols.js';
 const MAX_RETRIES = 3;
 const RETRY_DELAY = 500;
 const RETRYABLE = ['rate_limited', 'overloaded'];
-/** Nothing changes for the remaining requests after one of these. */
-const FATAL = ['auth', 'network', 'cancelled', 'timeout', 'profile_not_found', 'unsupported_profile'];
 /** Overhead of one question in the request format, in tokens */
 const QUESTION_OVERHEAD = 12;
 
@@ -241,7 +239,7 @@ export class DecisionCoordinator {
                         return;
                     }
                     if (!RETRYABLE.includes(error.code) || attempt >= MAX_RETRIES) {
-                        if (FATAL.includes(error.code)) fatal ??= error;
+                        if (FATAL_ERRORS.includes(error.code)) fatal ??= error;
                         return fail(batch, error);
                     }
                     stats.retries++;

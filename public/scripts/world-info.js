@@ -1,6 +1,6 @@
 import { Fuse } from '../lib.js';
 
-import { saveSettings, substituteParams, getRequestHeaders, chat_metadata, this_chid, characters, saveCharacterDebounced, menu_type, eventSource, event_types, getExtensionPromptByName, saveMetadata, getCurrentChatId, extension_prompt_roles, create_save, createOrEditCharacter, name1, getOneCharacter, select_selected_character } from '../script.js';
+import { saveSettings, substituteParams, getRequestHeaders, chat_metadata, this_chid, characters, saveCharacterDebounced, menu_type, eventSource, event_types, getExtensionPromptByName, saveMetadata, getCurrentChatId, extension_prompt_roles, create_save, createOrEditCharacter, name1, getOneCharacter, select_selected_character, getCharacterCardFields } from '../script.js';
 import { download, debounce, initScrollHeight, resetScrollHeight, parseJsonFile, extractDataFromPng, getFileBuffer, getCharaFilename, getSortableDelay, escapeRegex, PAGINATION_TEMPLATE, navigation_option, waitUntilCondition, isTrueBoolean, setValueByPath, flashHighlight, select2ModifyOptions, getSelect2OptionId, dynamicSelect2DataViaAjax, highlightRegex, select2ChoiceClickSubscribe, isFalseBoolean, getSanitizedFilename, checkOverwriteExistingData, getStringHash, parseStringArray, cancelDebounce, findChar, onlyUnique, equalsIgnoreCaseAndAccents, uuidv4, normalizeArray, getUniqueName, logSlashCommandWarn, addLongPressEvent, escapeHtml, setInfoBlock, clearInfoBlock } from './utils.js';
 import { extension_settings, getContext } from './extensions.js';
 import { NOTE_MODULE_NAME, metadata_keys, shouldWIAddPrompt } from './authors-note.js';
@@ -24,6 +24,9 @@ import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { getOrCreatePersonaDescriptor, setPersonaDescription, user_avatar } from './personas.js';
 import { CHARACTER_FILTER_STATES, CHARACTER_FILTER_TYPES, evaluateCharacterFilter, migrateCharacterFilter } from './world-info-character-filter.js';
+import { DECISION_MODES, getDecisionMode } from './decisions/conditions.js';
+import { createConditionChecks, initWorldInfoDecisionSettings, publishConditionReport, shouldStopForUnresolved } from './decisions/world-info.js';
+import { getRecentMessages } from './decisions/chat-state.js';
 
 export const world_info_insertion_strategy = {
     evenly: 0,
@@ -143,6 +146,8 @@ const KNOWN_DECORATORS = ['@@activate', '@@dont_activate'];
  * @property {number} [cooldown] The cooldown of the entry
  * @property {number} [delay] The delay of the entry
  * @property {string[]} [decorators] Array of decorators for the entry
+ * @property {string} [decisionMode] How the condition and the keys work together, see `DECISION_MODES`
+ * @property {string} [decisionCondition] Condition a decision model checks
  * @property {number} [hash] The hash of the entry
  */
 
@@ -169,6 +174,7 @@ const KNOWN_DECORATORS = ['@@activate', '@@dont_activate'];
  * @property {Array} anBefore - Array of entries before Author's Note
  * @property {Array} anAfter - Array of entries after Author's Note
  * @property {{[key: string]: string[]}} outletEntries - Array of entries to be added to an outlet
+ * @property {boolean} isAborted - Whether no reply should be written
  */
 
 /**
@@ -181,6 +187,7 @@ const KNOWN_DECORATORS = ['@@activate', '@@dont_activate'];
  * @property {any[]} ANAfterEntries The entries after Author's Note.
  * @property {{[key: string]: string[]}} outletEntries - Array of entries to be added to an outlet
  * @property {Set<any>} allActivatedEntries All entries.
+ * @property {boolean} [isAborted] True if the scan was cancelled, or conditions could not be checked and the user does not want a reply then
  */
 
 /**
@@ -226,6 +233,11 @@ class WorldInfoBuffer {
      * @type {string[]} Array of strings added by recursive scanning
      */
     #recurseBuffer = [];
+
+    /**
+     * @type {Map<string, object|null>} Texts of `getFields`. Most entries scan the same texts, so they can share them.
+     */
+    #fieldsCache = new Map();
 
     /**
      * @type {string[]} Array of strings added by prompt injections that are valid for the current scan
@@ -281,25 +293,71 @@ class WorldInfoBuffer {
     }
 
     /**
+     * Gets how many messages are scanned for an entry.
+     * @param {WIScanEntry} entry The entry that triggered the scan
+     * @returns {number} Depth. 0 if nothing is scanned.
+     */
+    #getScanDepth(entry) {
+        const depth = entry.scanDepth ?? this.getDepth();
+        if (depth <= this.#startDepth) {
+            return 0;
+        }
+
+        if (depth < 0) {
+            console.error(`[WI] Invalid WI scan depth ${depth}. Must be >= 0`);
+            return 0;
+        }
+
+        if (depth > MAX_SCAN_DEPTH) {
+            console.warn(`[WI] Invalid WI scan depth ${depth}. Truncating to ${MAX_SCAN_DEPTH}`);
+            return MAX_SCAN_DEPTH;
+        }
+
+        return depth;
+    }
+
+    /**
+     * Gets the same texts as `get`, but each kind by itself and the messages in the order they were written.
+     * @param {WIScanEntry} entry The entry that triggered the scan
+     * @param {number} scanState The state of the scan
+     * @returns {object|null} Texts by what they are, or null if nothing is scanned. Entries that scan the same get the same object.
+     */
+    getFields(entry, scanState) {
+        const depth = this.#getScanDepth(entry);
+        // Min activations should not include the recursion buffer
+        const recurse = scanState === scan_state.MIN_ACTIVATIONS ? [] : this.#recurseBuffer;
+        const sources = {
+            user_persona: entry.matchPersonaDescription && this.#globalScanData.personaDescription,
+            character_description: entry.matchCharacterDescription && this.#globalScanData.characterDescription,
+            character_personality: entry.matchCharacterPersonality && this.#globalScanData.characterPersonality,
+            character_note: entry.matchCharacterDepthPrompt && this.#globalScanData.characterDepthPrompt,
+            scenario: entry.matchScenario && this.#globalScanData.scenario,
+            creator_notes: entry.matchCreatorNotes && this.#globalScanData.creatorNotes,
+        };
+        const key = JSON.stringify([depth, recurse.length, this.#injectBuffer.length, ...Object.values(sources).map(Boolean)]);
+        if (!this.#fieldsCache.has(key)) {
+            const fields = {
+                ...sources,
+                notes: [...this.#injectBuffer],
+                active_lore: [...recurse],
+                messages: this.#depthBuffer.slice(this.#startDepth, depth).filter(x => x).reverse(),
+            };
+            const filled = Object.entries(fields).filter(([, value]) => value?.length);
+            this.#fieldsCache.set(key, depth > 0 && filled.length ? Object.fromEntries(filled) : null);
+        }
+        return this.#fieldsCache.get(key);
+    }
+
+    /**
      * Gets all messages up to the given depth + recursion buffer.
      * @param {WIScanEntry} entry The entry that triggered the scan
      * @param {number} scanState The state of the scan
      * @returns {string} A slice of buffer until the given depth (inclusive)
      */
     get(entry, scanState) {
-        let depth = entry.scanDepth ?? this.getDepth();
-        if (depth <= this.#startDepth) {
+        const depth = this.#getScanDepth(entry);
+        if (!depth) {
             return '';
-        }
-
-        if (depth < 0) {
-            console.error(`[WI] Invalid WI scan depth ${depth}. Must be >= 0`);
-            return '';
-        }
-
-        if (depth > MAX_SCAN_DEPTH) {
-            console.warn(`[WI] Invalid WI scan depth ${depth}. Truncating to ${MAX_SCAN_DEPTH}`);
-            depth = MAX_SCAN_DEPTH;
         }
 
         const MATCHER = '\x01';
@@ -897,12 +955,14 @@ export const worldInfoCache = new StructuredCloneMap({ cloneOnGet: true, cloneOn
  * @param {number} maxContext - The maximum context size of the generation.
  * @param {boolean} isDryRun - If true, the function will not emit any events.
  * @param {WIGlobalScanData} globalScanData Chat independent context to be scanned
+ * @param {object} [options] Options
+ * @param {AbortSignal} [options.signal] Signal to stop checking conditions
  * @returns {Promise<WIPromptResult>} The world info string and depth.
  */
-export async function getWorldInfoPrompt(chat, maxContext, isDryRun, globalScanData) {
+export async function getWorldInfoPrompt(chat, maxContext, isDryRun, globalScanData, { signal } = {}) {
     let worldInfoString = '', worldInfoBefore = '', worldInfoAfter = '';
 
-    const activatedWorldInfo = await checkWorldInfo(chat, maxContext, isDryRun, globalScanData);
+    const activatedWorldInfo = await checkWorldInfo(chat, maxContext, isDryRun, globalScanData, { signal });
     worldInfoBefore = activatedWorldInfo.worldInfoBefore;
     worldInfoAfter = activatedWorldInfo.worldInfoAfter;
     worldInfoString = worldInfoBefore + worldInfoAfter;
@@ -921,6 +981,7 @@ export async function getWorldInfoPrompt(chat, maxContext, isDryRun, globalScanD
         anBefore: activatedWorldInfo.ANBeforeEntries ?? [],
         anAfter: activatedWorldInfo.ANAfterEntries ?? [],
         outletEntries: activatedWorldInfo.outletEntries ?? {},
+        isAborted: activatedWorldInfo.isAborted ?? false,
     };
 }
 
@@ -1037,6 +1098,8 @@ export function setWorldInfoSettings(settings, data) {
             }
         }
     });
+
+    initWorldInfoDecisionSettings();
 
     // Add slash commands
     registerWorldInfoSlashCommands();
@@ -2778,6 +2841,8 @@ export const originalWIDataKeyMap = {
     'scanDepth': 'extensions.scan_depth',
     'automationId': 'extensions.automation_id',
     'vectorized': 'extensions.vectorized',
+    'decisionMode': 'extensions.decision_mode',
+    'decisionCondition': 'extensions.decision_condition',
     'groupOverride': 'extensions.group_override',
     'groupWeight': 'extensions.group_weight',
     'sticky': 'extensions.sticky',
@@ -3534,14 +3599,21 @@ function handleNumberInputHelper({ inputElem, entry, entryKey, data, name, min, 
 }
 
 /**
- * Helper to handle tri-state selector for constant/normal/vectorized.
+ * Helper to handle the strategy selector for constant/normal/vectorized/decision.
  * @param {object} params - Parameters for handling the entry state selector.
  * @param {JQuery<HTMLElement>} params.entryStateSelector - The select element for entry state.
  * @param {object} params.entry - The entry object containing the state.
  * @param {object} params.data - The data object containing entries.
  * @param {string} params.name - The name of the world info to save changes to.
+ * @param {JQuery<HTMLElement>} params.template - The template element for the entry.
  */
-function handleEntryStateSelectorHelper({ entryStateSelector, entry, data, name }) {
+function handleEntryStateSelectorHelper({ entryStateSelector, entry, data, name, template }) {
+    const setMode = (mode) => {
+        // Entries without the field stay as they are. It would change their hash for nothing.
+        if (mode === DECISION_MODES.OFF && !data.entries[entry.uid].decisionMode) return;
+        data.entries[entry.uid].decisionMode = mode;
+        setWIOriginalDataValue(data, entry.uid, 'extensions.decision_mode', mode);
+    };
     entryStateSelector.data('uid', entry.uid);
     entryStateSelector.on('click', function (event) {
         event.stopPropagation();
@@ -3553,26 +3625,148 @@ function handleEntryStateSelectorHelper({ entryStateSelector, entry, data, name 
             case 'constant':
                 data.entries[uid].constant = true;
                 data.entries[uid].vectorized = false;
+                setMode(DECISION_MODES.OFF);
                 setWIOriginalDataValue(data, uid, 'constant', true);
                 setWIOriginalDataValue(data, uid, 'extensions.vectorized', false);
                 break;
             case 'normal':
                 data.entries[uid].constant = false;
                 data.entries[uid].vectorized = false;
+                setMode(DECISION_MODES.OFF);
                 setWIOriginalDataValue(data, uid, 'constant', false);
                 setWIOriginalDataValue(data, uid, 'extensions.vectorized', false);
                 break;
             case 'vectorized':
                 data.entries[uid].constant = false;
                 data.entries[uid].vectorized = true;
+                setMode(DECISION_MODES.OFF);
                 setWIOriginalDataValue(data, uid, 'constant', false);
                 setWIOriginalDataValue(data, uid, 'extensions.vectorized', true);
                 break;
+            case 'decision':
+                data.entries[uid].constant = false;
+                data.entries[uid].vectorized = false;
+                if (getDecisionMode(data.entries[uid]) === DECISION_MODES.OFF) setMode(DECISION_MODES.DECISION);
+                setWIOriginalDataValue(data, uid, 'constant', false);
+                setWIOriginalDataValue(data, uid, 'extensions.vectorized', false);
+                break;
         }
+        template.toggleClass('decisionWIEntry', value === 'decision');
+        template.find('select[name="decisionMode"]').val(data.entries[uid].decisionMode).trigger('refresh');
         !noSave && await saveWorldInfo(name, data);
     });
-    const entryState = () => entry.constant === true ? 'constant' : entry.vectorized === true ? 'vectorized' : 'normal';
+    const entryState = () => {
+        if (entry.constant === true) return 'constant';
+        const mode = getDecisionMode(entry);
+        if (!mode) return 'unknown';
+        if (mode !== DECISION_MODES.OFF) return 'decision';
+        return entry.vectorized === true ? 'vectorized' : 'normal';
+    };
+    if (entryState() === 'unknown') {
+        // Nothing is changed until the user picks something. The entry may come from a newer version.
+        entryStateSelector.append($('<option></option>', { value: 'unknown', text: '⚠️', title: t`Unknown strategy: ${entry.decisionMode}. This entry does not activate.` }));
+    }
     entryStateSelector.find(`option[value=${entryState()}]`).prop('selected', true).trigger('input', { noSave: true });
+}
+
+/**
+ * Checks the condition of one entry against the current chat, without writing a reply.
+ * @param {object} entry World info entry
+ * @param {AbortSignal} signal Signal to cancel
+ * @returns {Promise<import('./decisions/conditions.js').ConditionResult>} Result
+ */
+async function testEntryCondition(entry, signal) {
+    const { persona, description, personality, charDepthPrompt, scenario, creatorNotes } = getCharacterCardFields();
+    const messages = getRecentMessages(entry.scanDepth ?? world_info_depth).map(x => world_info_include_names ? `${x.speaker}: ${x.text}` : x.text).reverse();
+    const buffer = new WorldInfoBuffer(messages, {
+        trigger: 'normal',
+        personaDescription: persona,
+        characterDescription: description,
+        characterPersonality: personality,
+        characterDepthPrompt: charDepthPrompt,
+        scenario,
+        creatorNotes,
+    });
+    const checks = createConditionChecks({ signal });
+    await checks.run([entry], x => buffer.getFields(x, scan_state.INITIAL));
+    return checks.getReport([entry], () => false).entries[0];
+}
+
+/**
+ * Helper to handle the condition of an entry.
+ * @param {object} params - Parameters
+ * @param {JQuery<HTMLElement>} params.template - The template element for the entry editor.
+ * @param {object} params.entry - The entry object.
+ * @param {object} params.data - The data object containing entries.
+ * @param {string} params.name - The name of the world info to save changes to.
+ */
+function handleEntryConditionHelper({ template, entry, data, name }) {
+    const { uid } = entry;
+    const modeSelect = template.find('select[name="decisionMode"]');
+    const conditionInput = template.find('textarea[name="decisionCondition"]');
+    const output = template.find('.wi_decision_output');
+    const getEntry = () => data.entries[uid];
+
+    const showHint = () => {
+        const { decisionMode, decisionCondition, key } = getEntry();
+        const hints = [];
+        if (!decisionCondition?.trim()) {
+            hints.push(decisionMode === DECISION_MODES.KEYWORD_OR_DECISION ? t`Without a condition, only the keywords activate this entry.` : t`Without a condition, this entry does not activate.`);
+        }
+        if (decisionMode === DECISION_MODES.KEYWORD_AND_DECISION && !key?.length) {
+            hints.push(t`Without keywords, this entry does not activate.`);
+        }
+        output.text(hints.join(' '));
+    };
+
+    modeSelect.on('input', async function () {
+        getEntry().decisionMode = String($(this).val());
+        setWIOriginalDataValue(data, uid, 'extensions.decision_mode', getEntry().decisionMode);
+        showHint();
+        await saveWorldInfo(name, data);
+    });
+    // Sent when the strategy was changed in the header.
+    modeSelect.on('refresh', showHint);
+    conditionInput.on('input', async function () {
+        getEntry().decisionCondition = String($(this).val());
+        setWIOriginalDataValue(data, uid, 'extensions.decision_condition', getEntry().decisionCondition);
+        showHint();
+        await saveWorldInfo(name, data);
+    });
+    template.find('[name="keywordsAndLogicBlock"]').on('input change', showHint);
+
+    template.find('.wi_decision_test').on('click', async function () {
+        const button = $(this);
+        if (button.hasClass('disabled')) return;
+        button.addClass('disabled');
+        output.text(t`Checking…`);
+        const controller = new AbortController();
+        const onStop = () => controller.abort();
+        eventSource.on(event_types.CHAT_CHANGED, onStop);
+        try {
+            const startedAt = performance.now();
+            const { outcome, probability, error } = await testEntryCondition(structuredClone(getEntry()), controller.signal);
+            const time = Math.round(performance.now() - startedAt);
+            const likelihood = probability === undefined ? '' : ` (${Math.round(probability * 100)}%)`;
+            switch (outcome) {
+                case 'met':
+                    output.text(t`Met in the current chat${likelihood}, ${time} ms.`);
+                    break;
+                case 'notMet':
+                    output.text(t`Not met in the current chat${likelihood}, ${time} ms.`);
+                    break;
+                default:
+                    output.text(t`No answer: ${error.message}`);
+            }
+        } finally {
+            eventSource.removeListener(event_types.CHAT_CHANGED, onStop);
+            button.removeClass('disabled');
+        }
+    });
+
+    modeSelect.val(entry.decisionMode || DECISION_MODES.OFF);
+    conditionInput.val(entry.decisionCondition ?? '');
+    showHint();
 }
 
 /**
@@ -3702,7 +3896,7 @@ export async function getWorldEntry(name, data, entry) {
     // Tri-state selector
     handleEntryStateSelectorHelper({
         entryStateSelector: headerTemplate.find('select[name="entryStateSelector"]'),
-        entry, data, name,
+        entry, data, name, template: headerTemplate,
     });
 
     // Kill switch
@@ -3823,6 +4017,9 @@ export async function getWorldEntry(name, data, entry) {
         const keySecondaryInput = enableKeysInputHelper({ template: editTemplate, entry, entryPropName: 'keysecondary', originalDataValueName: 'secondary_keys', name, data });
         if (!keyInput.isFancy) initScrollHeight(keyInput.control);
         if (!keySecondaryInput.isFancy) initScrollHeight(keySecondaryInput.control);
+
+        // Condition
+        handleEntryConditionHelper({ template: editTemplate, entry, data, name });
 
         // Key input switch
         editTemplate.find('.switch_input_type_icon').on('click', function () {
@@ -4349,6 +4546,8 @@ export const newWorldInfoEntryDefinition = {
     content: { default: '', type: 'string' },
     constant: { default: false, type: 'boolean' },
     vectorized: { default: false, type: 'boolean' },
+    decisionMode: { default: DECISION_MODES.OFF, type: 'enum' },
+    decisionCondition: { default: '', type: 'string' },
     selective: { default: true, type: 'boolean' },
     selectiveLogic: { default: world_info_logic.AND_ANY, type: 'enum' },
     addMemo: { default: false, type: 'boolean' },
@@ -4969,10 +5168,12 @@ function parseDecorators(content) {
  * @param {number} maxContext The maximum context size of the generation.
  * @param {boolean} isDryRun Whether to perform a dry run.
  * @param {WIGlobalScanData} globalScanData Chat independent context to be scanned
+ * @param {object} [options] Options
+ * @param {AbortSignal} [options.signal] Signal to stop checking conditions
  * @returns {Promise<WIActivated>} The world info activated.
  */
 //MARK: checkWorldInfo
-export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData = defaultGlobalScanData) {
+export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData = defaultGlobalScanData, { signal } = {}) {
     const context = getContext();
     const buffer = new WorldInfoBuffer(chat, globalScanData);
 
@@ -5027,6 +5228,11 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
         console.debug('[WI] Preparing first delayed recursion level', currentRecursionDelayLevel, '. Still delayed:', availableRecursionDelayLevels);
     }
 
+    /** @type {import('./decisions/conditions.js').ConditionChecks|null} Only created if an entry has a condition */
+    let conditionChecks = null;
+    const getConditionChecks = () => conditionChecks ??= createConditionChecks({ isDryRun, signal });
+    const getConditionReport = () => conditionChecks.getReport(sortedEntries, entry => allActivatedEntries.has(`${entry.world}.${entry.uid}`));
+
     console.debug(`[WI] --- SEARCHING ENTRIES (on ${sortedEntries.length} entries) ---`);
 
     while (scanState) {
@@ -5047,6 +5253,8 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
 
         // Loop and find all entries that can activate here
         let activatedNow = new Set();
+        // Entries that activate only if their condition is met. They are in activatedNow too, which keeps their place in the order.
+        const undecidedNow = new Set();
 
         for (const entry of sortedEntries) {
             // Logging preparation
@@ -5153,8 +5361,36 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
                 continue;
             }
 
+            const decisionMode = getDecisionMode(entry);
+            if (!decisionMode) {
+                log('has an unknown decision mode, skipped', entry.decisionMode);
+                getConditionChecks().fail(entry, 'unknown_mode', 'The entry has a strategy that this version does not know.');
+                continue;
+            }
+
+            const checkCondition = () => {
+                log('waiting for its condition', entry.decisionCondition);
+                activatedNow.add(entry);
+                undecidedNow.add(entry);
+            };
+            const onKeysMatch = () => {
+                if (decisionMode === DECISION_MODES.KEYWORD_AND_DECISION) return checkCondition();
+                if (decisionMode === DECISION_MODES.KEYWORD_OR_DECISION) getConditionChecks().skip(entry);
+                activatedNow.add(entry);
+            };
+            const onNoKeysMatch = () => {
+                if (decisionMode === DECISION_MODES.KEYWORD_OR_DECISION) checkCondition();
+                if (decisionMode === DECISION_MODES.KEYWORD_AND_DECISION) getConditionChecks().skip(entry);
+            };
+
+            if (decisionMode === DECISION_MODES.DECISION) {
+                checkCondition();
+                continue;
+            }
+
             if (!Array.isArray(entry.key) || !entry.key.length) {
                 log('has no keys defined, skipped');
+                onNoKeysMatch();
                 continue;
             }
 
@@ -5169,6 +5405,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
 
             if (!primaryKeyMatch) {
                 // Don't write logs for simple no-matches
+                onNoKeysMatch();
                 continue;
             }
 
@@ -5181,7 +5418,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
             if (!hasSecondaryKeywords) {
                 // Handle cases where secondary is empty
                 log('activated by primary key match', primaryKeyMatch);
-                activatedNow.add(entry);
+                onKeysMatch();
                 continue;
             }
 
@@ -5231,12 +5468,32 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
             const matched = matchSecondaryKeys();
             if (!matched) {
                 log('skipped. Secondary keywords not satisfied', entry.keysecondary);
+                onNoKeysMatch();
                 continue;
             }
 
             // Success logging was already done inside the function, so just add the entry
-            activatedNow.add(entry);
+            onKeysMatch();
             continue;
+        }
+
+        if (undecidedNow.size) {
+            console.debug(`[WI] Checking the conditions of ${undecidedNow.size} entries`);
+            const met = await getConditionChecks().run([...undecidedNow], entry => buffer.getFields(entry, scanState));
+            for (const entry of undecidedNow) {
+                if (!met.has(entry)) activatedNow.delete(entry);
+            }
+        }
+
+        if (conditionChecks && !isDryRun) {
+            const isStopped = shouldStopForUnresolved(getConditionReport());
+            if (isStopped || signal?.aborted) {
+                console.log('[WI] Scan stopped, conditions could not be checked');
+                publishConditionReport(getConditionReport(), { isStopped });
+                buffer.resetExternalEffects();
+                timedEffects.cleanUp();
+                return { worldInfoBefore: '', worldInfoAfter: '', WIDepthEntries: [], EMEntries: [], ANBeforeEntries: [], ANAfterEntries: [], outletEntries: {}, allActivatedEntries: new Set(), isAborted: true };
+            }
         }
 
         console.debug(`[WI] Search done. Found ${activatedNow.size} possible entries.`);
@@ -5427,6 +5684,12 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
         currentRecursionDelayLevel = args.recursionDelay.currentLevel;
         budget = args.budget.current;
         token_budget_overflowed = args.budget.overflowed;
+    }
+
+    if (conditionChecks) {
+        const report = getConditionReport();
+        console.debug('[WI] Conditions', report);
+        publishConditionReport(report);
     }
 
     console.debug('[WI] --- BUILDING PROMPT ---');
@@ -5898,6 +6161,8 @@ export function convertCharacterBook(characterBook) {
             automationId: entry.extensions?.automation_id ?? '',
             role: entry.extensions?.role ?? extension_prompt_roles.SYSTEM,
             vectorized: entry.extensions?.vectorized ?? false,
+            decisionMode: entry.extensions?.decision_mode ?? DECISION_MODES.OFF,
+            decisionCondition: entry.extensions?.decision_condition ?? '',
             sticky: entry.extensions?.sticky ?? null,
             cooldown: entry.extensions?.cooldown ?? null,
             delay: entry.extensions?.delay ?? null,

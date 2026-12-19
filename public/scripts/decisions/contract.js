@@ -45,6 +45,12 @@ export const DECISION_LIMITS = Object.freeze({
     MAX_STATE_DEPTH: 60,
 });
 
+/**
+ * Errors after which the same connection will not answer the next request either
+ * @type {readonly string[]}
+ */
+export const FATAL_ERRORS = Object.freeze(['auth', 'network', 'cancelled', 'timeout', 'no_profile', 'profile_not_found', 'unsupported_profile']);
+
 /** Yes-likelihood from which a boolean counts as true, when the caller does not set one. */
 export const DEFAULT_BOOLEAN_THRESHOLD = 0.5;
 

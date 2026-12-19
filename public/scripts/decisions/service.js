@@ -55,8 +55,6 @@ const MAX_TIMEOUT = 5 * 60 * 1000;
 const ERROR_TEXT_LIMIT = 2000;
 /** Room for the reasoning some models write first, and for each answer */
 const COMPLETION_TOKENS = Object.freeze({ base: 1024, perQuestion: 32 });
-/** Text Completion backends that make the answer follow a JSON schema */
-const SCHEMA_TEXTGEN_TYPES = Object.freeze([textgen_types.TABBY, textgen_types.LLAMACPP, textgen_types.VLLM, textgen_types.APHRODITE]);
 
 const coordinator = new DecisionCoordinator();
 /** @type {DecisionDiagnostics[]} */
@@ -96,6 +94,14 @@ function createSystemOneAdapter(profile) {
 }
 
 /**
+ * @param {string} type Text Completion backend
+ * @returns {boolean} Whether it can make the answer follow a JSON schema
+ */
+function supportsSchema(type) {
+    return [textgen_types.TABBY, textgen_types.LLAMACPP, textgen_types.VLLM, textgen_types.APHRODITE].includes(type);
+}
+
+/**
  * @param {any} usage Usage object of a completion
  * @returns {{inputTokens?: number, outputTokens?: number}} Usage in one form
  */
@@ -111,7 +117,7 @@ function readCompletionUsage(usage) {
 function createCompletionAdapter(profile) {
     const api = ConnectionManagerRequestService.validateProfile(profile);
     const isChat = api.selected === 'openai';
-    const enforced = isChat || SCHEMA_TEXTGEN_TYPES.includes(api.type);
+    const enforced = isChat || supportsSchema(api.type);
     return {
         key: JSON.stringify(profile),
         capabilities: getCompletionCapabilities(enforced ? 'schema' : 'prompt'),

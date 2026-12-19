@@ -13,7 +13,8 @@ import { power_user } from '../power-user.js';
 /**
  * @typedef {object} WorldInfoDecisionSettings
  * @property {string} profileId Connection. Empty: the default one.
- * @property {number} timeout Time for all conditions of one scan step, in milliseconds
+ * @property {number} timeout Time for all conditions of one reply, in milliseconds
+ * @property {number} maxRequests Requests for all conditions of one reply. 0: no limit.
  * @property {number} threshold Yes-likelihood from which a condition is met, for connections that report one
  * @property {'continue'|'stop'} unresolved What to do if conditions could not be checked: write without these entries, or do not write
  */
@@ -31,7 +32,7 @@ import { power_user } from '../power-user.js';
 const DEFAULT_SETTINGS = Object.freeze({
     profileId: '',
     timeout: 30000,
-    worldInfo: Object.freeze({ profileId: '', timeout: 60000, threshold: 0.5, unresolved: 'continue' }),
+    worldInfo: Object.freeze({ profileId: '', timeout: 60000, maxRequests: 50, threshold: 0.5, unresolved: 'continue' }),
     routing: Object.freeze({ profileId: '', characters: {}, groups: {}, swipe: 'preserve', messages: 8 }),
 });
 
