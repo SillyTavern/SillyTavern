@@ -111,17 +111,29 @@ function ownFile(value, baseUrl) {
 }
 
 /**
+ * @param {string} url Repository address, as Git knows it
+ * @returns {string} Its page, for example `https://github.com/Owner/Repo`, or an empty string
+ */
+export function getRepositoryPage(url) {
+    const address = webUrl(text(url, 2000).replace(/^(?:ssh:\/\/)?git@([^:/]+)[:/]/, 'https://$1/'));
+    if (!address) return '';
+    const { protocol, host, pathname } = new URL(address);
+    const path = pathname.replace(/\/+$/, '').replace(/\.git$/i, '');
+    return path ? `${protocol}//${host}${path}` : '';
+}
+
+/**
  * Makes addresses of the same repository comparable.
  * @param {string} url Repository address
  * @returns {string} For example `github.com/owner/repo`, or an empty string
  */
-export function getRepositoryKey(url) {
-    const address = webUrl(text(url, 2000).replace(/^(?:ssh:\/\/)?git@([^:/]+)[:/]/, 'https://$1/'));
-    if (!address) return '';
-    const { host, pathname } = new URL(address);
-    const path = pathname.replace(/\/+$/, '').replace(/\.git$/i, '');
-    return path ? `${host}${path}`.toLowerCase() : '';
-}
+export const getRepositoryKey = url => getRepositoryPage(url).replace(/^https?:\/\//, '').toLowerCase();
+
+/**
+ * @param {string} url Repository address
+ * @returns {string} Whose repository it is
+ */
+export const getRepositoryOwner = url => new URL(url).pathname.split('/')[1];
 
 /**
  * @param {string} url Repository address
@@ -246,7 +258,7 @@ export function readList(json, url) {
         if (raw.tool === true && !listing.tags.includes('function-tools')) listing.tags.push('function-tools');
         const folder = getRepositoryFolder(repository);
         const formerKeys = texts(raw.former_urls, 10, 2000).map(getRepositoryKey).filter(Boolean);
-        entries.set(key, { ...listing, name: listing.name || folder, key, formerKeys, url: repository, folder, owner: new URL(repository).pathname.split('/')[1] });
+        entries.set(key, { ...listing, name: listing.name || folder, key, formerKeys, url: repository, folder, owner: getRepositoryOwner(repository) });
     }
 
     return {
