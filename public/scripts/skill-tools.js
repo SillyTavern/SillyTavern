@@ -117,9 +117,10 @@ async function runScriptTool({ skill: name, ...parameters }, { signal }) {
  * @returns {import('./tool-calling.js').ToolRegistration[]} Tools
  */
 export function getSkillTools(offered, canRunScripts) {
-    const catalog = offered.map(skill => `- ${skill.modelName}: ${skill.description.replace(/\s+/g, ' ')}`).join('\n');
     const isRunnable = skill => /** @type {const} */ (['scripts', 'code']).some(tool => getSkillAccess(skill, tool).rule !== TOOL_RULE.BLOCKED);
     const loaded = offered.filter(isSkillLoaded);
+    // Those in use are in the system prompt already. If they were listed, the model would load them again.
+    const catalog = offered.filter(x => !loaded.includes(x)).map(skill => `- ${skill.modelName}: ${skill.description.replace(/\s+/g, ' ')}`).join('\n');
     const skill = { type: 'string', description: 'Name of the skill' };
     return [
         {

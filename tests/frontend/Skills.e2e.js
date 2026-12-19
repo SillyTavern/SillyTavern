@@ -45,7 +45,7 @@ test.describe('Skills', () => {
         await page.evaluate(async name => {
             const { getSkills, refreshSkills, removeSkill } = await import('./scripts/skills.js');
             await refreshSkills();
-            for (const skill of getSkills().filter(x => x.name === name)) await removeSkill(skill);
+            for (const skill of getSkills().filter(x => x.name.startsWith(name))) await removeSkill(skill);
         }, name);
         fs.rmSync(folder, { recursive: true, force: true });
     });
@@ -131,6 +131,15 @@ test.describe('Skills', () => {
         await send(page, 'And tomorrow?');
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('Still noon.');
         expect(getSystemPrompt(requests[3])).toContain('Look at the moon now.');
+    });
+
+    test('are no longer listed for the model once they are in use', async ({ page }) => {
+        write({ 'tides/SKILL.md': getSkill('Look at the moon.'), 'moon/SKILL.md': getSkill('It is round.', 'Tells how the moon looks.').replace(name, `${name}-moon`) });
+        const requests = await setupToolCallChat(page, true, [{ tool_calls: [toolCall('call_1', 'load_skill', { skill: name })] }, { content: 'At noon.' }]);
+        await addSkill(page);
+        await send(page, 'When is the water high?');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('At noon.');
+        expect(requests.map(request => [name, `${name}-moon`].map(x => getTools(request).load_skill.includes(`- ${x}:`)))).toEqual([[true, true], [false, true]]);
     });
 
     test('add nothing to the prompt when there are none, or when they are off', async ({ page }) => {
