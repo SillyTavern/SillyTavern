@@ -28,7 +28,7 @@ In `public/scripts/world-info.js`, unless noted:
 | Character filter | `world-info-character-filter.js` |
 | Loading and saving | `loadWorldInfo()`, `saveWorldInfo()`, `src/endpoints/worldinfo.js` |
 | Activation by similarity | `extensions/vectors/index.js` |
-| Activation by a condition in plain language | `ConditionChecks` in `decisions/conditions.js`, settings and report in `decisions/world-info.js` |
+| Activation by a condition in plain language | `ConditionChecks` in `extensions/decision-models/conditions.js`, settings and report in `world-info.js` next to it. Entries without a condition: `entry-text.js` |
 
 ## How an entry gets into the prompt
 

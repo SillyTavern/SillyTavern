@@ -89,14 +89,16 @@ export class ConditionChecks {
      * @param {number} options.maxRequests Requests for the whole scan. 0: no limit.
      * @param {number} [options.threshold] Likelihood from which a condition is met, if the connection reports one
      * @param {(text: string) => string} [options.substitute] Fills in macros
+     * @param {(entry: ConditionEntry) => string} [options.writeCondition] Gets a condition for an entry that has none. Its macros are filled in already.
      * @param {boolean} [options.isDryRun] Whether nothing may be asked
      */
-    constructor({ evaluate, timeout, maxRequests, threshold, substitute = text => text, isDryRun = false }) {
+    constructor({ evaluate, timeout, maxRequests, threshold, substitute = text => text, writeCondition = () => '', isDryRun = false }) {
         this.evaluate = evaluate;
         this.timeout = timeout;
         this.maxRequests = maxRequests;
         this.threshold = threshold;
         this.substitute = substitute;
+        this.writeCondition = writeCondition;
         this.isDryRun = isDryRun;
     }
 
@@ -133,6 +135,11 @@ export class ConditionChecks {
 
         for (const entry of entries) {
             this.#byKeyword.delete(entry);
+            // Before anything else: a preview must not run macros either, some of them change variables.
+            if (this.isDryRun) {
+                this.fail(entry, 'dry_run', 'Conditions are not checked in a preview.');
+                continue;
+            }
             const condition = this.#getCondition(entry);
             if (!condition) {
                 this.fail(entry, 'no_condition', 'The entry has no condition.');
@@ -140,10 +147,6 @@ export class ConditionChecks {
             }
             if (condition.length > DECISION_LIMITS.MAX_TEXT_LENGTH / 2) {
                 this.fail(entry, 'too_large', 'The condition is too long.');
-                continue;
-            }
-            if (this.isDryRun) {
-                this.fail(entry, 'dry_run', 'Conditions are not checked in a preview.');
                 continue;
             }
             const state = getState(entry);
@@ -233,8 +236,7 @@ export class ConditionChecks {
     #getCondition(entry) {
         if (!this.#conditions.has(entry)) {
             const text = typeof entry.decisionCondition === 'string' ? entry.decisionCondition.trim() : '';
-            // A preview must not run macros either, some of them change variables.
-            this.#conditions.set(entry, text && !this.isDryRun ? this.substitute(text).trim() : text);
+            this.#conditions.set(entry, text ? this.substitute(text).trim() : this.writeCondition(entry));
         }
         return this.#conditions.get(entry);
     }

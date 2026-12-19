@@ -1,6 +1,7 @@
 import { eventSource, event_types, saveSettingsDebounced, substituteParams } from '../../../script.js';
 import { t } from '../../i18n.js';
 import { ConditionChecks } from './conditions.js';
+import { CONDITION_FALLBACKS, DEFAULT_FALLBACK_PROMPT, getFallbackParts, writeFallbackCondition } from './entry-text.js';
 import { initDecisionProfileSelect, toggleDecisionElement } from './profile-select.js';
 import { evaluateDecisions, getDecisionCapabilities } from './service.js';
 import { getDecisionSettings } from './settings.js';
@@ -16,7 +17,7 @@ let lastReport = null;
  * @returns {ConditionChecks} Checks
  */
 export function createConditionChecks({ isDryRun = false, signal } = {}) {
-    const { profileId, timeout, threshold, maxRequests } = getDecisionSettings().worldInfo;
+    const { profileId, timeout, threshold, maxRequests, fallback, fallbackPrompt } = getDecisionSettings().worldInfo;
     return new ConditionChecks({
         evaluate: (state, questions, timeLeft) => evaluateDecisions({ state, questions, profileId, timeout: timeLeft, signal, consumer: 'World Info' }),
         timeout,
@@ -24,8 +25,21 @@ export function createConditionChecks({ isDryRun = false, signal } = {}) {
         // A connection that only says yes or no has no likelihood to compare.
         threshold: getDecisionCapabilities(profileId).probabilities ? threshold : undefined,
         substitute: substituteParams,
+        writeCondition: entry => writeFallbackCondition(entry, { fallback, prompt: fallbackPrompt, substitute: substituteParams }),
         isDryRun,
     });
+}
+
+/**
+ * Tells what an entry without a condition is judged by.
+ * @param {import('./entry-text.js').DescribedEntry} entry Entry
+ * @returns {string} Explanation, or an empty text if there is nothing to judge by
+ */
+export function describeConditionFallback(entry) {
+    const { keywords, content } = getFallbackParts(entry, getDecisionSettings().worldInfo.fallback);
+    if (keywords && content) return t`Without a condition, the decision model judges by the keywords and the content.`;
+    if (keywords) return t`Without a condition, the decision model judges by the meaning of the keywords.`;
+    return content ? t`Without a condition, the decision model judges by the content.` : '';
 }
 
 /**
@@ -116,8 +130,29 @@ export function initWorldInfoDecisionSettings() {
         save({ unresolved: $(this).val() === 'stop' ? 'stop' : 'continue' });
     });
 
+    $('#world_info_decision_fallback').on('change', function () {
+        save({ fallback: String($(this).val()) });
+        refresh();
+        // Open entries tell what they are judged by
+        $('#world_popup_entries_list select[name="decisionMode"]').trigger('refresh');
+    });
+    $('#world_info_decision_fallback_prompt').on('change', function () {
+        const prompt = String($(this).val()).trim();
+        // The default is not saved, so that a better one of a later version is used
+        save({ fallbackPrompt: prompt === DEFAULT_FALLBACK_PROMPT ? '' : prompt });
+        refresh();
+    });
+    $('#world_info_decision_fallback_restore').on('click', () => {
+        save({ fallbackPrompt: '' });
+        refresh();
+    });
+
     const refresh = () => {
-        const { threshold, timeout, maxRequests, unresolved } = settings();
+        const { threshold, timeout, maxRequests, unresolved, fallback, fallbackPrompt } = settings();
+        $('#world_info_decision_fallback').val(fallback);
+        $('#world_info_decision_fallback_prompt').val(fallbackPrompt || DEFAULT_FALLBACK_PROMPT);
+        $('#world_info_decision_fallback_prompt_block').toggle(fallback !== CONDITION_FALLBACKS.NONE);
+        $('#world_info_decision_fallback_restore').toggle(!!fallbackPrompt);
         $('#world_info_decision_threshold').val(Math.round(threshold * 100));
         $('#world_info_decision_timeout').val(Math.round(timeout / 1000));
         $('#world_info_decision_max_requests').val(maxRequests);

@@ -4971,6 +4971,23 @@
                                                     <input id="world_info_decision_max_requests" class="text_pole margin0" type="number" min="0" max="10000" step="1">
                                                 </label>
                                             </div>
+                                            <label class="flex-container flexFlowColumn flexNoGap" for="world_info_decision_fallback">
+                                                <small data-i18n="Entries Without a Condition Are Judged By">Entries Without a Condition Are Judged By</small>
+                                                <select id="world_info_decision_fallback" class="text_pole margin0">
+                                                    <option value="keywords" data-i18n="The meaning of their keywords (content, if there are none)">The meaning of their keywords (content, if there are none)</option>
+                                                    <option value="content" data-i18n="Their content">Their content</option>
+                                                    <option value="both" data-i18n="Their keywords and content">Their keywords and content</option>
+                                                    <option value="none" data-i18n="Nothing, they do not activate">Nothing, they do not activate</option>
+                                                </select>
+                                            </label>
+                                            <div id="world_info_decision_fallback_prompt_block">
+                                                <div class="flex-container alignitemscenter">
+                                                    <label class="flex1" for="world_info_decision_fallback_prompt"><small data-i18n="How to Judge Them">How to Judge Them</small></label>
+                                                    <div id="world_info_decision_fallback_restore" class="menu_button fa-solid fa-undo margin0" title="Restore the default text" data-i18n="[title]Restore the default text"></div>
+                                                </div>
+                                                <textarea id="world_info_decision_fallback_prompt" class="text_pole textarea_compact margin0" rows="5"></textarea>
+                                                <small data-i18n="wi_decision_fallback_hint">{{entry}} is replaced by the keywords or the content of the entry. Content makes requests larger, and only its start is sent.</small>
+                                            </div>
                                             <small id="world_info_decision_threshold_hint" style="display: none;" data-i18n="This connection only answers yes or no, without a likelihood.">This connection only answers yes or no, without a likelihood.</small>
                                             <small id="world_info_decision_report"></small>
                                         </div>

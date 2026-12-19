@@ -26,7 +26,7 @@ import { accountStorage } from './util/AccountStorage.js';
 import { getOrCreatePersonaDescriptor, setPersonaDescription, user_avatar } from './personas.js';
 import { CHARACTER_FILTER_STATES, CHARACTER_FILTER_TYPES, evaluateCharacterFilter, migrateCharacterFilter } from './world-info-character-filter.js';
 import { DECISION_MODES, getDecisionMode } from './extensions/decision-models/conditions.js';
-import { createConditionChecks, initWorldInfoDecisionSettings, publishConditionReport, shouldStopForUnresolved } from './extensions/decision-models/world-info.js';
+import { createConditionChecks, describeConditionFallback, initWorldInfoDecisionSettings, publishConditionReport, shouldStopForUnresolved } from './extensions/decision-models/world-info.js';
 import { getRecentMessages } from './extensions/decision-models/chat-state.js';
 import { isDecisionModelsEnabled } from './extensions/decision-models/settings.js';
 
@@ -3689,6 +3689,8 @@ async function testEntryCondition(entry, signal) {
         creatorNotes,
     });
     const checks = createConditionChecks({ signal });
+    // As in a real scan
+    [, entry.content] = parseDecorators(entry.content || '');
     await checks.run([entry], x => buffer.getFields(x, scan_state.INITIAL));
     return checks.getReport([entry], () => false).entries[0];
 }
@@ -3710,13 +3712,14 @@ function handleEntryConditionHelper({ template, entry, data, name }) {
 
     const showHint = () => {
         const { decisionMode, decisionCondition, key } = getEntry();
+        const fallback = describeConditionFallback(getEntry());
         const hints = [];
         if (!isDecisionModelsEnabled()) {
             output.text(t`The extension "Decision Models" is switched off. Only the keywords activate this entry.`);
             return;
         }
         if (!decisionCondition?.trim()) {
-            hints.push(decisionMode === DECISION_MODES.KEYWORD_OR_DECISION ? t`Without a condition, only the keywords activate this entry.` : t`Without a condition, this entry does not activate.`);
+            hints.push(fallback ? fallback : decisionMode === DECISION_MODES.KEYWORD_OR_DECISION ? t`Without a condition, only the keywords activate this entry.` : t`Without a condition, this entry does not activate.`);
         }
         if (decisionMode === DECISION_MODES.KEYWORD_AND_DECISION && !key?.length) {
             hints.push(t`Without keywords, this entry does not activate.`);
@@ -3738,7 +3741,7 @@ function handleEntryConditionHelper({ template, entry, data, name }) {
         showHint();
         await saveWorldInfo(name, data);
     });
-    template.find('[name="keywordsAndLogicBlock"]').on('input change', showHint);
+    template.find('[name="keywordsAndLogicBlock"], [name="content"]').on('input change', showHint);
 
     template.find('.wi_decision_test').on('click', async function () {
         const button = $(this);

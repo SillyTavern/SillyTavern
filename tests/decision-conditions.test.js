@@ -1,5 +1,6 @@
 import { describe, expect, jest, test } from '@jest/globals';
 import { ConditionChecks, DECISION_MODES, getDecisionMode } from '../public/scripts/extensions/decision-models/conditions.js';
+import { DEFAULT_FALLBACK_PROMPT, writeFallbackCondition } from '../public/scripts/extensions/decision-models/entry-text.js';
 
 const entry = (uid, decisionCondition = `condition ${uid}`, other = {}) => ({ world: 'Book', uid, decisionMode: DECISION_MODES.DECISION, decisionCondition, ...other });
 
@@ -15,6 +16,45 @@ function createEvaluate(changes = () => ({})) {
 }
 
 const create = (evaluate, options = {}) => new ConditionChecks({ evaluate, timeout: 1000, maxRequests: 50, ...options });
+
+describe('an entry without a condition', () => {
+    const lore = { key: ['observatory', ' dome '], keysecondary: ['Moon'], selective: true, selectiveLogic: 0, content: 'It is old.' };
+    const write = (entry, options = {}) => writeFallbackCondition(entry, { fallback: 'keywords', prompt: '[{{entry}}]', ...options });
+
+    test('is judged by what the setting says', () => {
+        expect(write(lore)).toBe('[Keywords: observatory, dome\nAnd also any of: Moon]');
+        expect(write(lore, { fallback: 'content' })).toBe('[Content: It is old.]');
+        expect(write({ ...lore, keysecondary: [] }, { fallback: 'both' })).toBe('[Keywords: observatory, dome\nContent: It is old.]');
+        expect(write(lore, { fallback: 'none' })).toBe('');
+        expect(write(lore, { fallback: 'later version' })).toBe('');
+    });
+
+    test('is judged by the content if it has no keywords, and by nothing if it is empty', () => {
+        expect(write({ key: [], content: 'It is old.' })).toBe('[Content: It is old.]');
+        expect(write({ key: ['dome'], content: '' }, { fallback: 'content' })).toBe('');
+        expect(write({})).toBe('');
+    });
+
+    test('tells how the secondary keywords count', () => {
+        expect(write({ ...lore, selectiveLogic: 2 })).toContain('But not if any of: Moon');
+        expect(write({ ...lore, selective: false })).not.toContain('Moon');
+    });
+
+    test('sends only the start of a long content', () => {
+        expect(write({ content: 'x'.repeat(5000) }).length).toBeLessThan(1600);
+    });
+
+    test('runs macros of the prompt, but of the entry only the names', () => {
+        const substitute = jest.fn(text => text.replace(/{{user}}/gi, 'Wolf').replace('{{getvar::x}}', 'VALUE'));
+        const text = write({ key: ['{{user}}', '{{getvar::x}}'] }, { prompt: '{{getvar::x}} {{entry}}', substitute });
+        expect(text).toBe('VALUE Keywords: Wolf, {{getvar::x}}');
+    });
+
+    test('is added to a prompt without a place for it, and uses the default prompt if there is none', () => {
+        expect(write({ key: ['a'] }, { prompt: 'Is it there?' })).toBe('Is it there?\n\nKeywords: a');
+        expect(write({ key: ['a'] }, { prompt: ' ' })).toBe(DEFAULT_FALLBACK_PROMPT.replace('{{entry}}', 'Keywords: a'));
+    });
+});
 
 describe('mode of an entry', () => {
     test('is off without the field', () => {

@@ -41,6 +41,30 @@ test.describe('World Info conditions', () => {
         expect(report).toMatchObject({ total: 3, met: 2, notMet: 1, unresolved: 0, activated: 2, requests: 1 });
     });
 
+    test('entries without a condition are judged by their keywords or content', async ({ page }) => {
+        const requests = await mockDecisionServer(page, answerByText);
+        const entries = [
+            condition('', { key: ['YES dome'], content: 'Old building' }),
+            condition(' ', { key: ['dome'], content: 'YES' }),
+            condition('', { key: [], content: 'YES, no keywords' }),
+            condition('', { key: ['absent'], content: 'YES', decisionMode: 'keywordAndDecision' }),
+            condition('', { key: [], content: '' }),
+        ];
+        const texts = index => Object.values(requests[index].body.questions).map(x => x.instructions.split('\n\n').at(-1));
+        expect((await scan(page, entries)).contents).toEqual(['Old building', 'YES, no keywords']);
+        expect(requests).toHaveLength(1);
+        expect(texts(0)).toEqual(['Keywords: YES dome', 'Keywords: dome', 'Content: YES, no keywords']);
+
+        expect((await scan(page, entries, { decisions: { fallback: 'content', fallbackPrompt: 'About {{user}}?\n\n{{entry}}' } })).contents).toEqual(['YES', 'YES, no keywords']);
+        expect(texts(1)).toEqual(['Content: Old building', 'Content: YES', 'Content: YES, no keywords']);
+        expect(Object.values(requests[1].body.questions)[0].instructions).toContain('About User?');
+
+        const { contents, report } = await scan(page, entries, { decisions: { fallback: 'none' } });
+        expect(contents).toEqual([]);
+        expect(report).toMatchObject({ unresolved: 4, requests: 0, error: { code: 'no_condition' } });
+        expect(requests).toHaveLength(2);
+    });
+
     test('keywords decide first where they can', async ({ page }) => {
         const requests = await mockDecisionServer(page, answerByText);
         const { contents, report } = await scan(page, [
@@ -207,7 +231,18 @@ test.describe('World Info editor', () => {
             await entry.locator('select[name="entryStateSelector"]').selectOption('decision');
             await expect(block).toBeVisible();
             await expect(block.locator('select')).toHaveValue('decision');
+            await expect(block.locator('.wi_decision_output')).toHaveText('Without a condition, the decision model judges by the content.');
+            // The settings tell what happens without a condition, and how
+            const prompt = page.locator('#world_info_decision_fallback_prompt');
+            await page.locator('#world_info_decision_fallback').selectOption('none', { force: true });
             await expect(block.locator('.wi_decision_output')).toHaveText('Without a condition, this entry does not activate.');
+            await expect(page.locator('#world_info_decision_fallback_prompt_block')).toHaveCSS('display', 'none');
+            await page.locator('#world_info_decision_fallback').selectOption('keywords', { force: true });
+            await prompt.evaluate(x => { x.value = 'Mine: {{entry}}'; x.dispatchEvent(new Event('change')); });
+            expect(await page.evaluate(() => SillyTavern.getContext().extensionSettings.decisionModels.worldInfo)).toMatchObject({ fallback: 'keywords', fallbackPrompt: 'Mine: {{entry}}' });
+            await page.locator('#world_info_decision_fallback_restore').evaluate(x => x.click());
+            await expect(prompt).toHaveValue(/Judge keywords by their meaning/);
+            expect(await page.evaluate(() => SillyTavern.getContext().extensionSettings.decisionModels.worldInfo.fallbackPrompt)).toBe('');
             await block.locator('select').selectOption('keywordAndDecision');
             await block.locator('textarea').fill('YES, the party is inside');
             await expect(block.locator('.wi_decision_output')).toHaveText('Without keywords, this entry does not activate.');
