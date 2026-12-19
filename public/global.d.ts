@@ -90,8 +90,12 @@ declare global {
     interface SwipeToolCall {
         /** Text the model wrote before calling the tools */
         text: string;
+        /** Shown instead of the text, for example a translation */
+        display_text?: string;
         /** Reasoning that came before that text and the calls */
         reasoning?: string;
+        /** Shown instead of the reasoning */
+        reasoning_display_text?: string;
         reasoning_signature?: string;
         tool_invocations: ToolInvocation[];
         api?: string;
