@@ -412,6 +412,17 @@ describe('Scripts of a skill', () => {
         expect(fs.existsSync(path.join(root, '_cache/skills/someone', WORKSPACE, 'input/secret.txt'))).toBe(false);
     });
 
+    test('get the files that the chat has now, and not those of an earlier run', async () => {
+        write(root, { 'user/files/456.txt': 'low' });
+        const code = { script: 'read.js', isOwnCode: true, files: { 'read.js': 'const fs = require("fs"); console.log(fs.existsSync("input") ? fs.readdirSync("input").map(name => `${name}: ${fs.readFileSync(`input/${name}`)}`).join() : "nothing")' } };
+        const water = { name: 'water.txt', url: '/user/files/123.txt' };
+        const replaced = { name: 'water.txt', url: '/user/files/456.txt' };
+        expect((await run({ ...code, attachments: [water] })).output).toBe('water.txt: high\n');
+        expect((await run({ ...code, attachments: [replaced] })).output).toBe('water.txt: low\n');
+        expect((await run({ ...code, attachments: [] })).output).toBe('nothing\n');
+        expect((await run({ ...code, attachments: [water, replaced] })).error).toMatch(/Two files/);
+    });
+
     test('can be written by the model', async () => {
         const result = await run({ script: 'count.js', isOwnCode: true, files: { 'count.js': 'console.log(require("fs").readFileSync("a.txt", "utf8").length)', 'a.txt': 'four' } });
         expect(result).toMatchObject({ exitCode: 0, output: '4\n', created: [] });
