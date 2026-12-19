@@ -7,7 +7,8 @@ test.describe('A chat without messages', () => {
     const name = `Quiet ${Date.now()}`;
     let avatar;
 
-    const getHint = page => page.locator('#chat').evaluate(chat => getComputedStyle(chat, '::before').content);
+    // Firefox only tells which attribute the text is from
+    const getHint = page => page.locator('#chat').evaluate(chat => getComputedStyle(chat, '::before').content === 'none' ? 'none' : chat.dataset.emptyHint);
     const create = (page, route, body) => page.evaluate(async ({ route, body }) => {
         const { getRequestHeaders, getCharacters } = await import('./script.js');
         const response = await fetch(route, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
