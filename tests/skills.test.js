@@ -176,6 +176,47 @@ describe('Skills in the folder of the user', () => {
     });
 });
 
+describe('Skills written in SillyTavern', () => {
+    const skill = { name: 'Campaign Journal', description: 'Writes a journal: use it for a recap.', instructions: 'Write in the past tense.' };
+
+    test('get a folder with a valid name', async () => {
+        const { id } = await ask('write', skill);
+        expect(id).toBe('campaign-journal');
+        expect(await getSkills()).toEqual([expect.objectContaining({ id, name: id, description: skill.description, problems: [] })]);
+        expect((await ask('load', { id })).instructions).toBe(skill.instructions);
+        expect((await ask('write', { ...skill, name: 'campaign journal' })).error).toContain('already is a skill');
+    });
+
+    test('can be changed, and keep what the form does not show', async () => {
+        write(path.join(root, 'skills'), { 'tides/SKILL.md': '---\n# Mine\nname: Tides 2\ndescription: Old.\nlicense: MIT\n---\n\nOld.', 'tides/moon.md': 'Round.' });
+        expect((await ask('write', { ...skill, id: 'tides', name: 'Tides 2' })).id).toBe('tides');
+        expect(fs.readFileSync(path.join(root, 'skills/tides/SKILL.md'), 'utf8')).toBe('---\n# Mine\nname: Tides 2\ndescription: "Writes a journal: use it for a recap."\nlicense: MIT\n---\n\nWrite in the past tense.\n');
+        expect((await getSkills())[0].files.map(file => file.path)).toEqual(['moon.md', 'SKILL.md']);
+    });
+
+    test.each([
+        ['a usable name', { name: '../..' }],
+        ['a description', { description: ' ' }],
+        ['a short description', { description: 'x'.repeat(1025) }],
+        ['instructions', { instructions: '' }],
+    ])('need %s', async (_, changes) => {
+        expect((await ask('write', { ...skill, ...changes })).status).toBe(400);
+        expect(await getSkills()).toEqual([]);
+    });
+
+    test('cannot replace the files of others', async () => {
+        web.set('https://example.com/SKILL.md', getSkill('tides'));
+        const [id] = await install('https://example.com/SKILL.md');
+        const folder = newFolder();
+        write(folder, { 'SKILL.md': getSkill('linked') });
+        const [linked] = await install(folder);
+        for (const other of [id, linked]) {
+            expect((await ask('write', { ...skill, id: other })).error).toContain('from somewhere else');
+        }
+        expect((await ask('write', { ...skill, id: '../tides' })).status).toBe(400);
+    });
+});
+
 describe('Skills from the web', () => {
     const commit = 'a'.repeat(40);
 

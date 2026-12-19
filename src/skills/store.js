@@ -4,7 +4,7 @@ import path from 'node:path';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { listExtensionManifests } from '../extension-manifests.js';
 import { isPathUnderParent } from '../util.js';
-import { parseSkillFile, SKILL_FILE, SkillError } from './skill-file.js';
+import { createSkillFile, parseSkillFile, SKILL_FILE, SkillError } from './skill-file.js';
 import { getFolderName } from './sources.js';
 
 /** @typedef {import('./archives.js').PackageFiles} PackageFiles */
@@ -291,6 +291,32 @@ export class SkillStore {
         }
         parseSkillFile(content.get(SKILL_FILE).toString('utf8'), id);
         this.#write(id, content, { ...source, version, installedAt: Date.now() });
+    }
+
+    /**
+     * Saves a skill that the user wrote in SillyTavern. Its other files stay as they are.
+     * @param {string} id Id of the skill, empty for a new one
+     * @param {{name: string, description: string, instructions: string}} skill What the user wrote
+     * @returns {string} Id of the skill
+     */
+    write(id, skill) {
+        if (!id) {
+            const { name, content } = createSkillFile(skill);
+            const folder = path.join(this.#folder, name);
+            if (fs.existsSync(folder)) {
+                throw new SkillError(`There already is a skill with the name "${name}".`);
+            }
+            fs.mkdirSync(folder, { recursive: true });
+            writeFileAtomicSync(path.join(folder, SKILL_FILE), content);
+            return name;
+        }
+        const { kind, source, folder } = this.get(id);
+        if (kind !== 'own' || source?.url) {
+            throw new SkillError('This skill is from somewhere else, so it cannot be changed here.');
+        }
+        const file = resolveInside(folder, SKILL_FILE);
+        writeFileAtomicSync(file, createSkillFile(skill, fs.readFileSync(file, 'utf8')).content);
+        return id;
     }
 
     /**

@@ -1,6 +1,6 @@
 import { t } from './i18n.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
-import { addSkills, areSkillFoldersAllowed, findSkills, getSkillInstructions, isSkillLoaded, loadSkill, removeSkill, restoreSkill, unloadSkill, updateSkill } from './skills.js';
+import { addSkills, areSkillFoldersAllowed, findSkills, getSkillInstructions, isSkillEditable, isSkillLoaded, loadSkill, removeSkill, restoreSkill, unloadSkill, updateSkill, writeSkill } from './skills.js';
 import { TOOL_STATE } from './tool-access.js';
 import { create, createButton, createField, createInput } from './tools-ui.js';
 import { escapeHtml, humanFileSize } from './utils.js';
@@ -76,9 +76,11 @@ export function createSkillStatus({ skill }) {
 /**
  * Creates what an opened skill shows above and below the things it can run.
  * @param {ToolEntry} entry The entry of the skill
+ * @param {(form: HTMLFormElement) => void} showForm Shows a form
+ * @param {(skills: Skill[]) => void} close Called when the form is done
  * @returns {{about: HTMLElement[], actions: HTMLElement}} Content
  */
-export function createSkillDetails({ skill, state }) {
+export function createSkillDetails({ skill, state }, showForm, close) {
     const isLoaded = isSkillLoaded(skill);
     const where = skill.folder ?? skill.source?.url;
     const facts = [
@@ -89,6 +91,7 @@ export function createSkillDetails({ skill, state }) {
     const update = async () => {
         toastr.info(await updateSkill(skill) ? t`The skill has its newest state now.` : t`There is nothing new.`, skill.name);
     };
+    const edit = async () => showForm(createSkillEditor(close, skill, await getSkillInstructions(skill)));
     return {
         about: [
             skill.error && create('p', { class: 'tools_problem tools_error' }, skill.error),
@@ -100,6 +103,7 @@ export function createSkillDetails({ skill, state }) {
         actions: create('div', { class: 'tools_actions' },
             !skill.error && state !== TOOL_STATE.OFF && createAction(skill, isLoaded ? t`Stop using it` : t`Use in this chat`, 'load', () => isLoaded ? unloadSkill(skill) : loadSkill(skill)),
             !skill.error && createAction(skill, t`View`, 'view', () => showSkill(skill)),
+            isSkillEditable(skill) && createAction(skill, t`Edit`, 'edit', edit),
             skill.source?.url && createAction(skill, t`Update`, 'update', update),
             skill.canRestore && createAction(skill, t`Back to the version before`, 'restore', () => restoreSkill(skill)),
             skill.kind !== 'extension' && createAction(skill, t`Remove`, 'remove', () => confirmRemove(skill))),
@@ -146,6 +150,40 @@ async function askToAllow(source, names) {
 }
 
 /**
+ * Creates the form in which the user writes a skill.
+ * @param {(skills: Skill[]) => void} close Called when the form is done, with the saved skill
+ * @param {Skill} [skill] The skill to change
+ * @param {string} [instructions] Its instructions
+ * @returns {HTMLFormElement} The form
+ */
+function createSkillEditor(close, skill = undefined, instructions = '') {
+    const problem = create('p', { class: 'tools_problem', role: 'alert' });
+    const submit = create('button', { type: 'submit', class: 'menu_button' }, t`Save`);
+    const createText = (name, rows, placeholder, value) => create('textarea', { class: 'text_pole', id: `skill_${name}`, name, rows, placeholder }, value);
+    const expand = create('i', { class: 'editor_maximize fa-solid fa-maximize right_menu_button', 'data-for': 'skill_instructions', title: t`Expand the editor` });
+    const onSubmit = async event => {
+        event.preventDefault();
+        submit.disabled = true;
+        problem.textContent = '';
+        try {
+            const { name, description, instructions } = Object.fromEntries(new FormData(form));
+            close([await writeSkill({ id: skill?.id, name: String(name), description: String(description), instructions: String(instructions) })]);
+        } catch (error) {
+            problem.textContent = error.message;
+            submit.disabled = false;
+        }
+    };
+    const form = create('form', { class: 'tools_form', novalidate: true, onsubmit: onSubmit },
+        create('h4', {}, skill ? t`Change "${skill.name}"` : t`Write a skill`),
+        createField(t`Name`, createInput('name', skill?.name, { placeholder: 'campaign-journal', spellcheck: 'false' }), t`Lowercase letters, digits and hyphens.`),
+        createField(t`Description`, createText('description', 2, t`Writes a journal of the adventure. Use it when the user asks for a journal or a recap.`, skill?.description), t`What it does, and when to use it. The model sees only this until it uses the skill.`),
+        createField(create('span', { class: 'skill_expand' }, t`Instructions`, expand), createText('instructions', 10, t`Write from the view of the user's character, in the past tense. Keep it under 200 words.`, instructions), t`The model gets them when it uses the skill. Macros are not replaced.`),
+        problem,
+        create('div', { class: 'tools_actions' }, submit, createButton(t`Cancel`, () => close(skill ? [skill] : []), 'cancel')));
+    return form;
+}
+
+/**
  * Creates the form that adds skills: first where they are, then which of them.
  * @param {(added: Skill[]) => void} close Called when the form is done, with the new skills
  * @returns {HTMLFormElement} The form
@@ -160,11 +198,16 @@ export function createSkillForm(close) {
     const submit = create('button', { type: 'submit', class: 'menu_button' }, t`Find skills`);
     const fileInput = create('input', { type: 'file', hidden: true, accept: '.zip,.skill,.gz,.tgz,.md', onchange: () => fileInput.files.length && find(fileInput.files[0]) });
     const upload = createButton(t`Upload a file`, () => fileInput.click());
+    const writeOwn = createButton(t`Write your own`, () => {
+        const editor = createSkillEditor(close);
+        form.replaceWith(editor);
+        editor.querySelector('input').focus();
+    });
     const firstStep = create('div', { class: 'tools_fields' },
         createField(t`Where is the skill?`, address, areSkillFoldersAllowed() ? `${places} ${t`It can also be the full path of a folder on the computer that runs SillyTavern.`}` : places));
 
     const run = async action => {
-        const buttons = [submit, upload];
+        const buttons = [submit, upload, writeOwn];
         buttons.forEach(button => button.disabled = true);
         problem.textContent = '';
         try {
@@ -178,7 +221,7 @@ export function createSkillForm(close) {
     };
     const find = place => run(async () => {
         found = { ...await findSkills(place), source: place instanceof File ? place.name : place };
-        firstStep.hidden = upload.hidden = true;
+        firstStep.hidden = upload.hidden = writeOwn.hidden = true;
         submit.textContent = t`Add`;
         result.replaceChildren(
             ...createChoices(found.skills),
@@ -212,6 +255,6 @@ export function createSkillForm(close) {
     result,
     problem,
     fileInput,
-    create('div', { class: 'tools_actions' }, submit, upload, createButton(t`Cancel`, () => close([]), 'cancel')));
+    create('div', { class: 'tools_actions' }, submit, upload, writeOwn, createButton(t`Cancel`, () => close([]), 'cancel')));
     return form;
 }
