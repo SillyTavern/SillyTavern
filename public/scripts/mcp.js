@@ -51,12 +51,6 @@ const statuses = new Map();
 export const mcpEvents = new EventTarget();
 
 /**
- * Names under which the tools of the connections are registered.
- * @type {Map<string, string[]>}
- */
-const registeredTools = new Map();
-
-/**
  * Sends a request to the MCP part of the server.
  * @param {string} route Route
  * @param {object} [body] Request body
@@ -171,7 +165,7 @@ export async function refreshMcpTools(id) {
         // It may have been turned off, changed or removed while the server was answering
         if (connections.includes(connection) && isOn(id)) {
             unregisterTools(id);
-            registeredTools.set(id, tools.map(tool => registerTool(connection, tool)));
+            tools.forEach(tool => registerTool(connection, tool));
             updateStatus(id, { tools, isLoading: false });
         }
     } catch (error) {
@@ -187,15 +181,14 @@ export async function refreshMcpTools(id) {
  * @param {string} id Id of the connection
  */
 function unregisterTools(id) {
-    registeredTools.get(id)?.forEach(name => ToolManager.unregisterFunctionTool(name));
-    registeredTools.delete(id);
+    // Something else can have a tool with the same name by now, and that one stays
+    ToolManager.tools.filter(tool => tool.connection?.id === id).forEach(tool => ToolManager.unregisterFunctionTool(tool.name));
 }
 
 /**
  * Registers a tool of a server like any other function tool.
  * @param {McpConnection} connection Connection the tool belongs to
  * @param {McpTool} tool The tool
- * @returns {string} Name the tool is registered under
  */
 function registerTool(connection, tool) {
     const name = tool.name.replace(INVALID_TOOL_NAME_CHARACTERS, '_').slice(0, MAX_TOOL_NAME_LENGTH);
@@ -212,7 +205,6 @@ function registerTool(connection, tool) {
             return createToolResult(result, tool);
         },
     });
-    return name;
 }
 
 /**

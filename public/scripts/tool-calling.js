@@ -26,6 +26,7 @@ import { getToolAccess, isAllowedToRun, TOOL_RULE, TOOL_STATE } from './tool-acc
  * @property {boolean} [error] - Whether the tool invocation failed.
  * @property {boolean} [stopped] - Whether the reply ended before the tool was done.
  * @property {import('./utils.js').ExtensionSource} [extension] - The extension that the tool was from.
+ * @property {string} [connection] - Name of the connection that the tool was from.
  * @property {ToolResultBlock[]} [blocks] - What the user sees of the result. The model only gets the result itself.
  */
 
@@ -344,12 +345,6 @@ export class ToolManager {
      */
     static #tools = new Map();
 
-    /**
-     * What the tools of the last request to the model were, by their name. See #getIdentity().
-     * @type {ReadonlyMap<string, string>}
-     */
-    static #offeredTools = new Map();
-
     static #INPUT_DELTA_KEY = '__input_json_delta';
 
     /**
@@ -364,14 +359,6 @@ export class ToolManager {
      */
     static get tools() {
         return Array.from(this.#tools.values());
-    }
-
-    /**
-     * Gets what the model was offered with the last request. The calls of its reply belong to these tools.
-     * @type {ReadonlyMap<string, string>}
-     */
-    static get offeredTools() {
-        return this.#offeredTools;
     }
 
     /**
@@ -577,10 +564,9 @@ export class ToolManager {
     /**
      * Register function tools for the next chat completion request.
      * @param {object} data Generation data
-     * @param {object} [options] Options
-     * @param {boolean} [options.isSent] Whether the data goes to the model, and is not only counted. Then its reply is for these tools.
+     * @returns {Promise<ReadonlyMap<string, string>>} What was registered, by the names of the tools. See getSentTools().
      */
-    static async registerFunctionToolsOpenAI(data, { isSent = false } = {}) {
+    static async registerFunctionToolsOpenAI(data) {
         const tools = [];
         const offeredTools = new Map();
 
@@ -593,16 +579,24 @@ export class ToolManager {
             tools.push(tool.toFunctionOpenAI());
             offeredTools.set(tool.name, this.#getIdentity(tool));
         }
-        if (isSent) {
-            this.#offeredTools = offeredTools;
-        }
-
         if (tools.length) {
             console.log('[ToolManager] Registered function tools:', tools);
 
             data.tools = tools;
             data.tool_choice = 'auto';
         }
+        return offeredTools;
+    }
+
+    /**
+     * Gets which tools a request offers to the model, after extensions could change it. The calls of its reply belong to these tools.
+     * @param {{tools?: any[]}} data Generation data as it is sent
+     * @param {ReadonlyMap<string, string>} registered What registerFunctionToolsOpenAI() registered for it
+     * @returns {ReadonlyMap<string, string>} What the tools were, by their names. Those that something else added have no identity.
+     */
+    static getSentTools({ tools }, registered) {
+        const names = Array.isArray(tools) ? tools.map(tool => tool?.function?.name).filter(Boolean) : [];
+        return new Map(names.map(name => [name, registered.get(name) ?? '']));
     }
 
     /**
@@ -982,7 +976,7 @@ export class ToolManager {
      * @param {object} [options] Options
      * @param {string?} [options.reasoningText] Reasoning that came with the tool calls
      * @param {AbortSignal} [options.signal] Stops the running tool and skips the rest
-     * @param {ReadonlyMap<string, string>?} [options.offeredTools] What the model was offered for this reply, see offeredTools. Calls of other tools of servers do not run then.
+     * @param {ReadonlyMap<string, string>?} [options.offeredTools] What the model was offered for this reply, see getSentTools(). Calls of other tools of servers do not run then.
      * @param {((calls: (ToolInvocation|PendingToolInvocation)[]) => any)?} [options.onProgress] Shows the calls made so far, with the running one last. That one starts when this is done. Replaces the toasts, except for stealth tools.
      * @returns {Promise<ToolInvocationResult>} Successful tool invocations
      */
@@ -1011,7 +1005,8 @@ export class ToolManager {
             const displayName = ToolManager.getDisplayName(name);
             const isStealth = ToolManager.isStealthTool(name);
             const extension = ToolManager.getToolExtension(name);
-            const baseInvocation = { id, displayName, name, parameters: stringify(parameters), signature: toolCall.signature || null, reasoning: reasoningText || null, ...(extension && { extension }) };
+            const connection = this.#tools.get(name)?.connection?.name;
+            const baseInvocation = { id, displayName, name, parameters: stringify(parameters), signature: toolCall.signature || null, reasoning: reasoningText || null, ...(extension && { extension }), ...(connection && { connection }) };
 
             // The model needs a result for every call, also for those that never ran
             if (signal.aborted) {
@@ -1092,6 +1087,7 @@ export class ToolManager {
         data.forEach(i => {
             delete i.blocks;
             delete i.extension;
+            delete i.connection;
             i.parameters = tryParse(i.parameters);
             i.result = tryParse(i.result);
         });
@@ -1142,8 +1138,10 @@ export class ToolManager {
             if (!('pending' in call)) {
                 return call;
             }
-            const { id, displayName, name, parameters, signature, reasoning, extension } = call;
-            return { id, displayName, name, parameters, signature, reasoning, ...(extension && { extension }), result: 'SillyTavern was closed before this tool was done, so its result is not known. It may have taken effect.', error: true, stopped: true };
+            const interrupted = { ...call, result: 'SillyTavern was closed before this tool was done, so its result is not known. It may have taken effect.', error: true, stopped: true };
+            delete interrupted.pending;
+            delete interrupted.message;
+            return interrupted;
         }));
         const swipeInfo = copy.swipe_info?.[copy.swipe_id];
         if (swipeInfo && typeof copy.swipes?.[copy.swipe_id] === 'string') {

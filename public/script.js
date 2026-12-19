@@ -5578,6 +5578,10 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         return Promise.resolve();
     }
 
+    // What the model was offered with the request of this reply. Another request can go out before its tools run.
+    let offeredTools = null;
+    const onToolsOffered = tools => { offeredTools = tools; };
+
     /**
      * Saves itemized prompt bits and calls streaming or non-streaming generation API.
      * @returns {Promise<void|*|Awaited<*>|String|{fromStream}|string|undefined|Object>}
@@ -5646,7 +5650,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 streamingProcessor.firstMessageText = '';
             }
 
-            streamingProcessor.generator = await sendStreamingRequest(type, generate_data, { jsonSchema });
+            streamingProcessor.generator = await sendStreamingRequest(type, generate_data, { jsonSchema, onToolsOffered });
 
             hideSwipeButtons();
             let getMessage = await streamingProcessor.generate();
@@ -5686,7 +5690,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 });
             }
         } else {
-            return await sendGenerationRequest(type, generate_data, { jsonSchema });
+            return await sendGenerationRequest(type, generate_data, { jsonSchema, onToolsOffered });
         }
     }
 
@@ -5700,7 +5704,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
      * @returns {Promise<any>} Result of the next generation, or undefined if there is none
      */
     async function performToolCalls(data, reasoningText, isEmptyMessage) {
-        const { offeredTools } = ToolManager;
         // Stealth tools leave nothing in the chat, so their empty message goes away before they run
         const hasStealthCalls = ToolManager.hasStealthToolCalls(data);
         if (isEmptyMessage && hasStealthCalls) {
@@ -6414,6 +6417,7 @@ function setInContextMessages(msgInContextCount, type) {
 /**
  * @typedef {object} AdditionalRequestOptions
  * @property {JsonSchema} [jsonSchema]
+ * @property {(tools: ReadonlyMap<string, string>) => void} [onToolsOffered] Gets the tools that the request offers to the model, see ToolManager.getSentTools()
  */
 
 /**

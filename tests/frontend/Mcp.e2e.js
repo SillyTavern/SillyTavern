@@ -181,8 +181,11 @@ test.describe('Tools of an MCP server', () => {
         const setState = state => page.evaluate(({ state, name }) => SillyTavern.getContext().executeSlashCommandsWithOptions(`/tools-state state=${state} ${name}`).then(x => x.pipe), { state, name: `Test harbour ${url}` });
 
         expect(await getTools()).toContain('echo');
+        // What took over a name in the meantime belongs to somebody else
+        await page.evaluate(() => SillyTavern.getContext().registerFunctionTool({ name: 'fail', description: 'Other.', parameters: { type: 'object', properties: {} }, action: () => 'ok' }));
         expect(await setState('off')).toBe('off');
         expect(await getTools()).not.toContain('echo');
+        expect(await getTools()).toContain('fail');
         expect(await setState('always')).toBe('always');
         expect(await getTools()).toContain('echo');
 

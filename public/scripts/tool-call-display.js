@@ -98,6 +98,22 @@ export function createSourceMark(extension) {
 }
 
 /**
+ * Creates the mark that tells which connection a tool is from.
+ * @param {string} [name] Name of the connection
+ * @returns {HTMLElement?} The mark, or null if the tool is not from a connection
+ */
+function createConnectionMark(name) {
+    if (!name) {
+        return null;
+    }
+    const mark = document.createElement('span');
+    mark.classList.add('tool_call_source');
+    mark.title = t`Connection`;
+    mark.append(createIcon('fa-plug'), name);
+    return mark;
+}
+
+/**
  * @param {ToolInvocation|PendingToolInvocation} invocation Tool call
  * @returns {HTMLDetailsElement} The line for this call
  */
@@ -131,7 +147,8 @@ function createCallLine(invocation) {
             await copyText(JSON.stringify({ parameters, result: parseValue(invocation.result) }, null, 2));
             toastr.info(t`Copied!`, '', { timeOut: 2000 });
         });
-        body.append(result, createBlock('tool_call_footer', createSourceMark(invocation.extension) ?? '', copy));
+        const source = createSourceMark(invocation.extension) ?? createConnectionMark(invocation.connection) ?? '';
+        body.append(result, createBlock('tool_call_footer', source, copy));
     }
 
     const label = displayName || name;

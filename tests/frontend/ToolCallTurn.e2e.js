@@ -326,6 +326,30 @@ test.describe('Assistant reply with tool calls', () => {
         expect(await page.evaluate(() => window.ran)).toEqual(['same']);
     });
 
+    test('only runs the tools that went out with its own request', async ({ page }) => {
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('first', 'taken_out'), { ...toolCall('second', 'kept'), index: 1 }] }, { content: 'Done.' },
+        ]);
+        await page.evaluate(async () => {
+            const { ToolManager } = await import('./scripts/tool-calling.js');
+            const { power_user } = await import('./scripts/power-user.js');
+            power_user.tools.states.harbour = 'always';
+            power_user.tools.rules.harbour = { taken_out: 'free', kept: 'free' };
+            window.ran = [];
+            ['taken_out', 'kept'].forEach(name => ToolManager.registerFunctionTool({
+                name, description: 'Test', parameters: { type: 'object', properties: {} }, action: () => window.ran.push(name) && 'Ran', connection: { id: 'harbour', name: 'Harbour', tool: name },
+            }));
+            const { eventSource, event_types } = await import('./scripts/events.js');
+            eventSource.once(event_types.CHAT_COMPLETION_SETTINGS_READY, data => { data.tools = data.tools.filter(tool => tool.function.name !== 'taken_out'); });
+        });
+        await send(page, 'What is the weather?');
+        await expect(lastMessage(page).locator('.mes_text')).toHaveText('Done.');
+        expect(await page.evaluate(() => window.ran)).toEqual(['kept']);
+        expect(getPrompt(requests[1]).join('\n')).toContain('result first: You did not have this tool');
+        await lastMessage(page).locator('.tool_call_line > summary').last().click();
+        await expect(lastMessage(page).locator('.tool_call_source').last()).toHaveText('Harbour');
+    });
+
     test('is shown again from a saved chat without running its tools', async ({ page }) => {
         await setupToolCallChat(page, false, [{ content: '', tool_calls: [toolCall('first'), toolCall('second'), toolCall('third', 'missing')] }, { content: 'Sunny.' }]);
         await send(page, 'What is the weather?');
