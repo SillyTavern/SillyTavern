@@ -19,19 +19,18 @@ export function renderOrganize(manager) {
     return [
         create('header', { class: 'cpm-hero' }, [
             create('h3', { class: 'cpm-name', text: t`Organize profiles` }),
-            create('p', { text: t`These profiles have something in common. Everything keeps working if you leave it as it is.` }),
+            create('p', { text: t`Profiles that could share a connection or settings.` }),
             last && create('div', { class: 'cpm-hero-actions' }, [
-                create('span', { text: last.type === 'connection' ? t`${last.count} profiles share a connection now.` : t`The partial profile was added. It is off until you turn it on.` }),
+                create('span', { text: last.type === 'connection' ? t`Connection shared between ${last.count} profiles.` : t`Partial profile added to the stack (disabled).` }),
                 button({ key: 'undo', icon: 'fa-rotate-left', text: t`Undo`, disabled: manager.busy, onClick: () => manager.undoLastOrganize() }),
             ]),
             manager.operations.assist && suggestions.length > 1 && create('div', { class: 'cpm-hero-actions' }, [
-                button({ key: 'assist', icon: 'fa-wand-magic-sparkles', text: t`Let a model sort these`, disabled: manager.busy, onClick: () => manager.askForAssistance() }),
-                create('small', { text: t`Optional. You see what is sent first.` }),
+                button({ key: 'assist', icon: 'fa-wand-magic-sparkles', text: t`Sort with a model`, disabled: manager.busy, onClick: () => manager.askForAssistance() }),
             ]),
         ]),
         create('div', { class: 'cpm-tab-content', 'data-scroll': 'organize' }, sorted.length
             ? sorted.map(suggestion => suggestion.type === 'connection' ? renderConnection(manager, suggestion) : renderVariants(manager, suggestion))
-            : [create('p', { class: 'cpm-empty', text: t`There is nothing to organize.` })]),
+            : [create('p', { class: 'cpm-empty', text: t`Nothing to organize.` })]),
     ];
 }
 
@@ -67,19 +66,19 @@ function renderConnection(manager, suggestion) {
     const chosen = suggestion.members.filter(id => !left.has(id));
     return create('article', { class: 'cpm-suggestion' }, [
         renderTitle(manager, suggestion.id, t`${suggestion.members.length} profiles use the same connection`),
-        create('p', { text: t`If they share it, you change the server or key once for all of them. Their names, models and presets stay as they are, and you can take a profile out again later.` }),
+        create('p', { text: t`Sharing it lets you change the server and key for all of them at once.` }),
         create('div', { class: 'cpm-card' }, suggestion.members.map(id => {
             const box = create('input', { type: 'checkbox', 'data-key': `member:${suggestion.id}:${id}`, on: { change: () => manager.leaveOut(suggestion.id, id, !box.checked) } });
             box.checked = !left.has(id);
             return renderMember(manager, id, null, box);
         })),
         suggestion.separate.length > 0 && create('details', {}, [
-            create('summary', { text: t`Similar profiles that stay separate: ${suggestion.separate.length}` }),
+            create('summary', { text: t`Similar profiles not included: ${suggestion.separate.length}` }),
             create('div', { class: 'cpm-card' }, suggestion.separate.map(({ id, because }) => renderMember(manager, id, t`Different: ${listFields(because)}`))),
         ]),
         create('div', { class: 'cpm-hero-actions' }, [
             button({ key: `share:${suggestion.id}`, icon: 'fa-link', text: t`Share between ${chosen.length} profiles`, class: 'menu_button_default', disabled: manager.busy || chosen.length < 2, onClick: () => manager.shareConnection(chosen) }),
-            button({ key: `dismiss:${suggestion.id}`, text: t`Keep them independent`, disabled: manager.busy, onClick: () => manager.dismissSuggestion(suggestion.id) }),
+            button({ key: `dismiss:${suggestion.id}`, text: t`Dismiss`, disabled: manager.busy, onClick: () => manager.dismissSuggestion(suggestion.id) }),
         ]),
     ]);
 }
@@ -92,15 +91,15 @@ function renderConnection(manager, suggestion) {
 function renderVariants(manager, suggestion) {
     const base = manager.operations.list().find(x => x.id === suggestion.base);
     return create('article', { class: 'cpm-suggestion' }, [
-        renderTitle(manager, suggestion.id, t`Nearly the same as "${base.name}": ${suggestion.variants.length}`),
-        create('p', { text: t`You could save their differences as partial profiles on top of "${base.name}". The profiles themselves stay, so scripts that use their names keep working.` }),
+        renderTitle(manager, suggestion.id, t`Similar to "${base.name}": ${suggestion.variants.length}`),
+        create('p', { text: t`Their differences can be saved as partial profiles on top of "${base.name}".` }),
         create('div', { class: 'cpm-card' }, suggestion.variants.map(({ id, differences }) => create('div', { class: 'cpm-entry-line' }, [
-            renderMember(manager, id, differences.length ? t`Different: ${listFields(differences)}` : t`No difference`),
+            renderMember(manager, id, differences.length ? t`Different: ${listFields(differences)}` : t`No differences`),
             button({ key: `compare:${id}`, text: t`Compare`, class: 'cpm-small', onClick: () => manager.compareProfiles(id, suggestion.base) }),
             manager.operations.addVariantAsPartial && differences.length > 0 && button({ key: `partial:${id}`, icon: 'fa-puzzle-piece', text: t`Save as partial profile`, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.addVariantAsPartial(suggestion.base, id) }),
         ]))),
         create('div', { class: 'cpm-hero-actions' }, [
-            button({ key: `dismiss:${suggestion.id}`, text: t`Keep them independent`, disabled: manager.busy, onClick: () => manager.dismissSuggestion(suggestion.id) }),
+            button({ key: `dismiss:${suggestion.id}`, text: t`Dismiss`, disabled: manager.busy, onClick: () => manager.dismissSuggestion(suggestion.id) }),
         ]),
     ]);
 }
@@ -136,11 +135,10 @@ export async function confirmAssistance(manager, suggestions) {
     update();
 
     const content = create('div', { class: 'cpm-dialog' }, [
-        create('h3', { text: t`Let a model sort the suggestions` }),
-        create('p', {}, [icon('fa-paper-plane'), ' ', create('span', { text: t`Sent to: ${destination()}. This may cost something, depending on the provider.` })]),
-        create('p', { text: t`The answer only sorts the list. It cannot change a profile.` }),
-        create('label', { class: 'checkbox_label' }, [names, create('span', { text: t`Include profile names. They can be private.` })]),
-        create('p', { text: t`This is sent:` }),
+        create('h3', { text: t`Sort suggestions with a model` }),
+        create('p', {}, [icon('fa-paper-plane'), ' ', create('span', { text: t`Sent to: ${destination()}. The provider may charge for this request.` })]),
+        create('label', { class: 'checkbox_label' }, [names, create('span', { text: t`Include profile names (may be private)` })]),
+        create('p', { text: t`Request:` }),
         preview,
     ]);
     const result = await new Popup(content, POPUP_TYPE.CONFIRM, '', { okButton: t`Send`, cancelButton: t`Cancel`, leftAlign: true, allowVerticalScrolling: true }).show();

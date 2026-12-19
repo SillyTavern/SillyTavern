@@ -124,7 +124,7 @@ describe('export and import', () => {
     test('reports a missing connection instead of taking one with the same name', () => {
         const { issues } = importProfiles(exportProfiles([route()]), [{ ...old, id: 'other-old' }, { ...fast, id: 'other-fast' }], tools);
         expect(issues[0].issues.map(x => x.code)).toEqual(['profile_missing', 'profile_missing', 'profile_missing', 'profile_missing']);
-        expect(() => importProfiles({ profiles: [] }, [], tools)).toThrow('not an export');
+        expect(() => importProfiles({ profiles: [] }, [], tools)).toThrow('not a connection profile export');
     });
 });
 

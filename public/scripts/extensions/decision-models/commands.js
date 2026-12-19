@@ -83,7 +83,7 @@ async function decideProfileCallback(args, value) {
         if (args.return === 'object') return JSON.stringify(selection);
         if (selection.status !== 'selected') {
             if (selection.decision?.status === 'cancelled') return '';
-            throw new Error(selection.decision?.error?.message ?? t`None of the connection profiles could be chosen.`);
+            throw new Error(selection.decision?.error?.message ?? t`The decision model did not choose a connection profile.`);
         }
         return args.return === 'name' ? getProfileById(selection.profileId)?.name ?? '' : selection.profileId;
     });
@@ -116,7 +116,7 @@ async function profileSaveCallback(args, value) {
 
 const profileArgument = () => SlashCommandNamedArgument.fromProps({
     name: 'profile',
-    description: t`connection profile that decides. Default: the default decision profile`,
+    description: t`decision profile to use. Default: the default decision profile`,
     typeList: [ARGUMENT_TYPE.STRING],
     enumProvider: decisionProfiles,
 });
@@ -130,25 +130,25 @@ export function initDecisionSlashCommands() {
         callback: decideCallback,
         returns: t`the id of the chosen option, true or false, or the score. Empty if there is no answer.`,
         namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({ name: 'instruction', description: t`what to decide about the text`, typeList: [ARGUMENT_TYPE.STRING] }),
+            SlashCommandNamedArgument.fromProps({ name: 'instruction', description: t`question about the text`, typeList: [ARGUMENT_TYPE.STRING] }),
             SlashCommandNamedArgument.fromProps({ name: 'type', description: t`kind of answer. Default: choice with options, score with levels, otherwise boolean`, typeList: [ARGUMENT_TYPE.STRING], enumList: Object.values(QUESTION_TYPES), forceEnum: true }),
-            SlashCommandNamedArgument.fromProps({ name: 'options', description: t`what can be chosen: a JSON list of names, or of objects with id, label and description`, typeList: [ARGUMENT_TYPE.LIST] }),
+            SlashCommandNamedArgument.fromProps({ name: 'options', description: t`JSON list of option names, or of objects with id, label and description`, typeList: [ARGUMENT_TYPE.LIST] }),
             SlashCommandNamedArgument.fromProps({ name: 'levels', description: t`JSON list with the names of the levels, from lowest to highest`, typeList: [ARGUMENT_TYPE.LIST] }),
-            SlashCommandNamedArgument.fromProps({ name: 'questions', description: t`several questions about the same text: a JSON object of questions by name`, typeList: [ARGUMENT_TYPE.DICTIONARY] }),
-            SlashCommandNamedArgument.fromProps({ name: 'threshold', description: t`likelihood from 0 to 1 from which the answer is true. Not every connection reports one`, typeList: [ARGUMENT_TYPE.NUMBER] }),
-            SlashCommandNamedArgument.fromProps({ name: 'confidence', description: t`certainty from 0 to 1 a choice or score must have. Not every connection reports one`, typeList: [ARGUMENT_TYPE.NUMBER] }),
-            SlashCommandNamedArgument.fromProps({ name: 'unknown', description: t`let the model say that it cannot tell`, typeList: [ARGUMENT_TYPE.BOOLEAN], defaultValue: 'false', enumList: commonEnumProviders.boolean('trueFalse')() }),
+            SlashCommandNamedArgument.fromProps({ name: 'questions', description: t`JSON object of several questions by name`, typeList: [ARGUMENT_TYPE.DICTIONARY] }),
+            SlashCommandNamedArgument.fromProps({ name: 'threshold', description: t`boolean: minimum probability from 0 to 1 for true. Requires a decision profile that reports probabilities`, typeList: [ARGUMENT_TYPE.NUMBER] }),
+            SlashCommandNamedArgument.fromProps({ name: 'confidence', description: t`choice, score: minimum confidence from 0 to 1. Requires a decision profile that reports confidence`, typeList: [ARGUMENT_TYPE.NUMBER] }),
+            SlashCommandNamedArgument.fromProps({ name: 'unknown', description: t`allow the answer unknown`, typeList: [ARGUMENT_TYPE.BOOLEAN], defaultValue: 'false', enumList: commonEnumProviders.boolean('trueFalse')() }),
             profileArgument(),
             timeoutArgument(),
-            SlashCommandNamedArgument.fromProps({ name: 'return', description: t`what to return. An object also has the status, the likelihoods and the error`, typeList: [ARGUMENT_TYPE.STRING], defaultValue: 'pipe', enumList: slashCommandReturnHelper.enumList({ allowObject: true }), forceEnum: true }),
+            SlashCommandNamedArgument.fromProps({ name: 'return', description: t`what to return. object includes the status, probabilities and error`, typeList: [ARGUMENT_TYPE.STRING], defaultValue: 'pipe', enumList: slashCommandReturnHelper.enumList({ allowObject: true }), forceEnum: true }),
             quietArgument(),
         ],
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({ description: t`text to decide about`, typeList: [ARGUMENT_TYPE.STRING], isRequired: true }),
         ],
         helpString: `
-            <div>${t`Asks a decision model a question about a text. The model can only pick from the answers you define, and what happens next is up to your script.`}</div>
-            <div>${t`If there is no answer, the result is empty. That is not the same as false.`}</div>
+            <div>${t`Asks a decision model a question about a text and returns the answer.`}</div>
+            <div>${t`Returns an empty string if there is no answer.`}</div>
             <div>
                 <strong>${t`Examples:`}</strong>
                 <ul>
@@ -166,7 +166,7 @@ export function initDecisionSlashCommands() {
         returns: t`the id of the chosen connection profile. Empty if none was chosen.`,
         namedArgumentList: [
             SlashCommandNamedArgument.fromProps({ name: 'candidates', description: t`connection profiles to choose from: a JSON list of names or ids, or of objects with profileId and description`, typeList: [ARGUMENT_TYPE.LIST], isRequired: true }),
-            SlashCommandNamedArgument.fromProps({ name: 'instruction', description: t`what to decide`, typeList: [ARGUMENT_TYPE.STRING] }),
+            SlashCommandNamedArgument.fromProps({ name: 'instruction', description: t`instruction for the decision model`, typeList: [ARGUMENT_TYPE.STRING] }),
             profileArgument(),
             timeoutArgument(),
             SlashCommandNamedArgument.fromProps({ name: 'return', description: t`what to return`, typeList: [ARGUMENT_TYPE.STRING], defaultValue: 'id', enumList: ['id', 'name', 'object'], forceEnum: true }),
@@ -176,7 +176,7 @@ export function initDecisionSlashCommands() {
             SlashCommandArgument.fromProps({ description: t`text to decide about`, typeList: [ARGUMENT_TYPE.STRING], isRequired: true }),
         ],
         helpString: `
-            <div>${t`Lets a decision model choose one of the given connection profiles by their descriptions. The profile is only returned, not selected.`}</div>
+            <div>${t`Returns the connection profile a decision model chooses from the candidates.`}</div>
             <div>
                 <strong>${t`Example:`}</strong>
                 <pre><code class="language-stscript">/decide-profile candidates=["Fast",{"profileId":"Quality","description":"Only for emotional climaxes"}] {{lastMessage}}</code></pre>
@@ -189,7 +189,7 @@ export function initDecisionSlashCommands() {
             const name = String(value ?? '').trim();
             if (name) {
                 const id = name === NONE ? '' : readProfile(name);
-                if (id && !listDecisionProfiles().some(x => x.id === id)) throw new Error(t`The connection profile "${name}" cannot answer decisions.`);
+                if (id && !listDecisionProfiles().some(x => x.id === id)) throw new Error(t`"${name}" is not a decision profile.`);
                 await setDefaultDecisionProfile(id);
             }
             return getProfileById(getDecisionSettings().profileId)?.[args.return === 'id' ? 'id' : 'name'] ?? '';
@@ -200,9 +200,9 @@ export function initDecisionSlashCommands() {
             quietArgument(),
         ],
         unnamedArgumentList: [
-            SlashCommandArgument.fromProps({ description: t`name of a connection profile, or ${NONE}`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: () => [new SlashCommandEnumValue(NONE), ...decisionProfiles()] }),
+            SlashCommandArgument.fromProps({ description: t`name of a decision profile, or ${NONE} to clear`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: () => [new SlashCommandEnumValue(NONE), ...decisionProfiles()] }),
         ],
-        helpString: `<div>${t`Gets or sets the connection that answers decisions, for every feature that has none of its own. The active connection is never used instead.`}</div>`,
+        helpString: `<div>${t`Gets or sets the default decision profile.`}</div>`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -214,20 +214,20 @@ export function initDecisionSlashCommands() {
             else if (api || model) await selectDecisionModel({ api, model });
             return getProfileById(getDecisionSettings().profileId)?.model ?? '';
         }),
-        returns: t`the model that answers decisions, or nothing if none is selected`,
+        returns: t`the model of the default decision profile`,
         namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({ name: 'api', description: t`API of the model, or the full address of a System One server. Default: the current one`, typeList: [ARGUMENT_TYPE.STRING], enumList: Object.keys(DECISION_SERVICES) }),
+            SlashCommandNamedArgument.fromProps({ name: 'api', description: t`API, or the URL of a System One server. Default: the current API`, typeList: [ARGUMENT_TYPE.STRING], enumList: Object.keys(DECISION_SERVICES) }),
             quietArgument(),
         ],
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({
-                description: t`model name, or ${NONE}. Default for a named API: its usual model`,
+                description: t`model name, or ${NONE} to clear. Default: the default model of the API`,
                 typeList: [ARGUMENT_TYPE.STRING],
                 enumProvider: () => [new SlashCommandEnumValue(NONE), ...Object.values(DECISION_SERVICES).map(x => new SlashCommandEnumValue(x.model, x.label, enumTypes.name, enumIcons.server))],
             }),
         ],
         helpString: `
-            <div>${t`Gets or sets the API and the model that answer decisions. The API key is saved once, with /decision-key. Connection Profiles remember the choice when you save or update them.`}</div>
+            <div>${t`Gets or sets the API and model of the default decision profile. Set the API key with /decision-key.`}</div>
             <div>
                 <strong>${t`Examples:`}</strong>
                 <ul>
@@ -272,10 +272,10 @@ export function initDecisionSlashCommands() {
         returns: t`the name of the profile`,
         namedArgumentList: [
             SlashCommandNamedArgument.fromProps({ name: 'kind', description: t`kind of a new profile`, typeList: [ARGUMENT_TYPE.STRING], enumList: [PROFILE_KINDS.DECISION, PROFILE_KINDS.ADAPTIVE], forceEnum: true }),
-            SlashCommandNamedArgument.fromProps({ name: 'protocol', description: t`decision: what the server speaks. Default for a new profile: systemone`, typeList: [ARGUMENT_TYPE.STRING], enumList: Object.values(DECISION_PROTOCOLS), forceEnum: true }),
-            SlashCommandNamedArgument.fromProps({ name: 'url', description: t`decision: full address of the server. Not needed for openai`, typeList: [ARGUMENT_TYPE.STRING] }),
-            SlashCommandNamedArgument.fromProps({ name: 'model', description: t`decision: model name`, typeList: [ARGUMENT_TYPE.STRING] }),
-            SlashCommandNamedArgument.fromProps({ name: 'description', description: t`when to use this connection`, typeList: [ARGUMENT_TYPE.STRING] }),
+            SlashCommandNamedArgument.fromProps({ name: 'protocol', description: t`decision profile: API protocol. Default: systemone`, typeList: [ARGUMENT_TYPE.STRING], enumList: Object.values(DECISION_PROTOCOLS), forceEnum: true }),
+            SlashCommandNamedArgument.fromProps({ name: 'url', description: t`decision profile: server URL. Not needed for openai`, typeList: [ARGUMENT_TYPE.STRING] }),
+            SlashCommandNamedArgument.fromProps({ name: 'model', description: t`decision profile: model name`, typeList: [ARGUMENT_TYPE.STRING] }),
+            SlashCommandNamedArgument.fromProps({ name: 'description', description: t`when to use this profile`, typeList: [ARGUMENT_TYPE.STRING] }),
             SlashCommandNamedArgument.fromProps({ name: 'data', description: t`all other fields as a JSON object`, typeList: [ARGUMENT_TYPE.DICTIONARY] }),
             quietArgument(),
         ],
@@ -283,7 +283,7 @@ export function initDecisionSlashCommands() {
             SlashCommandArgument.fromProps({ description: t`name of the profile`, typeList: [ARGUMENT_TYPE.STRING], isRequired: true, enumProvider: profilesOfKind(PROFILE_KINDS.DECISION, PROFILE_KINDS.ADAPTIVE) }),
         ],
         helpString: `
-            <div>${t`Creates a decision profile or an adaptive profile, or changes the given fields of an existing one. Profiles that write text are created with <code>/profile-create</code>.`}</div>
+            <div>${t`Creates or updates a decision profile or an adaptive profile. Use <code>/profile-create</code> for other profiles.`}</div>
             <div>
                 <strong>${t`Examples:`}</strong>
                 <ul>
@@ -309,16 +309,16 @@ export function initDecisionSlashCommands() {
         returns: t`an object with profile, capabilities, requests and worldInfo`,
         namedArgumentList: [quietArgument()],
         unnamedArgumentList: [
-            SlashCommandArgument.fromProps({ description: t`name of the profile. Default: the selected decision model`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: decisionProfiles }),
+            SlashCommandArgument.fromProps({ description: t`name of a decision profile. Default: the default decision profile`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: decisionProfiles }),
         ],
-        helpString: `<div>${t`Tells what a decision model can do, which requests were made since the page was loaded, and what happened to the conditions of World Info entries for the last reply. It asks nothing, and contains no text from the chat.`}</div>`,
+        helpString: `<div>${t`Returns the capabilities of a decision profile, the decision requests since the page was loaded, and the World Info decisions of the last reply.`}</div>`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'decision-key',
         callback: async (args, value) => await runCommand(args, async () => {
             const profile = getProfileById(readProfile(value) ?? getDecisionSettings().profileId);
-            if (!profile || getProfileKind(profile) !== PROFILE_KINDS.DECISION || isLocalProfile(profile)) throw new Error(t`Choose a decision profile. Other profiles use the key of their connection.`);
+            if (!profile || getProfileKind(profile) !== PROFILE_KINDS.DECISION || isLocalProfile(profile)) throw new Error(t`Not a decision profile. Name a decision profile or set a default one.`);
             await openKeyManagerDialog(getProviderKeyName(profile.url));
             return '';
         }),
@@ -327,7 +327,7 @@ export function initDecisionSlashCommands() {
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({ description: t`name of a decision profile. Default: the default decision profile`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: profilesOfKind(PROFILE_KINDS.DECISION) }),
         ],
-        helpString: `<div>${t`Opens the saved keys for the server of a decision profile.`}</div>`,
+        helpString: `<div>${t`Opens the API key manager for a decision profile.`}</div>`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -344,16 +344,16 @@ export function initDecisionSlashCommands() {
             if (name) setRoute(name === NONE ? '' : name === ROUTE_OFF ? ROUTE_OFF : readProfile(name), String(args.scope ?? '').trim() || undefined);
             return getProfileById(getActiveRoute()?.profileId)?.name ?? '';
         }),
-        returns: t`the name of the adaptive profile that applies here, or nothing`,
+        returns: t`the name of the active adaptive profile`,
         namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({ name: 'scope', description: t`where to set it. The chat wins over the character, the character over the group, and the group over all chats.`, typeList: [ARGUMENT_TYPE.STRING], defaultValue: ROUTE_SCOPES.GLOBAL, enumList: Object.values(ROUTE_SCOPES), forceEnum: true }),
-            SlashCommandNamedArgument.fromProps({ name: 'swipe', description: t`whether swipes and regenerated messages keep their connection or decide again`, typeList: [ARGUMENT_TYPE.STRING], enumList: ['preserve', 'reroute'], forceEnum: true }),
+            SlashCommandNamedArgument.fromProps({ name: 'scope', description: t`where to set it. Priority: chat, character, group, global`, typeList: [ARGUMENT_TYPE.STRING], defaultValue: ROUTE_SCOPES.GLOBAL, enumList: Object.values(ROUTE_SCOPES), forceEnum: true }),
+            SlashCommandNamedArgument.fromProps({ name: 'swipe', description: t`profile for swipes and regenerations: keep the previous one (preserve) or choose again (reroute)`, typeList: [ARGUMENT_TYPE.STRING], enumList: ['preserve', 'reroute'], forceEnum: true }),
             quietArgument(),
         ],
         unnamedArgumentList: [
-            SlashCommandArgument.fromProps({ description: t`name of an adaptive profile, "off" for the selected connection, or ${NONE} to follow the wider scope`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: () => [new SlashCommandEnumValue(ROUTE_OFF), new SlashCommandEnumValue(NONE), ...profilesOfKind(PROFILE_KINDS.ADAPTIVE)()] }),
+            SlashCommandArgument.fromProps({ description: t`name of an adaptive profile, off to use the selected profile, or ${NONE} to use the wider scope`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: () => [new SlashCommandEnumValue(ROUTE_OFF), new SlashCommandEnumValue(NONE), ...profilesOfKind(PROFILE_KINDS.ADAPTIVE)()] }),
         ],
-        helpString: `<div>${t`Gets or sets the adaptive profile, which lets a decision model choose the connection of each reply. The selected connection stays selected.`}</div>`,
+        helpString: `<div>${t`Gets or sets the adaptive profile that chooses the profile for each reply.`}</div>`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -363,26 +363,26 @@ export function initDecisionSlashCommands() {
             if (name) pinNextReply(name === NONE ? '' : readProfile(name));
             return getProfileById(getPinnedProfileId())?.name ?? '';
         }),
-        returns: t`the name of the connection that writes the next reply, or nothing if none was chosen`,
+        returns: t`the name of the connection profile for the next reply`,
         namedArgumentList: [quietArgument()],
         unnamedArgumentList: [
-            SlashCommandArgument.fromProps({ description: t`name of a connection profile, or ${NONE}`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: () => [new SlashCommandEnumValue(NONE), ...profilesOfKind(PROFILE_KINDS.COMPLETION)()] }),
+            SlashCommandArgument.fromProps({ description: t`name of a connection profile, or ${NONE} to clear`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: () => [new SlashCommandEnumValue(NONE), ...profilesOfKind(PROFILE_KINDS.COMPLETION)()] }),
         ],
-        helpString: `<div>${t`Chooses the connection for the next reply only. No decision is made for it, and the selected connection stays selected.`}</div>`,
+        helpString: `<div>${t`Sets the connection profile for the next reply only.`}</div>`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'route-test',
         callback: async (args, value) => await runCommand(args, async signal =>
             JSON.stringify(await testRoute({ routeId: readProfile(value), live: isTrueBoolean(String(args.live ?? '')), signal }))),
-        returns: t`what the adaptive profile would do for the next reply, as JSON`,
+        returns: t`the test result as JSON`,
         namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({ name: 'live', description: t`really ask the decision model. This may cost money. Without it, nothing is sent.`, typeList: [ARGUMENT_TYPE.BOOLEAN], defaultValue: 'false', enumList: commonEnumProviders.boolean('trueFalse')() }),
+            SlashCommandNamedArgument.fromProps({ name: 'live', description: t`send a request to the decision model. May incur API costs`, typeList: [ARGUMENT_TYPE.BOOLEAN], defaultValue: 'false', enumList: commonEnumProviders.boolean('trueFalse')() }),
             quietArgument(),
         ],
         unnamedArgumentList: [
-            SlashCommandArgument.fromProps({ description: t`name of an adaptive profile. Default: the one that applies here`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: profilesOfKind(PROFILE_KINDS.ADAPTIVE) }),
+            SlashCommandArgument.fromProps({ description: t`name of an adaptive profile. Default: the active one`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: profilesOfKind(PROFILE_KINDS.ADAPTIVE) }),
         ],
-        helpString: `<div>${t`Shows which connections of an adaptive profile can be used for the next reply, why the others cannot, and what the decision model would see. Nothing is written or changed.`}</div>`,
+        helpString: `<div>${t`Returns which candidates of an adaptive profile can be used for the next reply and what the decision model would receive.`}</div>`,
     }));
 }

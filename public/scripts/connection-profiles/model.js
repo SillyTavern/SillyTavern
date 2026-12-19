@@ -208,56 +208,56 @@ export function validateProfile(profile, profiles) {
             const check = (id, what, kinds) => {
                 const target = profiles.find(x => x.id === id);
                 if (!target) add('profile_missing', `${what} does not exist.`, id);
-                else if (!kinds.includes(getProfileKind(target))) add('profile_kind', `"${target.name}" cannot be used as a part of another profile.`, id);
+                else if (!kinds.includes(getProfileKind(target))) add('profile_kind', `"${target.name}" cannot be part of another profile.`, id);
             };
             if (profile.connectionProfileId) check(profile.connectionProfileId, 'The profile with the shared connection', [PROFILE_KINDS.COMPLETION]);
             for (const { profileId } of Array.isArray(profile.stack) ? profile.stack : []) {
-                check(profileId, 'A profile of the stack', [PROFILE_KINDS.COMPLETION, PROFILE_KINDS.ADAPTIVE]);
+                check(profileId, 'A profile in the stack', [PROFILE_KINDS.COMPLETION, PROFILE_KINDS.ADAPTIVE]);
             }
             break;
         }
         case PROFILE_KINDS.DECISION:
             if (!Object.values(DECISION_PROTOCOLS).includes(profile.protocol)) add('protocol_unknown', `The protocol "${profile.protocol}" is not known.`);
-            if (profile.protocol !== DECISION_PROTOCOLS.LOCAL && !isRequestUrl(profile.url)) add('url_invalid', 'The address must be a full http or https address.');
+            if (profile.protocol !== DECISION_PROTOCOLS.LOCAL && !isRequestUrl(profile.url)) add('url_invalid', 'Enter a valid http or https URL without credentials or #.');
             if (!profile.model) add('model_missing', 'The profile has no model.');
             break;
         case PROFILE_KINDS.ADAPTIVE: {
             const checkWriter = (id, what) => {
                 const target = profiles.find(x => x.id === id);
                 if (!target) add('profile_missing', `${what} does not exist.`, id);
-                else if (!isCompletionProfile(target)) add('profile_kind', `${what} "${target.name}" cannot write text.`, id);
+                else if (!isCompletionProfile(target)) add('profile_kind', `${what} "${target.name}" cannot generate text.`, id);
             };
             const ids = profile.candidates.map(x => x.profileId);
-            if (ids.length === 0) add('candidates_missing', 'The route has no connections to choose from.');
-            if (new Set(ids).size !== ids.length) add('candidate_twice', 'The route has a connection twice.');
-            ids.forEach(id => checkWriter(id, 'A connection of the route'));
-            if (profile.fallbackProfileId) checkWriter(profile.fallbackProfileId, 'The fallback connection');
+            if (ids.length === 0) add('candidates_missing', 'The adaptive profile has no profiles to choose from.');
+            if (new Set(ids).size !== ids.length) add('candidate_twice', 'The adaptive profile contains a profile twice.');
+            ids.forEach(id => checkWriter(id, 'The candidate'));
+            if (profile.fallbackProfileId) checkWriter(profile.fallbackProfileId, 'The fallback profile');
             if (profile.decisionProfileId) {
                 const target = profiles.find(x => x.id === profile.decisionProfileId);
                 if (!target) add('profile_missing', 'The decision profile does not exist.', profile.decisionProfileId);
-                else if (![PROFILE_KINDS.DECISION, PROFILE_KINDS.COMPLETION].includes(/** @type {any} */ (getProfileKind(target)))) add('profile_kind', `"${target.name}" cannot decide.`, target.id);
+                else if (![PROFILE_KINDS.DECISION, PROFILE_KINDS.COMPLETION].includes(/** @type {any} */ (getProfileKind(target)))) add('profile_kind', `"${target.name}" cannot be used as a decision model.`, target.id);
             }
             const classIds = profile.classes.map(x => x.id);
             if (classIds.some(x => !x)) add('class_id', 'A class has no id.');
-            if (new Set(classIds).size !== classIds.length) add('class_twice', 'The route has two classes with the same id.');
+            if (new Set(classIds).size !== classIds.length) add('class_twice', 'The adaptive profile has two classes with the same id.');
             for (const routeClass of profile.classes) {
                 if (!routeClass.description) add('class_description', `The class "${routeClass.name}" has no description.`);
-                if (routeClass.profileIds.length === 0) add('class_empty', `The class "${routeClass.name}" has no connections.`);
-                if (routeClass.profileIds.some(id => !ids.includes(id))) add('class_member', `The class "${routeClass.name}" uses a connection that the route does not list.`);
+                if (routeClass.profileIds.length === 0) add('class_empty', `The class "${routeClass.name}" has no profiles.`);
+                if (routeClass.profileIds.some(id => !ids.includes(id))) add('class_member', `The class "${routeClass.name}" contains a profile that is not a candidate.`);
             }
             // With classes, the descriptions of the classes are what the model chooses from.
             if (profile.classes.length === 0) {
                 for (const candidate of profile.candidates) {
                     const target = profiles.find(x => x.id === candidate.profileId);
                     if (target && !resolveProfileDescription(target, { route: candidate.description }).text) {
-                        add('description_missing', `"${target.name}" has no description. The decision model needs one to choose.`, target.id);
+                        add('description_missing', `"${target.name}" needs a description for the decision model.`, target.id);
                     }
                 }
             }
             break;
         }
         default:
-            add('kind_unknown', `The profile kind "${profile.kind}" is not known. It may come from a newer version.`);
+            add('kind_unknown', `Unknown profile type: "${profile.kind}".`);
     }
     return issues;
 }
@@ -320,7 +320,7 @@ export function exportProfiles(profiles) {
  */
 export function importProfiles(data, existing, { createId, getUniqueName }) {
     if (data?.type !== 'sillytavern-connection-profiles' || data.version !== 1 || !Array.isArray(data.profiles)) {
-        throw new Error('This is not an export of connection profiles.');
+        throw new Error('The file is not a connection profile export.');
     }
     const ids = new Map(data.profiles.map(x => [x?.id, createId()]));
     const resolve = id => ids.get(id) ?? id;
@@ -328,7 +328,7 @@ export function importProfiles(data, existing, { createId, getUniqueName }) {
 
     const profiles = data.profiles.map(source => {
         if (!source || typeof source !== 'object' || Array.isArray(source)) {
-            throw new Error('The export contains an entry that is not a profile.');
+            throw new Error('The file contains an invalid profile.');
         }
         const profile = normalizeProfile({ ...source, id: ids.get(source.id) });
         profile.name = getUniqueName(profile.name || 'Imported profile', taken);

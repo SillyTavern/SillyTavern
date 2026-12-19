@@ -12,7 +12,7 @@ import { describeGenerationControl, getExpectedGeneration, getLoadedSetup, getMa
 export function renderLive(manager) {
     const { live } = manager;
     if (!live) {
-        return [create('p', { class: 'cpm-empty', text: t`Reading the current setup...` })];
+        return [create('p', { class: 'cpm-empty', text: t`Loading...` })];
     }
 
     const selected = manager.getSelected();
@@ -31,25 +31,25 @@ export function renderLive(manager) {
             ]),
             create('span', { class: `cpm-chip ${isConnected ? 'cpm-chip-good' : ''}`, text: isConnected ? t`Connected` : t`Not connected` }),
         ]),
-        create('p', { class: 'cpm-hint', text: selected ? t`Loaded from "${selected.name}". Changes here are used right away and are not saved into the profile.` : t`No profile is selected. Changes here are used right away.` }),
+        create('p', { class: 'cpm-hint', text: selected ? t`Loaded from "${selected.name}". Changes are not saved to the profile.` : t`No profile selected.` }),
 
         profileChanges.length > 0 && create('h4', { class: 'cpm-section-title', text: t`Changed since loading` }),
         profileChanges.length > 0 && create('ul', { class: 'cpm-changes' }, profileChanges.map(({ key, saved, live: value }) => create('li', {}, [
             create('div', { class: 'cpm-row-text' }, [
                 create('span', { class: 'cpm-row-name', text: getFieldLabel(key) }),
-                create('small', { text: t`${formatValue(key, value) || t`Not set`}, saved as ${formatValue(key, saved)}` }),
+                create('small', { text: t`${formatValue(key, value) || t`Not set`} (saved: ${formatValue(key, saved)})` }),
             ]),
-            key !== 'custom-connection' && button({ key: `revert:${key}`, icon: 'fa-rotate-left', title: t`Set "${getFieldLabel(key)}" back to the saved value`, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.revert(key) }),
+            key !== 'custom-connection' && button({ key: `revert:${key}`, icon: 'fa-rotate-left', title: t`Revert "${getFieldLabel(key)}" to the saved value`, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.revert(key) }),
         ]))),
 
         controls.length > 0 && create('h4', { class: 'cpm-section-title', text: t`Generation` }),
         ...controls.map(({ key, icon: iconName }) => renderControl(manager, key, iconName, expected[key])),
 
         manager.operations.savePartial && button({
-            key: 'make-partial', icon: 'fa-puzzle-piece', text: t`Save as partial profile`, title: t`Save only some of these settings, to put them on top of any profile`,
+            key: 'make-partial', icon: 'fa-puzzle-piece', text: t`Save as partial profile`, title: t`Save selected settings to apply on top of other profiles`,
             class: getManualChanges(loaded, live).length ? 'menu_button_default' : '', disabled: manager.busy, onClick: () => manager.editPartial(),
         }),
-        button({ key: 'all-settings', icon: 'fa-sliders', text: t`All settings`, title: t`Close this window and open the AI response configuration`, onClick: () => manager.openAllSettings() }),
+        button({ key: 'all-settings', icon: 'fa-sliders', text: t`All settings`, title: t`Open AI Response Configuration`, onClick: () => manager.openAllSettings() }),
     ];
 }
 
@@ -69,10 +69,10 @@ function renderControl(manager, key, iconName, expected) {
     const id = `cpm_live_${key}`;
     const source = !expected ? '' : expected.isPreset ? t`Preset` : t`Profile`;
     const origin = expected && (isSameValue(key, expected.value, value)
-        ? create('small', { class: 'cpm-origin', text: expected.isPreset ? manager.live.values.preset : source, title: expected.isPreset ? t`Comes from this settings preset` : t`Comes from the profile or its stack` })
+        ? create('small', { class: 'cpm-origin', text: expected.isPreset ? manager.live.values.preset : source, title: expected.isPreset ? t`Value from the preset` : t`Value from the profile or its stack` })
         : button({
             key: `revert-preset:${key}`, icon: 'fa-rotate-left', text: `${source}: ${formatValue(key, expected.value)}`, class: 'cpm-origin cpm-changed', disabled: manager.busy,
-            title: expected.isPreset ? t`Set "${label}" back to the value of the settings preset` : t`Set "${label}" back to the value of the profile`, onClick: () => manager.setGeneration(key, expected.value),
+            title: expected.isPreset ? t`Revert "${label}" to the preset value` : t`Revert "${label}" to the profile value`, onClick: () => manager.setGeneration(key, expected.value),
         }));
 
     if (description.type === 'toggle') {

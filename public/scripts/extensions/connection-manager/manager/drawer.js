@@ -138,7 +138,7 @@ class ProfileDrawer {
                 create('small', { text: [values.model || t`No model selected`, values.api ?? mainApi].join(' · ') }),
             ]),
             create('span', { class: `cpm-chip ${isConnected ? 'cpm-chip-good' : ''}`, text: isConnected ? t`Connected` : t`Not connected` }),
-            selected && button({ key: 'use-none', icon: 'fa-xmark', title: t`Use no profile. The current settings stay.`, onClick: () => this.#use(null) }),
+            selected && button({ key: 'use-none', icon: 'fa-xmark', title: t`Deselect profile`, onClick: () => this.#use(null) }),
         ]);
     }
 
@@ -181,9 +181,9 @@ class ProfileDrawer {
         });
         const overridden = stacked.filter(entry => entry.status === 'overridden').map(getEntryName);
         return [
-            create('div', { class: 'cpm-quick-row', role: 'group', 'aria-label': t`On top` }, pills.flat()),
-            overridden.length > 0 && create('small', { text: t`No effect right now: ${overridden.join(', ')}. The profiles before them set the same.` }),
-            isPartlyUsed(this.#operations, selected) && create('small', { text: t`This version saves what is on top, but does not load it yet.` }),
+            create('div', { class: 'cpm-quick-row', role: 'group', 'aria-label': t`Stack` }, pills.flat()),
+            overridden.length > 0 && create('small', { text: t`Overridden: ${overridden.join(', ')}` }),
+            isPartlyUsed(this.#operations, selected) && create('small', { text: t`Stacked profiles are saved but not loaded in this version.` }),
         ];
     }
 
@@ -203,10 +203,10 @@ class ProfileDrawer {
             ]),
             savable > 0 && button({ key: 'save', icon: 'fa-save', text: t`Save`, title: t`Save the current settings into "${selected.name}"`, onClick: () => this.#manager.update() }),
             savable < changes.length && this.#operations.savePartial && button({
-                key: 'make-partial', icon: PRESENTATION_ICONS.partial, text: t`Save as partial profile`, title: t`Save only some of these settings, to put them on top of any profile`,
+                key: 'make-partial', icon: PRESENTATION_ICONS.partial, text: t`Save as partial profile`, title: t`Save selected settings to apply on top of other profiles`,
                 onClick: () => this.#run(() => this.#manager.editPartial()),
             }),
-            button({ key: 'undo', icon: 'fa-rotate-left', text: t`Undo`, title: t`Take back these changes`, onClick: () => this.#run(() => undoManualChanges(this.#operations)) }),
+            button({ key: 'undo', icon: 'fa-rotate-left', text: t`Undo`, title: t`Revert the changes`, onClick: () => this.#run(() => undoManualChanges(this.#operations)) }),
         ]);
     }
 
@@ -221,11 +221,11 @@ class ProfileDrawer {
         return [
             Boolean(pinned) && create('div', { class: 'cpm-quick-row' }, [
                 create('span', { class: 'cpm-row-text' }, [create('span', { class: 'cpm-row-name', text: t`Next reply: ${pinned}` })]),
-                button({ key: 'unpin', icon: 'fa-xmark', title: t`Do not use another profile for the next reply`, onClick: () => this.#run(() => routing.pin('')) }),
+                button({ key: 'unpin', icon: 'fa-xmark', title: t`Cancel the profile for the next reply`, onClick: () => this.#run(() => routing.pin('')) }),
             ]),
             Boolean(adaptive) && create('div', { class: 'cpm-quick-row' }, [
                 create('span', { class: 'cpm-row-text' }, [
-                    create('span', { class: 'cpm-row-name', text: t`${adaptive} chooses who writes` }),
+                    create('span', { class: 'cpm-row-name', text: t`${adaptive} chooses the profile for each reply` }),
                     create('small', { text: getScopeNames()[active.scope] }),
                 ]),
             ]),
@@ -265,7 +265,7 @@ class ProfileDrawer {
             search,
             create('div', { class: 'cpm-tiles', 'data-scroll': 'profiles' }, [
                 ...main.map(profile => this.#renderTile(profile, selected, favorites)),
-                !found.length && create('p', { class: 'cpm-empty', text: profiles.length ? t`No profile matches the search.` : t`No profiles yet. Connect as usual, then save the current setup as a profile.` }),
+                !found.length && create('p', { class: 'cpm-empty', text: profiles.length ? t`No matching profiles.` : t`No profiles saved.` }),
             ]),
             // A list of its own, so that many profiles do not push them out of sight
             partial.length > 0 && create('h4', { class: 'cpm-group-title', text: t`Partial profiles` }),
@@ -287,7 +287,7 @@ class ProfileDrawer {
         return create('button', {
             type: 'button', class: 'cpm-row interactable', 'data-key': `profile:${profile.id}`,
             'aria-current': isSelected ? 'true' : undefined, 'aria-busy': isPending ? 'true' : undefined,
-            title: [profile.description, goesOnTop && t`Put it on top of "${selected.name}" for now`].filter(Boolean).join('\n') || undefined,
+            title: [profile.description, goesOnTop && t`Add to the stack of "${selected.name}" without saving`].filter(Boolean).join('\n') || undefined,
             on: { click: () => goesOnTop ? this.#run(() => stackForNow(profile.id)) : this.#use(profile.id) },
         }, [
             createProfileIcon(profile),

@@ -4937,12 +4937,12 @@
                                     </div>
                                     <div id="world_info_decision_settings" class="inline-drawer wide100p">
                                         <div class="inline-drawer-toggle inline-drawer-header">
-                                            <span data-i18n="Entries with a Condition">Entries with a Condition</span>
+                                            <span data-i18n="Entry Conditions">Entry Conditions</span>
                                             <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
                                         </div>
                                         <div class="inline-drawer-content">
                                             <small data-i18n="wi_decision_settings_description">
-                                                A decision model checks these conditions before each reply. Only entries with the Decision strategy are checked.
+                                                Settings for entries with the Decision strategy. Sends the latest messages to the decision profile.
                                             </small>
                                             <div class="flex-container">
                                                 <label class="flex-container flexFlowColumn flexNoGap flex1" for="world_info_decision_profile">
@@ -4950,24 +4950,24 @@
                                                     <select id="world_info_decision_profile" class="text_pole margin0"></select>
                                                 </label>
                                                 <label class="flex-container flexFlowColumn flexNoGap flex1" for="world_info_decision_unresolved">
-                                                    <small data-i18n="If There Is No Answer">If There Is No Answer</small>
+                                                    <small data-i18n="If a Check Fails">If a Check Fails</small>
                                                     <select id="world_info_decision_unresolved" class="text_pole margin0">
-                                                        <option value="continue" data-i18n="Write without these entries">Write without these entries</option>
-                                                        <option value="stop" data-i18n="Do not write a reply">Do not write a reply</option>
+                                                        <option value="continue" data-i18n="Skip these entries">Skip these entries</option>
+                                                        <option value="stop" data-i18n="Stop generation">Stop generation</option>
                                                     </select>
                                                 </label>
                                             </div>
                                             <div class="flex-container">
-                                                <label class="flex-container flexFlowColumn flexNoGap flex1" for="world_info_decision_threshold" title="How likely a yes has to be. Lower activates more entries, also wrong ones." data-i18n="[title]wi_decision_threshold">
-                                                    <small data-i18n="Likelihood Needed (%)">Likelihood Needed (%)</small>
+                                                <label class="flex-container flexFlowColumn flexNoGap flex1" for="world_info_decision_threshold" title="Minimum probability of a yes for a condition to be met" data-i18n="[title]wi_decision_threshold">
+                                                    <small data-i18n="Threshold (%)">Threshold (%)</small>
                                                     <input id="world_info_decision_threshold" class="text_pole margin0" type="number" min="0" max="100" step="1">
                                                 </label>
-                                                <label class="flex-container flexFlowColumn flexNoGap flex1" for="world_info_decision_timeout" title="For all conditions of one reply together." data-i18n="[title]For all conditions of one reply together.">
+                                                <label class="flex-container flexFlowColumn flexNoGap flex1" for="world_info_decision_timeout" title="Total time for all conditions of one reply" data-i18n="[title]Total time for all conditions of one reply">
                                                     <small data-i18n="Time Limit (seconds)">Time Limit (seconds)</small>
                                                     <input id="world_info_decision_timeout" class="text_pole margin0" type="number" min="1" max="300" step="1">
                                                 </label>
-                                                <label class="flex-container flexFlowColumn flexNoGap flex1" for="world_info_decision_max_requests" title="For all conditions of one reply together. Recursion, minimum activations and entries with different scan settings need more requests. 0 = no limit." data-i18n="[title]wi_decision_max_requests">
-                                                    <small data-i18n="Most Requests">Most Requests</small>
+                                                <label class="flex-container flexFlowColumn flexNoGap flex1" for="world_info_decision_max_requests" title="Total requests for all conditions of one reply. 0 = no limit." data-i18n="[title]wi_decision_max_requests">
+                                                    <small data-i18n="Max Requests">Max Requests</small>
                                                     <input id="world_info_decision_max_requests" class="text_pole margin0" type="number" min="0" max="10000" step="1">
                                                 </label>
                                             </div>
@@ -4988,7 +4988,7 @@
                                                 <textarea id="world_info_decision_fallback_prompt" class="text_pole textarea_compact margin0" rows="5"></textarea>
                                                 <small data-i18n="wi_decision_fallback_hint">{{entry}} is replaced by the keywords or the content of the entry. Content makes requests larger, and only its start is sent.</small>
                                             </div>
-                                            <small id="world_info_decision_threshold_hint" style="display: none;" data-i18n="This connection only answers yes or no, without a likelihood.">This connection only answers yes or no, without a likelihood.</small>
+                                            <small id="world_info_decision_threshold_hint" style="display: none;" data-i18n="The selected profile does not report probabilities.">The selected profile does not report probabilities.</small>
                                             <small id="world_info_decision_report"></small>
                                         </div>
                                     </div>
@@ -6440,16 +6440,16 @@
                                             <div id="rm_group_decision_controls" class="flex1 flexGap5">
                                                 <label for="rm_group_decision_profile" class="flexnowrap width100p whitespacenowrap">
                                                     <span data-i18n="Decision Profile">Decision Profile</span>
-                                                    <div class="fa-solid fa-circle-info opacity50p" data-i18n="[title]The latest messages and a short description of each member are sent to this connection. It chooses who replies next." title="The latest messages and a short description of each member are sent to this connection. It chooses who replies next."></div>
+                                                    <div class="fa-solid fa-circle-info opacity50p" data-i18n="[title]Chooses who replies next. Sends the latest messages and a short description of each member." title="Chooses who replies next. Sends the latest messages and a short description of each member."></div>
                                                 </label>
                                                 <select id="rm_group_decision_profile"></select>
                                                 <small id="rm_group_decision_local" data-i18n="The local model usually ends the turn after one reply.">The local model usually ends the turn after one reply.</small>
-                                                <label for="rm_group_decision_max_replies" title="After each reply, the decision model chooses the next member, or gives the turn back to you." data-i18n="[title]After each reply, the decision model chooses the next member, or gives the turn back to you.">
-                                                    <span data-i18n="Most replies in a row">Most replies in a row</span>
+                                                <label for="rm_group_decision_max_replies" title="Maximum replies in a row before the user's turn" data-i18n="[title]Maximum replies in a row before the user's turn">
+                                                    <span data-i18n="Max replies in a row">Max replies in a row</span>
                                                 </label>
                                                 <input id="rm_group_decision_max_replies" class="text_pole textarea_compact" type="number" min="1" max="10" step="1" value="1" />
                                                 <label for="rm_group_decision_fallback">
-                                                    <span data-i18n="Order without a decision">Order without a decision</span>
+                                                    <span data-i18n="Fallback order">Fallback order</span>
                                                 </label>
                                                 <select id="rm_group_decision_fallback">
                                                     <option value="0" data-i18n="Natural order">Natural order</option>
@@ -7014,17 +7014,17 @@
                 <div class="wi_decision_block flex-container flexFlowColumn flexNoGap wide100p">
                     <div class="flex-container alignitemscenter">
                         <small class="flex1" data-i18n="Condition">Condition</small>
-                        <select name="decisionMode" class="text_pole widthNatural margin0" title="What the keywords are for" data-i18n="[title]What the keywords are for">
-                            <option value="decision" data-i18n="Ignore keywords">Ignore keywords</option>
-                            <option value="keywordAndDecision" data-i18n="A keyword must match too">A keyword must match too</option>
-                            <option value="keywordOrDecision" data-i18n="A keyword is also enough">A keyword is also enough</option>
+                        <select name="decisionMode" class="text_pole widthNatural margin0" title="How keywords combine with the condition" data-i18n="[title]How keywords combine with the condition">
+                            <option value="decision" data-i18n="Condition only">Condition only</option>
+                            <option value="keywordAndDecision" data-i18n="Condition and keyword">Condition and keyword</option>
+                            <option value="keywordOrDecision" data-i18n="Condition or keyword">Condition or keyword</option>
                         </select>
-                        <button type="button" class="menu_button menu_button_icon margin0 wi_decision_test" title="Ask the decision model about the current chat now" data-i18n="[title]Ask the decision model about the current chat now">
+                        <button type="button" class="menu_button menu_button_icon margin0 wi_decision_test" title="Check the condition against the current chat" data-i18n="[title]Check the condition against the current chat">
                             <i class="fa-solid fa-vial"></i>
                             <span data-i18n="Test">Test</span>
                         </button>
                     </div>
-                    <textarea class="text_pole" name="decisionCondition" rows="2" data-i18n="[placeholder]wi_decision_condition_placeholder" placeholder="e.g. The party is inside the abandoned observatory, and not only talking about it"></textarea>
+                    <textarea class="text_pole" name="decisionCondition" rows="2" data-i18n="[placeholder]wi_decision_condition_placeholder" placeholder="e.g. The party is inside the abandoned observatory"></textarea>
                     <small class="wi_decision_output"></small>
                 </div>
                 <div class="flex-container wide100p alignitemscenter">

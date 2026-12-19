@@ -73,7 +73,7 @@ export function getActiveRoute() {
 }
 
 function assertProfilesInUse() {
-    if (!isConnectionManagerEnabled()) throw new Error(t`The Connection Manager is switched off.`);
+    if (!isConnectionManagerEnabled()) throw new Error(t`Connection Manager is disabled.`);
 }
 
 /**
@@ -121,7 +121,7 @@ export function setRoute(profileId, scope = ROUTE_SCOPES.GLOBAL) {
  * @throws {Error} If the profile cannot write, or the extension is switched off
  */
 export function pinNextReply(profileId) {
-    if (!isDecisionModelsEnabled()) throw new Error(t`The extension "Decision Models" is switched off.`);
+    if (!isDecisionModelsEnabled()) throw new Error(t`Decision Models is disabled.`);
     if (profileId) {
         assertProfilesInUse();
         createWriter(profileId, ROUTE_REASONS.PIN);
@@ -152,7 +152,7 @@ export function hasGenerationRoute(type) {
  */
 function readRoute(profileId) {
     const profile = getProfileById(profileId);
-    if (!profile) throw new Error(t`The adaptive profile does not exist anymore. Choose another one, or use "/route off".`);
+    if (!profile) throw new Error(t`The adaptive profile no longer exists. Select another one or use "/route off".`);
     if (getProfileKind(profile) !== PROFILE_KINDS.ADAPTIVE) throw new Error(t`"${profile.name}" is not an adaptive profile.`);
     return normalizeProfile(profile);
 }
@@ -222,8 +222,8 @@ function getRequiredMedia(type) {
 function getExclusion(profile, requiredMedia) {
     try {
         const { media } = getConnectionCapabilities(createProfileConnection(flattenProfile(profile)));
-        if (requiredMedia.some(x => media[x] === false)) return t`It cannot see the attached media.`;
-        if (requiredMedia.some(x => media[x] === null)) return t`It is not known whether it can see the attached media. Connect to it once to load its models.`;
+        if (requiredMedia.some(x => media[x] === false)) return t`Does not support the attached media.`;
+        if (requiredMedia.some(x => media[x] === null)) return t`Media support is unknown. Connect to it once to load its models.`;
         return null;
     } catch (error) {
         return error.message;
@@ -324,13 +324,13 @@ export async function chooseGenerationConnection(type, { signal } = {}) {
     }
 
     const problem = selection.status === 'no_candidates'
-        ? t`None of the connections of "${route.name}" can be used.` + ' ' + selection.candidates.map(x => `${x.name || x.profileId}: ${x.reason}`).join(' ')
-        : selection.decision?.error?.message || t`The decision model did not choose a connection.`;
+        ? t`No usable profile in "${route.name}".` + ' ' + selection.candidates.map(x => `${x.name || x.profileId}: ${x.reason}`).join(' ')
+        : selection.decision?.error?.message || t`The decision model did not choose a profile.`;
     if (!route.fallbackProfileId) throw new Error(problem);
     const fallback = getProfileById(route.fallbackProfileId);
     const exclusion = fallback ? getExclusion(fallback, requiredMedia) : t`The connection profile does not exist.`;
-    if (exclusion) throw new Error(`${problem} ${t`The fallback connection cannot be used either.`} ${exclusion}`);
-    toastr.warning(problem, t`The fallback connection writes this reply`, { preventDuplicates: true });
+    if (exclusion) throw new Error(`${problem} ${t`The fallback profile cannot be used.`} ${exclusion}`);
+    toastr.warning(problem, t`Using the fallback profile`, { preventDuplicates: true });
     return await createDecidedWriter(route.fallbackProfileId, ROUTE_REASONS.FALLBACK, { type, origin: { routeId: route.id }, signal });
 }
 

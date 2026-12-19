@@ -108,12 +108,12 @@ function checkKey(settings, secretId) {
     const key = getChatCompletionSecretKey(settings);
     const saved = key ? secret_state[key] : null;
     if (secretId) {
-        if (!Array.isArray(saved) || !saved.some(x => x.id === secretId)) throw new Error(t`The key of this connection does not exist anymore.`);
+        if (!Array.isArray(saved) || !saved.some(x => x.id === secretId)) throw new Error(t`The API key of this connection no longer exists.`);
         return;
     }
     const isKeyless = settings.chat_completion_source === chat_completion_sources.CUSTOM
         || (settings.chat_completion_source === chat_completion_sources.POLLINATIONS && settings.pollinations_endpoint === POLLINATIONS_ENDPOINT.ANONYMOUS);
-    if (key && !saved?.length && !isKeyless && !settings.reverse_proxy) throw new Error(t`No key is saved for this connection.`);
+    if (key && !saved?.length && !isKeyless && !settings.reverse_proxy) throw new Error(t`No API key saved for this connection.`);
 }
 
 /**
@@ -134,7 +134,7 @@ function applyGenerationValues(settings, values = {}) {
  */
 function applyCustomConnection(settings, profile, preset) {
     let custom = getProfileCustomConnection(profile);
-    if (custom === null) throw new Error(t`The profile does not include its Custom connection.`);
+    if (custom === null) throw new Error(t`The Custom connection is excluded from this profile.`);
     custom ??= resolveLegacyCustomConnection(oai_settings, profile, preset ?? {}, secret_state[SECRET_KEYS.CUSTOM]?.find(x => x.active)?.id ?? null);
     if (!custom) {
         delete settings.custom_provider_state;
@@ -183,7 +183,7 @@ function buildConnection(profile, route, isOtherConnection) {
         throw new Error(t`The profile has no model.`);
     }
     checkKey(settings, secretId);
-    if (settings.openai_max_context - settings.openai_max_tokens <= 0) throw new Error(t`The response length of the preset leaves no room for a prompt.`);
+    if (settings.openai_max_context - settings.openai_max_tokens <= 0) throw new Error(t`The response length of the preset must be smaller than the context size.`);
 
     return createGenerationConnection(settings, { powerUser: getPowerUserSettings(profile), secretId, route });
 }

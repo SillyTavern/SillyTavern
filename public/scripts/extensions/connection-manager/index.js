@@ -414,7 +414,7 @@ function makeFancyProfile(profile) {
         if (key === 'custom-connection' && profile[key]) {
             let snapshot;
             try { snapshot = getProfileCustomConnection(profile); } catch (error) { acc[value] = error.message; return acc; }
-            acc[value] = snapshot ? `${snapshot.provider?.label ?? t`Manual`} · ${snapshot.settings.custom_url} · ${snapshot.settings.custom_model}${snapshot.provider && !getCustomProvider(snapshot.provider.id) ? ` (${t`extension unavailable`})` : ''}` : t`Excluded: keep the current connection. Background requests require a complete override.`;
+            acc[value] = snapshot ? `${snapshot.provider?.label ?? t`Manual`} · ${snapshot.settings.custom_url} · ${snapshot.settings.custom_model}${snapshot.provider && !getCustomProvider(snapshot.provider.id) ? ` (${t`extension unavailable`})` : ''}` : t`Not included: uses the current connection. Required for background requests.`;
             return acc;
         }
         const allowEmpty = ALLOW_EMPTY.includes(key);
@@ -575,7 +575,7 @@ async function updateConnectionProfile(profile) {
     if (skipped.length) {
         const names = [...new Set(skipped.map(x => findEntry(composition.entries, x.path)?.name))].filter(Boolean).join(', ');
         const settings = skipped.map(x => FANCY_NAMES[x.key] ?? getField(x.key).label).join(', ');
-        toastr.warning(t`These settings come from another profile, so they were not saved here: ${settings}. Change them in: ${names}`, t`Not everything was saved`);
+        toastr.warning(t`Settings from other profiles were not saved: ${settings}. Change them in: ${names}`, t`Some settings were not saved`);
     }
 }
 

@@ -126,23 +126,23 @@ export async function editPartial({ operations, live, getSelected }, profile) {
         moreList.replaceChildren(...more.map(drawValue));
         redraw(body, [
             create('h3', { text: profile ? t`Edit partial profile` : t`Save as partial profile` }),
-            create('p', { class: 'cpm-hint', text: t`It has only the settings you choose here. On top of another profile, it changes these and nothing else.` }),
+            create('p', { class: 'cpm-hint', text: t`Contains only the selected settings.` }),
             textField({ key: 'name', label: t`Name`, target: draft, property: 'name', placeholder: t`Example: Calm` }),
             first.length > 0 && create('div', { class: 'cpm-card cpm-choices' }, first.map(drawValue)),
             details,
             textField({ key: 'description', label: t`When to use it`, target: draft, property: 'description', placeholder: t`Example: Slow, quiet scenes`, rows: 2 }),
-            scopeChoices.length > 1 && create('label', { class: 'cpm-field' }, [create('span', { text: t`Offer it` }), dropdown({
+            scopeChoices.length > 1 && create('label', { class: 'cpm-field' }, [create('span', { text: t`Available for` }), dropdown({
                 key: 'only-for', value: draft.onlyFor.join(), choices: scopeChoices,
                 onChange: (value) => { draft.onlyFor = scopeChoices.find(choice => choice.value === value).ids; },
             })]),
-            !profile && operations.stack && selected && create('label', { class: 'checkbox_label' }, [stacked, create('span', { text: t`Put it on top of "${selected.name}"` })]),
+            !profile && operations.stack && selected && create('label', { class: 'checkbox_label' }, [stacked, create('span', { text: t`Add to the stack of "${selected.name}"` })]),
         ]);
     };
 
     draw();
     return showForm(create('div', {}, [body]), read, value => [
         ...validateProfile({ id: value.id, name: value.name }, profiles),
-        ...(Object.keys(value.values).length ? [] : [{ message: 'Choose at least one setting.' }]),
+        ...(Object.keys(value.values).length ? [] : [{ message: 'Select at least one setting.' }]),
     ]);
 }
 
@@ -174,12 +174,12 @@ export async function editRoute(profiles, deciders, profile, { canStack = false 
     const draw = () => redraw(body, [
         create('h3', { text: profile ? t`Edit adaptive profile` : t`New adaptive profile` }),
         create('p', { class: 'cpm-hint', text: isForStack
-            ? t`A decision model picks one of these partial profiles for each reply. Put the adaptive profile on top of another one to use it.`
-            : t`A decision model picks one of these connections for each reply. The selected connection stays selected.` }),
+            ? t`A decision model chooses one of these partial profiles for each reply. Works only on top of another profile.`
+            : t`A decision model chooses one of these profiles for each reply.` }),
         textField({ key: 'name', label: t`Name`, target: draft, property: 'name', placeholder: isForStack ? t`Example: Mood` : '' }),
-        (canStack || isForStack) && create('label', { class: 'cpm-field' }, [create('span', { text: t`It chooses` }), dropdown({
+        (canStack || isForStack) && create('label', { class: 'cpm-field' }, [create('span', { text: t`Chooses` }), dropdown({
             key: 'purpose', value: isForStack ? 'stack' : 'writer',
-            choices: [{ value: 'writer', label: t`Who writes the reply` }, { value: 'stack', label: t`Which settings go on top` }],
+            choices: [{ value: 'writer', label: t`Profile` }, { value: 'stack', label: t`Partial profile` }],
             onChange: (value) => {
                 isForStack = value === 'stack';
                 listed = new Set([...used].filter(id => fits(profiles.find(x => x.id === id))));
@@ -196,10 +196,10 @@ export async function editRoute(profiles, deciders, profile, { canStack = false 
         })]),
         textField({ key: 'instruction', label: t`Instruction`, target: draft, property: 'routingInstruction', placeholder: isForStack ? DEFAULT_STACK_INSTRUCTION : DEFAULT_SELECTION_INSTRUCTION, rows: 2 }),
 
-        create('h4', { class: 'cpm-section-title', text: isForStack ? t`Partial profiles` : t`Who can write` }),
+        create('h4', { class: 'cpm-section-title', text: isForStack ? t`Partial profiles` : t`Candidates` }),
         candidates.length
             ? create('div', { class: 'cpm-card' }, candidates.map(candidate => drawCandidate(candidate)))
-            : create('p', { class: 'cpm-empty', text: isForStack ? t`There is no partial profile yet. Save one first.` : t`There is no Chat Completion profile yet. Save one first.` }),
+            : create('p', { class: 'cpm-empty', text: isForStack ? t`No partial profiles.` : t`No Chat Completion profiles.` }),
 
         create('div', { class: 'cpm-section-head' }, [
             create('h4', { class: 'cpm-section-title', text: t`Classes` }),
@@ -208,12 +208,12 @@ export async function editRoute(profiles, deciders, profile, { canStack = false 
                 draw();
             } }),
         ]),
-        create('p', { class: 'cpm-hint', text: t`Optional. With classes, the decision model picks a class instead of a profile, and the first profile in it that can be used is taken.` }),
+        create('p', { class: 'cpm-hint', text: t`The decision model chooses a class and uses its first available profile.` }),
         ...draft.classes.map((routeClass, index) => drawClass(routeClass, index)),
 
-        create('label', { class: 'cpm-field' }, [create('span', { text: t`Without a decision` }), dropdown({
+        create('label', { class: 'cpm-field' }, [create('span', { text: t`Fallback` }), dropdown({
             key: 'fallback', value: draft.fallbackProfileId,
-            choices: withMissing([{ value: '', label: isForStack ? t`None of them` : t`Stop and show the problem` }, ...candidates.filter(x => !isForStack || listed.has(x.profileId)).map(x => ({ value: x.profileId, label: t`Use ${getName(x.profileId)}` }))], draft.fallbackProfileId),
+            choices: withMissing([{ value: '', label: isForStack ? t`None` : t`Show an error` }, ...candidates.filter(x => !isForStack || listed.has(x.profileId)).map(x => ({ value: x.profileId, label: t`Use ${getName(x.profileId)}` }))], draft.fallbackProfileId),
             onChange: (id) => { draft.fallbackProfileId = id; },
         })]),
     ]);
@@ -259,7 +259,7 @@ export async function editRoute(profiles, deciders, profile, { canStack = false 
             textField({ key: `class-when:${index}`, label: t`When to use it`, target: routeClass, property: 'description', rows: 2 }),
             create('ol', { class: 'cpm-members' }, routeClass.profileIds.map((id, position) => create('li', {}, [
                 create('span', { text: getName(id) }),
-                position > 0 && button({ key: `class-up:${index}:${id}`, icon: 'fa-arrow-up', title: t`Try "${getName(id)}" earlier`, class: 'cpm-small', onClick: () => {
+                position > 0 && button({ key: `class-up:${index}:${id}`, icon: 'fa-arrow-up', title: t`Move "${getName(id)}" up`, class: 'cpm-small', onClick: () => {
                     routeClass.profileIds.splice(position - 1, 2, id, routeClass.profileIds[position - 1]);
                     draw();
                 } }),
@@ -296,7 +296,7 @@ export async function editRoute(profiles, deciders, profile, { canStack = false 
 export async function editDescription(profile) {
     const content = create('div', { class: 'cpm-dialog' }, [
         create('h3', { text: t`When to use "${profile.name}"` }),
-        create('p', { text: t`For you, and for decision models that choose between profiles.` }),
+        create('p', { text: t`Used by decision models to choose between profiles.` }),
     ]);
     const result = await new Popup(content, POPUP_TYPE.INPUT, profile.description ?? '', { okButton: t`Save`, rows: 3, leftAlign: true }).show();
     return typeof result === 'string' ? result : null;
@@ -321,7 +321,7 @@ export async function chooseExport(profiles, viewedId) {
         const needed = new Set(chosen.flatMap(getReferences));
         const names = profiles.filter(profile => needed.has(profile.id) && !chosen.includes(profile)).map(profile => profile.name);
         missing.hidden = !names.length;
-        missing.textContent = t`Also needed, but not chosen: ${names.join(', ')}`;
+        missing.textContent = t`Required but not selected: ${names.join(', ')}`;
     };
     const setAll = (checked) => {
         boxes.forEach(({ box }) => { box.checked = checked; });
@@ -331,10 +331,10 @@ export async function chooseExport(profiles, viewedId) {
 
     const content = create('div', { class: 'cpm-dialog' }, [
         create('h3', { text: t`Export profiles` }),
-        create('p', { text: t`The file contains no keys and no request headers. It does contain addresses, models and names.` }),
+        create('p', { text: t`Contains server addresses, models and names. API keys and request headers are not included.` }),
         create('div', { class: 'cpm-section-head' }, [
-            button({ key: 'all', text: t`Choose all`, class: 'cpm-link-button', onClick: () => setAll(true) }),
-            button({ key: 'none', text: t`Choose none`, class: 'cpm-link-button', onClick: () => setAll(false) }),
+            button({ key: 'all', text: t`Select all`, class: 'cpm-link-button', onClick: () => setAll(true) }),
+            button({ key: 'none', text: t`Select none`, class: 'cpm-link-button', onClick: () => setAll(false) }),
         ]),
         create('div', { class: 'cpm-card cpm-choices' }, boxes.map(({ profile, box }) => create('label', { class: 'checkbox_label' }, [box, create('span', { text: profile.name })]))),
         missing,
@@ -343,7 +343,7 @@ export async function chooseExport(profiles, viewedId) {
         okButton: t`Export`, cancelButton: t`Cancel`, leftAlign: true, allowVerticalScrolling: true,
         onClosing: (closing) => {
             if (closing.result !== POPUP_RESULT.AFFIRMATIVE || getChosen().length) return true;
-            toastr.warning(t`Choose at least one profile.`);
+            toastr.warning(t`Select at least one profile.`);
             return false;
         },
     }).show();

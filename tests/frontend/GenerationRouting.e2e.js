@@ -321,9 +321,9 @@ test.describe('Adaptive writer', () => {
         expect(result).toMatchObject({ name: 'Story', asked: false, needsRequest: false, selection: null });
         expect(Object.fromEntries(result.candidates.map(x => [x.name, x.reason]))).toEqual({
             Fast: undefined,
-            Quality: 'The key of this connection does not exist anymore.',
+            Quality: 'The API key of this connection no longer exists.',
             Text: 'Only Chat Completion connections can be used here.',
-            'No key': 'No key is saved for this connection.',
+            'No key': 'No API key saved for this connection.',
             'Lost proxy': 'The proxy "Deleted" does not exist.',
         });
         expect(result.candidates[0].capabilities).toEqual({ source: 'openai', model: 'gpt-4o-mini', preset: 'Fast preset', contextTokens: 16000, responseTokens: 111, streaming: true, tools: false, media: { image: true, video: false, audio: false } });

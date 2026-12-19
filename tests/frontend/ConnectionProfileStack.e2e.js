@@ -183,12 +183,12 @@ test('changes in the live setup become a partial profile on top, with only the c
     await dialog().getByRole('button', { name: 'Save' }).click();
 
     await expect(onOff('Calm')).toBeChecked();
-    await expect(page.getByRole('button', { name: 'Put a profile on top' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Add to stack' })).toBeFocused();
     expect(await saved('calm')).toMatchObject({ name: 'Calm', description: 'Quiet talk', values: { temperature: 0.4, 'top-p': 1 }, onlyFor: [] });
     expect(await saved('story')).toEqual({ ...STORY, stack: [{ id: 'on-calm', profileId: 'calm' }] });
     await expect(page.locator('.cpm-library .cpm-group-title')).toHaveText([/Profiles\s*1/, /Partial profiles\s*1/]);
     await expect(row('Calm')).toContainText('Temperature: 0.4 · Top P: 1');
-    await expect(entry('Changed by hand'), 'the change comes from the profile now').toHaveCount(0);
+    await expect(entry('Unsaved changes'), 'the change comes from the profile now').toHaveCount(0);
 });
 
 test('the highest profile wins, can be moved, and the one below shows again when it is off', async () => {
@@ -202,12 +202,12 @@ test('the highest profile wins, can be moved, and the one below shows again when
     await expect(onOff('Wild'), 'the keyboard stays where it was').toBeFocused();
     expect(await temperature()).toBe(0.4);
     expect((await saved('story')).stack, 'only for now').toEqual(on('calm', 'wild'));
-    await page.getByRole('button', { name: 'Save that "Wild" is off when the profile is loaded' }).click();
-    await expect(page.getByRole('button', { name: /Save that/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Disable "Wild" by default' }).click();
+    await expect(page.getByRole('button', { name: /by default/ })).toHaveCount(0);
     expect((await saved('story')).stack[1]).toEqual({ id: 'on-wild', profileId: 'wild', enabled: false });
 
     await onOff('Wild').click();
-    await page.getByRole('button', { name: 'Move "Calm" higher' }).click();
+    await page.getByRole('button', { name: 'Move "Calm" up' }).click();
     await expect(detail().locator('.cpm-stack .cpm-row-name')).toHaveText(['Calm', 'Wild', 'Own settings']);
     await expect(entry('Wild')).toContainText('Overridden');
     await expect.poll(temperature).toBe(0.4);
@@ -215,7 +215,7 @@ test('the highest profile wins, can be moved, and the one below shows again when
     await page.getByRole('tab', { name: 'Settings' }).click();
     const value = detail().locator('.cpm-value', { hasText: 'Temperature' });
     await expect(value).toContainText('From: Calm');
-    await expect(value).toContainText('Instead of 1.4 from: Wild');
+    await expect(value).toContainText('Overrides 1.4 from Wild');
 });
 
 test('a profile is turned on once with a double click, and goes back if that fails', async () => {
@@ -231,20 +231,20 @@ test('a profile is turned on once with a double click, and goes back if that fai
 
 test('a profile can be on top only for now, and be kept later', async () => {
     await open([STORY, CALM, { ...WILD, onlyFor: ['other'] }, { ...STORY, id: 'other', name: 'Other' }]);
-    await page.getByRole('button', { name: 'Put a profile on top' }).click();
+    await page.getByRole('button', { name: 'Add to stack' }).click();
     await expect(dialog().locator('.cpm-row:visible .cpm-row-name'), 'others are one step away').toHaveText(['Calm']);
     await dialog().getByText('More profiles: 2').click();
     await expect(dialog().locator('.cpm-row:visible .cpm-row-name')).toHaveText(['Calm', 'Other', 'Wild']);
-    await dialog().getByRole('checkbox', { name: /Only for now/ }).check();
+    await dialog().getByRole('checkbox', { name: 'Apply temporarily' }).check();
     await dialog().locator('.cpm-row', { hasText: 'Calm' }).click();
 
-    await expect(entry('Calm')).toContainText('Only for now');
+    await expect(entry('Calm')).toContainText('Temporary');
     expect(await saved('story')).toEqual(STORY);
     expect(await temperature()).toBe(0.4);
-    await page.getByRole('button', { name: 'Keep "Calm" in the saved stack' }).click();
-    await expect(entry('Calm')).not.toContainText('Only for now');
+    await page.getByRole('button', { name: 'Save "Calm" to the stack' }).click();
+    await expect(entry('Calm')).not.toContainText('Temporary');
     expect((await saved('story')).stack).toEqual(on('calm'));
-    await page.getByRole('button', { name: 'Take "Calm" out of the stack' }).click();
+    await page.getByRole('button', { name: 'Remove "Calm" from the stack' }).click();
     await expect(entry('Calm')).toHaveCount(0);
     expect((await saved('calm')), 'the profile itself stays').toEqual(CALM);
     await expect.poll(temperature).toBe(1);
@@ -257,13 +257,13 @@ test('a partial profile can be used from its own page, edited, and limited to on
     await expect(dialog().getByLabel('Name', { exact: true })).toHaveValue('Calm');
     await dialog().getByRole('checkbox', { name: /Top P/ }).uncheck();
     await dialog().getByRole('button', { name: 'Use current: 1' }).first().click();
-    await dialog().getByLabel('Offer it').selectOption('Only for Story');
+    await dialog().getByLabel('Available for').selectOption('Only for Story');
     await dialog().getByRole('button', { name: 'Save' }).click();
     await expect.poll(() => saved('calm')).toMatchObject({ id: 'calm', values: { temperature: 1 }, onlyFor: ['story'] });
 
-    await page.getByRole('button', { name: 'Use on top for now' }).click();
+    await page.getByRole('button', { name: 'Apply temporarily' }).click();
     await expect(page.locator('.cpm-name')).toHaveText('Story');
-    await expect(entry('Calm')).toContainText('Only for now');
+    await expect(entry('Calm')).toContainText('Temporary');
     expect(await calls()).toContainEqual(['stackForNow', 'calm']);
 });
 
@@ -272,18 +272,18 @@ test('an adaptive profile chooses between partial profiles, and a choice by hand
     await page.getByRole('button', { name: 'New adaptive profile' }).click();
     await dialog().getByLabel('Name', { exact: true }).fill('Mood');
     await expect(dialog().getByRole('checkbox', { name: /Story/ })).toBeVisible();
-    await dialog().getByLabel('It chooses').selectOption('Which settings go on top');
+    await dialog().getByLabel('Chooses').selectOption('Partial profile');
     await expect(dialog().getByRole('checkbox')).toHaveCount(2);
     await dialog().getByRole('checkbox', { name: /Calm/ }).check();
     await dialog().getByRole('checkbox', { name: /Wild/ }).check();
-    await dialog().getByLabel('Without a decision').selectOption('Use Calm');
+    await dialog().getByLabel('Fallback').selectOption('Use Calm');
     await dialog().getByRole('button', { name: 'Save' }).click();
-    await expect(dialog().locator('.cpm-problem')).toContainText('"Wild" has no description');
+    await expect(dialog().locator('.cpm-problem')).toContainText('"Wild" needs a description');
     await dialog().getByLabel('When to use it here').last().fill('Fights');
     await dialog().getByRole('button', { name: 'Save' }).click();
 
     await expect(page.locator('.cpm-name')).toHaveText('Mood');
-    await expect(detail()).toContainText('It works on top of another profile');
+    await expect(detail()).toContainText('on top of another profile');
     await page.getByRole('button', { name: 'Add to "Story"' }).click();
     await expect(choices('Mood').getByRole('radio')).toHaveCount(3);
     await expect(choices('Mood').getByRole('radio', { name: 'Decide for each reply' })).toBeChecked();
@@ -326,10 +326,10 @@ test('a profile can use the connection of another one, and what is gone is named
     await expect(entry('Calm'), 'the stack of the other profile stays there').toHaveCount(0);
     await row('Home server').click();
     await page.getByRole('tab', { name: 'Usage' }).click();
-    await expect(page.locator('.cpm-usage')).toContainText('Uses its connection');
+    await expect(page.locator('.cpm-usage')).toContainText('Shares its connection');
     await row('Story').click();
     await page.getByRole('tab', { name: 'Stack' }).click();
-    await page.getByRole('button', { name: 'Give this profile its own copy of the connection' }).click();
+    await page.getByRole('button', { name: 'Copy the connection into this profile' }).click();
     await expect(entry('Connection of "Home server"')).toHaveCount(0);
 });
 
@@ -360,7 +360,7 @@ test('organizing leaves out what the user takes out, and can be undone', async (
     await open(SIMILAR);
     await page.getByRole('button', { name: /Organize profiles/ }).click();
     const card = page.locator('.cpm-suggestion', { hasText: 'use the same connection' });
-    await expect(card).toContainText('Similar profiles that stay separate: 1');
+    await expect(card).toContainText('Similar profiles not included: 1');
     await card.getByRole('checkbox').first().uncheck();
     await expect(card.getByRole('button', { name: /^Share between 1/ })).toBeDisabled();
     await card.getByRole('checkbox').first().check();
@@ -375,7 +375,7 @@ test('a dismissed suggestion stays away', async () => {
     await page.getByRole('button', { name: /Organize profiles/ }).click();
     const cards = page.locator('.cpm-suggestion');
     const before = await cards.count();
-    await cards.first().getByRole('button', { name: 'Keep them independent' }).click();
+    await cards.first().getByRole('button', { name: 'Dismiss' }).click();
     await expect(cards).toHaveCount(before - 1);
     expect(await calls()).toEqual([]);
 });
@@ -384,13 +384,13 @@ test('a model gets nothing without permission, then exactly what was shown, and 
     await open(SIMILAR);
     await page.getByRole('button', { name: /Organize profiles/ }).click();
     const confirm = page.locator('.popup', { has: page.locator('.cpm-preview') });
-    await page.getByRole('button', { name: 'Let a model sort these' }).click();
+    await page.getByRole('button', { name: 'Sort with a model' }).click();
     await expect(confirm).toContainText('A made-up model');
     await confirm.locator('.popup-button-cancel').click();
     expect(await calls()).toEqual([]);
 
     const before = await page.locator('.cpm-suggestion .cpm-section-title').allTextContents();
-    await page.getByRole('button', { name: 'Let a model sort these' }).click();
+    await page.getByRole('button', { name: 'Sort with a model' }).click();
     const shown = JSON.parse(await confirm.locator('.cpm-preview').textContent());
     await confirm.locator('.popup-button-ok').click();
     await expect(page.locator('.cpm-suggestion .cpm-chip')).toHaveText(['Model: belong together', 'Model: keep separate']);

@@ -71,12 +71,12 @@ export async function chooseForStack(operations, profile) {
     const box = create('input', { type: 'checkbox' });
     box.checked = !operations.stack;
     const id = await chooseFromList({
-        title: t`Put a profile on top of "${profile.name}"`,
-        text: t`Only the settings it has are changed. It stays a profile of its own: later changes to it arrive here too.`,
+        title: t`Add to the stack of "${profile.name}"`,
+        text: t`The added profile overrides only the settings it contains. Later changes to it apply here too.`,
         profiles: possible.filter(isLikely),
         more: possible.filter(other => !isLikely(other)),
-        empty: t`There is no partial profile yet. Change something in the live setup, then save it as a partial profile.`,
-        control: canBeForNow && Boolean(operations.stack) && create('label', { class: 'checkbox_label' }, [box, create('span', { text: t`Only for now, without saving it in "${profile.name}"` })]),
+        empty: t`No partial profiles. Create one from changes in the live setup.`,
+        control: canBeForNow && Boolean(operations.stack) && create('label', { class: 'checkbox_label' }, [box, create('span', { text: t`Apply temporarily` })]),
     });
     return id ? { id, isForNow: canBeForNow && box.checked } : null;
 }
@@ -91,8 +91,8 @@ export function chooseConnection(operations, profile) {
     const all = operations.list();
     return chooseFromList({
         title: t`Use the connection of another profile`,
-        text: t`The server and key of "${profile.name}" are replaced, and later changes to the other profile arrive here too. Its preset stays, and its model too if both use the same API.`,
+        text: t`Replaces the server and key of "${profile.name}", and the model if the servers differ. Later changes to the other profile apply here too.`,
         profiles: all.filter(other => getPresentation(other) === 'completion' && !findCycle(all, profile.id, other.id, 'connection')).sort((a, b) => a.name.localeCompare(b.name)),
-        empty: t`There is no other profile with a connection.`,
+        empty: t`No other profiles with a connection.`,
     });
 }

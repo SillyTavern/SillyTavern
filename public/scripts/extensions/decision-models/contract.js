@@ -395,21 +395,21 @@ export function finalizeAnswer(question, raw) {
     if (raw.unknown === true) {
         return question.allowUnknown
             ? { type, status: ANSWER_STATUS.UNKNOWN }
-            : invalid('The connection answered "unknown", which is not an option here.');
+            : invalid('The connection answered "unknown", which this question does not allow.');
     }
 
     if (type === QUESTION_TYPES.BOOLEAN) {
         if (raw.probability !== undefined && raw.probability !== null) {
             return isRatio(raw.probability)
                 ? { type, status: ANSWER_STATUS.OK, value: raw.probability >= (question.threshold ?? DEFAULT_BOOLEAN_THRESHOLD), probability: raw.probability }
-                : invalid('The reported likelihood is not a number from 0 to 1.');
+                : invalid('The reported probability is not a number from 0 to 1.');
         }
         if (typeof raw.value !== 'boolean') {
             return invalid('The answer is neither yes nor no.');
         }
         return question.threshold === undefined
             ? { type, status: ANSWER_STATUS.OK, value: raw.value }
-            : unsupported('This connection does not report how likely "yes" is, so a threshold cannot be applied.');
+            : unsupported('This connection does not report probabilities, so a threshold cannot be applied.');
     }
 
     const confidence = raw.confidence ?? undefined;
@@ -440,7 +440,7 @@ export function finalizeAnswer(question, raw) {
 
     const probabilities = readProbabilities(raw.probabilities, names);
     if (probabilities === null) {
-        return invalid('The reported likelihoods do not match the question.');
+        return invalid('The reported probabilities do not match the question.');
     }
     const certainty = { ...(probabilities ? { probabilities } : {}), ...(confidence === undefined ? {} : { confidence }) };
 

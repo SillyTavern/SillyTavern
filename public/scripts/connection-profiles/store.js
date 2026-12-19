@@ -81,10 +81,10 @@ export async function saveProfile(data) {
     const existing = data?.id ? getProfileById(data.id) : null;
     const kind = getProfileKind(existing ?? data);
     if (kind === PROFILE_KINDS.COMPLETION) {
-        throw new Error(t`This kind of profile is created from the active connection. Use the Connection Manager.`);
+        throw new Error(t`Create this profile type in the Connection Manager.`);
     }
     if (existing && data.kind !== undefined && data.kind !== existing.kind) {
-        throw new Error(t`The kind of a profile cannot be changed.`);
+        throw new Error(t`The profile type cannot be changed.`);
     }
 
     const profile = normalizeProfile({ ...existing, ...data, id: existing?.id ?? uuidv4() });
@@ -149,7 +149,7 @@ export async function deleteProfile(id) {
     const profile = getProfileById(id);
     if (!profile) throw new Error(t`The connection profile does not exist.`);
     if (getProfileKind(profile) === PROFILE_KINDS.COMPLETION) {
-        throw new Error(t`This kind of profile is deleted in the Connection Manager.`);
+        throw new Error(t`Delete this profile type in the Connection Manager.`);
     }
     const profiles = getProfiles();
     profiles.splice(profiles.indexOf(profile), 1);

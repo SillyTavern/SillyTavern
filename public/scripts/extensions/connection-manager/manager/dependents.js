@@ -34,14 +34,14 @@ export function findDependents(operations, id) {
         const places = operations.resolve && (profile.stack?.length || profile.connectionProfileId) ? findPlaces(operations.resolve(profile.id).entries, id) : [];
         if (places.length) {
             const active = places.reduce((sum, entry) => sum + entry.active, 0);
-            const role = places.some(entry => entry.kind === 'connection') ? t`Uses its connection` : t`Has it in its stack. ${active} of its settings are in effect there.`;
+            const role = places.some(entry => entry.kind === 'connection') ? t`Shares its connection` : t`In stack, active settings: ${active}`;
             found.push({ icon: 'fa-link', name: profile.name, profileId: profile.id, inherits: true, role });
         }
         const roles = [
-            profile.candidates?.some(candidate => candidate?.profileId === id) && t`Can choose it`,
-            profile.fallbackProfileId === id && t`Uses it without a decision`,
-            profile['decision-profile'] === id && t`Selects it as decision model`,
-            profile.decisionProfileId === id && t`Lets it decide`,
+            profile.candidates?.some(candidate => candidate?.profileId === id) && t`Candidate`,
+            profile.fallbackProfileId === id && t`Fallback`,
+            profile['decision-profile'] === id && t`Decision model`,
+            profile.decisionProfileId === id && t`Decision profile`,
         ].filter(Boolean);
         if (roles.length) found.push({ icon: 'fa-wand-magic-sparkles', name: profile.name, profileId: profile.id, role: roles.join('. ') });
     }
@@ -53,7 +53,7 @@ export function findDependents(operations, id) {
         [routing.profileId === id, t`All chats`],
         ...Object.entries(routing.characters).map(([avatar, value]) => [value === id, t`Character: ${avatar.replace(/\.[^.]*$/, '')}`]),
         ...Object.entries(routing.groups).map(([groupId, value]) => [value === id, t`Group: ${groups.find(group => group.id === groupId)?.name ?? groupId}`]),
-        ...groups.map(group => [group.decision_profile === id, t`Speakers of the group ${group.name}`]),
+        ...groups.map(group => [group.decision_profile === id, t`Group speaker selection: ${group.name}`]),
     ];
     found.push(...settings.filter(([isUsed]) => isUsed).map(([, name]) => ({ icon: 'fa-gear', name: String(name), role: '' })));
 

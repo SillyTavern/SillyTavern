@@ -160,7 +160,7 @@ test('what is on top only for now is still there after a reload, together with i
     await reload();
     await expect(page.locator('#temp_openai')).toHaveValue('0.4');
     await expect(detail().getByRole('switch', { name: 'Save Calm' })).toBeChecked();
-    await expect(detail(), 'it is no manual change').toContainText('The current setup matches this profile.');
+    await expect(detail(), 'it is no manual change').toContainText('No changes since loading.');
     expect(await getByName('Save Story')).toEqual(STORY);
 });
 

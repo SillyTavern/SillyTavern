@@ -80,7 +80,7 @@ test('a profile shows the decision model it selects, also while Decision Models 
     await expect(page.locator('.cpm-detail .cpm-value', { hasText: 'Decision Model' })).toContainText('Jev');
     await row('Jev').click();
     await page.getByRole('tab', { name: 'Usage' }).click();
-    await expect(page.locator('.cpm-detail')).toContainText('Selects it as decision model');
+    await expect(page.locator('.cpm-detail')).toContainText('Decision model');
 
     const read = () => page.evaluate(async () => {
         const { readLiveSetup } = await import('./scripts/extensions/connection-manager/manager/live.js');
@@ -98,7 +98,7 @@ test('a profile shows the decision model it selects, also while Decision Models 
         await row('Jev').click();
         await expect(page.locator('.cpm-library [data-key="create-decision"], .cpm-library [data-key="create-adaptive"]')).toHaveCount(0);
         await page.getByRole('tab', { name: 'Connection' }).click();
-        await expect(page.locator('.cpm-detail .cpm-problem')).toContainText('switched off');
+        await expect(page.locator('.cpm-detail .cpm-problem')).toContainText('Enable the Decision Models extension');
     } finally {
         await page.evaluate((list) => { SillyTavern.getContext().extensionSettings.disabledExtensions = list; }, disabledExtensions);
         await page.locator('.cpm-library input[type="search"]').fill('');
@@ -116,7 +116,7 @@ test('a profile with a stack shows its parts, and every setting names where it c
     await page.getByRole('tab', { name: 'Settings' }).click();
     const reply = detail.locator('.cpm-value', { hasText: 'Start Reply With' });
     await expect(reply).toContainText('From: Style');
-    await expect(reply).toContainText('from: Own settings');
+    await expect(reply).toContainText('from Own settings');
     await expect(detail.locator('.cpm-value', { hasText: /From: Connection of "Fast"/ })).toHaveCount(3);
     await expect(detail, 'the preset and formatting of the other profile stay there').not.toContainText('FAST');
 
@@ -133,7 +133,7 @@ test('a plain profile can get a stack, and a kind of a newer version cannot be u
     await expect(page.getByRole('tab')).toHaveText(['Stack', 'Settings', 'Compare', 'Usage']);
     await page.getByRole('tab', { name: 'Stack' }).click();
     await expect(page.locator('.cpm-stack .cpm-row-name')).toHaveText(['Own settings']);
-    await expect(page.getByRole('button', { name: 'Put a profile on top' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add to stack' })).toBeVisible();
     await row('From tomorrow').click();
     await expect(page.getByRole('tab')).toHaveText(['Usage']);
     await expect(page.getByRole('button', { name: 'Use profile' })).toHaveCount(0);
@@ -148,7 +148,7 @@ test('an adaptive profile is created, checked and used for all chats without a r
     await dialog().getByRole('checkbox', { name: /Fast/ }).check();
     await dialog().getByRole('checkbox', { name: /Quality/ }).check();
     await dialog().getByRole('button', { name: 'Save' }).click();
-    await expect(dialog().locator('.cpm-problem'), 'the form stays open').toContainText('"Quality" has no description');
+    await expect(dialog().locator('.cpm-problem'), 'the form stays open').toContainText('"Quality" needs a description');
     await dialog().getByLabel('When to use it here').last().fill('Important scenes');
     await dialog().getByRole('button', { name: 'Save' }).click();
 
@@ -156,9 +156,9 @@ test('an adaptive profile is created, checked and used for all chats without a r
     expect((await saved('Story')).candidates).toEqual([{ profileId: 'fast', description: '' }, { profileId: 'quality', description: 'Important scenes' }]);
     expect((await saved('Quality')).description, 'the description is only for this adaptive profile').toBeUndefined();
 
-    await page.getByRole('button', { name: 'Check connections' }).click();
-    await expect(page.locator('.cpm-detail .cpm-entry-status')).toHaveText(['Can write', 'Can write']);
-    await page.getByRole('button', { name: 'Let it choose the writer' }).click();
+    await page.getByRole('button', { name: 'Check availability' }).click();
+    await expect(page.locator('.cpm-detail .cpm-entry-status')).toHaveText(['Available', 'Available']);
+    await page.getByRole('button', { name: 'Enable', exact: true }).click();
     await expect(page.locator('.cpm-route-use')).toContainText('In use: All chats');
     expect(asked, 'nothing was sent').toHaveLength(0);
 
@@ -168,7 +168,7 @@ test('an adaptive profile is created, checked and used for all chats without a r
     expect(asked, 'nothing is sent without a yes').toHaveLength(0);
     await page.getByRole('button', { name: 'Ask the decision model' }).click();
     await dialog().getByRole('button', { name: 'Send' }).click();
-    await expect(page.locator('.cpm-detail')).toContainText('It would choose "Fast"');
+    await expect(page.locator('.cpm-detail')).toContainText('The decision model chose "Fast"');
     expect(asked).toHaveLength(1);
 
     await row('Fast').click();
@@ -187,8 +187,8 @@ test('classes keep the order in which their connections are tried', async () => 
     await group.getByLabel('When to use it').fill('Long scenes');
     await group.getByRole('combobox').selectOption({ label: 'Fast' });
     await group.getByRole('combobox').selectOption({ label: 'Quality' });
-    await group.getByRole('button', { name: 'Try "Quality" earlier' }).click();
-    await dialog().getByLabel('Without a decision').selectOption({ label: 'Use Fast' });
+    await group.getByRole('button', { name: 'Move "Quality" up' }).click();
+    await dialog().getByLabel('Fallback').selectOption({ label: 'Use Fast' });
     await dialog().getByRole('button', { name: 'Save' }).click();
     await expect(page.locator('.cpm-name')).toHaveText('Classes');
     expect(await saved('Classes')).toMatchObject({ fallbackProfileId: 'fast', classes: [{ name: 'Deep', description: 'Long scenes', profileIds: ['quality', 'fast'] }] });
@@ -245,7 +245,7 @@ test('a copy and an imported file arrive in the old dropdown too, without keys',
     const copy = await page.locator('.cpm-name').textContent();
     expect(await options()).toContain(copy);
 
-    await page.getByRole('button', { name: 'Describe when to use this profile' }).click();
+    await page.getByRole('button', { name: 'Edit description' }).click();
     await dialog().getByRole('textbox').fill('Only for tests');
     await dialog().getByRole('button', { name: 'Save' }).click();
     await expect(page.locator('.cpm-description')).toHaveText('Only for tests');
@@ -265,7 +265,7 @@ test('a copy and an imported file arrive in the old dropdown too, without keys',
 
     const [again] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Import profiles' }).click()]);
     await again.setFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('not json') });
-    await expect(page.locator('.toast-error')).toContainText('not valid JSON');
+    await expect(page.locator('.toast-error')).toContainText('Invalid JSON file');
 });
 
 test.describe('swipes', () => {
@@ -305,7 +305,7 @@ test.describe('swipes', () => {
         expect(await settings()).toBe(before);
 
         await openAction();
-        await expect(dialog().locator('.cpm-swipes [aria-current]')).toContainText('Quality claude-sonnet-4-5 · Chosen by you');
+        await expect(dialog().locator('.cpm-swipes [aria-current]')).toContainText('Quality claude-sonnet-4-5 · Selected manually');
         await page.keyboard.press('Escape');
         expect(await page.evaluate(() => SillyTavern.getContext().chat.at(-1).swipes.length), 'closing the window writes nothing').toBe(2);
     });
@@ -341,23 +341,23 @@ test.describe('swipes', () => {
         });
         await page.getByRole('searchbox', { name: 'Search profiles' }).fill('Story');
         await row('Story').click();
-        await expect(page.getByLabel('Where to use it').locator('option'), 'no group is open').toHaveText(['All chats', 'This character', 'This chat']);
-        await page.getByLabel('Where to use it').selectOption('This character');
-        await page.getByRole('button', { name: 'Let it choose the writer' }).click();
+        await expect(page.getByLabel('Use in', { exact: true }).locator('option'), 'no group is open').toHaveText(['All chats', 'This character', 'This chat']);
+        await page.getByLabel('Use in', { exact: true }).selectOption('This character');
+        await page.getByRole('button', { name: 'Enable', exact: true }).click();
         await expect(page.locator('.cpm-route-use')).toContainText('In use: This character');
         await closeManager();
-        await expect(page.locator('#connection_profile_quick')).toContainText('Story chooses who writes');
+        await expect(page.locator('#connection_profile_quick')).toContainText('Story chooses the profile for each reply');
 
         await page.evaluate(() => document.querySelector('[data-key="manage"]').click());
         await row('Story').click();
-        await page.getByRole('button', { name: 'Not in this chat' }).click();
+        await page.getByRole('button', { name: 'Disable for this chat' }).click();
         await expect(page.locator('.cpm-route-use')).not.toContainText('In use');
-        await page.getByLabel('Where to use it').selectOption('All chats');
-        await page.getByRole('button', { name: 'Let it choose the writer' }).click();
-        await expect(page.locator('.toast-info')).toContainText('this chat has its own choice');
-        await page.getByLabel('Where to use it').selectOption('This chat');
-        await page.getByRole('button', { name: 'Let it choose the writer' }).click();
-        await page.getByRole('button', { name: 'Stop using it' }).click();
+        await page.getByLabel('Use in', { exact: true }).selectOption('All chats');
+        await page.getByRole('button', { name: 'Enable', exact: true }).click();
+        await expect(page.locator('.toast-info')).toContainText('this chat has its own setting');
+        await page.getByLabel('Use in', { exact: true }).selectOption('This chat');
+        await page.getByRole('button', { name: 'Enable', exact: true }).click();
+        await page.getByRole('button', { name: 'Disable', exact: true }).click();
         await expect(page.locator('.cpm-route-use'), 'the character is asked again').toContainText('In use: This character');
         await page.getByRole('searchbox', { name: 'Search profiles' }).fill('');
     });

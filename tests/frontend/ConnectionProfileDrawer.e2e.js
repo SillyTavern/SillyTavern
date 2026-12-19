@@ -66,7 +66,7 @@ test('it shows what is in use, and one click switches', async () => {
 
     await tile('Quick').click();
     await expect(card()).toContainText('gpt-4o-mini · openai');
-    await card().getByRole('button', { name: 'Use no profile' }).click();
+    await card().getByRole('button', { name: 'Deselect profile' }).click();
     await expect(card()).toContainText('No profile');
     await expect(card(), 'the settings stay').toContainText('gpt-4o-mini · openai');
     expect(await selected()).toBeNull();
@@ -113,7 +113,7 @@ test('saving asks first if other profiles use the connection', async () => {
 test('a partial profile without effect says so', async () => {
     await setProfiles([{ ...STORY, stack: [{ id: 'on-calm', profileId: 'calm' }, { id: 'on-wild', profileId: 'wild' }] }, CALM, WILD]);
     await tile('Story').click();
-    await expect(card()).toContainText('No effect right now: Calm.');
+    await expect(card()).toContainText('Overridden: Calm');
     await card().getByRole('switch', { name: 'Wild' }).click();
     await expect(card()).not.toContainText('No effect right now');
 });
@@ -172,7 +172,7 @@ test('profiles with the same name can both be used', async () => {
     expect(await selected()).toBe('quick');
 });
 
-test('"Load again" goes back to what is saved, with the stack and a name that exists twice', async () => {
+test('"Reload" goes back to what is saved, with the stack and a name that exists twice', async () => {
     const temperature = () => page.evaluate(() => Number($('#temp_openai').val()));
     await setProfiles([{ ...QUICK, name: 'Story' }, { ...STORY, stack: [{ id: 'on-calm', profileId: 'calm' }] }, CALM, WILD]);
     await tile('Story').filter({ hasText: /gpt-4o(?!-mini)/ }).click();
@@ -182,7 +182,7 @@ test('"Load again" goes back to what is saved, with the stack and a name that ex
     await page.evaluate(() => $('#temp_openai').val(0.9).trigger('input'));
 
     await drawer().getByRole('button', { name: 'Manage profiles' }).click();
-    await page.locator('.cpm-popup').getByRole('button', { name: 'Load again' }).click();
+    await page.locator('.cpm-popup').getByRole('button', { name: 'Reload' }).click();
     await expect.poll(temperature).toBe(0.4);
     await page.locator('.cpm-popup .popup-button-close').click();
     await expect(card().getByRole('switch'), 'what was on top for now is gone').toHaveText(['Calm']);

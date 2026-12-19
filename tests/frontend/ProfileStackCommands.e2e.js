@@ -23,8 +23,7 @@ test.beforeEach(async ({ page }) => {
     await setupDecisions({ page });
     await page.route('**/api/backends/chat-completions/status', route => route.fulfill({ json: { data: [] } }));
     await page.evaluate(async profiles => {
-        $('#main_api').val('openai');
-        (await import('./script.js')).changeMainAPI('openai');
+        $('#main_api').val('openai').trigger('change');
         SillyTavern.getContext().extensionSettings.connectionManager.profiles.push(...profiles);
         $('#connection_profiles').append(profiles.filter(x => !x.kind).map(x => new Option(x.name, x.id)));
         $('#temp_openai').val(0.75).trigger('input');
@@ -137,7 +136,7 @@ test('extensions can do the same', async ({ page }) => {
         const missing = await stack.add('Nobody').catch(error => error.message);
         return { isEnabled: stack.isEnabled(), added, isOn, missing, left: await stack.remove(id), after: stack.get() };
     });
-    expect(result).toMatchObject({ isEnabled: true, added: [{ name: 'From an extension', enabled: true, saved: false, settings: ['temperature'] }], isOn: false, missing: 'There is no connection profile with the name "Nobody".', left: [], after: [] });
+    expect(result).toMatchObject({ isEnabled: true, added: [{ name: 'From an extension', enabled: true, saved: false, settings: ['temperature'] }], isOn: false, missing: 'Connection profile not found: Nobody', left: [], after: [] });
 });
 
 test('the list follows when profiles are copied, renamed and deleted, whatever their kind', async ({ page }) => {

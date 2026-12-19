@@ -79,9 +79,9 @@ export function getSubtitle(profile) {
     switch (getPresentation(profile)) {
         case 'decision': return t`Decision model`;
         case 'adaptive': return t`Adaptive`;
-        case 'partial': return summarizeValues(getSavedValues(profile)) || t`Changes nothing yet`;
-        case 'unknown': return t`Made by a newer version`;
-        default: return profile['custom-connection']?.settings?.custom_model || profile.model || (profile.connectionProfileId ? t`Uses a shared connection` : t`Keeps the current model`);
+        case 'partial': return summarizeValues(getSavedValues(profile)) || t`No settings`;
+        case 'unknown': return t`Unknown profile type`;
+        default: return profile['custom-connection']?.settings?.custom_model || profile.model || (profile.connectionProfileId ? t`Shared connection` : t`Current model`);
     }
 }
 
@@ -106,14 +106,14 @@ export function renderLibrary(manager) {
         ...renderGroup(manager, t`Favorites`, favorites),
         ...renderGroup(manager, t`Profiles`, others.filter(profile => !isPartial(profile))),
         ...renderGroup(manager, t`Partial profiles`, others.filter(isPartial)),
-        !found.length && create('p', { class: 'cpm-empty', text: profiles.length ? t`No profile matches the search.` : t`No profiles yet. Connect as usual, then save the current setup as a profile.` }),
+        !found.length && create('p', { class: 'cpm-empty', text: profiles.length ? t`No matching profiles.` : t`No profiles saved.` }),
     ]);
 
     const suggestions = manager.getSuggestions();
     return [
         search,
         list,
-        (suggestions.length > 0 || manager.operations.getLastOrganize?.()) && button({ key: 'organize', icon: 'fa-broom', text: suggestions.length ? t`Organize profiles (${suggestions.length})` : t`Organize profiles`, title: t`See which profiles could share something`, attributes: { 'aria-pressed': String(manager.isOrganizing) }, onClick: () => manager.organize() }),
+        (suggestions.length > 0 || manager.operations.getLastOrganize?.()) && button({ key: 'organize', icon: 'fa-broom', text: suggestions.length ? t`Organize profiles (${suggestions.length})` : t`Organize profiles`, title: t`Find profiles that could share a connection or settings`, attributes: { 'aria-pressed': String(manager.isOrganizing) }, onClick: () => manager.organize() }),
         create('div', { class: 'cpm-library-actions' }, [
             button({ key: 'create', icon: 'fa-plus', text: t`Save as new profile`, title: t`Save the current setup as a new profile`, class: 'menu_button_default', onClick: () => manager.operations.create() }),
             manager.operations.save && isDecisionModelsEnabled() && button({ key: 'create-decision', icon: PRESENTATION_ICONS.decision, title: t`New decision model`, onClick: () => manager.editSpecial('decision') }),

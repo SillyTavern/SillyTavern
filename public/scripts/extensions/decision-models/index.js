@@ -80,7 +80,7 @@ async function onTestClick() {
             questions: { rain: { type: 'boolean', instruction: 'Is it raining?' } },
             consumer: 'settings test',
         });
-        status.text(answers.rain.status === 'ok' ? t`${model} answered in ${Math.round(elapsed)} ms.` : error?.message ?? t`There was no answer.`);
+        status.text(answers.rain.status === 'ok' ? t`${model} answered in ${Math.round(elapsed)} ms.` : error?.message ?? t`No answer received.`);
     } finally {
         button.removeClass('disabled');
     }

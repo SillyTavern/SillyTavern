@@ -73,7 +73,7 @@ function checkKey(url, secretId) {
     const name = getProviderKeyName(url);
     const saved = secret_state[name];
     if (secretId && !(Array.isArray(saved) && saved.some(x => x.id === secretId))) {
-        throw new DecisionError('auth', t`The API key of the decision profile is not saved anymore.`);
+        throw new DecisionError('auth', t`The API key of the decision profile is missing.`);
     }
     if (!isHostSecretKey(name) && !saved) {
         throw new DecisionError('auth', t`No API key is saved for ${new URL(url).host}.`);
@@ -113,7 +113,7 @@ function createServerAdapter(profile, protocol) {
                 data = await response.json();
             } catch (error) {
                 if (signal.aborted) throw error;
-                throw new DecisionError('invalid_response', t`The decision server did not reply with JSON.`);
+                throw new DecisionError('invalid_response', t`The decision server returned invalid JSON.`);
             }
             return protocol.parseResponse(data, questions);
         },
@@ -199,7 +199,7 @@ function createCompletionAdapter(profile) {
  */
 function resolveConnection(profileId) {
     if (!isDecisionModelsEnabled()) {
-        throw new DecisionError('disabled', t`The extension "Decision Models" is switched off.`);
+        throw new DecisionError('disabled', t`Decision Models is disabled.`);
     }
     const id = profileId || getDecisionSettings().profileId;
     if (!id) {
@@ -207,22 +207,22 @@ function resolveConnection(profileId) {
     }
     const saved = getProfileById(id);
     if (!saved) {
-        throw new DecisionError('profile_not_found', t`The decision profile does not exist anymore.`);
+        throw new DecisionError('profile_not_found', t`The decision profile no longer exists.`);
     }
     const profile = normalizeProfile(saved);
     switch (getProfileKind(profile)) {
         case PROFILE_KINDS.DECISION:
             if (!Object.hasOwn(SERVER_PROTOCOLS, profile.protocol)) {
-                throw new DecisionError('unsupported_profile', t`The protocol of the profile "${profile.name}" is not known.`);
+                throw new DecisionError('unsupported_profile', t`Unknown protocol in profile "${profile.name}".`);
             }
             return { profile, adapter: (isLocalProfile(profile) ? createLocalAdapter : createServerAdapter)(profile, SERVER_PROTOCOLS[profile.protocol]) };
         case PROFILE_KINDS.COMPLETION:
             if (!ConnectionManagerRequestService.isProfileSupported(profile)) {
-                throw new DecisionError('unsupported_profile', t`The connection "${profile.name}" cannot be used in the background.`);
+                throw new DecisionError('unsupported_profile', t`The connection "${profile.name}" does not support background requests.`);
             }
             return { profile, adapter: createCompletionAdapter(profile) };
         default:
-            throw new DecisionError('unsupported_profile', t`The profile "${profile.name}" cannot answer decisions.`);
+            throw new DecisionError('unsupported_profile', t`The profile "${profile.name}" cannot be used as a decision model.`);
     }
 }
 
