@@ -1,5 +1,5 @@
 {
-    "description": "Show pictures of your character that change with the mood of the reply.",
+    "description": "Show character sprites that match the emotion of the last reply.",
     "icon": "fa-face-grin",
     "tags": [
         "scenes",
@@ -16,31 +16,30 @@
         "face",
         "classify"
     ],
-    "about": "You give a character one picture for each feeling, such as joy or anger. After every reply, the extension finds out which feeling fits best and shows that picture next to the chat. In groups, every character has their own.",
+    "about": "Classifies the emotion of each reply and shows the matching sprite of the character. Each group member has their own sprites.",
     "steps": [
         "Open a chat and expand **Character Expressions** in the Extensions panel.",
-        "Upload a picture for some of the feelings, or a whole ZIP file with **Upload sprite pack**.",
-        "Choose a **Classifier API**. **Local** runs on your server and downloads a small model the first time.",
-        "Write with your character. The picture changes with the reply."
+        "Upload images for individual expressions, or a ZIP file with **Upload sprite pack**.",
+        "Select a **Classifier API**. **Local** runs on the server and downloads a model on first use."
     ],
     "notes": [
-        "Nothing changes by itself until you choose a classifier. You can still click on a picture to show it.",
-        "**Main API** asks your normal model, which means one more request for each reply.",
-        "Visual novel mode, in the User Settings, shows the pictures large behind the chat.",
-        "Do not use this together with the Prome extension, which brings its own expressions."
+        "Without a classifier, the sprite changes only when an image is clicked.",
+        "**Main API** sends one additional request per reply.",
+        "Visual novel mode in the User Settings shows large sprites behind the chat.",
+        "Not compatible with the expressions of the Prome extension."
     ],
     "touches": {
         "network": {
             "answer": "depends",
-            "note": "Local only downloads its model once. Main API sends the reply to your model."
+            "note": "Local downloads its model once. Main API sends the reply to the connected model."
         },
         "cost": {
             "answer": "depends",
-            "note": "Only with Main API, if your model costs money."
+            "note": "Main API sends additional requests to the connected model."
         },
         "data": {
             "answer": "yes",
-            "note": "Saves the pictures you upload in the folder of the character."
+            "note": "Saves uploaded images in the folder of the character."
         },
         "tools": "no",
         "code": "no",

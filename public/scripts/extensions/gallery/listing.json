@@ -1,5 +1,5 @@
 {
-    "description": "See all pictures and videos of a character or group in one place.",
+    "description": "View the images and videos of a character or group.",
     "icon": "fa-images",
     "tags": [
         "images",
@@ -12,22 +12,22 @@
         "picture",
         "folder"
     ],
-    "about": "Every character and every group has a folder for pictures. This shows it as a gallery. Pictures from Image Generation land there too. You can drop new files onto it, and keep a picture open next to the chat.",
+    "about": "Shows the image folder of a character or group, including images created with Image Generation.",
     "steps": [
-        "Open a chat and choose **Show Gallery** in the wand menu.",
-        "Drop some pictures or videos onto the window to add them.",
-        "Click on a picture. It opens in its own small window that you can move and resize."
+        "Open a chat and select **Show Gallery** in the wand menu.",
+        "Drop images or videos onto the window to add them.",
+        "Click an image to open it in a separate window."
     ],
     "notes": [
-        "The gallery only shows files. Characters do not know what is in it.",
-        "You can give a character another folder. Two characters can also share one."
+        "Gallery images are not sent to the model.",
+        "The folder can be changed for each character. Characters can share a folder."
     ],
     "touches": {
         "network": "no",
         "cost": "no",
         "data": {
             "answer": "yes",
-            "note": "Adds and deletes picture files when you tell it to."
+            "note": "Adds and deletes image files."
         },
         "tools": "no",
         "code": "no",

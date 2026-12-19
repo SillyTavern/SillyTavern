@@ -1,5 +1,5 @@
 {
-    "description": "Describe pictures in words, so that every model knows what is on them.",
+    "description": "Generate text descriptions of images.",
     "icon": "fa-closed-captioning",
     "tags": [
         "images",
@@ -13,29 +13,28 @@
         "see",
         "photo"
     ],
-    "about": "Sends a picture to a model that can see, and puts the description into the chat. This way a character can react to a picture, even if your normal model only understands text.",
+    "about": "Sends an image to a vision model and adds the description to the chat. Text-only models can then respond to the image.",
     "steps": [
-        "Open **Image Captioning** in the Extensions panel and choose a source. **Local** needs no key. **Multimodal** uses a model that you have a connection for.",
-        "Choose **Generate Caption** in the wand menu and pick a picture.",
-        "Send a message, and see what your character thinks about it."
+        "Expand **Image Captioning** in the Extensions panel and select a source. **Local** needs no API key. **Multimodal** uses a configured API.",
+        "Select **Generate Caption** in the wand menu and choose an image."
     ],
     "notes": [
-        "Choose a source first. A new installation is set to Extras, which is discontinued.",
-        "Turn on **Automatically caption images** if every picture you paste or attach should get a description.",
-        "If your model can see pictures itself, you may not need this. Send the picture directly."
+        "The default source is Extras, which is discontinued. Select another source.",
+        "**Automatically caption images** captions every pasted or attached image.",
+        "Not required for models with vision support."
     ],
     "touches": {
         "network": {
             "answer": "depends",
-            "note": "Local runs on your server and only downloads its model once. Every other source gets your picture, at the address or service you choose."
+            "note": "Local runs on the server and downloads its model once. Other sources receive the image."
         },
         "cost": {
             "answer": "depends",
-            "note": "Most Multimodal services need a key and may cost money. Local and Horde do not."
+            "note": "Most Multimodal APIs require a key and may cost money. Local and Horde are free."
         },
         "data": {
             "answer": "yes",
-            "note": "Adds pictures and their descriptions to your chat."
+            "note": "Adds images and captions to the chat."
         },
         "tools": "no",
         "code": "no",

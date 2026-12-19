@@ -1,5 +1,5 @@
 {
-    "description": "Translate replies, your own messages, or both.",
+    "description": "Translate replies, your messages or both.",
     "icon": "fa-language",
     "tags": [
         "chats",
@@ -14,29 +14,28 @@
         "bing",
         "yandex"
     ],
-    "about": "Read and write in your language while the model works in another one. Many models write better in English, so you can write in your own language and still get good replies. The original text is kept, and you can switch back at any time.",
+    "about": "Translates messages with the selected provider. The original text is kept in the chat file.",
     "steps": [
-        "Expand **Chat Translation** in the Extensions panel, and choose your **Target Language**.",
-        "Open the menu of a message and press the translate button.",
-        "If you like it, set **Auto-mode** to **Translate responses** or **Translate both**."
+        "Expand **Chat Translation** in the Extensions panel and select the **Target Language**.",
+        "Click the translate button in the menu of a message.",
+        "To translate automatically, set **Auto-mode** to **Translate responses** or **Translate both**."
     ],
     "notes": [
-        "Nothing is translated automatically until you choose an auto-mode.",
-        "The model still gets the original text of its own replies, not the translation.",
-        "**Clear Translations** removes all translations from the current chat."
+        "The model receives the original text of its replies.",
+        "**Clear Translations** deletes all translations in the current chat."
     ],
     "touches": {
         "network": {
             "answer": "yes",
-            "note": "Sends the text to the provider you choose. Google is set at first. LibreTranslate, Lingva, DeepLX and OneRingTranslator can run on your own server."
+            "note": "Sends messages to the selected provider. The default is Google. LibreTranslate, Lingva, DeepLX and OneRingTranslator can be self-hosted."
         },
         "cost": {
             "answer": "depends",
-            "note": "DeepL and some LibreTranslate servers need a key. Google, Bing and Yandex work without one."
+            "note": "DeepL and some LibreTranslate servers require a key. Google, Bing and Yandex do not."
         },
         "data": {
             "answer": "yes",
-            "note": "Saves the translation in your chat file, next to the original."
+            "note": "Saves translations in the chat file."
         },
         "tools": "no",
         "code": "no",

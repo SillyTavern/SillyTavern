@@ -1,5 +1,5 @@
 {
-    "description": "Save your API, model, preset and templates together, and switch between them in one step.",
+    "description": "Save API, model, preset and template selections as profiles.",
     "icon": "fa-plug-circle-bolt",
     "tags": [
         "prompt",
@@ -14,29 +14,25 @@
         "switch",
         "connection"
     ],
-    "about": "A connection profile remembers which API and model you use, together with the settings preset, the templates, the key and other choices that belong to it. Choose another profile, and all of them change at once.\n\nOther extensions can use a profile too, for example to let a cheaper model write summaries.",
+    "about": "A connection profile stores the API, model, settings preset, templates, API key and other selections. Selecting a profile applies all of them.\n\nOther extensions can use a profile for their own requests.",
     "steps": [
-        "Open **API Connections** and set everything up as you like it.",
-        "Press the button for a new profile at the top, choose what it should remember, and give it a name.",
-        "Set up something different and save that as a second profile. Now you can switch with the list."
+        "Configure the connection in **API Connections**.",
+        "Click the button for a new profile, select the settings to include and enter a name.",
+        "Select a profile in the list to switch."
     ],
     "notes": [
-        "A profile does not follow your changes. Press the save button to update it.",
-        "A profile remembers the name of a preset, not its content. Changes to the preset count for all profiles that use it.",
-        "You can leave things out of a profile. They then stay as they are when you switch."
+        "Changed settings are saved to a profile only with the save button.",
+        "Profiles store the name of a preset. Changes to the preset affect every profile that uses it."
     ],
     "touches": {
         "network": {
             "answer": "no",
-            "note": "Switching only connects to the API that the profile is for."
+            "note": "Connects only to the API of the selected profile."
         },
-        "cost": {
-            "answer": "no",
-            "note": "It uses the connections you already have."
-        },
+        "cost": "no",
         "data": {
             "answer": "no",
-            "note": "It changes your connection settings when you switch."
+            "note": "Selecting a profile changes the connection settings."
         },
         "tools": "no",
         "code": "no",

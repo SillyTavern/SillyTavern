@@ -1,5 +1,5 @@
 {
-    "description": "Create pictures of your character, the scene or anything you describe.",
+    "description": "Generate images from chats, characters or descriptions.",
     "icon": "fa-palette",
     "tags": [
         "images",
@@ -21,35 +21,35 @@
         "dall-e",
         "imagine"
     ],
-    "about": "Connects SillyTavern to an image model, on your own computer or online. It can ask your chat model to describe the current scene and paint the result, or paint exactly what you write. Pictures appear in the chat and in the gallery of the character.",
+    "about": "Generates images with a local or online image model. The image prompt can be entered manually, or written by the chat model based on the current chat. Images are added to the chat and to the gallery of the character.",
     "steps": [
-        "Expand **Image Generation** in the Extensions panel, choose a **Source**, and fill in what it needs. **Stable Horde** works without a key.",
-        "Choose a model.",
-        "Type `/sd a lighthouse in a storm` and send it.",
-        "In a chat, open the wand menu, choose **Generate Image** and try **Yourself** or **Background**."
+        "Expand **Image Generation** in the Extensions panel, select a **Source** and configure it. **Stable Horde** works without an API key.",
+        "Select a model.",
+        "Send `/sd a lighthouse in a storm`.",
+        "To generate from the current chat, select **Generate Image** in the wand menu, then **Yourself** or **Background**."
     ],
     "notes": [
-        "Choose a source first. A new installation is set to Extras, which is discontinued.",
-        "For everything except your own text, your chat model writes the description first. That is one more request.",
-        "Swipe a picture to get another one from the same description.",
-        "A style saves the prompt parts that you always want to add."
+        "The default source is Extras, which is discontinued. Select another source.",
+        "Image prompts written by the chat model require an additional request.",
+        "Swipe an image to generate another one from the same prompt.",
+        "Styles store text that is added to every image prompt."
     ],
     "touches": {
         "network": {
             "answer": "yes",
-            "note": "Sends the description of the picture to the source you choose. This can be a program on your own computer."
+            "note": "Sends the image prompt to the selected source, which can run locally."
         },
         "cost": {
             "answer": "depends",
-            "note": "Most online sources need a key and cost money. Local programs and Stable Horde do not."
+            "note": "Most online sources require a key and cost money. Local sources and Stable Horde are free."
         },
         "data": {
             "answer": "yes",
-            "note": "Adds pictures to your chat, and saves them in your user folder."
+            "note": "Adds images to the chat and saves them in the user folder."
         },
         "tools": {
             "answer": "depends",
-            "note": "Off by default. With **Use function tool**, the model can decide to make a picture."
+            "note": "**Use function tool** lets the model generate images. Off by default."
         },
         "code": "no",
         "plugin": "no"
