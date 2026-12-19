@@ -27,7 +27,9 @@ import { askForAnswer, askUser, getAnsweredQuestion } from './tool-questions.js'
  * @property {string?} signature - The thought signature associated with the tool invocation.
  * @property {string?} reasoning - The plaintext reasoning associated with this tool call turn.
  * @property {boolean} [error] - Whether the tool invocation failed.
- * @property {boolean} [stopped] - Whether the user stopped the reply before the tool was done.
+ * @property {boolean} [stopped] - Whether the reply ended before the tool was done.
+ * @property {import('./utils.js').ExtensionSource} [extension] - The extension that the tool was from.
+ * @property {string} [connection] - Name of the connection that the tool was from.
  * @property {ToolResultBlock[]} [blocks] - What the user sees of the result. The model only gets the result itself.
  * @property {import('./tool-questions.js').AnsweredQuestion[]} [questions] - What the tool asked the user. Only for display.
  */
@@ -47,7 +49,7 @@ import { askForAnswer, askUser, getAnsweredQuestion } from './tool-questions.js'
  */
 
 /**
- * A tool call that is still running. Only used for display, never saved.
+ * A tool call that is still running. Only used for display, see createInterruptedMessage() for what is saved.
  * @typedef {ToolInvocation & { pending: true, message: string }} PendingToolInvocation
  */
 
@@ -370,12 +372,6 @@ export class ToolManager {
      */
     static #tools = new Map();
 
-    /**
-     * What the tools of the last request to the model were, by their name. See #getIdentity().
-     * @type {ReadonlyMap<string, string>}
-     */
-    static #offeredTools = new Map();
-
     static #INPUT_DELTA_KEY = '__input_json_delta';
 
     /**
@@ -390,14 +386,6 @@ export class ToolManager {
      */
     static get tools() {
         return Array.from(this.#tools.values());
-    }
-
-    /**
-     * Gets what the model was offered with the last request. The calls of its reply belong to these tools.
-     * @type {ReadonlyMap<string, string>}
-     */
-    static get offeredTools() {
-        return this.#offeredTools;
     }
 
     /**
@@ -611,10 +599,9 @@ export class ToolManager {
     /**
      * Register function tools for the next chat completion request.
      * @param {object} data Generation data
-     * @param {object} [options] Options
-     * @param {boolean} [options.isSent] Whether the data goes to the model, and is not only counted. Then its reply is for these tools.
+     * @returns {Promise<ReadonlyMap<string, string>>} What was registered, by the names of the tools. See getSentTools().
      */
-    static async registerFunctionToolsOpenAI(data, { isSent = false } = {}) {
+    static async registerFunctionToolsOpenAI(data) {
         const tools = [];
         const offeredTools = new Map();
 
@@ -627,16 +614,24 @@ export class ToolManager {
             tools.push(tool.toFunctionOpenAI());
             offeredTools.set(tool.name, this.#getIdentity(tool));
         }
-        if (isSent) {
-            this.#offeredTools = offeredTools;
-        }
-
         if (tools.length) {
             console.log('[ToolManager] Registered function tools:', tools);
 
             data.tools = tools;
             data.tool_choice = 'auto';
         }
+        return offeredTools;
+    }
+
+    /**
+     * Gets which tools a request offers to the model, after extensions could change it. The calls of its reply belong to these tools.
+     * @param {{tools?: any[]}} data Generation data as it is sent
+     * @param {ReadonlyMap<string, string>} registered What registerFunctionToolsOpenAI() registered for it
+     * @returns {ReadonlyMap<string, string>} What the tools were, by their names. Those that something else added have no identity.
+     */
+    static getSentTools({ tools }, registered) {
+        const names = Array.isArray(tools) ? tools.map(tool => tool?.function?.name).filter(Boolean) : [];
+        return new Map(names.map(name => [name, registered.get(name) ?? '']));
     }
 
     /**
@@ -1016,8 +1011,8 @@ export class ToolManager {
      * @param {object} [options] Options
      * @param {string?} [options.reasoningText] Reasoning that came with the tool calls
      * @param {AbortSignal} [options.signal] Stops the running tool and skips the rest
-     * @param {ReadonlyMap<string, string>?} [options.offeredTools] What the model was offered for this reply, see offeredTools. Calls of other tools of servers do not run then.
-     * @param {((calls: (ToolInvocation|PendingToolInvocation)[]) => void)?} [options.onProgress] Shows the calls made so far, with the running one last. Replaces the toasts, except for stealth tools.
+     * @param {ReadonlyMap<string, string>?} [options.offeredTools] What the model was offered for this reply, see getSentTools(). Calls of other tools of servers do not run then.
+     * @param {((calls: (ToolInvocation|PendingToolInvocation)[]) => any)?} [options.onProgress] Shows the calls made so far, with the running one last. That one starts when this is done. Replaces the toasts, except for stealth tools.
      * @returns {Promise<ToolInvocationResult>} Successful tool invocations
      */
     static async invokeFunctionTools(data, { reasoningText = null, signal = new AbortController().signal, offeredTools = null, onProgress = null } = {}) {
@@ -1044,7 +1039,9 @@ export class ToolManager {
             const name = toolCall.function.name;
             const displayName = ToolManager.getDisplayName(name);
             const isStealth = ToolManager.isStealthTool(name);
-            const baseInvocation = { id, displayName, name, parameters: stringify(parameters), signature: toolCall.signature || null, reasoning: reasoningText || null };
+            const extension = ToolManager.getToolExtension(name);
+            const connection = this.#tools.get(name)?.connection?.name;
+            const baseInvocation = { id, displayName, name, parameters: stringify(parameters), signature: toolCall.signature || null, reasoning: reasoningText || null, ...(extension && { extension }), ...(connection && { connection }) };
 
             // The model needs a result for every call, also for those that never ran
             if (signal.aborted) {
@@ -1061,7 +1058,7 @@ export class ToolManager {
             /** @type {import('./tool-questions.js').AnsweredQuestion[]} */
             const questions = [];
             const updateProgress = () => showProgress && onProgress([...result.invocations, { ...baseInvocation, result: '', pending: true, message, questions }]);
-            updateProgress();
+            await updateProgress();
             const toast = !showProgress && message && toastr.info(message, 'Tool Calling', { timeOut: 0 });
             const problem = ToolManager.#getProblem(name, offeredTools);
             const toolResult = problem
@@ -1133,6 +1130,8 @@ export class ToolManager {
         data.forEach(i => {
             delete i.blocks;
             delete i.questions;
+            delete i.extension;
+            delete i.connection;
             i.parameters = tryParse(i.parameters);
             i.result = tryParse(i.result);
         });
@@ -1142,6 +1141,58 @@ export class ToolManager {
         preElement.append(codeElement);
         detailsElement.append(summaryElement, preElement);
         return detailsElement.outerHTML;
+    }
+
+    /**
+     * Adds tool calls to the active swipe of an assistant message, together with what the model wrote before them.
+     * @param {ChatMessage} assistantMessage The message
+     * @param {ToolInvocation[]} invocations Tool invocations
+     */
+    static #addToMessage(assistantMessage, invocations) {
+        const extra = assistantMessage.extra ??= {};
+        extra.swipe_tool_calls ??= [];
+        extra.swipe_tool_calls.push({
+            // '...' is the placeholder shown while nothing has been written yet
+            text: assistantMessage.mes === '...' ? '' : assistantMessage.mes,
+            ...(extra.display_text && { display_text: extra.display_text }),
+            ...(extra.reasoning && { reasoning: extra.reasoning }),
+            ...(extra.reasoning_display_text && { reasoning_display_text: extra.reasoning_display_text }),
+            ...(extra.reasoning_signature && { reasoning_signature: extra.reasoning_signature }),
+            tool_invocations: invocations,
+            api: getGeneratingApi(),
+            model: getGeneratingModel(),
+        });
+        assistantMessage.mes = '';
+        extra.reasoning = '';
+        extra.reasoning_duration = null;
+        extra.reasoning_signature = null;
+        delete extra.display_text;
+        delete extra.reasoning_display_text;
+    }
+
+    /**
+     * Creates what is saved of a message while its tools are running. The message itself stays as it is.
+     * @param {ChatMessage} message Assistant message
+     * @param {(ToolInvocation|PendingToolInvocation)[]} calls The calls so far, with the running one last
+     * @returns {ChatMessage} Copy that has the calls, the running one without a known result
+     */
+    static createInterruptedMessage(message, calls) {
+        const copy = structuredClone(message);
+        ToolManager.#addToMessage(copy, calls.map(call => {
+            if (!('pending' in call)) {
+                return call;
+            }
+            const interrupted = { ...call, result: 'SillyTavern was closed before this tool was done, so its result is not known. It may have taken effect.', error: true, stopped: true };
+            delete interrupted.pending;
+            delete interrupted.message;
+            return interrupted;
+        }));
+        const swipeInfo = copy.swipe_info?.[copy.swipe_id];
+        if (swipeInfo && typeof copy.swipes?.[copy.swipe_id] === 'string') {
+            copy.swipes[copy.swipe_id] = copy.mes;
+            swipeInfo.extra = structuredClone(copy.extra);
+        }
+        return copy;
     }
 
     /**
@@ -1155,25 +1206,7 @@ export class ToolManager {
             return;
         }
         if (assistantMessage) {
-            const extra = assistantMessage.extra ??= {};
-            extra.swipe_tool_calls ??= [];
-            extra.swipe_tool_calls.push({
-                // '...' is the placeholder shown while nothing has been written yet
-                text: assistantMessage.mes === '...' ? '' : assistantMessage.mes,
-                ...(extra.display_text && { display_text: extra.display_text }),
-                ...(extra.reasoning && { reasoning: extra.reasoning }),
-                ...(extra.reasoning_display_text && { reasoning_display_text: extra.reasoning_display_text }),
-                ...(extra.reasoning_signature && { reasoning_signature: extra.reasoning_signature }),
-                tool_invocations: invocations,
-                api: getGeneratingApi(),
-                model: getGeneratingModel(),
-            });
-            assistantMessage.mes = '';
-            extra.reasoning = '';
-            extra.reasoning_duration = null;
-            extra.reasoning_signature = null;
-            delete extra.display_text;
-            delete extra.reasoning_display_text;
+            ToolManager.#addToMessage(assistantMessage, invocations);
             await eventSource.emit(event_types.TOOL_CALLS_PERFORMED, invocations);
             return;
         }
