@@ -2055,6 +2055,18 @@ export function messageFormatting(mes, ch_name, isSystem, isUser, messageId, san
         mes = mes.replace(new RegExp(`(^|\n)${escapeRegex(ch_name)}:`, 'g'), '$1');
     }
 
+    return sanitizeMessageHtml(mes, { sanitizerOverrides });
+}
+
+/**
+ * Makes HTML safe to show in a message. Styles only apply inside the given element.
+ * @param {string} html HTML to sanitize
+ * @param {object} [options] Options
+ * @param {string} [options.scope] Selector of the element that the styles apply to
+ * @param {DOMPurify.Config} [options.sanitizerOverrides] DOMPurify sanitizer option overrides
+ * @returns {string} Sanitized HTML
+ */
+export function sanitizeMessageHtml(html, { scope = '.mes_text', sanitizerOverrides = {} } = {}) {
     /** @type {DOMPurify.Config} */
     const config = {
         RETURN_DOM: false,
@@ -2064,11 +2076,7 @@ export function messageFormatting(mes, ch_name, isSystem, isUser, messageId, san
         ADD_TAGS: ['custom-style'],
         ...sanitizerOverrides,
     };
-    mes = encodeStyleTags(mes);
-    mes = DOMPurify.sanitize(mes, config);
-    mes = decodeStyleTags(mes, { prefix: '.mes_text ' });
-
-    return mes;
+    return decodeStyleTags(DOMPurify.sanitize(encodeStyleTags(html), config), { prefix: `${scope} ` });
 }
 
 /**
