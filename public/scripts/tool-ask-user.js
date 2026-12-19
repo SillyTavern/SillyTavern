@@ -35,7 +35,7 @@ export function initAskUserTool() {
             const choices = (Array.isArray(options) ? options : [])
                 .map(option => typeof option === 'string' ? { value: option } : { value: String(option?.label ?? ''), description: option?.description })
                 .filter(option => option.value);
-            const answer = await askForAnswer({ question, options: choices, multiple: multiple === true, freeText: true }, '', askForm);
+            const answer = await askForAnswer({ question, options: choices, multiple: multiple === true, freeText: true, isFormatted: true }, '', askForm);
             return answer === null ? 'The user skipped the question.' : `The user answered: ${[answer].flat().join(', ')}`;
         },
     });

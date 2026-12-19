@@ -429,6 +429,10 @@ tool-call-app:popover-open > iframe {
     text-wrap: pretty;
 }
 
+.tool_ask .tool_call_text > :not(:last-child) {
+    margin-bottom: 8px;
+}
+
 .tool_ask_quiet {
     color: color-mix(in srgb, var(--SmartThemeBodyColor) 72%, transparent);
     font-size: 0.93em;
