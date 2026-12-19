@@ -216,10 +216,15 @@ export const drawerOperations = {
         } else {
             // The dropdown of the API drawer knows the id. It goes back to the earlier choice if that one fails.
             const dropdown = /** @type {HTMLSelectElement} */ (document.getElementById('connection_profiles'));
-            const loaded = new Promise(resolve => eventSource.once(event_types.CONNECTION_PROFILE_LOADED, resolve));
+            let isLoaded = false;
+            const onLoaded = () => { isLoaded = true; };
+            eventSource.on(event_types.CONNECTION_PROFILE_LOADED, onLoaded);
             dropdown.value = id;
             dropdown.dispatchEvent(new Event('change'));
-            await Promise.race([loaded, waitUntilCondition(() => dropdown.value !== id, 30000, 50, { rejectOnTimeout: false })]);
+            await waitUntilCondition(() => isLoaded || dropdown.value !== id, 30000, 50, { rejectOnTimeout: false });
+            eventSource.removeListener(event_types.CONNECTION_PROFILE_LOADED, onLoaded);
+            // If it was already selected, the dropdown looks the same after a failure
+            if (!isLoaded) throw new Error(t`The profile could not be loaded.`);
         }
         if ((extension_settings.connectionManager.selectedProfile ?? null) !== (id ?? null)) {
             throw new Error(t`The profile could not be loaded.`);

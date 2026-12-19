@@ -147,6 +147,23 @@ test('profiles with the same name can both be used', async () => {
     expect(await selected()).toBe('quick');
 });
 
+test('"Load again" goes back to what is saved, with the stack and a name that exists twice', async () => {
+    const temperature = () => page.evaluate(() => Number($('#temp_openai').val()));
+    await setProfiles([{ ...QUICK, name: 'Story' }, { ...STORY, stack: [{ id: 'on-calm', profileId: 'calm' }] }, CALM, WILD]);
+    await tile('Story').filter({ hasText: /gpt-4o(?!-mini)/ }).click();
+    await expect.poll(temperature).toBe(0.4);
+    await tile('Wild').click();
+    await expect.poll(temperature).toBe(1.4);
+    await page.evaluate(() => $('#temp_openai').val(0.9).trigger('input'));
+
+    await drawer().getByRole('button', { name: 'Manage profiles' }).click();
+    await page.locator('.cpm-popup').getByRole('button', { name: 'Load again' }).click();
+    await expect.poll(temperature).toBe(0.4);
+    await page.locator('.cpm-popup .popup-button-close').click();
+    await expect(card().getByRole('switch'), 'what was on top for now is gone').toHaveText(['Calm']);
+    expect(await selected()).toBe('story');
+});
+
 test('another choice replaces one that is still loading', async () => {
     await page.evaluate(async () => {
         const { mountProfileManager } = await import('./scripts/extensions/connection-manager/manager/drawer.js');
