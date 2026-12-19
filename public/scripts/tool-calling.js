@@ -24,12 +24,42 @@ import { t } from './i18n.js';
  * @property {string?} reasoning - The plaintext reasoning associated with this tool call turn.
  * @property {boolean} [error] - Whether the tool invocation failed.
  * @property {boolean} [stopped] - Whether the user stopped the reply before the tool was done.
+ * @property {ToolResultBlock[]} [blocks] - What the user sees of the result. The model only gets the result itself.
+ */
+
+/**
+ * Something a tool shows to the user. HTML is sanitized like the HTML of a message.
+ * @typedef {{ type: 'html', html: string } | { type: 'image', url: string, title?: string }} ToolResultBlock
+ */
+
+/**
+ * What a tool gets to know about its call.
+ * @typedef {object} ToolCallContext
+ * @property {AbortSignal} signal - Aborts when the user stops the reply. Use it to cancel requests.
+ * @property {string?} toolCallId - ID of the call. Null if the model did not make it, like with /tools-invoke.
  */
 
 /**
  * A tool call that is still running. Only used for display, never saved.
  * @typedef {ToolInvocation & { pending: true, message: string }} PendingToolInvocation
  */
+
+/**
+ * A tool result that shows more to the user than text. A tool that returns anything else still works as before.
+ */
+export class ToolResult {
+    /**
+     * @param {any} result What the model gets. Anything but a string is turned into JSON.
+     * @param {object} [options] Options
+     * @param {ToolResultBlock[]} [options.blocks] What the user sees below the line of the call
+     * @param {boolean} [options.isError] Whether the tool failed. The model still gets the result.
+     */
+    constructor(result, { blocks = [], isError = false } = {}) {
+        this.text = typeof result === 'string' ? result : JSON.stringify(result);
+        this.blocks = blocks;
+        this.isError = isError;
+    }
+}
 
 /**
  * @typedef {object} ToolInvocationResult
@@ -44,7 +74,7 @@ import { t } from './i18n.js';
  * @property {string} displayName - The display name of the tool.
  * @property {string} description - A description of the tool.
  * @property {object} parameters - The parameters for the tool.
- * @property {function} action - The action to perform when the tool is invoked.
+ * @property {(parameters: any, context: ToolCallContext) => any} action - The action to perform when the tool is invoked. Return a ToolResult to show more than text.
  * @property {function} [formatMessage] - A function to format the tool call message.
  * @property {function} [shouldRegister] - A function to determine if the tool should be registered.
  * @property {boolean} [stealth] - A tool call result will not be shown in the chat. No follow-up generation will be performed.
@@ -219,10 +249,11 @@ class ToolDefinition {
     /**
      * Invokes the tool with the given parameters.
      * @param {object} parameters The parameters to pass to the tool.
+     * @param {ToolCallContext} context What the tool gets to know about the call.
      * @returns {Promise<any>} The result of the tool's action function.
      */
-    async invoke(parameters) {
-        return await this.#action(parameters);
+    async invoke(parameters, context) {
+        return await this.#action(parameters, context);
     }
 
     /**
@@ -343,15 +374,36 @@ export class ToolManager {
      * @returns {Promise<string|Error>} The result of the tool's action function. If an error occurs, null is returned. Non-string results are JSON-stringified.
      */
     static async invokeFunctionTool(name, parameters) {
+        const result = await this.#runTool(name, parameters, { signal: new AbortController().signal, toolCallId: null });
+        if (result instanceof Error) {
+            return result;
+        }
+        return result.isError ? new Error(result.text, { cause: name }) : result.text;
+    }
+
+    /**
+     * Runs a tool until it is done or the user stops it.
+     * @param {string} name The name of the tool
+     * @param {object} parameters Function parameters
+     * @param {ToolCallContext} context What the tool gets to know about the call
+     * @returns {Promise<ToolResult|Error>} The result, or an error if the tool threw one or was stopped
+     */
+    static async #runTool(name, parameters, context) {
+        const waiting = new AbortController();
+        const stopped = new Promise((_, reject) => {
+            context.signal.addEventListener('abort', () => reject(new Error('Stopped by the user.')), { once: true, signal: waiting.signal });
+        });
+
         try {
+            context.signal.throwIfAborted();
             if (!this.#tools.has(name)) {
                 throw new Error(`No tool with the name "${name}" has been registered.`);
             }
 
             const invokeParameters = this.#parseParameters(parameters);
             const tool = this.#tools.get(name);
-            const result = await tool.invoke(invokeParameters);
-            return typeof result === 'string' ? result : JSON.stringify(result);
+            const result = await Promise.race([tool.invoke(invokeParameters, context), stopped]);
+            return result instanceof ToolResult ? result : new ToolResult(result);
         } catch (error) {
             console.error(`[ToolManager] An error occurred while invoking the tool "${name}":`, error);
 
@@ -361,6 +413,8 @@ export class ToolManager {
             }
 
             return new Error('Unknown error occurred while invoking the tool.', { cause: name });
+        } finally {
+            waiting.abort();
         }
     }
 
@@ -839,8 +893,6 @@ export class ToolManager {
             return result;
         }
 
-        const whenStopped = new Promise(resolve => signal.addEventListener('abort', () => resolve(new Error('Stopped by the user.')), { once: true }));
-
         for (const toolCall of toolCalls) {
             if (!toolCall || !toolCall.function || typeof toolCall.function !== 'object') {
                 continue;
@@ -868,7 +920,7 @@ export class ToolManager {
             const showProgress = onProgress && !isStealth;
             showProgress && onProgress([...result.invocations, { ...baseInvocation, result: '', pending: true, message }]);
             const toast = !showProgress && message && toastr.info(message, 'Tool Calling', { timeOut: 0 });
-            const toolResult = await Promise.race([ToolManager.invokeFunctionTool(name, parameters), whenStopped]);
+            const toolResult = await ToolManager.#runTool(name, parameters, { signal, toolCallId: id });
             toast && toastr.clear(toast);
             console.log('[ToolManager] Function tool result:', result);
 
@@ -895,7 +947,8 @@ export class ToolManager {
                 continue;
             }
 
-            result.invocations.push({ ...baseInvocation, result: toolResult, error: false });
+            const { text, blocks, isError } = toolResult;
+            result.invocations.push({ ...baseInvocation, result: text, error: isError, ...(blocks.length && { blocks }) });
         }
 
         return result;
@@ -927,6 +980,7 @@ export class ToolManager {
         const codeElement = document.createElement('code');
         codeElement.classList.add('language-json');
         data.forEach(i => {
+            delete i.blocks;
             i.parameters = tryParse(i.parameters);
             i.result = tryParse(i.result);
         });

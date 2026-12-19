@@ -192,7 +192,8 @@ test.describe('Assistant reply with tool calls', () => {
             ]);
             await page.evaluate(() => SillyTavern.getContext().registerFunctionTool({
                 name: 'slow', description: 'Slow.', parameters: { type: 'object', properties: {} },
-                action: async () => {
+                action: async (_, { signal }) => {
+                    signal.addEventListener('abort', () => { window.toolWasTold = true; });
                     window.toolAnswer = await SillyTavern.getContext().generateQuietPrompt({ quietPrompt: 'Anything else?' });
                     await new Promise(() => {});
                 },
@@ -207,7 +208,7 @@ test.describe('Assistant reply with tool calls', () => {
             await expect(lastMessage(page).locator('.tool_call_text')).toHaveText('One moment.');
             await expect(lastMessage(page).locator('.tool_call_hint')).toHaveText(['stopped', 'stopped']);
             expect(requests, 'the reply does not go on').toHaveLength(2);
-            expect(await page.evaluate(() => window.toolRuns), 'the next tool never starts').toBe(0);
+            expect(await page.evaluate(() => [window.toolWasTold, window.toolRuns]), 'the running tool is told, the next one never starts').toEqual([true, 0]);
 
             await send(page, 'Never mind');
             await expect(lastMessage(page).locator('.mes_text')).toHaveText('Understood.');
@@ -217,6 +218,53 @@ test.describe('Assistant reply with tool calls', () => {
             expect(prompt[4]).toMatch(/^result next: .*not run/);
         });
     }
+
+    test('shows images and HTML that a tool returns, and sends only its text to the model', async ({ page }) => {
+        const requests = await setupToolCallChat(page, false, [{ content: '', tool_calls: [toolCall('map', 'map')] }, { content: 'There.' }]);
+        const external = [];
+        await page.route('https://example.com/**', route => { external.push(route.request().url()); return route.abort(); });
+        await page.evaluate(() => {
+            const { powerUserSettings, registerFunctionTool, tools } = SillyTavern.getContext();
+            powerUserSettings.forbid_external_media = true;
+            registerFunctionTool({
+                name: 'map', description: 'Map.', parameters: { type: 'object', properties: {} },
+                action: () => new tools.ToolResult({ place: 'Bree' }, {
+                    blocks: [
+                        { type: 'html', html: '<style>b { color: rgb(1, 2, 3) }</style><b class="mes_stop">Bree</b><script>window.injected = true</script><img src="x" onerror="window.injected = true">' },
+                        { type: 'image', url: '/img/ai4.png', title: 'Map of Bree' },
+                        { type: 'image', url: 'https://example.com/track.png' },
+                        { type: 'image', url: 'javascript:window.injected = true' },
+                    ],
+                }),
+            });
+        });
+        await send(page, 'Where is it?');
+        await expect(lastMessage(page).locator('.mes_text')).toHaveText('There.');
+        expect(getPrompt(requests[1]).at(-1)).toBe('result map: {"place":"Bree"}');
+
+        const blocks = lastMessage(page).locator('.tool_calls > .tool_call_block');
+        await expect(blocks.locator('b')).toBeVisible();
+        await expect(blocks.locator('b')).toHaveCSS('color', 'rgb(1, 2, 3)');
+        await expect(blocks.locator('b')).toHaveClass('custom-mes_stop');
+        await expect(blocks.getByAltText('Map of Bree')).toBeVisible();
+        await expect(page.locator('img[src*="example.com"], img[src^="javascript"], .tool_call_block script')).toHaveCount(0);
+        expect(external).toEqual([]);
+        expect(await page.evaluate(() => window.injected)).toBeUndefined();
+    });
+
+    test('marks a result as failed when the tool says so', async ({ page }) => {
+        const requests = await setupToolCallChat(page, false, [{ content: '', tool_calls: [toolCall('login', 'login')] }, { content: 'Please sign in.' }]);
+        await page.evaluate(() => {
+            const { registerFunctionTool, tools } = SillyTavern.getContext();
+            registerFunctionTool({ name: 'login', description: 'Login.', parameters: { type: 'object', properties: {} }, action: () => new tools.ToolResult('Not signed in', { isError: true }) });
+        });
+        await send(page, 'Go');
+        await expect(lastMessage(page).locator('.mes_text')).toHaveText('Please sign in.');
+        await expect(lastMessage(page).locator('.tool_call_hint')).toHaveText('failed');
+        expect(getPrompt(requests[1]).at(-1)).toBe('result login: Not signed in');
+        const invoked = await page.evaluate(() => SillyTavern.getContext().ToolManager.invokeFunctionTool('login', {}).then(result => [result instanceof Error, result.message]));
+        expect(invoked).toEqual([true, 'Not signed in']);
+    });
 
     test('is shown again from a saved chat without running its tools', async ({ page }) => {
         await setupToolCallChat(page, false, [{ content: '', tool_calls: [toolCall('first'), toolCall('second'), toolCall('third', 'missing')] }, { content: 'Sunny.' }]);

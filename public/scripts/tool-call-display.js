@@ -1,3 +1,4 @@
+import { sanitizeMessageHtml } from '../script.js';
 import { getExtensionManifest } from './extensions.js';
 import { t } from './i18n.js';
 import { ToolManager } from './tool-calling.js';
@@ -149,22 +150,69 @@ function createCallLine(invocation) {
 }
 
 /**
+ * @param {import('./tool-calling.js').ToolResultBlock} block What a tool shows to the user
+ * @returns {HTMLElement?} The block, or null if nothing of it may be shown
+ */
+function createResultBlock(block) {
+    let html = '';
+    if (block?.type === 'html') {
+        html = String(block.html ?? '');
+    } else if (block?.type === 'image') {
+        // In a separate document, so that nothing loads before it is sanitized
+        const image = document.implementation.createHTMLDocument('').createElement('img');
+        image.setAttribute('src', String(block.url ?? ''));
+        image.alt = image.title = block.title ?? '';
+        html = image.outerHTML;
+    } else {
+        console.warn('[ToolManager] Unknown tool result block:', block);
+    }
+    const element = createBlock('tool_call_block');
+    element.innerHTML = sanitizeMessageHtml(html, { scope: '.tool_call_block' });
+    return element.hasChildNodes() ? element : null;
+}
+
+/**
  * Creates the lines for tool calls that were made together. Only displays them, never runs anything.
  * @param {(ToolInvocation|PendingToolInvocation)[]} invocations Tool calls in the order they were made
  * @returns {HTMLElement} The lines
  */
 export function createToolCallLines(invocations) {
+    const lines = [];
+    let quietCalls = [];
+    const flush = () => {
+        lines.push(...createQuietLines(quietCalls));
+        quietCalls = [];
+    };
+    for (const invocation of invocations) {
+        quietCalls.push(invocation);
+        // Results that are more than text stay visible, right below their call
+        const blocks = (invocation.blocks ?? []).map(createResultBlock).filter(Boolean);
+        if (blocks.length) {
+            quietCalls.pop();
+            flush();
+            lines.push(createCallLine(invocation), ...blocks);
+        }
+    }
+    flush();
+    return createBlock('tool_calls', ...lines);
+}
+
+/**
+ * @param {(ToolInvocation|PendingToolInvocation)[]} invocations Tool calls without visible results
+ * @returns {HTMLElement[]} One line per call, or a single line if there are many
+ */
+function createQuietLines(invocations) {
     const lines = invocations.map(createCallLine);
     if (lines.length < GROUP_SIZE || invocations.some(invocation => 'pending' in invocation || invocation.stopped)) {
-        return createBlock('tool_calls', ...lines);
+        return lines;
     }
     const failed = invocations.filter(invocation => invocation.error).length;
-    return createBlock('tool_calls', createLine({
+    return [createLine({
         icon: 'fa-wrench',
         title: t`Used ${lines.length} tools`,
         hint: failed ? t`${failed} failed` : '',
         content: [createBlock('tool_call_group', ...lines)],
-    }));
+    })];
 }
 
 /**
