@@ -152,6 +152,16 @@ Useful places to split, in order:
 
 Each step must work when the later ones never arrive. Do not split by file or by layer if that leaves something broken or unused. Open the next pull request when the earlier one is settled, because review often changes what follows.
 
+## Do not rewrite pushed commits
+
+Once a branch is pushed, **do not amend, squash or rebase its commits, and do not force-push**. This includes drafts. Other people may already review, test or build on that branch, and a rewrite breaks their copy and hides what changed since they last looked.
+
+- Put every fix in a new commit.
+- To update the branch, or to solve conflicts, merge `staging` into it.
+- In a stack of pull requests, merge the updated parent branch into the next one. When the parent was merged, change the target of the next one to `staging` and merge `staging` into it.
+
+Nearly all pull requests are squashed into one commit, so a clean history in the branch gains nothing. There are two exceptions: a branch that you pushed moments ago and nobody has used yet, and private data or a key that has to go. Replace such a key too, because a rewrite does not make it secret again.
+
 ## Documentation
 
 The docs live in their own repository, [SillyTavern-Docs](https://github.com/SillyTavern/SillyTavern-Docs).
