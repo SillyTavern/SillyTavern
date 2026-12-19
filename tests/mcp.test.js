@@ -155,7 +155,7 @@ describe('MCP servers over HTTP', () => {
         const id = await addServer({ url: `${url}/endless`, auth: { mode: 'bearer' }, key: KEY });
         const { status, error } = await ask('/tools', { id });
         expect(status).toBe(502);
-        expect(error).toContain('The answer of the server is too large.');
+        expect(error).toContain('The server response is too large.');
     });
 
     test('cannot pass the key on to another server', async () => {

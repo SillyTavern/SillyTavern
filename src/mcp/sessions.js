@@ -53,7 +53,7 @@ function createSizeLimit() {
     return new TransformStream({
         transform(chunk, controller) {
             size += chunk.length;
-            size > RESPONSE_SIZE_LIMIT ? controller.error(new McpServerError('The answer of the server is too large.')) : controller.enqueue(chunk);
+            size > RESPONSE_SIZE_LIMIT ? controller.error(new McpServerError('The server response is too large.')) : controller.enqueue(chunk);
         },
     });
 }
@@ -120,7 +120,7 @@ function toServerError(error, credentials, programOutput = '') {
         return new McpServerError('The server did not accept the login. Check the key of this connection.', { needsLogin: true });
     }
     if (error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout) {
-        return new McpServerError('The server did not answer in time.');
+        return new McpServerError('The server did not respond in time.');
     }
     if (error?.code === 'ENOENT') {
         return new McpServerError('The program or its folder was not found.');
