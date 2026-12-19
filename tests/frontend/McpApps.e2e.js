@@ -237,6 +237,8 @@ test.describe('Pages of an MCP server', () => {
     test('close when their connection leads to another server', async ({ page }) => {
         const { app, inside } = await openBoard(page, undefined, { board: 'free', move: 'free' });
         await expect(inside.locator('#state')).toContainText('Game one');
+        // The message is drawn again at the end of the reply, which opens the page once more
+        await page.waitForFunction(() => SillyTavern.getContext().swipe.isAllowed());
         const save = changes => page.evaluate(async ([name, changes]) => {
             const { getMcpConnections, saveMcpConnection } = await import('./scripts/mcp.js');
             const { id, type, url, auth } = getMcpConnections().find(x => x.name === name);
