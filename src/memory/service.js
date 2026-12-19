@@ -11,6 +11,7 @@ import { CHAT_MODE, getCharacterTag, getChatLearns, getChatMode, getChatTag, get
 /** @typedef {import('./store.js').ChatRef} ChatRef */
 /** @typedef {import('./store.js').SavedChat} SavedChat */
 /** @typedef {import('./store.js').MemoryNote} MemoryNote */
+/** @typedef {import('./store.js').MemoryFact} MemoryFact */
 /** @typedef {Omit<import('./units.js').MemoryUnit, 'text'|'context'|'people'>} UnitInfo */
 
 /**
@@ -28,8 +29,20 @@ import { CHAT_MODE, getCharacterTag, getChatLearns, getChatMode, getChatTag, get
  * @property {string} tag Scope to keep it under in Hindsight
  * @property {string|null} persona Persona that it belongs to
  * @property {{ id: string, unit: UnitInfo }[]} holders Chats that contain it
+ * @property {MemoryFact} [fact] The fact, if the user has decided what its exchange says
+ * @property {string} [noteId] Id of the note
  * @property {MemoryNote} [note] The note, if the user wrote it
  */
+
+/**
+ * @typedef {object} MemoryEntry One exchange or note, for the interface
+ * @property {object} source Where it comes from
+ * @property {'ready'|'resting'|'waiting'|'retaining'|'failed'} state Whether it is learned already
+ * @property {string} error Why the last attempt to learn it failed
+ * @property {{ id: string, text: string, isPinned: boolean, isEdited: boolean }[]} facts What is remembered
+ */
+
+/** @typedef {{ noteId?: string, unit?: UnitInfo, chat?: string, documentId?: string }} FoundMemory A note, or an exchange with one of its chats and documents */
 
 /** The last exchange of an open chat is often swiped or edited. It is learned when the chat goes on, is left, or rests this long. */
 const SETTLE_TIME = 10 * 60 * 1000;
@@ -47,8 +60,23 @@ const FIRST_RECALL_TIMEOUT = 60 * 1000;
 /** Part of what Hindsight finds is not for this chat, so ask for more than needed. */
 const RECALL_RESERVE = 4;
 const CHARACTERS_PER_TOKEN = 3.5;
+/** With more scopes than this, it is better to ask for everything. They are sent in the address. */
+const MAX_LISTED_SCOPES = 20;
+/** What was forgotten can be restored until this many others are, or until SillyTavern is closed. */
+const MAX_RESTORABLE = 100;
 
 const delayAfter = tries => Math.min(RETRY_TIME * 2 ** (tries - 1), MAX_RETRY_TIME);
+
+/**
+ * Gets the id of something that an exchange or a note says. With another text it is another id. So the old text is
+ * deleted and not found any more, like a message that was edited.
+ * @param {string} source Source of the unit, or id of the note
+ * @param {string} text Text
+ * @returns {string} Id. Also the id of the document in Hindsight, if the user decided about the text
+ */
+const getFactId = (source, text) => `${source}-${shortHash(text)}`;
+
+const createNoteId = () => `note-${shortHash(crypto.randomUUID())}`;
 
 /**
  * Mixes what two searches found. The first one counts double.
@@ -107,6 +135,11 @@ export class MemoryService {
     #prepared = '';
     /** @type {ChatRef|null} */
     #openChat = null;
+    /**
+     * Brings back what was forgotten, by its id
+     * @type {Map<string, () => void>}
+     */
+    #restorable = new Map();
 
     /**
      * @param {import('../users.js').UserDirectoryList} directories Folders of the user
@@ -277,7 +310,7 @@ export class MemoryService {
                 if (learns && chat.isPrivate) {
                     // What was written while the chat was private stays private.
                     const isSkipped = new Set(chat.skipped);
-                    chat.skipped = units.map(x => x.key).filter(x => isSkipped.has(x) || !this.state.documents[x]);
+                    chat.skipped = units.filter(x => isSkipped.has(x.source) || !this.#isKnown(x)).map(x => x.source);
                 }
                 if (learns === !!chat.isPrivate) {
                     chat.isPrivate = !learns;
@@ -293,9 +326,26 @@ export class MemoryService {
                 this.#views.set(id, { stamp, mode: CHAT_MODE.OFF, learns: false, units: [], changed: stat.mtimeMs, unreadable: true });
             }
         }
-        if (isChanged) {
+        if (this.#removeCorrections() || isChanged) {
             this.store.save();
         }
+    }
+
+    /**
+     * Deletes what the user has decided about exchanges that no chat contains any more. Their text must not stay.
+     * @returns {boolean} Whether there was something to delete
+     */
+    #removeCorrections() {
+        const { chats, corrections } = this.state;
+        const sources = Object.keys(corrections).filter(x => corrections[x].length);
+        const views = Object.keys(chats).map(id => this.#views.get(id));
+        if (!sources.length || !views.every(x => x?.unreadable === false)) {
+            return false;
+        }
+        const existing = new Set(views.flatMap(x => x.units.map(unit => unit.source)));
+        const outdated = sources.filter(x => !existing.has(x));
+        outdated.forEach(x => delete corrections[x]);
+        return outdated.length > 0;
     }
 
     /**
@@ -306,7 +356,7 @@ export class MemoryService {
     #keepDeletedChat(id) {
         const { deletedChats } = this.state.settings;
         const view = this.#views.get(id);
-        const units = view?.units.filter(x => this.state.documents[x.key]?.state === 'ready') ?? [];
+        const units = view?.units.filter(x => this.#getDocumentIds(x).some(y => this.state.documents[y]?.state === 'ready')) ?? [];
         // What only this chat knew would be of no use to any other.
         if (deletedChats === 'forget' || view?.mode !== CHAT_MODE.SHARED || !units.length) {
             return false;
@@ -405,25 +455,40 @@ export class MemoryService {
 
     // What should be remembered, and who may know it
 
+    /**
+     * @param {UnitInfo} unit Unit
+     * @returns {string[]} Ids of the documents for it. One for each fact if the user has decided what it says
+     */
+    #getDocumentIds({ key, source }) {
+        return this.state.corrections[source]?.map(x => getFactId(source, x.text)) ?? [key];
+    }
+
+    /**
+     * @param {UnitInfo} unit Unit
+     * @returns {boolean} Whether it was learned already, so that it stays if nothing new is learned from its chat
+     */
+    #isKnown({ key, source }) {
+        return !!this.state.corrections[source] || ['ready', 'retaining'].includes(this.state.documents[key]?.state);
+    }
+
     /** @returns {Map<string, WantedMemory>} All memories that should exist, by document id */
     #getWanted() {
         /** @type {Map<string, WantedMemory>} */
         const wanted = new Map();
-        const forgotten = new Set(this.state.forgotten);
         for (const [id, { since, skipped, deleted }] of Object.entries(this.state.chats)) {
             const view = this.#views.get(id);
             if (!view || view.mode === CHAT_MODE.OFF) {
                 continue;
             }
             const isSkipped = new Set(skipped);
-            const isKnown = key => ['ready', 'retaining'].includes(this.state.documents[key]?.state);
             for (const unit of view.units) {
-                const isAllowed = view.learns ? !isSkipped.has(unit.key) : isKnown(unit.key) && !isSkipped.has(unit.key);
-                if (isAllowed && (deleted || since === 0 || unit.time > since) && !forgotten.has(unit.key)) {
-                    const memory = wanted.get(unit.key) ?? { tag: '', persona: unit.persona, holders: [] };
+                const isAllowed = !isSkipped.has(unit.source) && (view.learns || this.#isKnown(unit)) && (deleted || since === 0 || unit.time > since);
+                (isAllowed ? this.#getDocumentIds(unit) : []).forEach((documentId, index) => {
+                    const fact = this.state.corrections[unit.source]?.[index];
+                    const memory = wanted.get(documentId) ?? { tag: '', persona: unit.persona, holders: [], fact };
                     memory.holders.push({ id, unit });
-                    wanted.set(unit.key, memory);
-                }
+                    wanted.set(documentId, memory);
+                });
             }
         }
         for (const memory of wanted.values()) {
@@ -432,7 +497,7 @@ export class MemoryService {
             memory.tag = shared ? getRelationshipTag(this.state.chats[shared.id], memory.persona) : getChatTag(memory.holders[0].id);
         }
         for (const [id, note] of Object.entries(this.state.notes)) {
-            wanted.set(id, { tag: this.#getNoteTag(note), persona: note.persona ?? null, holders: [], note });
+            wanted.set(getFactId(id, note.text), { tag: this.#getNoteTag(note), persona: note.persona ?? null, holders: [], noteId: id, note });
         }
         return wanted;
     }
@@ -475,7 +540,7 @@ export class MemoryService {
      * Decides what may be recalled in a chat. This is the only place that does. The scopes in Hindsight only make the search smaller.
      * @param {string} id Id of the chat
      * @param {string} persona Persona that is talking now
-     * @returns {Map<string, WantedMemory>} Memories that Hindsight has and that this chat may know
+     * @returns {Map<string, WantedMemory>} Memories that this chat may know, also those that Hindsight does not have yet
      */
     #getVisible(id, persona) {
         const chat = this.state.chats[id];
@@ -505,7 +570,7 @@ export class MemoryService {
         const isVisible = ({ note, holders, persona: owner }) => note ? isNoteVisible(note)
             : holders.some(x => x.id === id) || (knowsOthers && owner === persona && holders.some(x => isShared(x.id)));
 
-        return new Map([...this.#getWanted()].filter(([key, memory]) => this.state.documents[key]?.state === 'ready' && isVisible(memory)));
+        return new Map([...this.#getWanted()].filter(([, memory]) => isVisible(memory)));
     }
 
     // Work in the background
@@ -535,7 +600,13 @@ export class MemoryService {
             this.#again = true;
             return;
         }
-        this.#running = this.#work().finally(() => { this.#running = null; });
+        this.#running = this.#work().finally(() => {
+            this.#running = null;
+            // It was woken after the last step, but before this.
+            if (this.#again) {
+                this.wake();
+            }
+        });
     }
 
     /**
@@ -631,7 +702,7 @@ export class MemoryService {
         let room = MAX_LEARNING - learning;
         for (const [id, memory] of wanted) {
             const document = documents[id];
-            const isPaused = !this.state.settings.learn && !memory.note;
+            const isPaused = !this.state.settings.learn && !memory.note && !memory.fact;
             if (isPaused || (document && document.state !== 'failed')) {
                 continue;
             }
@@ -744,7 +815,10 @@ export class MemoryService {
      * @param {WantedMemory} memory Memory
      * @returns {number} When it may be learned
      */
-    #getSettledAt({ holders }) {
+    #getSettledAt({ holders, fact }) {
+        if (fact) {
+            return 0;
+        }
         const times = holders.map(({ id, unit }) => {
             const view = this.#views.get(id);
             const isLast = view.units[view.units.length - 1].key === unit.key;
@@ -764,9 +838,10 @@ export class MemoryService {
      * @param {string} id Document id
      * @param {WantedMemory} memory Memory
      */
-    async #learn(client, id, { tag, holders, note }) {
+    async #learn(client, id, { tag, holders, fact, note }) {
         const holder = holders.find(x => this.#views.get(x.id).learns);
-        const source = note ?? (holder && getChatUnits(this.#readChat(this.state.chats[holder.id]).messages, this.#unitOptions).find(x => x.key === id));
+        const written = note ?? (fact && { text: fact.text, date: holders[0].unit.date });
+        const source = written ?? (holder && getChatUnits(this.#readChat(this.state.chats[holder.id]).messages, this.#unitOptions).find(x => x.key === id));
         if (!source) {
             // The chat has just changed. The next step sees that.
             return;
@@ -776,7 +851,7 @@ export class MemoryService {
         this.state.documents[id] = { state: 'retaining', tag, operation, tries: this.state.documents[id]?.tries ?? 0 };
         this.store.save();
         try {
-            await client.retain({ id, text: source.text, context: source.context, people: source.people, date: source.date, tag, isVerbatim: !!note || !this.state.settings.extract }, operation);
+            await client.retain({ id, text: source.text, context: source.context, people: source.people, date: source.date, tag, isVerbatim: !!written || !this.state.settings.extract }, operation);
         } catch (error) {
             const isRefused = error instanceof HindsightError && [400, 413, 422].includes(error.status);
             if (!isRefused) {
@@ -814,18 +889,54 @@ export class MemoryService {
      * @param {string} request.query Text to find memories for
      * @param {string} [request.conversation] The last messages, with the query in them. Tells what a short query is about
      * @param {number} request.contextStart Index of the first message that is in the prompt anyway
-     * @param {number} request.maxTokens Space in the prompt
-     * @returns {Promise<{ memories: object[], withheld: number }>} The most relevant memories from the oldest to the newest, and the number of results that this chat may not know
+     * @param {number} request.maxTokens Space in the prompt for what is found
+     * @param {boolean} [request.withPinned] Whether to add everything that the user has pinned
+     * @returns {Promise<{ memories: object[], withheld: number, problem?: string }>} The most relevant memories from the oldest to the newest,
+     * the number of results that this chat may not know, and what went wrong if there are only the pinned ones
      */
-    async recall({ chat: ref, persona, query, conversation = '', contextStart, maxTokens }) {
-        const nothing = { memories: [], withheld: 0 };
-        if (!this.isActive || !query.trim()) {
-            return nothing;
+    async recall({ chat: ref, persona, query, conversation = '', contextStart, maxTokens, withPinned = false }) {
+        if (!this.isActive) {
+            return { memories: [], withheld: 0 };
         }
         await this.#readChats();
         const id = await this.#followChat(ref);
-        const tags = new Set(id ? [...this.#getVisible(id, persona).keys()].map(x => this.state.documents[x].tag).filter(Boolean) : []);
-        if (!tags.size) {
+        if (!id) {
+            return { memories: [], withheld: 0 };
+        }
+        // SillyTavern has these itself, so they are there even if Hindsight is not.
+        const getPinned = () => withPinned ? [...this.#getVisible(id, persona).values()].filter(x => (x.note ?? x.fact)?.isPinned).map(memory => ({
+            id: this.#getPublicId(memory),
+            text: (memory.note ?? memory.fact).text,
+            isSummary: false,
+            isPinned: true,
+            date: memory.note?.date ?? memory.holders[0].unit.date,
+            sources: [this.#describeSource(memory, id)],
+        })) : [];
+        // Things change. In this order, the last word on something comes last.
+        const getTime = ({ date }) => Date.parse(date) || 0;
+        const sort = memories => memories.sort((a, b) => getTime(a) - getTime(b));
+        try {
+            const { memories, withheld } = await this.#search({ id, persona, query, conversation, contextStart, maxTokens, withPinned });
+            return { memories: sort([...getPinned(), ...memories]), withheld };
+        } catch (error) {
+            const pinned = getPinned();
+            if (!pinned.length) {
+                throw error;
+            }
+            return { memories: sort(pinned), withheld: 0, problem: error.message };
+        }
+    }
+
+    /**
+     * Finds memories with Hindsight.
+     * @param {object} request Like for `recall()`, with the id of the chat. What is pinned is left out if it is added anyway
+     * @returns {Promise<{ memories: object[], withheld: number }>} The most relevant memories
+     */
+    async #search({ id, persona, query, conversation, contextStart, maxTokens, withPinned }) {
+        const nothing = { memories: [], withheld: 0 };
+        const getReady = () => new Map([...this.#getVisible(id, persona)].filter(([key]) => this.state.documents[key]?.state === 'ready'));
+        const tags = new Set([...getReady().keys()].map(x => this.state.documents[x].tag).filter(Boolean));
+        if (!query.trim() || !tags.size) {
             return nothing;
         }
         // In one search, the last reply would drown what the user says now. Alone, "yes, that one" finds nothing.
@@ -840,8 +951,12 @@ export class MemoryService {
         if (!this.state.chats[id]) {
             return nothing;
         }
-        const visible = this.#getVisible(id, persona);
-        const inPrompt = new Set(this.#views.get(id).units.filter(x => x.lastIndex >= contextStart).map(x => x.key));
+        const visible = getReady();
+        const isPinned = x => !!(visible.get(x).note ?? visible.get(x).fact)?.isPinned;
+        const inPrompt = new Set([
+            ...this.#views.get(id).units.filter(x => x.lastIndex >= contextStart).flatMap(x => this.#getDocumentIds(x)),
+            ...(withPinned ? [...visible.keys()].filter(isPinned) : []),
+        ]);
         const found = [];
         let withheld = 0;
         for (const fact of results) {
@@ -855,7 +970,8 @@ export class MemoryService {
             if (!documentIds.length || !documentIds.every(x => visible.has(x))) {
                 withheld++;
             } else if (documentIds.some(x => !inPrompt.has(x))) {
-                const text = visible.get(documentIds[0]).note ? fact.text : getFactText(fact.text);
+                const { note, fact: written } = visible.get(documentIds[0]);
+                const text = note || written ? fact.text : getFactText(fact.text);
                 found.push({ fact, text, isSummary, factIds, documentIds: [...new Set(documentIds)] });
             }
         }
@@ -866,62 +982,108 @@ export class MemoryService {
             space -= fits ? text.length : 0;
             return fits;
         });
-        // Things change. In this order, the last word on something comes last. It matters when it was said, not when it happened.
-        const getDate = fact => fact.mentioned_at ?? fact.occurred_start ?? null;
-        const getTime = ({ fact }) => Date.parse(getDate(fact)) || 0;
-        memories.sort((a, b) => getTime(a) - getTime(b));
         return {
             withheld,
             memories: memories.map(({ fact, text, isSummary, documentIds }) => ({
+                id: isSummary ? '' : this.#getPublicId(visible.get(documentIds[0]), text),
                 text,
                 isSummary,
-                date: getDate(fact),
-                sources: documentIds.map(x => this.#describeSource(x, visible.get(x), id)),
+                isPinned: !isSummary && isPinned(documentIds[0]),
+                // It matters when it was said, not when it happened.
+                date: fact.mentioned_at ?? fact.occurred_start ?? null,
+                sources: documentIds.map(x => this.#describeSource(visible.get(x), id)),
             })),
         };
     }
 
     /**
-     * @param {string} id Document id
      * @param {WantedMemory} memory Memory
-     * @param {string} chatId Chat that is open
-     * @returns {object} Where it comes from, for the interface
+     * @param {string} [text] What was learned, if the user has not decided about it
+     * @returns {string} Id for the interface, with which it can be changed
      */
-    #describeSource(id, { holders, note }, chatId) {
-        if (note) {
-            return { id, note: note.scope };
-        }
-        const { id: holder, unit } = holders.find(x => x.id === chatId) ?? holders[0];
-        const { avatar, group, file, deleted } = this.state.chats[holder];
-        return { id, avatar, group, file, isDeleted: !!deleted, isOpenChat: holder === chatId, first: unit.firstIndex, last: unit.lastIndex, date: unit.date };
+    #getPublicId({ holders, fact, noteId }, text) {
+        return noteId ?? getFactId(holders[0].unit.source, fact?.text ?? text);
     }
 
     /**
-     * Lists what is remembered from one chat.
-     * @param {ChatRef} ref Chat
-     * @returns {Promise<object[]>} Its exchanges with the facts that come from them, the newest first
+     * @param {WantedMemory} memory Memory
+     * @param {string|null} chatId Chat that is open
+     * @returns {object} Where it comes from, for the interface
      */
-    async list(ref) {
+    #describeSource({ holders, note, noteId, persona }, chatId) {
+        const { id, unit } = holders.find(x => x.id === chatId) ?? holders[0] ?? { id: note.chat };
+        const { avatar, group, file, deleted } = this.state.chats[id] ?? note;
+        return {
+            id: noteId ?? unit.source,
+            avatar, group, file, persona,
+            isDeleted: !!deleted,
+            isOpenChat: !!id && id === chatId,
+            ...(note ? { note: note.scope, date: note.date } : { first: unit.firstIndex, last: unit.lastIndex, date: unit.date }),
+        };
+    }
+
+    /**
+     * Lists what is remembered.
+     * @param {object} request
+     * @param {ChatRef|null} request.chat Chat that is open
+     * @param {string} request.persona Persona that is talking
+     * @param {'chat'|'known'|'all'} request.from What comes from this chat, what it may know, or everything
+     * @returns {Promise<{ entries: MemoryEntry[], problem: string }>} Exchanges and notes, the newest first. If there is a problem, what was learned is missing
+     */
+    async list({ chat: ref, persona, from }) {
         await this.#readChats();
-        const id = this.#findChat(ref);
-        if (!id) {
-            return [];
+        const id = ref ? this.#findChat(ref) : null;
+        /** @type {Map<string, WantedMemory>} */
+        let wanted = new Map();
+        if (from === 'all') {
+            wanted = this.#getWanted();
+        } else if (id && from === 'known') {
+            wanted = this.#getVisible(id, persona);
+        } else if (id) {
+            wanted = new Map([...this.#getWanted()].filter(([, { note, holders }]) => note ? note.chat === id : holders.some(x => x.id === id)));
         }
-        const wanted = this.#getWanted();
-        const units = this.#views.get(id).units.filter(x => wanted.has(x.key)).reverse();
-        const documents = new Map(units.map(x => [x.key, this.state.documents[x.key]]));
-        const tags = new Set([...documents.values()].filter(x => x?.state === 'ready' && x.tag).map(x => x.tag));
-        /** @type {Map<string, string[]>} */
-        const facts = new Map();
-        for (const fact of tags.size && this.isActive ? await this.#getClient().listFacts([...tags]) : []) {
-            facts.set(fact.document_id, [...facts.get(fact.document_id) ?? [], getFactText(fact.text)]);
+
+        const { documents } = this.state;
+        const isLearned = ([documentId, { note, fact }]) => !note && !fact && documents[documentId]?.state === 'ready';
+        const tags = new Set([...wanted].filter(isLearned).map(([documentId]) => documents[documentId].tag));
+        const scopes = tags.size > MAX_LISTED_SCOPES || tags.has('') ? [] : [...tags];
+        /** @type {Map<string, Set<string>>} */
+        const learned = new Map();
+        let problem = '';
+        try {
+            for (const fact of tags.size && this.isActive ? await this.#getClient().listFacts({ tags: scopes }) : []) {
+                learned.set(fact.document_id, (learned.get(fact.document_id) ?? new Set()).add(getFactText(fact.text)));
+            }
+        } catch (error) {
+            problem = error.message;
         }
-        return units.map(({ key }) => ({
-            ...this.#describeSource(key, wanted.get(key), id),
-            state: documents.get(key)?.state ?? (this.#getSettledAt(wanted.get(key)) > Date.now() ? 'resting' : 'waiting'),
-            error: documents.get(key)?.error ?? '',
-            facts: documents.get(key)?.state === 'ready' ? facts.get(key) ?? [] : [],
-        }));
+
+        /** @type {Map<string, { entry: MemoryEntry, time: number, index: number }>} */
+        const entries = new Map();
+        for (const [documentId, memory] of wanted) {
+            const { note, fact, holders } = memory;
+            const written = note ?? fact;
+            if (problem && isLearned([documentId, memory])) {
+                continue;
+            }
+            const source = this.#describeSource(memory, id);
+            const document = documents[documentId];
+            const { entry } = entries.get(source.id) ?? {
+                entry: {
+                    source,
+                    // What the user wrote does not have to be learned to be shown.
+                    state: written ? 'ready' : document?.state ?? (this.#getSettledAt(memory) > Date.now() ? 'resting' : 'waiting'),
+                    error: document?.error ?? '',
+                    facts: [],
+                },
+            };
+            const texts = written ? [written.text] : document?.state === 'ready' ? [...learned.get(documentId) ?? []] : [];
+            entry.facts.push(...texts.map(text => ({
+                id: this.#getPublicId(memory, text), text, isPinned: !!written?.isPinned, isEdited: !!fact?.isEdited,
+            })));
+            entries.set(source.id, { entry, time: note ? Date.parse(note.date) || 0 : holders[0].unit.time, index: source.first ?? 0 });
+        }
+        return { problem, entries: [...entries.values()].sort((a, b) => b.time - a.time || b.index - a.index).map(x => x.entry) };
     }
 
     /**
@@ -929,7 +1091,7 @@ export class MemoryService {
      * @returns {Promise<object>} State of the memory, for the interface
      */
     async getStatus(ref) {
-        const { settings, documents, notes } = this.state;
+        const { settings, documents } = this.state;
         let problem = this.problem;
         try {
             await this.#readChats();
@@ -940,7 +1102,7 @@ export class MemoryService {
         const isReady = key => documents[key]?.state === 'ready';
         const id = ref ? this.#findChat(ref) : null;
         const view = id ? this.#views.get(id) : null;
-        const learned = view?.units.filter(x => wanted.has(x.key)) ?? [];
+        const learned = view?.units.map(x => this.#getDocumentIds(x)).filter(ids => ids.some(x => wanted.has(x))) ?? [];
         return {
             // Without the connection of the model. It can contain headers that nobody else should see.
             settings: { ...settings, model: settings.model && { profile: settings.model.profile, name: settings.model.name } },
@@ -953,11 +1115,9 @@ export class MemoryService {
             waiting: [...wanted.keys()].filter(x => !isReady(x)).length,
             deleting: Object.keys(documents).filter(x => !wanted.has(x)).length,
             error: Object.values(documents).find(x => x.error)?.error ?? '',
-            notes: Object.entries(notes).map(([noteId, { text, scope, persona, avatar, group, chat }]) =>
-                ({ id: noteId, text, scope, persona, avatar, group, isOpenChat: !!chat && chat === id })),
             undecided: Object.entries(this.state.chats).filter(([, x]) => x.deleted?.isDecided === false)
                 .map(([chatId, x]) => ({ id: chatId, avatar: x.avatar, group: x.group, file: x.file, count: x.deleted.units.length })),
-            chat: view && { mode: view.mode, learns: view.learns, total: view.units.length, wanted: learned.length, ready: learned.filter(x => isReady(x.key)).length },
+            chat: view && { mode: view.mode, learns: view.learns, total: view.units.length, wanted: learned.length, ready: learned.filter(ids => ids.every(isReady)).length },
         };
     }
 
@@ -1034,8 +1194,7 @@ export class MemoryService {
         this.state.chats[id].since = learn ? 0 : this.#getEnd(units);
         delete this.state.chats[id].skipped;
         if (learn) {
-            const keys = new Set(units.map(x => x.key));
-            this.state.forgotten = this.state.forgotten.filter(x => !keys.has(x));
+            units.filter(x => !this.state.corrections[x.source]?.length).forEach(x => delete this.state.corrections[x.source]);
         }
         this.store.save();
         this.wake();
@@ -1059,18 +1218,85 @@ export class MemoryService {
     }
 
     /**
-     * Forgets one exchange or deletes one note.
-     * @param {string} id Document id
-     * @returns {boolean} False if nothing with this id is remembered
+     * Finds a memory by the id that the interface has.
+     * @param {string} id Id of a note, of an exchange, or of one thing that an exchange says
+     * @returns {Promise<FoundMemory|null>} Null if there is none
      */
-    forget(id) {
-        if (!this.#getWanted().has(id)) {
+    async #find(id) {
+        await this.#readChats();
+        const source = this.state.notes[id] ? id : id.split('-')[0];
+        for (const [documentId, { noteId, holders }] of this.#getWanted()) {
+            if ((noteId ?? holders[0].unit.source) === source) {
+                return noteId ? { noteId } : { unit: holders[0].unit, chat: holders[0].id, documentId };
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Replaces one thing that an exchange says. From now on, the user decides what this exchange says, and not the language model.
+     * @param {FoundMemory} exchange Exchange
+     * @param {string} id Id of the fact
+     * @param {(fact: MemoryFact, index: number) => MemoryFact|null} change Returns the new version, null if nothing is left of it
+     * @returns {Promise<boolean>} False if the exchange does not say that
+     */
+    async #changeFact({ unit: { source }, documentId }, id, change) {
+        const { corrections } = this.state;
+        const learned = corrections[source] ? [] : (await this.#getClient().listFacts({ documentId })).map(x => ({ text: getFactText(x.text) }));
+        // Something else may have been changed while Hindsight was asked.
+        const facts = corrections[source] ?? learned.filter((x, i) => learned.findIndex(y => y.text === x.text) === i);
+        const index = facts.findIndex(x => getFactId(source, x.text) === id);
+        if (index < 0) {
             return false;
         }
-        if (this.state.notes[id]) {
-            delete this.state.notes[id];
-        } else if (!this.state.forgotten.includes(id)) {
-            this.state.forgotten.push(id);
+        const changed = change(facts[index], index);
+        corrections[source] = facts.toSpliced(index, 1, ...(changed ? [changed] : [])).filter(x => x === changed || x.text !== changed?.text);
+        return true;
+    }
+
+    /**
+     * @param {string} id Id of what was forgotten
+     * @param {() => void} restore Brings it back
+     */
+    #setRestorable(id, restore) {
+        this.#restorable.delete(id);
+        this.#restorable.set(id, restore);
+        if (this.#restorable.size > MAX_RESTORABLE) {
+            this.#restorable.delete(this.#restorable.keys().next().value);
+        }
+    }
+
+    /**
+     * Forgets a note, an exchange, or one thing that an exchange says. It is not learned again.
+     * @param {string} id Id
+     * @returns {Promise<boolean>} False if nothing with this id is remembered
+     */
+    async forget(id) {
+        const found = await this.#find(id);
+        if (!found) {
+            return false;
+        }
+        const { notes, corrections } = this.state;
+        const source = found.unit?.source;
+        if (found.noteId) {
+            const note = notes[id];
+            delete notes[id];
+            this.#setRestorable(id, () => { notes[id] = note; });
+        } else if (id === source) {
+            const before = corrections[source];
+            corrections[source] = [];
+            this.#setRestorable(id, () => {
+                delete corrections[source];
+                Object.assign(corrections, before && { [source]: before });
+            });
+        } else {
+            const isFound = await this.#changeFact(found, id, (fact, index) => {
+                this.#setRestorable(id, () => { corrections[source] = (corrections[source] ?? []).toSpliced(index, 0, fact); });
+                return null;
+            });
+            if (!isFound) {
+                return false;
+            }
         }
         this.store.save();
         this.wake();
@@ -1078,26 +1304,109 @@ export class MemoryService {
     }
 
     /**
-     * Adds a memory that the user wrote.
-     * @param {string} text Text
-     * @param {MemoryNote['scope']} scope Who may know it
+     * Brings back what was just forgotten.
+     * @param {string} id Id that it had
+     * @returns {boolean} False if that is not possible any more
+     */
+    restore(id) {
+        const restore = this.#restorable.get(id);
+        if (!restore) {
+            return false;
+        }
+        this.#restorable.delete(id);
+        restore();
+        this.store.save();
+        this.wake();
+        return true;
+    }
+
+    /**
+     * Changes a note or one thing that an exchange says.
+     * @param {string} id Id
+     * @param {object} changes What to change
+     * @param {string} [changes.text] New text
+     * @param {boolean} [changes.isPinned] Whether it is always in the prompt
+     * @param {MemoryNote['scope']} [changes.scope] Who may know it. Something from an exchange becomes a note with this, and does not depend on the chat any more
      * @param {ChatRef|null} ref Chat that is open
      * @param {string} persona Persona that is talking
-     * @returns {Promise<string>} Its document id, empty if there is no chat to add it to
+     * @returns {Promise<string>} Its id from now on, empty if it does not exist or can't have this scope
      */
-    async addNote(text, scope, ref, persona) {
-        await this.#readChats();
-        const chat = scope === 'chat' && ref ? await this.#followChat(ref) : null;
-        if ((scope === 'chat' && !chat) || (['character', 'relationship'].includes(scope) && !ref)) {
+    async edit(id, { text, isPinned, scope }, ref, persona) {
+        const found = await this.#find(id);
+        if (!found) {
             return '';
         }
-        const id = `note-${shortHash(crypto.randomUUID())}`;
-        this.state.notes[id] = {
-            text, scope, date: new Date().toISOString(),
-            ...(['persona', 'relationship'].includes(scope) ? { persona } : {}),
-            ...(['character', 'relationship'].includes(scope) ? (ref.group ? { group: ref.group } : { avatar: ref.avatar }) : {}),
-            ...(chat ? { chat } : {}),
+        const { notes, chats } = this.state;
+        const note = found.noteId ? notes[id] : null;
+        // Who it is about stays the same, also if another chat is open.
+        const place = note ?? { ...chats[found.chat], chat: found.chat, persona: found.unit.persona };
+        const { avatar, group } = place.avatar || place.group ? place : ref ?? {};
+        const newScope = scope && this.#getNoteScope(scope, { avatar, group, persona: place.persona ?? persona, chat: place.chat ?? (ref && this.#findChat(ref)) });
+        if (scope && !newScope) {
+            return '';
+        }
+        let newId = id;
+        if (note) {
+            notes[id] = { text: text ?? note.text, isPinned: isPinned ?? note.isPinned, date: note.date, ...newScope ?? this.#getNoteScope(note.scope, note) };
+        } else {
+            const isChanged = await this.#changeFact(found, id, fact => {
+                const newText = text ?? fact.text;
+                const changed = { text: newText, isPinned: isPinned ?? fact.isPinned, isEdited: fact.isEdited || newText !== fact.text };
+                if (!newScope) {
+                    newId = getFactId(found.unit.source, newText);
+                    return changed;
+                }
+                newId = createNoteId();
+                notes[newId] = { text: newText, isPinned: changed.isPinned, date: new Date(found.unit.time || Date.now()).toISOString(), ...newScope };
+                return null;
+            });
+            if (!isChanged) {
+                return '';
+            }
+        }
+        this.store.save();
+        this.wake();
+        return newId;
+    }
+
+    /**
+     * @param {MemoryNote['scope']} scope Who may know a note
+     * @param {{ avatar?: string, group?: string, persona?: string|null, chat?: string|null }} place Whose note it is
+     * @returns {Pick<MemoryNote, 'scope'|'avatar'|'group'|'persona'|'chat'>|null} What has to be saved for it, null if something is missing
+     */
+    #getNoteScope(scope, { avatar, group, persona, chat }) {
+        const needsOwner = ['character', 'relationship'].includes(scope);
+        const needsPersona = ['persona', 'relationship'].includes(scope);
+        if ((needsOwner && !avatar && !group) || (needsPersona && !persona) || (scope === 'chat' && !chat)) {
+            return null;
+        }
+        return {
+            scope,
+            ...(needsPersona ? { persona } : {}),
+            ...(needsOwner ? (group ? { group } : { avatar }) : {}),
+            ...(scope === 'chat' ? { chat } : {}),
         };
+    }
+
+    /**
+     * Adds a memory that the user wrote.
+     * @param {object} note
+     * @param {string} note.text Text
+     * @param {MemoryNote['scope']} note.scope Who may know it
+     * @param {boolean} [note.isPinned] Whether it is always in the prompt
+     * @param {ChatRef|null} ref Chat that is open
+     * @param {string} persona Persona that is talking
+     * @returns {Promise<string>} Its id, empty if there is no chat to add it to
+     */
+    async addNote({ text, scope, isPinned = false }, ref, persona) {
+        await this.#readChats();
+        const chat = scope === 'chat' && ref ? await this.#followChat(ref) : null;
+        const place = this.#getNoteScope(scope, { ...ref, persona, chat });
+        if (!place) {
+            return '';
+        }
+        const id = createNoteId();
+        this.state.notes[id] = { text, isPinned, date: new Date().toISOString(), ...place };
         this.store.save();
         this.wake();
         return id;
@@ -1119,7 +1428,8 @@ export class MemoryService {
                     chat.since = this.#getEnd(this.#views.get(id).units);
                 }
             }
-            Object.assign(this.state, { startedAt: Date.now(), bank: createBankId(), documents: {}, notes: {}, forgotten: [], unconsolidated: 0 });
+            Object.assign(this.state, { startedAt: Date.now(), bank: createBankId(), documents: {}, notes: {}, corrections: {}, unconsolidated: 0 });
+            this.#restorable.clear();
             this.store.save();
         });
     }

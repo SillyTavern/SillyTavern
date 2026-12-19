@@ -80,7 +80,20 @@ async function say(page, text) {
     await expect(page.locator('body')).not.toHaveAttribute('data-generating', 'true');
 }
 
-async function closePanel(page) {
+/** Opens the window with the memories. Returns what is needed to find things in it. */
+async function openManager(page) {
+    await page.evaluate(() => $('#long_term_memory_wand').trigger('click'));
+    const manager = page.locator('.long_term_memory_manager');
+    const entry = text => manager.locator('.long_term_memory_entry').filter({ hasText: text });
+    return {
+        manager, entry,
+        list: manager.locator('[data-part="list"]'),
+        fact: text => manager.locator('.long_term_memory_fact').filter({ hasText: text }),
+        open: view => manager.locator(`[data-view="${view}"]`).click(),
+    };
+}
+
+async function closeManager(page) {
     await page.keyboard.press('Escape');
     await expect(page.locator('dialog[open]')).toHaveCount(0);
 }
@@ -139,16 +152,17 @@ test('characters remember other chats, but not a swipe that is gone or a deleted
     expect(prompts.at(-1)).toContain('Meet me at the lighthouse.');
     expect(prompts.at(-1)).not.toContain('harbor');
 
-    // The panel shows what was used, and where it comes from.
-    await page.evaluate(() => $('#long_term_memory_wand').trigger('click'));
-    const panel = page.locator('.long_term_memory_panel');
-    await expect(panel.locator('[data-part="recalled"]')).toContainText('lighthouse');
-    await expect(panel.locator('[data-part="recalled"]')).toContainText(firstChat);
-    await expect(panel.locator('[data-part="learned"]')).toContainText('as soon as the chat goes on');
-    await panel.locator('[data-part="note"]').fill('Sera is afraid of storms.');
-    await panel.locator('[data-action="add-note"]').click();
-    await expect(panel.locator('[data-part="notes"]')).toContainText('Sera is afraid of storms.');
-    await closePanel(page);
+    // The window shows what was used, and where it comes from.
+    const { manager, entry, list, open } = await openManager(page);
+    await open('used');
+    await expect(entry('lighthouse').first()).toContainText(firstChat);
+    await open('chat');
+    await expect(list).toContainText('as soon as the chat goes on');
+    await manager.locator('[data-action="add"]').click();
+    await manager.locator('textarea').fill('Sera is afraid of storms.');
+    await manager.locator('textarea').press('Control+Enter');
+    await expect(entry('Sera is afraid of storms.')).toContainText('Written by you');
+    await closeManager(page);
 
     const avatar = await page.evaluate(() => {
         const { characters, characterId } = window.SillyTavern.getContext();
@@ -164,12 +178,139 @@ test('characters remember other chats, but not a swipe that is gone or a deleted
     expect(prompts.at(-1)).toContain('Sera is afraid of storms.');
 
     // A chat that only knows itself.
-    await page.evaluate(() => $('#long_term_memory_wand').trigger('click'));
-    await panel.locator('#long_term_memory_mode').selectOption('isolated');
-    await closePanel(page);
+    await openManager(page);
+    await manager.locator('.inline-drawer-toggle').click();
+    await manager.locator('#long_term_memory_mode').selectOption('isolated');
+    await expect(list).not.toContainText('afraid of storms');
+    await closeManager(page);
     await say(page, 'Is there a storm now?');
     expect(prompts.at(-1)).not.toContain('afraid of storms');
 
+    await reset(page);
+});
+
+test('the user can correct, pin, share and forget memories, and go to their messages', async ({ page }) => {
+    // eslint-disable-next-line playwright/no-skipped-test
+    test.skip(!HINDSIGHT_URL, 'Needs HINDSIGHT_TEST_URL');
+    test.setTimeout(120000);
+    const prompts = await setup(page, ['How nice.', 'I like storms.']);
+    await reset(page);
+    await call(page, '/api/memory/settings', { local: false, url: HINDSIGHT_URL });
+    expect(await run(page, '/memory on')).toBe('true');
+    const name = `Vera ${Date.now()}`;
+    await openCharacter(page, name);
+    await say(page, 'My sister plays the cello in Kyoto.');
+    await say(page, 'The old bridge is closed.');
+    const firstChat = await page.evaluate(() => window.SillyTavern.getContext().getCurrentChatId());
+    await newChat(page);
+    await waitForMemory(page, 2);
+
+    const { manager, entry, list, fact, open } = await openManager(page);
+    await open('known');
+    await expect(manager.locator('.long_term_memory_fact')).toHaveCount(4);
+    await manager.locator('[data-part="search"]').fill('SISTER kyoto');
+    await expect(manager.locator('.long_term_memory_fact')).toHaveCount(1);
+
+    // Escape only closes the editor.
+    await fact('Kyoto').locator('[data-action="edit"]').click();
+    await manager.locator('textarea').fill('Nothing.');
+    await manager.locator('textarea').press('Escape');
+    await expect(manager.locator('textarea')).toHaveCount(0);
+    await expect(fact('Kyoto').locator('[data-action="edit"]')).toBeFocused();
+    await fact('Kyoto').locator('[data-action="edit"]').click();
+    await manager.locator('textarea').fill('The sister plays the viola in <b>Osaka</b>.');
+    await manager.locator('[data-action="save"]').click();
+    // It does not fit to the search any more.
+    await expect(manager.locator('.long_term_memory_fact')).toHaveCount(0);
+    await manager.locator('[data-part="search"]').fill('');
+    await expect(fact('<b>Osaka</b>')).toContainText('corrected by you');
+    await fact('Osaka').locator('[data-action="pin"]').click();
+    await expect(fact('Osaka').locator('[data-action="pin"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(manager.locator('[data-part="summary"]')).toContainText(/Pinned: 1, about \d+ tokens/);
+    await manager.locator('[data-action="only-pinned"]').click();
+    await expect(manager.locator('.long_term_memory_fact')).toHaveCount(1);
+    await manager.locator('[data-action="only-pinned"]').click();
+
+    await fact('bridge').locator('[data-action="forget"]').click();
+    await expect(list).toContainText('Forgotten');
+    await page.keyboard.press('Enter');
+    await expect(fact('bridge')).toHaveCount(1);
+    await fact('bridge').locator('[data-action="forget"]').click();
+    await fact('I like storms').locator('[data-action="edit"]').click();
+    await manager.locator('[data-part="scope"]').selectOption('global');
+    await expect(manager.locator('.long_term_memory_editor')).toContainText('memory of its own');
+    await manager.locator('[data-action="save"]').click();
+    await open('all');
+    await expect(entry('I like storms')).toContainText('Everyone');
+    await expect(list).not.toContainText('bridge');
+    await expect(entry('Osaka')).toContainText(`${name} with`);
+    await closeManager(page);
+
+    // What is pinned is there without a question that fits.
+    await waitForMemory(page, 3);
+    await say(page, 'Good morning!');
+    expect(prompts.at(-1)).toContain('Osaka');
+    expect(prompts.at(-1)).not.toContain('Kyoto');
+    expect(prompts.at(-1)).not.toContain('bridge');
+
+    // It leads to the messages, also in another chat.
+    await openManager(page);
+    await open('known');
+    await entry('Osaka').locator('[data-action="go"]').click();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(page.locator('#chat')).toContainText('My sister plays the cello in Kyoto.');
+    expect(await page.evaluate(() => window.SillyTavern.getContext().getCurrentChatId())).toBe(firstChat);
+
+    // Without a chat, there is everything.
+    await run(page, '/closechat');
+    await page.waitForFunction(() => !window.SillyTavern.getContext().getCurrentChatId());
+    await openManager(page);
+    await expect(manager.locator('[data-view="known"]')).toBeDisabled();
+    await expect(entry('I like storms')).toHaveCount(1);
+    await expect(entry('Osaka')).toHaveCount(1);
+    await closeManager(page);
+    await reset(page);
+});
+
+test('the memories of a group lead to its chats', async ({ page }) => {
+    // eslint-disable-next-line playwright/no-skipped-test
+    test.skip(!HINDSIGHT_URL, 'Needs HINDSIGHT_TEST_URL');
+    test.setTimeout(120000);
+    await setup(page, []);
+    await reset(page);
+    await call(page, '/api/memory/settings', { local: false, url: HINDSIGHT_URL });
+    expect(await run(page, '/memory on')).toBe('true');
+    await openCharacter(page, `Lio ${Date.now()}`);
+    const group = await page.evaluate(async () => {
+        const { characters, characterId, getRequestHeaders } = window.SillyTavern.getContext();
+        const { getGroups, openGroupById } = await import('/scripts/group-chats.js');
+        const chats = [1, 2].map(x => `Crew ${x} ${Date.now()}`);
+        const response = await fetch('/api/groups/create', {
+            method: 'POST', headers: getRequestHeaders(),
+            body: JSON.stringify({ name: 'The crew', members: [characters[characterId].avatar], chat_id: chats[0], chats, activation_strategy: 1 }),
+        });
+        const { id } = await response.json();
+        await getGroups();
+        await openGroupById(id);
+        return { id, chats };
+    });
+    await say(page, 'We sail to the amber island.');
+    const openSecond = () => page.evaluate(async ({ id, chats }) => (await import('/scripts/group-chats.js')).openGroupChat(id, chats[1]), group);
+    await openSecond();
+    await waitForMemory(page, 1);
+
+    const { entry, open } = await openManager(page);
+    await open('all');
+    await expect(entry('amber island')).toContainText('The crew with');
+    await entry('amber island').locator('[data-action="go"]').click();
+    await expect(page.locator('#chat')).toContainText('We sail to the amber island.');
+    await page.evaluate(() => window.SillyTavern.getContext().selectCharacterById(0));
+    await expect(page.locator('#chat')).not.toContainText('amber island');
+    await openManager(page);
+    await open('all');
+    await entry('amber island').locator('[data-action="go"]').click();
+    await expect(page.locator('#chat')).toContainText('We sail to the amber island.');
+    expect(await page.evaluate(() => window.SillyTavern.getContext().getCurrentChatId())).toBe(group.chats[0]);
     await reset(page);
 });
 
@@ -200,6 +341,13 @@ test('scripts and other extensions can use memory, and a chat can be private', a
     await waitForMemory(page, 2);
     expect(await run(page, '/memory-search tokens=200 Where does my sister live?')).toContain('Kyoto');
     expect(await run(page, '/let x {: /memory-search storms | /return {{pipe}} :} | /:x')).toContain('afraid of storms');
+    expect(await run(page, `/memory-edit id=${id} Ines is very afraid of storms.`)).toBe(id);
+    expect(await run(page, `/memory-pin id=${id}`)).toBe(id);
+    expect(await run(page, '/memory-edit id=nothing Nobody.')).toBe('');
+    expect(await run(page, '/memory-list')).toMatch(/very afraid[^]*Kyoto/);
+    expect(await run(page, '/memory-list from=chat')).toBe('');
+    expect(JSON.parse(await run(page, '/memory-list return=object'))[0]).toMatchObject({ id, state: 'ready', facts: [{ id, isPinned: true }], source: { note: 'character' } });
+    await waitForMemory(page, 2);
 
     // A private chat knows what the others know, but tells them nothing.
     await say(page, 'Nice to see you.');
@@ -221,15 +369,17 @@ test('scripts and other extensions can use memory, and a chat can be private', a
         return {
             state: memory.getState(),
             found: await memory.search('storms'),
+            edited: await memory.edit(id, { isPinned: false }),
+            isEditedWrong: await memory.edit(id, { text: ' ' }),
             isForgotten: await memory.forget(id),
             isForgottenTwice: await memory.forget(id),
             isSet: await memory.setChat({ mode: 'isolated' }),
             isSetWrong: await memory.setChat(/** @type {any} */ ({ mode: 'nonsense' })),
             chat: memory.getChat(),
-            list: await memory.list(),
+            list: await memory.list({ from: 'chat' }),
         };
     }, id);
-    expect(result).toMatchObject({ state: 'ready', isForgotten: true, isForgottenTwice: false, isSet: true, isSetWrong: false, chat: { mode: 'isolated', learn: true }, list: [] });
+    expect(result).toMatchObject({ state: 'ready', edited: id, isEditedWrong: '', isForgotten: true, isForgottenTwice: false, isSet: true, isSetWrong: false, chat: { mode: 'isolated', learn: true }, list: [] });
     expect(result.found.map(x => x.text).join()).toContain('afraid of storms');
 
     // The user can be asked what happens to the memories of a deleted chat.
@@ -264,9 +414,9 @@ test('nothing breaks while the extension is turned off', async ({ page }) => {
     await testSetup.awaitST({ page });
     const result = await page.evaluate(async () => {
         const { memory } = window.SillyTavern.getContext();
-        return [memory.getState(), await memory.search('x'), memory.getUsed(), await memory.list(), await memory.add('x'), await memory.forget('x'), memory.getChat(), await memory.setChat({ mode: 'off' })];
+        return [memory.getState(), await memory.search('x'), memory.getUsed(), await memory.list(), await memory.add('x'), await memory.edit('x', { isPinned: true }), await memory.forget('x'), memory.getChat(), await memory.setChat({ mode: 'off' })];
     });
-    expect(result).toEqual(['disabled', [], [], [], '', false, null, false]);
+    expect(result).toEqual(['disabled', [], [], [], '', '', false, null, false]);
     await expect(page.locator('.long_term_memory_settings')).toHaveCount(0);
 });
 

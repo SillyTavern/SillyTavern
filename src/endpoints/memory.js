@@ -20,6 +20,7 @@ const SWITCHES = ['enabled', 'local', 'learn', 'extract', 'summarize', 'includeH
 const MODES_OF_NEW_CHATS = [CHAT_MODE.SHARED, PRIVATE_BY_DEFAULT, CHAT_MODE.ISOLATED, CHAT_MODE.OFF];
 const DELETED_CHATS = ['forget', 'keep', 'ask'];
 const MAX_DECISIONS = 10000;
+const LISTS = ['chat', 'known', 'all'];
 const NOTE_SCOPES = ['global', 'persona', 'character', 'relationship', 'chat'];
 
 /** @type {Map<string, MemoryService>} */
@@ -157,15 +158,20 @@ addRoute('/model', (service, { model: choice }) => {
     return service.setModel(model);
 });
 
-addRoute('/recall', (service, { chat, persona, query, conversation = '', contextStart, maxTokens }) => {
+addRoute('/recall', (service, { chat, persona, query, conversation = '', contextStart, maxTokens, withPinned }) => {
     const ref = parseChat(chat);
     if (!ref || typeof query !== 'string' || typeof conversation !== 'string' || !Number.isInteger(contextStart) || !(maxTokens > 0)) {
         throw new BadRequest('Not a recall');
     }
-    return service.recall({ chat: ref, persona: String(persona), query: query.slice(-MAX_QUERY_LENGTH), conversation: conversation.slice(-MAX_QUERY_LENGTH), contextStart, maxTokens: Math.min(maxTokens, MAX_TOKENS) });
+    return service.recall({ chat: ref, persona: String(persona), query: query.slice(-MAX_QUERY_LENGTH), conversation: conversation.slice(-MAX_QUERY_LENGTH), contextStart, maxTokens: Math.min(maxTokens, MAX_TOKENS), withPinned: withPinned === true });
 });
 
-addRoute('/list', async (service, { chat }) => ({ exchanges: await service.list(parseChat(chat) ?? { file: '' }) }));
+addRoute('/list', (service, { chat, persona, from }) => {
+    if (!LISTS.includes(from)) {
+        throw new BadRequest('Not a list');
+    }
+    return service.list({ chat: parseChat(chat), persona: String(persona), from });
+});
 
 addRoute('/learn-chat', (service, { chat, learn }) => {
     const ref = parseChat(chat);
@@ -182,18 +188,53 @@ addRoute('/decide-deleted', (service, { ids, keep }) => {
     return service.decideDeleted(ids, keep);
 });
 
-addRoute('/forget', (service, { id }) => {
+/**
+ * @param {any} id Id from the request
+ * @returns {string} The id
+ */
+function parseId(id) {
     if (typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) {
         throw new BadRequest('Not a memory');
     }
-    return { isFound: service.forget(id) };
-});
+    return id;
+}
 
-addRoute('/note', async (service, { text, scope, chat, persona }) => {
-    if (typeof text !== 'string' || !text.trim() || text.length > MAX_NOTE_LENGTH || !NOTE_SCOPES.includes(scope)) {
-        throw new BadRequest('Not a memory');
+/**
+ * @param {any} text Text from the request
+ * @returns {string} Text that can be remembered
+ */
+function parseText(text) {
+    if (typeof text !== 'string' || !text.trim() || text.length > MAX_NOTE_LENGTH) {
+        throw new BadRequest('Not a text to remember');
     }
-    return { id: await service.addNote(text.trim(), scope, parseChat(chat), String(persona)) };
-});
+    return text.trim();
+}
+
+/**
+ * @param {any} scope Scope from the request
+ * @returns {import('../memory/store.js').MemoryNote['scope']} The scope
+ */
+function parseScope(scope) {
+    if (!NOTE_SCOPES.includes(scope)) {
+        throw new BadRequest('Not a scope');
+    }
+    return scope;
+}
+
+addRoute('/forget', async (service, { id }) => ({ isFound: await service.forget(parseId(id)) }));
+
+addRoute('/restore', (service, { id }) => ({ isFound: service.restore(parseId(id)) }));
+
+addRoute('/note', async (service, { text, scope, isPinned, chat, persona }) => ({
+    id: await service.addNote({ text: parseText(text), scope: parseScope(scope), isPinned: isPinned === true }, parseChat(chat), String(persona)),
+}));
+
+addRoute('/edit', async (service, { id, text, scope, isPinned, chat, persona }) => ({
+    id: await service.edit(parseId(id), {
+        ...(text !== undefined ? { text: parseText(text) } : {}),
+        ...(scope !== undefined ? { scope: parseScope(scope) } : {}),
+        ...(isPinned !== undefined ? { isPinned: isPinned === true } : {}),
+    }, parseChat(chat), String(persona)),
+}));
 
 addRoute('/clear', service => service.clear());

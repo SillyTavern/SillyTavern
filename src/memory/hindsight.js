@@ -232,19 +232,28 @@ export class HindsightClient {
     }
 
     /**
-     * @param {string[]} tags Scopes
-     * @returns {Promise<object[]>} All facts in these scopes, without observations
+     * @param {object} [options]
+     * @param {string[]} [options.tags] Only facts in these scopes
+     * @param {string} [options.documentId] Only facts from this document
+     * @returns {Promise<object[]>} Facts from the oldest to the newest, without observations
      */
-    async listFacts(tags) {
+    async listFacts({ tags = [], documentId = '' } = {}) {
         const facts = [];
         const limit = 1000;
-        const scopes = tags.map(tag => `tags=${encodeURIComponent(tag)}`).join('&');
+        const filter = new URLSearchParams(tags.map(tag => ['tags', tag]));
+        if (tags.length) {
+            filter.set('tags_match', 'any_strict');
+        }
+        if (documentId) {
+            filter.set('document_id', documentId);
+        }
         for (let offset = 0; ; offset += limit) {
-            const page = await this.request('GET', `${this.bankPath}/memories/list?${scopes}&tags_match=any_strict&limit=${limit}&offset=${offset}`);
+            const page = await this.request('GET', `${this.bankPath}/memories/list?${filter}&limit=${limit}&offset=${offset}`);
             const items = page?.items ?? [];
             facts.push(...items.filter(item => item.document_id));
             if (items.length < limit) {
-                return facts;
+                // Hindsight lists the newest first.
+                return facts.reverse();
             }
         }
     }

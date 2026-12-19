@@ -1,5 +1,6 @@
 import { chat_metadata, characters, getCurrentChatId, getRequestHeaders, name1, saveMetadata, this_chid } from '../../../script.js';
 import { selected_group } from '../../group-chats.js';
+import { t } from '../../i18n.js';
 import { user_avatar } from '../../personas.js';
 import { power_user } from '../../power-user.js';
 
@@ -15,6 +16,19 @@ const DEFAULT_SEARCH_TOKENS = 400;
 export let status = null;
 /** Memories that were used for the last reply, and the chat they were used in */
 let lastRecall = { chatId: null, memories: [], problem: '' };
+
+/**
+ * Runs something that the user asked for, and tells them if it did not work.
+ * @param {() => Promise<any>} action Action
+ */
+export async function attempt(action) {
+    try {
+        await action();
+    } catch (error) {
+        console.error('Long-term Memory:', error);
+        toastr.error(error.message, t`Long-term Memory`);
+    }
+}
 
 /**
  * @param {string} path Route
@@ -102,43 +116,61 @@ export async function search(query, { maxTokens = DEFAULT_SEARCH_TOKENS } = {}) 
     return memories;
 }
 
-/** @returns {object[]} What was written for the open chat, for its character or for the persona */
-export function getNotesHere() {
-    const openChat = getOpenChat();
-    return (status?.notes ?? []).filter(note => (!note.persona || note.persona === getPersona())
-        && (note.scope !== 'chat' || note.isOpenChat)
-        && (!['character', 'relationship'].includes(note.scope) || (note.group ?? note.avatar) === (openChat?.group ?? openChat?.avatar)));
-}
-
-/** @returns {Promise<import('../../memory.js').MemoryEntry[]>} What is remembered from the open chat, the newest first, and what was written for it */
-export async function list() {
-    if (!isInUse()) {
+/**
+ * @param {object} [options]
+ * @param {'known'|'chat'|'all'} [options.from] What the open chat may know, what comes from it, or everything
+ * @returns {Promise<import('../../memory.js').MemoryEntry[]>} What is remembered, the newest first
+ */
+export async function list({ from = 'known' } = {}) {
+    if (!status?.settings.enabled) {
         return [];
     }
-    const [{ exchanges }] = await Promise.all([request('list', { chat: getOpenChat() }), loadStatus()]);
-    return [
-        ...exchanges.map(({ state, error: _error, facts, ...source }) => ({ id: source.id, state, texts: facts, source })),
-        ...getNotesHere().map(({ id, text, scope }) => ({ id, state: 'ready', texts: [text], source: { id, note: scope } })),
-    ];
+    const { entries, problem } = await request('list', { chat: getOpenChat(), persona: getPersona(), from });
+    if (problem) {
+        throw new Error(problem);
+    }
+    return entries.map(({ source, state, facts }) => ({ id: source.id, state, facts, source }));
 }
 
 /**
  * @param {string} text Something to remember
  * @param {object} [options]
  * @param {string} [options.scope] One of SCOPES
+ * @param {boolean} [options.isPinned] Whether it is always in the prompt
  * @returns {Promise<string>} Its id, empty if it could not be added
  */
-export async function add(text, { scope = 'relationship' } = {}) {
-    if (!isInUse() || !String(text ?? '').trim() || !SCOPES.includes(scope)) {
+export async function add(text, { scope = 'relationship', isPinned = false } = {}) {
+    if (!status?.settings.enabled || !String(text ?? '').trim() || !SCOPES.includes(scope)) {
         return '';
     }
-    const { id } = await request('note', { text: String(text), scope, chat: getOpenChat(), persona: getPersona() });
+    const { id } = await request('note', { text: String(text), scope, isPinned, chat: getOpenChat(), persona: getPersona() });
     await loadStatus();
     return id;
 }
 
 /**
  * @param {string} id Id of a memory
+ * @param {object} changes What to change
+ * @param {string} [changes.text] New text
+ * @param {boolean} [changes.isPinned] Whether it is always in the prompt
+ * @param {string} [changes.scope] One of SCOPES. Something that was learned does not depend on its chat any more with this
+ * @returns {Promise<string>} Its id from now on, empty if it could not be changed
+ */
+export async function edit(id, { text, isPinned, scope }) {
+    const isEmpty = text !== undefined && !String(text).trim();
+    if (!status?.settings.enabled || !id || isEmpty || (scope !== undefined && !SCOPES.includes(scope))) {
+        return '';
+    }
+    const { id: newId } = await request('edit', { id: String(id), text, isPinned, scope, chat: getOpenChat(), persona: getPersona() });
+    if (newId) {
+        lastRecall.memories.filter(x => x.id === id).forEach(x => Object.assign(x, { id: newId, text: text ?? x.text, isPinned: isPinned ?? x.isPinned }));
+    }
+    await loadStatus();
+    return newId;
+}
+
+/**
+ * @param {string} id Id of a memory, or of an exchange with everything that it says
  * @returns {Promise<boolean>} False if there is none with this id
  */
 export async function forget(id) {
@@ -146,7 +178,17 @@ export async function forget(id) {
         return false;
     }
     const { isFound } = await request('forget', { id: String(id) });
-    lastRecall.memories = lastRecall.memories.filter(x => !x.sources.some(source => source.id === id));
+    lastRecall.memories = lastRecall.memories.filter(x => x.id !== id && !x.sources.some(source => source.id === id));
+    await loadStatus();
+    return isFound;
+}
+
+/**
+ * @param {string} id Id of something that was just forgotten
+ * @returns {Promise<boolean>} False if it can't be brought back any more
+ */
+export async function restore(id) {
+    const { isFound } = await request('restore', { id });
     await loadStatus();
     return isFound;
 }

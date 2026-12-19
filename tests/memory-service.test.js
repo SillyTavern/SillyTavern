@@ -15,6 +15,8 @@ process.env.SILLYTAVERN_BACKUPS_CHAT_CHECKINTEGRITY = 'true';
 // Its language model has to turn every line into a fact, or the texts that the tests look for are not there.
 const REAL_URL = process.env.HINDSIGHT_TEST_URL;
 const URL = REAL_URL || 'http://hindsight.test';
+// Its API key, if it needs one
+const KEY = process.env.HINDSIGHT_TEST_KEY ?? '';
 const WAIT_TIME = REAL_URL ? 60000 : 4000;
 const onlyFake = REAL_URL ? test.skip : test;
 
@@ -57,7 +59,7 @@ afterEach(async () => {
 
 async function start({ settleTime = 0, enable = true } = {}) {
     const service = new MemoryService(/** @type {any} */ (directories), {
-        settleTime, pollTime: REAL_URL ? 200 : 5, ...(REAL_URL ? {} : { createClient: /** @type {any} */ (server.createClient) }),
+        settleTime, pollTime: REAL_URL ? 200 : 5, ...(REAL_URL ? { getApiKey: () => KEY } : { createClient: /** @type {any} */ (server.createClient) }),
     });
     services.unshift(service);
     if (enable) {
@@ -83,7 +85,7 @@ async function finish(service) {
         const { waiting, deleting, problem } = await service.getStatus(null);
         return !waiting && !deleting && !problem && service.state.unconsolidated === 0;
     });
-    const client = service.createClient(URL, service.state.bank, '');
+    const client = service.createClient(URL, service.state.bank, KEY);
     await until(async () => !await client.isConsolidating());
 }
 
@@ -116,6 +118,14 @@ async function recall(service, chat, { persona = 'avatar:wolf.png', contextStart
     const { memories } = await service.recall({ chat, persona, query, contextStart, maxTokens: 4000 });
     return memories.map(x => x.text).join('\n');
 }
+
+/** Gets everything that the user sees in a list, one after the other. */
+async function list(service, chat, from = 'chat', persona = 'avatar:wolf.png') {
+    const { entries } = await service.list({ chat, persona, from });
+    return entries.flatMap(({ facts, ...entry }) => facts.map(fact => ({ ...entry, ...fact })));
+}
+
+const findId = async (service, chat, text, from = 'chat') => (await list(service, chat, from)).find(x => x.text.includes(text)).id;
 
 describe('messages that change', () => {
     test('a removed swipe is not recalled, and comes back when it is selected again', async () => {
@@ -318,7 +328,7 @@ describe('who knows what', () => {
         for (const file of ['one', 'alone', 'off']) {
             await service.open(sera(file));
         }
-        await service.addNote('Wolf loves the lighthouse.', 'global', null, 'avatar:wolf.png');
+        await service.addNote({ text: 'Wolf loves the lighthouse.', scope: 'global' }, null, 'avatar:wolf.png');
         await finish(service);
         expect(await recall(service, sera('alone'))).toMatch(/amulet/);
         expect(await recall(service, sera('alone'))).not.toMatch(/cello|lighthouse/);
@@ -365,6 +375,28 @@ describe('who knows what', () => {
         expect(await recall(service, sera('other'))).toContain('harbor');
     });
 
+    test('what is private stays private when a message before it is edited', async () => {
+        const service = await start();
+        const before = exchange('I play the cello.', 'How nice.');
+        const secret = exchange('The harbor is my secret.', 'I will tell nobody.');
+        const withLearn = learn => ({ long_term_memory: { mode: 'shared', chat: 'id-Sera.png-one', learn } });
+        save(sera('one'), before);
+        await service.open(sera('one'));
+        await finish(service);
+        save(sera('one'), [...before, ...secret], withLearn(false));
+        await service.open(sera('one'));
+        await finish(service);
+        save(sera('one'), [...before, ...secret], withLearn(true));
+        await service.open(sera('one'));
+        await finish(service);
+
+        save(sera('one'), [{ ...before[0], mes: 'I play the violin.' }, before[1], ...secret], withLearn(true));
+        await finish(service);
+        expect(await recall(service, sera('one'))).toContain('violin');
+        expect(await recall(service, sera('one'))).not.toContain('harbor');
+        expect(server.learned.join()).not.toContain('harbor');
+    });
+
     test('the user can keep the memories of a chat that is deleted', async () => {
         const service = await start();
         const deleteChats = async () => {
@@ -375,7 +407,7 @@ describe('who knows what', () => {
             save(sera('one'), exchange('I play the cello.', 'How nice.'));
             save(sera('alone'), exchange('I lost my amulet.', 'Oh.'), withMode('isolated'));
             await service.open(sera('one'));
-            await service.addNote('The harbor is closed.', 'chat', sera('one'), '');
+            await service.addNote({ text: 'The harbor is closed.', scope: 'chat' }, sera('one'), '');
             await service.open(sera('alone'));
             await finish(service);
         };
@@ -394,7 +426,7 @@ describe('who knows what', () => {
         await finish(service);
         expect(await recall(service, sera('new'))).toBe('');
 
-        expect(service.forget('nothing')).toBe(false);
+        expect(await service.forget('nothing')).toBe(false);
         await create();
         await finish(service);
         // Also if the chats are deleted before they are read again.
@@ -419,10 +451,10 @@ describe('who knows what', () => {
         const nyx = { avatar: 'Nyx.png', file: 'one' };
         save(sera('one'), exchange('Hi.', 'Hello.'));
         save(nyx, exchange('Hi.', 'Yes?'));
-        await service.addNote('Everyone knows the harbor.', 'global', null, '');
-        await service.addNote('Wolf has an amulet.', 'persona', null, 'avatar:wolf.png');
-        await service.addNote('Sera plays the cello.', 'character', sera('one'), '');
-        await service.addNote('They met at the lighthouse.', 'relationship', sera('one'), 'avatar:wolf.png');
+        await service.addNote({ text: 'Everyone knows the harbor.', scope: 'global' }, null, '');
+        await service.addNote({ text: 'Wolf has an amulet.', scope: 'persona' }, null, 'avatar:wolf.png');
+        await service.addNote({ text: 'Sera plays the cello.', scope: 'character' }, sera('one'), '');
+        await service.addNote({ text: 'They met at the lighthouse.', scope: 'relationship' }, sera('one'), 'avatar:wolf.png');
         await finish(service);
         expect(await recall(service, sera('one'))).toMatch(/(?=[^]*harbor)(?=[^]*amulet)(?=[^]*cello)(?=[^]*lighthouse)/);
         const asJuno = await recall(service, sera('one'), { persona: 'avatar:juno.png' });
@@ -482,14 +514,168 @@ describe('what is learned', () => {
         await service.open(chat);
         await service.setChatLearned(chat, true);
         await finish(service);
-        const list = await service.list(chat);
+        const { entries: list } = await service.list({ chat, persona: 'avatar:wolf.png', from: 'chat' });
         expect(list.map(x => x.facts.length)).toEqual([2, 2]);
-        expect(list[1]).toMatchObject({ first: 0, last: 1, state: 'ready', isOpenChat: true });
-        service.forget(list[1].id);
+        expect(list[1]).toMatchObject({ source: { first: 0, last: 1, isOpenChat: true }, state: 'ready' });
+        await service.forget(list[1].source.id);
         expect(await recall(service, chat)).not.toContain('cello');
         await finish(service);
         expect(await recall(service, chat)).toContain('harbor');
         expect(await recall(service, chat)).not.toContain('cello');
+    });
+});
+
+describe('what the user changes', () => {
+    const chat = sera('one');
+    const cello = () => exchange('I play the cello.', 'How nice.');
+    const harbor = () => exchange('The harbor is closed.', 'What a pity.');
+
+    async function startWith(...messages) {
+        const service = await start();
+        save(chat, messages.flat());
+        await service.open(chat);
+        await service.setChatLearned(chat, true);
+        await finish(service);
+        return service;
+    }
+
+    test('a corrected memory counts at once, and goes away with its message', async () => {
+        const messages = [cello(), harbor(), exchange('Bye.', 'See you.')];
+        const service = await startWith(...messages);
+        const id = await findId(service, chat, 'cello');
+        const newId = await service.edit(id, { text: 'Wolf plays the viola.' }, chat, '');
+        expect(newId).not.toBe(id);
+        expect(await recall(service, chat)).not.toContain('cello');
+        expect((await list(service, chat)).find(x => x.id === newId)).toMatchObject({ text: 'Wolf plays the viola.', isEdited: true, isPinned: false, state: 'ready', source: { first: 0, last: 1 } });
+        await finish(service);
+        // The other thing that this exchange says stays.
+        expect(await recall(service, chat)).toMatch(/(?=[^]*viola)(?=[^]*How nice)(?=[^]*harbor)/);
+        expect(await recall(service, chat)).not.toContain('cello');
+        expect(await service.edit(id, { text: 'Too late.' }, chat, '')).toBe('');
+        expect((await service.getStatus(chat)).chat).toMatchObject({ total: 3, wanted: 3, ready: 3 });
+
+        // A branch contains the same exchange, so it knows the same.
+        save(sera('branch'), messages.slice(0, 2).flat(), { main_chat: 'one' });
+        await service.open(sera('branch'));
+        await finish(service);
+        expect(await recall(service, sera('branch'))).toContain('viola');
+        fs.rmSync(getPath(sera('branch')));
+
+        save(chat, messages.slice(1).flat());
+        expect(await recall(service, chat)).not.toMatch(/viola|How nice/);
+        await finish(service);
+        expect(JSON.stringify(service.state)).not.toContain('viola');
+        expect(await list(service, chat)).toHaveLength(4);
+    });
+
+    onlyFake('a correction stays when something before it changes, and on another server', async () => {
+        const messages = [exchange('Hello.', 'Hi.'), cello(), harbor()].flat();
+        const service = await startWith(messages);
+        await service.edit(await findId(service, chat, 'cello'), { text: 'Wolf plays the viola.' }, chat, '');
+        await service.forget(await findId(service, chat, 'harbor'));
+        save(chat, [{ ...messages[0], mes: 'Good evening.' }, ...messages.slice(1)]);
+        await finish(service);
+        expect(await recall(service, chat)).toMatch(/(?=[^]*evening)(?=[^]*viola)(?=[^]*pity)/);
+        expect(await recall(service, chat)).not.toMatch(/cello|harbor/);
+
+        await service.updateSettings({ url: 'http://other.test' }, { sendAgain: true });
+        await finish(service);
+        expect(await recall(service, chat)).toMatch(/(?=[^]*viola)(?=[^]*pity)/);
+        expect(await recall(service, chat)).not.toMatch(/cello|harbor/);
+        // Nobody has to pay a language model for a text that is written already.
+        expect(server.documents.filter(x => x.text.includes('viola')).every(x => x.isVerbatim)).toBe(true);
+    });
+
+    test('what is forgotten can be brought back', async () => {
+        const service = await startWith(cello(), harbor());
+        const id = await findId(service, chat, 'cello');
+        expect(await service.forget(id)).toBe(true);
+        expect(await service.forget(id)).toBe(false);
+        expect(await recall(service, chat)).not.toContain('cello');
+        expect(await recall(service, chat)).toContain('harbor');
+        await finish(service);
+        expect(service.restore(id)).toBe(true);
+        expect(service.restore(id)).toBe(false);
+        await finish(service);
+        expect(await recall(service, chat)).toContain('cello');
+        expect((await list(service, chat)).map(x => x.text.split(': ')[1])).toEqual(['The harbor is closed.', 'What a pity.', 'I play the cello.', 'How nice.']);
+
+        const note = await service.addNote({ text: 'Sera has an amulet.', scope: 'character' }, chat, '');
+        await service.forget(note);
+        expect(await list(service, chat, 'all')).toHaveLength(4);
+        service.restore(note);
+        expect(await findId(service, chat, 'amulet', 'known')).toBe(note);
+    });
+
+    test('what is pinned is always there, but only for who may know it', async () => {
+        const service = await startWith(cello(), harbor());
+        const pinned = await service.edit(await findId(service, chat, 'cello'), { isPinned: true }, chat, '');
+        await service.addNote({ text: 'Wolf has an amulet.', scope: 'persona', isPinned: true }, chat, 'avatar:wolf.png');
+        await finish(service);
+        const ask = (persona, request) => service.recall({ chat, persona, query: 'Where is the harbor?', contextStart: 9999, maxTokens: 4000, withPinned: true, ...request });
+
+        const { memories } = await ask('avatar:wolf.png');
+        expect(memories.filter(x => x.isPinned).map(x => x.text)).toEqual([expect.stringContaining('cello'), 'Wolf has an amulet.']);
+        expect(memories.filter(x => x.text.includes('cello') && !x.isSummary)).toEqual([expect.objectContaining({ id: pinned, isSummary: false, sources: [expect.objectContaining({ first: 0 })] })]);
+        // Nothing was asked, or there is no space for more.
+        expect((await ask('avatar:wolf.png', { query: '' })).memories).toHaveLength(2);
+        expect((await ask('avatar:wolf.png', { maxTokens: 1 })).memories).toHaveLength(2);
+        expect((await ask('avatar:juno.png', { query: '' })).memories.map(x => x.text)).toEqual([expect.stringContaining('cello')]);
+        // A search finds what fits, and nothing else.
+        expect((await ask('avatar:wolf.png', { query: '', withPinned: false })).memories).toEqual([]);
+    });
+
+    onlyFake('pinned memories do not need Hindsight, and the list says what is missing', async () => {
+        const service = await startWith(cello(), harbor());
+        await service.edit(await findId(service, chat, 'cello'), { isPinned: true }, chat, '');
+        await finish(service);
+        server.isDown = true;
+        const request = { chat, persona: 'avatar:wolf.png', query: 'Where is the harbor?', contextStart: 9999, maxTokens: 4000 };
+        expect(await service.recall({ ...request, withPinned: true })).toMatchObject({ memories: [{ text: 'Wolf: I play the cello.' }], problem: expect.stringContaining('reached') });
+        await expect(service.recall(request)).rejects.toThrow('reached');
+        const { entries, problem } = await service.list({ chat, persona: '', from: 'chat' });
+        expect(problem).toContain('reached');
+        expect(entries.map(x => x.source.first)).toEqual([0]);
+    });
+
+    test('something from a chat can be shared, and stays without the chat', async () => {
+        const service = await startWith(cello(), harbor());
+        const nyx = { avatar: 'Nyx.png', file: 'one' };
+        save(nyx, exchange('Hi.', 'Yes?'));
+        await service.open(nyx);
+        await finish(service);
+        const id = await service.edit(await findId(service, chat, 'cello'), { text: 'Wolf plays the cello.', scope: 'persona' }, nyx, 'avatar:juno.png');
+        await finish(service);
+        expect(await recall(service, nyx)).toContain('cello');
+        expect(await recall(service, nyx, { persona: 'avatar:juno.png' })).not.toContain('cello');
+        expect((await list(service, chat, 'all')).filter(x => x.text.includes('cello'))).toEqual([expect.objectContaining({ id, source: expect.objectContaining({ note: 'persona' }) })]);
+        fs.rmSync(getPath(chat));
+        await finish(service);
+        expect(await recall(service, nyx)).toContain('cello');
+
+        // A note keeps its id. Who it is about does not change with the open chat.
+        const about = await service.addNote({ text: 'Sera is afraid of storms.', scope: 'character' }, chat, '');
+        expect(await service.edit(about, { text: 'Sera loves storms.', scope: 'relationship' }, nyx, 'avatar:wolf.png')).toBe(about);
+        expect(service.state.notes[about]).toMatchObject({ text: 'Sera loves storms.', scope: 'relationship', avatar: 'Sera.png', persona: 'avatar:wolf.png' });
+        await finish(service);
+        expect(await recall(service, nyx)).not.toContain('storms');
+        expect(await service.edit(about, { scope: 'chat' }, null, '')).toBe('');
+    });
+
+    test('a list shows what a chat may know, or everything', async () => {
+        const service = await startWith(cello());
+        const nyx = { avatar: 'Nyx.png', file: 'one' };
+        save(nyx, harbor());
+        await service.open(nyx);
+        await finish(service);
+        await service.addNote({ text: 'Everyone has an amulet.', scope: 'global' }, null, '');
+        await service.addNote({ text: 'Only here.', scope: 'chat' }, nyx, '');
+        const getTexts = async (...args) => (await list(service, ...args)).map(x => x.text.split(': ').pop()).sort();
+        expect(await getTexts(chat, 'chat')).toEqual(['How nice.', 'I play the cello.']);
+        expect(await getTexts(chat, 'known')).toEqual(['Everyone has an amulet.', 'How nice.', 'I play the cello.']);
+        expect(await getTexts(nyx, 'chat')).toEqual(['Only here.', 'The harbor is closed.', 'What a pity.']);
+        expect(await getTexts(null, 'all')).toHaveLength(6);
+        expect(await getTexts(null, 'known')).toEqual([]);
     });
 });
 
@@ -642,10 +828,10 @@ describe('what the prompt gets', () => {
         save(chat, [says('Wolf', 'I play the cello. | When: 2026 | Involving: Wolf', 'wolf.png'), says('Sera', 'a | b')]);
         await service.open(chat);
         await finishLearning(service, 1);
-        await service.addNote('Tea | When: at five', 'global', null, 'avatar:wolf.png');
+        await service.addNote({ text: 'Tea | When: at five', scope: 'global' }, null, 'avatar:wolf.png');
         await finishLearning(service, 2);
         expect((await recall(service, chat)).split('\n').sort()).toEqual(['Sera: a | b', 'Tea | When: at five', 'Wolf: I play the cello.']);
-        expect((await service.list(chat)).flatMap(x => x.facts)).toContain('Wolf: I play the cello.');
+        expect((await list(service, chat)).map(x => x.text)).toContain('Wolf: I play the cello.');
     });
 
     onlyFake('memories are in the order of their dates', async () => {
@@ -667,7 +853,7 @@ describe('files that move or break', () => {
         const service = await start();
         save(sera('one'), exchange('I play the cello.', 'How nice.'));
         await service.open(sera('one'));
-        await service.addNote('Sera likes the harbor.', 'character', sera('one'), '');
+        await service.addNote({ text: 'Sera likes the harbor.', scope: 'character' }, sera('one'), '');
         await finish(service);
 
         fs.renameSync(getPath(sera('one')), getPath(sera('two')));

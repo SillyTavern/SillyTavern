@@ -39,7 +39,9 @@ export const GLOBAL_TAG = 'global';
 
 /**
  * @typedef {object} MemoryUnit
- * @property {string} key Hash of the content. Also the id of the document in Hindsight
+ * @property {string} key Hash of the content and the context. Also the id of the document in Hindsight
+ * @property {string} source Hash of only its own messages. What the user decides about a unit belongs to this, so it
+ * stays when something before it is edited
  * @property {string} text The exchange as text, one "Name: message" per message
  * @property {string} context What was said right before. Only helps to understand the text
  * @property {{ users: string[], characters: string[] }} people Names of everyone who speaks in the text or the context
@@ -150,9 +152,10 @@ export function getChatUnits(messages, { includeHidden = false } = {}) {
         const getNames = isUser => [...new Set([...before, ...story].filter(x => !!x.message.is_user === isUser).map(x => String(x.message.name)))];
         const last = exchange[exchange.length - 1];
         const time = Date.parse(String(last.message.send_date ?? ''));
+        const toContent = list => list.map(({ message }) => [message.is_user ? 'user' : 'character', String(message.send_date ?? ''), message.mes]);
         units.push({
-            key: shortHash(JSON.stringify([UNIT_VERSION, ...[before, story].map(list => list.map(({ message }) =>
-                [message.is_user ? 'user' : 'character', String(message.send_date ?? ''), message.mes]))])),
+            key: shortHash(JSON.stringify([UNIT_VERSION, toContent(before), toContent(story)])),
+            source: shortHash(JSON.stringify(toContent(story))),
             text: toText(story),
             context: toText(before).slice(-MAX_CONTEXT_LENGTH),
             people: { users: getNames(true), characters: getNames(false) },

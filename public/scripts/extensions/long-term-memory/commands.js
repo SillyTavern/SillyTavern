@@ -6,7 +6,7 @@ import { SlashCommandEnumValue } from '../../slash-commands/SlashCommandEnumValu
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { slashCommandReturnHelper } from '../../slash-commands/SlashCommandReturnHelper.js';
 import { isFalseBoolean, isTrueBoolean } from '../../utils.js';
-import { add, CHAT_MODES, forget, getChat, getLastRecall, getState, list, loadStatus, SCOPES, search, setChat, setChatLearned } from './memories.js';
+import { add, CHAT_MODES, edit, forget, getChat, getLastRecall, getState, list, loadStatus, SCOPES, search, setChat, setChatLearned } from './memories.js';
 
 /**
  * @param {string} value Value from a command
@@ -37,6 +37,29 @@ const createReturnArgument = () => SlashCommandNamedArgument.fromProps({
     forceEnum: true,
 });
 
+const createIdArgument = () => SlashCommandNamedArgument.fromProps({
+    name: 'id',
+    description: t`id from /memory-list or /memory-add`,
+    typeList: [ARGUMENT_TYPE.STRING],
+    isRequired: true,
+});
+
+/** @param {string} [defaultValue] Scope without this argument */
+const createScopeArgument = defaultValue => SlashCommandNamedArgument.fromProps({
+    name: 'scope',
+    description: t`who knows it`,
+    typeList: [ARGUMENT_TYPE.STRING],
+    defaultValue,
+    enumList: [
+        new SlashCommandEnumValue('relationship', t`This character with this persona`),
+        new SlashCommandEnumValue('character', t`This character with every persona`),
+        new SlashCommandEnumValue('persona', t`Every character with this persona`),
+        new SlashCommandEnumValue('chat', t`Only this chat`),
+        new SlashCommandEnumValue('global', t`Everyone`),
+    ],
+    forceEnum: true,
+});
+
 /**
  * Adds a command that never breaks a script: if something goes wrong, the user is told and the result is empty.
  * @param {object} props What SlashCommand.fromProps() needs, with a short `help`
@@ -60,9 +83,9 @@ function addCommand({ callback, help, ...props }) {
 /**
  * @param {object} actions What only the interface can do
  * @param {(isEnabled: boolean) => Promise<boolean>} actions.setEnabled Turns memory on or off. Returns whether it is on
- * @param {() => Promise<void>} actions.openPanel Shows the memories of the open chat
+ * @param {() => Promise<void>} actions.openMemories Shows the memories
  */
-export function registerCommands({ setEnabled, openPanel }) {
+export function registerCommands({ setEnabled, openMemories }) {
     addCommand({
         name: 'memory',
         returns: t`true if memory is on, or else false`,
@@ -123,9 +146,23 @@ export function registerCommands({ setEnabled, openPanel }) {
     addCommand({
         name: 'memory-list',
         returns: t`the memories, one per line`,
-        help: t`Returns what is remembered from this chat, and what was added for it. As an object, each entry has the id for /memory-forget.`,
-        namedArgumentList: [createReturnArgument()],
-        callback: async args => slashCommandReturnHelper.doReturn(args.return ?? 'pipe', await list(), { objectToStringFunc: x => toLines(x.flatMap(entry => entry.texts)) }),
+        help: t`Returns what is remembered, the newest first. As an object, it contains the ids for /memory-edit, /memory-pin and /memory-forget.`,
+        namedArgumentList: [
+            SlashCommandNamedArgument.fromProps({
+                name: 'from',
+                description: t`which memories to return`,
+                typeList: [ARGUMENT_TYPE.STRING],
+                defaultValue: 'known',
+                enumList: [
+                    new SlashCommandEnumValue('known', t`Everything that can be remembered in this chat`),
+                    new SlashCommandEnumValue('chat', t`What was learned from this chat`),
+                    new SlashCommandEnumValue('all', t`The memories of all characters, personas and chats`),
+                ],
+                forceEnum: true,
+            }),
+            createReturnArgument(),
+        ],
+        callback: async args => slashCommandReturnHelper.doReturn(args.return ?? 'pipe', await list({ from: args.from }), { objectToStringFunc: x => toLines(x.flatMap(entry => entry.facts.map(fact => fact.text))) }),
     });
 
     addCommand({
@@ -133,25 +170,46 @@ export function registerCommands({ setEnabled, openPanel }) {
         returns: t`id of the memory, empty if it could not be added`,
         help: t`Adds something to remember.`,
         namedArgumentList: [
+            createScopeArgument(SCOPES[0]),
             SlashCommandNamedArgument.fromProps({
-                name: 'scope',
-                description: t`who knows it`,
-                typeList: [ARGUMENT_TYPE.STRING],
-                defaultValue: SCOPES[0],
-                enumList: [
-                    new SlashCommandEnumValue('relationship', t`This character with this persona`),
-                    new SlashCommandEnumValue('character', t`This character with every persona`),
-                    new SlashCommandEnumValue('persona', t`Every character with this persona`),
-                    new SlashCommandEnumValue('chat', t`Only this chat`),
-                    new SlashCommandEnumValue('global', t`Everyone`),
-                ],
-                forceEnum: true,
+                name: 'pin',
+                description: t`whether it is in every reply`,
+                typeList: [ARGUMENT_TYPE.BOOLEAN],
+                defaultValue: 'false',
+                enumList: commonEnumProviders.boolean('trueFalse')(),
             }),
         ],
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({ description: t`what to remember`, typeList: [ARGUMENT_TYPE.STRING], isRequired: true }),
         ],
-        callback: (args, text) => add(text, { scope: args.scope }),
+        callback: (args, text) => add(text, { scope: args.scope, isPinned: isTrueBoolean(args.pin) }),
+    });
+
+    addCommand({
+        name: 'memory-edit',
+        returns: t`id of the memory from now on, empty if it could not be changed`,
+        help: t`Corrects a memory, or changes who knows it. If it was learned from a chat and gets another scope, it stays even if the chat is deleted.`,
+        namedArgumentList: [createIdArgument(), createScopeArgument()],
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({ description: t`new text. Without it, the text stays`, typeList: [ARGUMENT_TYPE.STRING] }),
+        ],
+        callback: (args, text) => edit(args.id, { ...(text ? { text } : {}), ...(args.scope ? { scope: args.scope } : {}) }),
+    });
+
+    addCommand({
+        name: 'memory-pin',
+        returns: t`id of the memory, empty if there is none`,
+        help: t`Pins a memory, so that it is in every reply, or unpins it.`,
+        namedArgumentList: [createIdArgument()],
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({
+                description: t`on or off`,
+                typeList: [ARGUMENT_TYPE.BOOLEAN],
+                defaultValue: 'on',
+                enumList: commonEnumProviders.boolean('onOff')(),
+            }),
+        ],
+        callback: (args, value) => edit(args.id, { isPinned: !isFalseBoolean(value) }),
     });
 
     addCommand({
@@ -219,9 +277,9 @@ export function registerCommands({ setEnabled, openPanel }) {
 
     addCommand({
         name: 'memory-panel',
-        help: t`Shows the memories of this chat. The next command waits until it is closed.`,
+        help: t`Opens the window with the memories. The next command waits until it is closed.`,
         callback: async () => {
-            await openPanel();
+            await openMemories();
             return '';
         },
     });

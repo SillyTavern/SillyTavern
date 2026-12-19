@@ -101,7 +101,8 @@ export class FakeHindsight {
                 this.#consolidate(bank);
             }),
             isConsolidating: call('isConsolidating', bank => !!bank.consolidating),
-            listFacts: call('listFacts', (bank, tags) => [...bank.documents.values()].filter(x => tags.includes(x.tag)).flatMap(x => x.facts)),
+            listFacts: call('listFacts', (bank, { tags = [], documentId = '' }) => [...bank.documents.values()]
+                .filter(x => !tags.length || tags.includes(x.tag)).flatMap(x => x.facts).filter(x => !documentId || x.document_id === documentId)),
             recall: call('recall', (bank, _query, tags) => {
                 const facts = [...bank.documents.values()].filter(x => tags.includes(x.tag)).flatMap(x => x.facts);
                 return {

@@ -36,7 +36,7 @@ const DEFAULT_SETTINGS = { enabled: false, local: true, url: '', model: null, le
  * @property {number} since Only messages after this time are learned
  * @property {string} [defaultMode] The setting for new chats from the time when this one was opened first
  * @property {boolean} [isPrivate] Whether nothing new was learned when it was read the last time
- * @property {string[]} [skipped] Keys of the units that were written while nothing was learned
+ * @property {string[]} [skipped] Sources of the units that were written while nothing was learned
  * @property {{ mode: string, units: object[], isDecided: boolean }} [deleted] What is left of a chat that was deleted, if its memories are kept.
  * Not decided if the user still has to be asked
  */
@@ -62,6 +62,14 @@ const DEFAULT_SETTINGS = { enabled: false, local: true, url: '', model: null, le
  * @property {string} [group]
  * @property {string} [chat]
  * @property {string} date
+ * @property {boolean} [isPinned] Whether it is always in the prompt
+ */
+
+/**
+ * @typedef {object} MemoryFact One thing that an exchange says, in the version of the user
+ * @property {string} text
+ * @property {boolean} [isPinned] Whether it is always in the prompt
+ * @property {boolean} [isEdited] Whether the user changed the text
  */
 
 /**
@@ -71,9 +79,10 @@ const DEFAULT_SETTINGS = { enabled: false, local: true, url: '', model: null, le
  * @property {number} startedAt When memory was turned on or cleared the last time. A chat that began later is learned as a whole
  * @property {string} bank Id of the memory bank in Hindsight
  * @property {Record<string, SavedChat>} chats
- * @property {Record<string, SavedDocument>} documents By document id: the key of a unit, or the id of a note
+ * @property {Record<string, SavedDocument>} documents By document id: the key of a unit, or the id of something that the user wrote
  * @property {Record<string, MemoryNote>} notes
- * @property {string[]} forgotten Keys of units that the user wants to be forgotten
+ * @property {Record<string, MemoryFact[]>} corrections What counts instead of what was learned from a unit, by its source.
+ * Empty if the unit was forgotten
  * @property {number} unconsolidated Changes since the last consolidation
  */
 
@@ -107,7 +116,7 @@ export class MemoryStore {
                 settings: { ...DEFAULT_SETTINGS },
                 startedAt: Date.now(),
                 bank: createBankId(),
-                chats: {}, documents: {}, notes: {}, forgotten: [], unconsolidated: 0,
+                chats: {}, documents: {}, notes: {}, corrections: {}, unconsolidated: 0,
             };
         }
         // Without this file nobody knows which memories are whose. So it is never replaced if it can't be read.
@@ -116,6 +125,7 @@ export class MemoryStore {
             throw new Error('The memory file is damaged, or from another version of SillyTavern');
         }
         state.settings = { ...DEFAULT_SETTINGS, ...state.settings };
+        state.corrections ??= {};
         return state;
     }
 

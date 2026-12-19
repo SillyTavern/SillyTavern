@@ -12,13 +12,14 @@ import { debounce_timeout } from '../../constants.js';
 import { extension_settings, renderExtensionTemplateAsync } from '../../extensions.js';
 import { t } from '../../i18n.js';
 import { setMemoryProvider } from '../../memory.js';
-import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../popup.js';
+import { Popup, POPUP_RESULT } from '../../popup.js';
 import { debounce, escapeHtml, timestampToMoment } from '../../utils.js';
 import { ConnectionManagerRequestService } from '../shared.js';
 import { registerCommands } from './commands.js';
+import { openManager, refreshManager } from './manager.js';
 import {
-    add, forget, getChat, getLastRecall, getNotesHere, getOpenChat, getPersona, getState, isInUse, KEY, list, loadStatus, needsSetup, request, search,
-    setChat, setChatLearned, startRecall, status,
+    add, attempt, edit, forget, getChat, getLastRecall, getOpenChat, getPersona, getState, isInUse, KEY, list, loadStatus, needsSetup, request, search,
+    setChat, startRecall, status,
 } from './memories.js';
 
 const MODULE_NAME = 'long-term-memory';
@@ -45,23 +46,8 @@ const defaultSettings = {
 const settings = { ...defaultSettings };
 
 let statusTimer = null;
-/** Content of the panel while it is open */
-let panel = null;
 /** Whether the user is being asked about deleted chats, or did not want to answer */
 let isAsked = false;
-
-/**
- * Runs something that the user asked for, and tells them if it did not work.
- * @param {() => Promise<any>} action Action
- */
-async function attempt(action) {
-    try {
-        await action();
-    } catch (error) {
-        console.error('Long-term Memory:', error);
-        toastr.error(error.message, t`Long-term Memory`);
-    }
-}
 
 /**
  * Gets the text to find memories for. Without names, because they would find everything about these two.
@@ -107,14 +93,16 @@ async function recall(messages, _contextSize, _abort, type) {
         return;
     }
     try {
-        const { memories } = await request('recall', {
+        const { memories, problem = '' } = await request('recall', {
             chat: getOpenChat(),
             persona: getPersona(),
             ...getQuery(messages),
             // The chat starts to leave the prompt at this message. A new chat has no value yet, and fits completely.
             contextStart: Number(chat_metadata.lastInContextMessageId) || 0,
             maxTokens: settings.max_tokens,
+            withPinned: true,
         });
+        result.problem = problem;
         // The user may have opened another chat in the meantime.
         if (getCurrentChatId() !== chatId || !memories.length) {
             return;
@@ -232,7 +220,7 @@ async function refreshStatus() {
     elements.text(text).toggleClass('has_problem', isProblem);
     $('#long_term_memory_enabled').prop('checked', !!status?.settings.enabled);
     showServerSettings();
-    showChatState();
+    refreshManager();
     clearTimeout(statusTimer);
     if (elements.is(':visible')) {
         statusTimer = setTimeout(refreshStatus, STATUS_INTERVAL);
@@ -413,142 +401,12 @@ async function clearAll() {
     }
 }
 
-/**
- * @param {string} name Name of a part of the panel
- * @returns {JQuery} The part
- */
-const getPart = name => panel.find(`[data-part="${name}"]`);
-
-/**
- * @param {string[]} texts Lines
- * @param {string[]} details Where it comes from
- * @param {string|null} id Document id, null if it can't be forgotten alone
- * @returns {JQuery} Entry of a list
- */
-function createItem(texts, details, id) {
-    const content = $('<div></div>').append(texts.map(text => $('<p></p>').text(text)), details.map(text => $('<small></small>').text(text)));
-    const item = $('<div class="long_term_memory_item"></div>').append(content);
-    if (id) {
-        item.append($('<div class="menu_button fa-solid fa-trash-can" data-action="forget"></div>').attr({ 'data-id': id, title: t`Forget this` }));
-    }
-    return item;
-}
-
-/**
- * @param {string} name Part of the panel
- * @param {JQuery[]} items Entries
- * @param {string} emptyText Text if there are none
- */
-function showItems(name, items, emptyText) {
-    getPart(name).empty().append(items.length ? items : $('<small></small>').text(emptyText));
-}
-
-/**
- * @param {object} source Source of a memory
- * @returns {string} Description
- */
-function describeSource(source) {
-    if (source.note) {
-        return t`Written by you`;
-    }
-    const date = timestampToMoment(source.date);
-    const messages = t`messages ${source.first}–${source.last}`;
-    const chat = source.isOpenChat ? t`This chat` : source.isDeleted ? t`${source.file} (deleted)` : source.file;
-    return [chat, messages, date.isValid() ? date.format('ll') : ''].filter(Boolean).join(', ');
-}
-
-function showChatState() {
-    if (!panel || !status) {
-        return;
-    }
-    const { chat: state } = status;
-    const mode = state?.mode ?? 'shared';
-    panel.find('#long_term_memory_mode').prop('disabled', !state).not(':focus').val(mode);
-    panel.find('#long_term_memory_chat_learns').prop({ checked: !!state?.learns, disabled: !state || mode === 'off' });
-    getPart('count').text(state ? t`${state.ready} of ${state.total} exchanges are learned.` : t`Nothing is learned from this chat yet.`);
-
-    const scopes = Object.fromEntries(getPart('scope').find('option').toArray().map(x => [$(x).val(), $(x).text()]));
-    showItems('notes', getNotesHere().map(x => createItem([x.text], [scopes[x.scope]], x.id)), '');
-}
-
-async function showLearned() {
-    const { exchanges } = await request('list', { chat: getOpenChat() });
-    if (!panel) {
-        return;
-    }
-    const states = { resting: t`Learned as soon as the chat goes on, so you can still swipe`, waiting: t`Waiting`, retaining: t`Being learned`, failed: t`Failed, tries again`, ready: t`Nothing worth remembering` };
-    showItems('learned', exchanges.map(x => createItem(x.facts.length ? x.facts : [states[x.state]], [describeSource(x)], x.id)), t`Nothing yet.`);
-}
-
-function showRecalled() {
-    const { memories, problem } = getLastRecall();
-    const emptyText = !settings.recall ? t`Memories are not used in replies. You can change this in the settings of Long-term Memory.`
-        : problem ? t`Hindsight could not be asked: ${problem}` : t`None.`;
-    showItems('recalled', memories.map(({ text, sources }) => createItem([text], sources.map(describeSource), sources.length === 1 ? sources[0].id : null)), emptyText);
-}
-
-/** @param {boolean} learn Whether to learn or to forget the whole chat */
-async function learnOrForgetChat(learn) {
-    const total = status?.chat?.total ?? 0;
-    const isConfirmed = learn
-        ? await Popup.show.confirm(t`Learn the whole chat?`, t`${total} exchanges are sent to Hindsight and its language model. This can take a while and cost money.`)
-        : await Popup.show.confirm(t`Forget this chat?`, t`The messages stay. What you write from now on is learned again.`);
-    if (isConfirmed) {
-        await setChatLearned(learn);
-    }
-}
-
-/** @type {Record<string, (button: JQuery) => Promise<any>>} */
-const panelActions = {
-    'learn': () => learnOrForgetChat(true),
-    'forget-chat': () => learnOrForgetChat(false),
-    'forget': button => forget(button.attr('data-id')),
-    'add-note': async () => {
-        const text = String(getPart('note').val()).trim();
-        if (!text) {
-            return;
-        }
-        if (await add(text, { scope: String(getPart('scope').val()) })) {
-            getPart('note').val('');
-        } else {
-            toastr.info(t`Write something in the chat first.`, t`Long-term Memory`);
-        }
-    },
-};
-
-async function openPanel() {
-    if (!getOpenChat()) {
-        toastr.info(t`Open a chat first.`, t`Long-term Memory`);
-        return;
-    }
+async function openMemories() {
     if (!status?.settings.enabled) {
         toastr.info(t`Long-term Memory is off. You can turn it on in the Extensions menu.`, t`Long-term Memory`);
         return;
     }
-    panel = $(await renderExtensionTemplateAsync(MODULE_NAME, 'panel'));
-    const refresh = async () => {
-        showRecalled();
-        await refreshStatus();
-        await showLearned();
-    };
-    panel.on('click', '[data-action]', event => attempt(async () => {
-        const button = $(event.currentTarget);
-        await panelActions[button.attr('data-action')](button);
-        await refresh();
-    }));
-    panel.find('#long_term_memory_mode').on('change', event => attempt(async () => {
-        await setChat({ mode: /** @type {any} */ ($(event.currentTarget).trigger('blur').val()) });
-        await refresh();
-    }));
-    panel.find('#long_term_memory_chat_learns').on('change', event => attempt(async () => {
-        await setChat({ learn: $(event.currentTarget).prop('checked') });
-        await refresh();
-    }));
-    const popup = new Popup(panel, POPUP_TYPE.DISPLAY, '', { wide: true, allowVerticalScrolling: true });
-    const closed = popup.show();
-    await attempt(refresh);
-    await closed;
-    panel = null;
+    await openManager(refreshStatus);
 }
 
 function loadSettings() {
@@ -590,7 +448,7 @@ export async function init() {
     $('#extensions_settings2').append(await renderExtensionTemplateAsync(MODULE_NAME, 'settings'));
     $('#extensionsMenu').append($('<div id="long_term_memory_wand_container" class="extension_container"></div>').append(
         $('<div id="long_term_memory_wand" class="list-group-item flex-container flexGap5 interactable" tabindex="0"></div>')
-            .append($('<div class="fa-solid fa-brain extensionsMenuExtensionButton"></div>'), $('<span></span>').text(t`Memories of this chat`)),
+            .append($('<div class="fa-solid fa-brain extensionsMenuExtensionButton"></div>'), $('<span></span>').text(t`Memories`)),
     ));
     loadSettings();
 
@@ -613,11 +471,11 @@ export async function init() {
     $('#long_term_memory_server').on('change', event => attempt(() => saveServerSettings({ local: $(event.currentTarget).trigger('blur').val() === 'local' })));
     $('#long_term_memory_new_chats').on('change', event => attempt(() => saveServerSettings({ newChats: String($(event.currentTarget).trigger('blur').val()) })));
     $('#long_term_memory_clear').on('click', () => attempt(clearAll));
-    $('#long_term_memory_open, #long_term_memory_wand').on('click', () => attempt(openPanel));
+    $('#long_term_memory_open, #long_term_memory_wand').on('click', () => attempt(openMemories));
     $('.long_term_memory_settings .inline-drawer-toggle').on('click', () => void refreshStatus());
 
-    registerCommands({ setEnabled, openPanel });
-    setMemoryProvider({ getState, search, getUsed: () => getLastRecall().memories, list, add, forget, getChat, setChat });
+    registerCommands({ setEnabled, openMemories });
+    setMemoryProvider({ getState, search, getUsed: () => getLastRecall().memories, list, add, edit, forget, getChat, setChat });
 
     await refreshStatus();
     $('#long_term_memory_url').val(status?.settings.url ?? '');

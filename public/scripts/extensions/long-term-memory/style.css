@@ -14,45 +14,167 @@
     display: block;
 }
 
-.long_term_memory_panel {
-    text-align: left;
-    gap: 15px;
+.long_term_memory_manager {
+    flex-wrap: nowrap;
+    gap: 10px;
 }
 
-.long_term_memory_panel h4 {
-    margin: 0 0 5px;
+.long_term_memory_manager .menu_button {
+    margin: 0;
+}
+
+.long_term_memory_manager .inline-drawer-content {
+    padding: 5px 0;
+}
+
+.long_term_memory_views,
+.long_term_memory_toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+}
+
+.long_term_memory_views .menu_button {
+    width: auto;
+    white-space: nowrap;
+}
+
+.long_term_memory_toolbar input,
+.long_term_memory_toolbar select {
+    flex: 1 1 150px;
+    width: auto;
+    min-width: 0;
+    margin: 0;
 }
 
 .long_term_memory_list {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 8px;
 }
 
-.long_term_memory_item {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 5px 10px;
+.long_term_memory_note,
+.long_term_memory_entry {
+    padding: 8px 10px;
     border-radius: 5px;
     background-color: var(--black30a);
 }
 
-.long_term_memory_item > div:first-child {
-    flex: 1;
-    min-width: 0;
+.long_term_memory_note.has_problem {
+    border: 1px solid var(--fullred);
+}
+
+.long_term_memory_entry {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
     overflow-wrap: anywhere;
 }
 
-.long_term_memory_item p {
-    margin: 0;
+.long_term_memory_source {
+    align-self: flex-start;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--SmartThemeEmColor);
+    font: inherit;
+    font-size: smaller;
+    text-align: start;
 }
 
-.long_term_memory_item small {
-    display: block;
+button.long_term_memory_source {
+    cursor: pointer;
+}
+
+button.long_term_memory_source:hover,
+button.long_term_memory_source:focus-visible {
+    color: var(--SmartThemeQuoteColor);
+    text-decoration: underline;
+}
+
+.long_term_memory_fact {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-left: 8px;
+    border-left: 2px solid transparent;
+    transition: border-color var(--animation-duration) ease;
+}
+
+.long_term_memory_fact.is_pinned {
+    border-left-color: var(--active);
+}
+
+.long_term_memory_fact > :first-child {
+    flex: 1;
+    min-width: 0;
+}
+
+.long_term_memory_fact small {
     opacity: 0.7;
 }
 
-.long_term_memory_item .menu_button {
+.long_term_memory_fact .menu_button {
+    width: auto;
+}
+
+.long_term_memory_actions {
+    display: flex;
+    gap: 5px;
+}
+
+.long_term_memory_actions .menu_button:not(.toggleEnabled) {
+    opacity: 0.6;
+    transition: opacity var(--animation-duration) ease;
+}
+
+.long_term_memory_entry:hover .long_term_memory_actions .menu_button,
+.long_term_memory_actions:focus-within .menu_button {
+    opacity: 1;
+}
+
+.long_term_memory_entry summary {
+    font-size: smaller;
+    cursor: pointer;
+}
+
+.long_term_memory_entry details .long_term_memory_source {
+    display: block;
+}
+
+.long_term_memory_editor {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.long_term_memory_editor .text_pole {
     margin: 0;
+}
+
+/* Long texts get a line of their own, and short ones stay beside the buttons */
+@media (max-width: 600px) {
+    .long_term_memory_fact {
+        flex-wrap: wrap;
+        gap: 5px;
+    }
+
+    .long_term_memory_fact > :first-child {
+        flex: 1 1 auto;
+    }
+
+    .long_term_memory_actions {
+        margin-left: auto;
+    }
+}
+
+/* Fingers can't hover, and need more space */
+@media (hover: none) {
+    .long_term_memory_actions .menu_button,
+    .long_term_memory_actions .menu_button:not(.toggleEnabled) {
+        min-width: 34px;
+        min-height: 34px;
+        opacity: 1;
+    }
 }
