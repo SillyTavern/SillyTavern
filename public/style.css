@@ -888,6 +888,22 @@ body .panelControlBar {
     flex-grow: 1;
 }
 
+/* Not an element, so that the chat still contains only messages */
+#chat.chat_opened:not(:has(> .mes))::before {
+    content: attr(data-empty-hint);
+    max-width: 30em;
+    margin: auto;
+    padding: 1em;
+    text-align: center;
+    text-wrap: balance;
+    opacity: 0.7;
+}
+
+.empty_chat_preview {
+    font-style: italic;
+    opacity: 0.7;
+}
+
 #form_sheld {
     white-space: nowrap;
     width: 100%;

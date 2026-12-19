@@ -1656,6 +1656,7 @@ export async function clearChat({ clearData = false } = {}) {
     }
     //This will also remove non '.mes' elements, e.g. '<div id="show_more_messages">Show more messages</div>'.
     chatElement.children().remove();
+    chatElement.removeClass('chat_opened');
     if ($('.zoomed_avatar[forChar]').length) {
         console.debug('saw avatars to remove');
         $('.zoomed_avatar[forChar]').remove();
@@ -9008,7 +9009,9 @@ async function displayChats(searchQuery, currentChat, displayName, avatarImg, se
             template.find('.select_chat_block_filename').text(chat.file_name);
             template.find('.chat_file_size').text(`(${chat.file_size},`);
             template.find('.chat_messages_num').text(`${chat.message_count} 💬)`);
-            template.find('.select_chat_block_mes').text(chat.preview_message);
+            template.find('.select_chat_block_mes')
+                .text(chat.is_empty ? t`No messages, only chat details` : chat.preview_message)
+                .toggleClass('empty_chat_preview', !!chat.is_empty);
             template.find('.PastChat_cross').attr('file_name', chat.file_name);
             template.find('.chat_messages_date').text(timestampToMoment(chat.last_mes).format('lll'));
 
@@ -11584,6 +11587,8 @@ function initCharacterSearch() {
 
 // MARK: DOM Handlers Start
 jQuery(async function () {
+    eventSource.on(event_types.CHAT_CHANGED, chatId => chatElement.toggleClass('chat_opened', !!chatId));
+
     await waitForPageLoad();
 
     setTimeout(function () {
