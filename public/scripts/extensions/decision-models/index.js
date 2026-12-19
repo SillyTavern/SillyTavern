@@ -33,7 +33,7 @@ function describeSelected() {
     const profile = getProfileById(getDecisionSettings().profileId);
     if (!profile) return t`No decision model selected.`;
     if (getProfileKind(profile) !== PROFILE_KINDS.DECISION) {
-        return t`Chat connection. Edit it in API Connections.`;
+        return t`Chat connection profile. Edit it in API Connections.`;
     }
     if (isLocalProfile(profile)) return '';
     const service = getServiceLabel(profile.url);

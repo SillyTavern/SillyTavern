@@ -4974,19 +4974,19 @@
                                             <label class="flex-container flexFlowColumn flexNoGap" for="world_info_decision_fallback">
                                                 <small data-i18n="Entries Without a Condition">Entries Without a Condition</small>
                                                 <select id="world_info_decision_fallback" class="text_pole margin0">
-                                                    <option value="keywords" data-i18n="Check keywords (content if empty)">Check keywords (content if empty)</option>
-                                                    <option value="content" data-i18n="Check content">Check content</option>
-                                                    <option value="both" data-i18n="Check keywords and content">Check keywords and content</option>
-                                                    <option value="none" data-i18n="Do not check">Do not check</option>
+                                                    <option value="keywords" data-i18n="Judge by keywords (content if none)">Judge by keywords (content if none)</option>
+                                                    <option value="content" data-i18n="Judge by content">Judge by content</option>
+                                                    <option value="both" data-i18n="Judge by keywords and content">Judge by keywords and content</option>
+                                                    <option value="none" data-i18n="Do not judge">Do not judge</option>
                                                 </select>
                                             </label>
                                             <div id="world_info_decision_fallback_prompt_block">
                                                 <div class="flex-container alignitemscenter">
-                                                    <label class="flex1" for="world_info_decision_fallback_prompt"><small data-i18n="Default Condition">Default Condition</small></label>
-                                                    <div id="world_info_decision_fallback_restore" class="menu_button fa-solid fa-undo margin0" title="Restore default condition" data-i18n="[title]Restore default condition"></div>
+                                                    <label class="flex1" for="world_info_decision_fallback_prompt"><small data-i18n="Fallback Prompt">Fallback Prompt</small></label>
+                                                    <div id="world_info_decision_fallback_restore" class="menu_button fa-solid fa-undo margin0" title="Restore default prompt" data-i18n="[title]Restore default prompt"></div>
                                                 </div>
                                                 <textarea id="world_info_decision_fallback_prompt" class="text_pole textarea_compact margin0" rows="5"></textarea>
-                                                <small data-i18n="wi_decision_fallback_hint">{{entry}} = keywords or content of the entry. Content increases the request size. Long content is truncated.</small>
+                                                <small data-i18n="wi_decision_fallback_hint">{{entry}} is replaced with the keywords or content of the entry. Content is cut to 1500 characters.</small>
                                             </div>
                                             <small id="world_info_decision_threshold_hint" style="display: none;" data-i18n="The selected profile does not report probabilities.">The selected profile does not report probabilities.</small>
                                             <small id="world_info_decision_report"></small>

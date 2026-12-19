@@ -48,7 +48,7 @@ export async function listDecisionModels({ url, 'secret-id': secretId }, signal)
         .map(x => ({ id: x?.name ?? x?.id, ...(typeof x?.description === 'string' ? { description: x.description } : {}) }))
         .filter(x => typeof x.id === 'string' && x.id);
     if (!models.length) {
-        throw new Error(t`Could not load the model list. Enter a model name.`);
+        throw new Error(t`Could not load the model list. Enter the model name manually.`);
     }
     return models;
 }

@@ -36,7 +36,7 @@ export function initDecisionProfileSelect(select, { getValue, setValue, emptyLab
         }
         const profiles = listDecisionProfiles();
         const options = /** @type {HTMLElement[]} */ ([new Option(emptyLabel, '')]);
-        for (const [kind, label] of [[PROFILE_KINDS.DECISION, t`Decision models`], [PROFILE_KINDS.COMPLETION, t`Chat models (slower)`]]) {
+        for (const [kind, label] of [[PROFILE_KINDS.DECISION, t`Decision models`], [PROFILE_KINDS.COMPLETION, t`Connection profiles (slower)`]]) {
             const group = document.createElement('optgroup');
             group.label = label;
             group.append(...profiles.filter(x => x.kind === kind).map(x => new Option(x.name, x.id)));

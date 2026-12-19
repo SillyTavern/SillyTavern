@@ -240,12 +240,12 @@ export function initDecisionSlashCommands() {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'decision-model-list',
         callback: async (args, value) => await runCommand(args, async signal => JSON.stringify((await listModelsOfProfile(readProfile(value), signal)).map(x => x.id))),
-        returns: t`JSON array of model names`,
+        returns: t`JSON list of model names`,
         namedArgumentList: [quietArgument()],
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({ description: t`name of a decision profile. Default: the default decision profile`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: profilesOfKind(PROFILE_KINDS.DECISION) }),
         ],
-        helpString: `<div>${t`Returns the models available for a decision profile.`}</div>`,
+        helpString: `<div>${t`Lists the models available for a decision profile.`}</div>`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({

@@ -43,7 +43,7 @@ export function getDecisionConnectionName({ url, model }, ownId) {
  * @returns {string} Name of it
  */
 export function getLimitLabel(key) {
-    return { requestTokens: t`Tokens per request`, questionTokens: t`Tokens per question`, questions: t`Questions per request`, concurrent: t`Parallel requests` }[key] ?? key;
+    return { requestTokens: t`Tokens per request`, questionTokens: t`Tokens per question`, questions: t`Questions per request`, concurrent: t`Concurrent requests` }[key] ?? key;
 }
 
 /**
