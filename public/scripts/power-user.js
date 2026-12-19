@@ -346,6 +346,8 @@ export const power_user = {
         states: {},
         /** @type {Record<string, Record<string, string>>} How tools may run, by entry and tool name */
         rules: {},
+        /** @type {Record<string, string>} State of a connection for which the user allowed something */
+        versions: {},
     },
 };
 
