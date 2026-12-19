@@ -184,7 +184,7 @@ describe('Skills written in SillyTavern', () => {
         expect(id).toBe('campaign-journal');
         expect(await getSkills()).toEqual([expect.objectContaining({ id, name: id, description: skill.description, problems: [] })]);
         expect((await ask('load', { id })).instructions).toBe(skill.instructions);
-        expect((await ask('write', { ...skill, name: 'campaign journal' })).error).toContain('already is a skill');
+        expect((await ask('write', { ...skill, name: 'campaign journal' })).error).toContain('already exists');
     });
 
     test('can be changed, and keep what the form does not show', async () => {
@@ -211,7 +211,7 @@ describe('Skills written in SillyTavern', () => {
         write(folder, { 'SKILL.md': getSkill('linked') });
         const [linked] = await install(folder);
         for (const other of [id, linked]) {
-            expect((await ask('write', { ...skill, id: other })).error).toContain('from somewhere else');
+            expect((await ask('write', { ...skill, id: other })).error).toContain('Only skills created in SillyTavern');
         }
         expect((await ask('write', { ...skill, id: '../tides' })).status).toBe(400);
     });
@@ -253,7 +253,7 @@ describe('Skills from the web', () => {
         web.set(`${GITHUB}HEAD`, 'c'.repeat(40));
         expect((await ask('update', { id })).status).toBe(400);
         web.set(`https://codeload.github.com/harbour/skills/zip/${'c'.repeat(40)}`, await zip({ 'x/README.md': 'Moved' }));
-        expect((await ask('update', { id })).error).toMatch(/not at its address anymore/);
+        expect((await ask('update', { id })).error).toMatch(/no longer exists at its source/);
         expect((await ask('load', { id })).instructions).toBe('New.');
     });
 
@@ -273,7 +273,7 @@ describe('Skills from the web', () => {
         web.set('https://cdn.example/tides.md', single);
         const { skills, note } = await ask('find', { address: 'https://harbour.example' });
         expect(skills.map(skill => [skill.name, skill.files])).toEqual([['maps', 2], ['tides', 1]]);
-        expect(note).toMatch(/fake: .*not the one/);
+        expect(note).toMatch(/fake: .*does not match/);
     });
 
     test.each(['..\\..\\outside.txt', '../../outside.txt', 'C:outside.txt', '/outside.txt', '\\outside.txt', 'scripts/../../outside.txt'])('of an index are left out if a file is named %s', async file => {

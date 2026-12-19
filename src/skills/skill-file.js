@@ -59,7 +59,7 @@ export function parseSkillFile(content, folder = '') {
     const description = getText('description');
     const name = getText('name') || folder;
     if (!description) {
-        throw new SkillError(`The ${SKILL_FILE} has no description, so the model cannot know when to use it.`);
+        throw new SkillError(`The ${SKILL_FILE} has no description.`);
     }
     if (!name) {
         throw new SkillError(`The ${SKILL_FILE} has no name.`);
@@ -93,7 +93,7 @@ export function parseSkillFile(content, folder = '') {
 function toSkillName(name) {
     const result = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, MAX_NAME_LENGTH).replace(/^-|-$/g, '');
     if (!result) {
-        throw new SkillError('The skill needs a name with letters from a to z or digits.');
+        throw new SkillError('The name must contain letters (a to z) or digits.');
     }
     return result;
 }
@@ -107,13 +107,13 @@ function toSkillName(name) {
 export function createSkillFile(skill, previous = '') {
     const [name, description, instructions] = [skill.name, skill.description, skill.instructions].map(text => String(text ?? '').trim());
     if (!description) {
-        throw new SkillError('The skill needs a description, so that the model knows when to use it.');
+        throw new SkillError('No description entered.');
     }
     if (description.length > MAX_DESCRIPTION_LENGTH) {
         throw new SkillError(`The description can have at most ${MAX_DESCRIPTION_LENGTH} characters.`);
     }
     if (!instructions) {
-        throw new SkillError('The skill needs instructions.');
+        throw new SkillError('No instructions entered.');
     }
     const [, block = ''] = CONTENT.exec(previous) ?? [];
     const parsed = YAML.parseDocument(block);

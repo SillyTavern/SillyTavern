@@ -193,7 +193,7 @@ export class SkillStore {
     get(id) {
         const skill = this.list().find(x => x.id === id);
         if (!skill) {
-            throw new SkillError('This skill does not exist anymore.');
+            throw new SkillError('This skill no longer exists.');
         }
         return skill;
     }
@@ -287,7 +287,7 @@ export class SkillStore {
         const { source } = this.get(id);
         const content = getFilesOf(files, source.root);
         if (!content.has(SKILL_FILE)) {
-            throw new SkillError('The skill is not at its address anymore. The installed one stays as it is.');
+            throw new SkillError('The skill no longer exists at its source.');
         }
         parseSkillFile(content.get(SKILL_FILE).toString('utf8'), id);
         this.#write(id, content, { ...source, version, installedAt: Date.now() });
@@ -304,7 +304,7 @@ export class SkillStore {
             const { name, content } = createSkillFile(skill);
             const folder = path.join(this.#folder, name);
             if (fs.existsSync(folder)) {
-                throw new SkillError(`There already is a skill with the name "${name}".`);
+                throw new SkillError(`A skill named "${name}" already exists.`);
             }
             fs.mkdirSync(folder, { recursive: true });
             writeFileAtomicSync(path.join(folder, SKILL_FILE), content);
@@ -312,7 +312,7 @@ export class SkillStore {
         }
         const { kind, source, folder } = this.get(id);
         if (kind !== 'own' || source?.url) {
-            throw new SkillError('This skill is from somewhere else, so it cannot be changed here.');
+            throw new SkillError('Only skills created in SillyTavern can be edited.');
         }
         const file = resolveInside(folder, SKILL_FILE);
         writeFileAtomicSync(file, createSkillFile(skill, fs.readFileSync(file, 'utf8')).content);
@@ -326,7 +326,7 @@ export class SkillStore {
     restore(id) {
         const { folder, canRestore } = this.get(id);
         if (!canRestore) {
-            throw new SkillError('There is no older state of this skill.');
+            throw new SkillError('No previous version available.');
         }
         const previous = path.join(this.#folder, PREVIOUS_FOLDER, id);
         const swap = path.join(this.#folder, PREVIOUS_FOLDER, `.${randomUUID()}`);
