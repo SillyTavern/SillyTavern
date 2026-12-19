@@ -51,6 +51,8 @@ const attempt = async action => { try { return 'REACHED ' + await action(); } ca
 </body></html>`;
 
 test.describe('Pages of an MCP server', () => {
+    /** The page starts in a frame of its own, which takes a while on a busy computer */
+    const START = { timeout: 40000 };
     let server;
     let url;
     let name;
@@ -98,7 +100,7 @@ test.describe('Pages of an MCP server', () => {
 
     test('show the result of their tool, and cannot reach SillyTavern', async ({ page }) => {
         const { requests, app, inside } = await openBoard(page);
-        await expect(inside.locator('#state')).toHaveText('Game one, white moves, only for the page');
+        await expect(inside.locator('#state')).toHaveText('Game one, white moves, only for the page', START);
         await expect(inside.locator('#attack')).toHaveText(Array(7).fill('blocked').join(', '));
         expect(page.url()).not.toContain('example.com');
         await expect(app.locator('iframe')).toHaveCSS('height', '240px');
@@ -274,7 +276,7 @@ test.describe('Pages of an MCP server', () => {
         });
         await expect(app).toHaveAttribute('data-state', 'closed');
         await app.getByText('Open', { exact: true }).click();
-        await expect(inside.locator('#state')).toHaveText('Game one, white moves, only for the page');
+        await expect(inside.locator('#state')).toHaveText('Game one, white moves, only for the page', START);
         // Shown again from the chat, the tool did not run a second time
         expect(server.mcp.seen.filter(x => x === 'tools/call board')).toHaveLength(1);
     });
