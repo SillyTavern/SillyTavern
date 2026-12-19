@@ -664,7 +664,7 @@ let abortController = new AbortController();
 let isRunningTools = false;
 
 /**
- * The calls that are running now and the message they belong to. They are not saved yet.
+ * The calls that are running now and the message they belong to. It gets them when all are done.
  * @type {{message: ChatMessage, calls: (ToolInvocation|import('./scripts/tool-calling.js').PendingToolInvocation)[]}?}
  */
 let runningToolCalls = null;
@@ -5587,6 +5587,10 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         return Promise.resolve();
     }
 
+    // What the model was offered with the request of this reply. Another request can go out before its tools run.
+    let offeredTools = null;
+    const onToolsOffered = tools => { offeredTools = tools; };
+
     /**
      * Saves itemized prompt bits and calls streaming or non-streaming generation API.
      * @returns {Promise<void|*|Awaited<*>|String|{fromStream}|string|undefined|Object>}
@@ -5655,7 +5659,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 streamingProcessor.firstMessageText = '';
             }
 
-            streamingProcessor.generator = await sendStreamingRequest(type, generate_data, { jsonSchema });
+            streamingProcessor.generator = await sendStreamingRequest(type, generate_data, { jsonSchema, onToolsOffered });
 
             hideSwipeButtons();
             let getMessage = await streamingProcessor.generate();
@@ -5695,7 +5699,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 });
             }
         } else {
-            return await sendGenerationRequest(type, generate_data, { jsonSchema });
+            return await sendGenerationRequest(type, generate_data, { jsonSchema, onToolsOffered });
         }
     }
 
@@ -5709,7 +5713,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
      * @returns {Promise<any>} Result of the next generation, or undefined if there is none
      */
     async function performToolCalls(data, reasoningText, isEmptyMessage) {
-        const { offeredTools } = ToolManager;
         // Stealth tools leave nothing in the chat, so their empty message goes away before they run
         const hasStealthCalls = ToolManager.hasStealthToolCalls(data);
         if (isEmptyMessage && hasStealthCalls) {
@@ -5734,9 +5737,12 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             signal: stopSignal,
             offeredTools,
             onProgress: message && (calls => {
+                const isNewCall = calls.length !== runningToolCalls?.calls.length;
                 runningToolCalls = { message, calls };
                 renderSwipeToolCalls(message, getElement());
                 scrollChatToBottom({ waitForFrame: true });
+                // The call can change something outside of SillyTavern, so the chat has to know about it before it runs
+                return isNewCall ? saveChatConditional() : undefined;
             }),
         }).finally(() => {
             isRunningTools = false;
@@ -6420,6 +6426,7 @@ function setInContextMessages(msgInContextCount, type) {
 /**
  * @typedef {object} AdditionalRequestOptions
  * @property {JsonSchema} [jsonSchema]
+ * @property {(tools: ReadonlyMap<string, string>) => void} [onToolsOffered] Gets the tools that the request offers to the model, see ToolManager.getSentTools()
  */
 
 /**
@@ -7704,6 +7711,19 @@ export function saveChatDebounced() {
 }
 
 /**
+ * Gets the chat as it is saved. A message whose tools are running is saved with their calls.
+ * If the page is closed before they are done, the chat still shows what was called.
+ * @returns {ChatMessage[]} Messages
+ */
+export function getMessagesToSave() {
+    if (!runningToolCalls) {
+        return chat.slice();
+    }
+    const { message, calls } = runningToolCalls;
+    return chat.map(x => x === message ? ToolManager.createInterruptedMessage(message, calls) : x);
+}
+
+/**
  * Saves the chat to the server.
  * @param {object} [options] - Additional options.
  * @param {string} [options.chatName] The name of the chat file to save to
@@ -7762,8 +7782,8 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
     const trimmedChat = Array.isArray(chatData)
         ? chatData
         : (mesId !== undefined && mesId >= 0 && mesId < chat.length)
-            ? chat.slice(0, Number(mesId) + 1)
-            : chat.slice();
+            ? getMessagesToSave().slice(0, Number(mesId) + 1)
+            : getMessagesToSave();
 
     /** @type {ChatHeader} */
     const chatHeader = {
