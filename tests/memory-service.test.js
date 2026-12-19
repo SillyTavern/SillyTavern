@@ -370,6 +370,25 @@ describe('what is learned', () => {
         expect(Object.keys(service.state.documents)).toHaveLength(0);
     });
 
+    test('a new chat is learned from its beginning, even if it goes on before it is noticed', async () => {
+        const service = await start();
+        clock = Date.now();
+        const chat = sera('new');
+        save(chat, [...exchange('Where do we meet?', 'At the harbor.'), ...exchange('And then?', 'To the lighthouse.')]);
+        await service.open(chat);
+        await finish(service);
+        expect(await recall(service, chat)).toContain('At the harbor.');
+        expect(await recall(service, chat)).toContain('To the lighthouse.');
+
+        await service.clear();
+        save(sera('later'), [...exchange('Where is the cello?', 'In Kyoto.'), ...exchange('Really?', 'Yes.')]);
+        await service.open(sera('later'));
+        await finish(service);
+        // These messages are newer than the last time everything was deleted, the ones of the other chat are not.
+        expect(await recall(service, sera('later'))).toContain('In Kyoto.');
+        expect(await recall(service, sera('later'))).not.toContain('harbor');
+    });
+
     test('a single exchange can be forgotten', async () => {
         const service = await start();
         const chat = sera('one');

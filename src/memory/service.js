@@ -297,6 +297,8 @@ export class MemoryService {
         const { metadata, messages } = this.#readChat(ref);
         const units = getChatUnits(messages, this.#unitOptions);
         const parent = metadata.main_chat ? this.#findChat({ ...ref, file: String(metadata.main_chat) }) : null;
+        // A chat can be far ahead when it is noticed, because the interface waits for a quiet moment to tell about it.
+        const isNew = units.length <= 1 || units.every(x => x.time > this.state.startedAt);
         const id = crypto.randomUUID();
         this.state.chats[id] = {
             ...(ref.group ? { group: ref.group } : { avatar: ref.avatar }),
@@ -304,7 +306,7 @@ export class MemoryService {
             integrity: String(metadata.integrity ?? ''),
             parent,
             defaultMode: parent ? this.state.chats[parent].defaultMode : this.state.settings.newChats,
-            since: units.length <= 1 ? 0 : parent ? this.state.chats[parent].since : this.#getEnd(units),
+            since: isNew ? 0 : parent ? this.state.chats[parent].since : this.#getEnd(units),
         };
         this.store.save();
         await this.#readChats();
@@ -868,6 +870,9 @@ export class MemoryService {
                 this.state.bank = createBankId();
                 this.state.documents = {};
             }
+            if (settings.enabled && !this.state.settings.enabled) {
+                this.state.startedAt = Date.now();
+            }
             Object.assign(this.state.settings, settings);
             this.problem = '';
             this.#failures = 0;
@@ -948,7 +953,7 @@ export class MemoryService {
             for (const [id, chat] of Object.entries(this.state.chats)) {
                 chat.since = this.#getEnd(this.#views.get(id).units);
             }
-            Object.assign(this.state, { bank: createBankId(), documents: {}, notes: {}, forgotten: [], unconsolidated: 0 });
+            Object.assign(this.state, { startedAt: Date.now(), bank: createBankId(), documents: {}, notes: {}, forgotten: [], unconsolidated: 0 });
             this.store.save();
         });
     }

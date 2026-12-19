@@ -57,6 +57,7 @@ const DEFAULT_SETTINGS = { enabled: false, url: '', learn: true, extract: true, 
  * @typedef {object} MemoryState
  * @property {number} version
  * @property {MemorySettings} settings
+ * @property {number} startedAt When memory was turned on or cleared the last time. A chat that began later is learned as a whole
  * @property {string} bank Id of the memory bank in Hindsight
  * @property {Record<string, SavedChat>} chats
  * @property {Record<string, SavedDocument>} documents By document id: the key of a unit, or the id of a note
@@ -93,6 +94,7 @@ export class MemoryStore {
             return {
                 version: VERSION,
                 settings: { ...DEFAULT_SETTINGS },
+                startedAt: Date.now(),
                 bank: createBankId(),
                 chats: {}, documents: {}, notes: {}, forgotten: [], unconsolidated: 0,
             };
