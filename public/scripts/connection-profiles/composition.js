@@ -132,7 +132,7 @@ export const CUSTOM_CONNECTION_KEYS = Object.freeze(['api', 'api-url', 'model', 
 const CONNECTION_KEYS = Object.freeze([...CUSTOM_CONNECTION_KEYS, 'custom-connection', 'proxy', 'openrouter-providers']);
 
 /** Settings inside of a Custom connection that another entry may replace. Its server, key and parameters always stay together. */
-const CUSTOM_CONNECTION_FIELDS = Object.freeze({ 'model': 'custom_model', 'prompt-post-processing': 'custom_prompt_post_processing' });
+export const CUSTOM_CONNECTION_FIELDS = Object.freeze({ 'model': 'custom_model', 'prompt-post-processing': 'custom_prompt_post_processing' });
 
 const ISSUE_MESSAGES = Object.freeze({
     profile_missing: 'The profile does not exist.',

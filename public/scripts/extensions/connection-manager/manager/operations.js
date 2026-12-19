@@ -1,5 +1,9 @@
 import { characters, getCurrentChatId, this_chid } from '../../../../script.js';
 import { resolveComposition } from '../../../connection-profiles/composition.js';
+import {
+    addToStack, addVariantAsPartial, clearLiveLayers, deleteUnselectedProfile, getLiveLayers, keepEntry, moveEntry, removeEntry,
+    saveEnabled, savePartialProfile, setLiveChoice, setLiveEnabled, setSharedConnection, shareConnection, stackForNow,
+} from '../../../connection-profiles/composition-store.js';
 import { isCompletionProfile } from '../../../connection-profiles/model.js';
 import { deleteProfile, duplicateProfile, exportProfilesById, importProfilesFromData, saveProfile, setProfileDescription } from '../../../connection-profiles/store.js';
 import { getActiveRoute, getPinnedProfileId, pinNextReply, ROUTE_SCOPES, setRoute, testRoute } from '../../decision-models/routing.js';
@@ -8,6 +12,7 @@ import { extension_settings } from '../../../extensions.js';
 import { selected_group } from '../../../group-chats.js';
 import { t } from '../../../i18n.js';
 import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
+import { isSameValue } from './fields.js';
 
 /**
  * Everything the manager can do with profiles. The views only use this object, so they never save,
@@ -48,17 +53,7 @@ import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.j
  * @property {{destination: () => string, ask: (request: object) => Promise<any>}} [assist] Optional model that sorts suggestions, with the name of where it runs
  */
 
-/**
- * @typedef {object} PartialDraft
- * @property {string} [id] Id of an existing partial profile
- * @property {string} name Name
- * @property {string} description When to use it
- * @property {Record<string, any>} values All its settings by field key. Others are left alone when it is loaded.
- * @property {'cc'|'tc'} mode Mode of the API the values were made for
- * @property {string[]} onlyFor Profiles on which it is offered. Empty: all.
- * @property {string} [stackOn] Profile to put it on top of
- */
-
+/** @typedef {import('../../../connection-profiles/composition-store.js').PartialDraft} PartialDraft */
 /** @typedef {import('../../../connection-profiles/composition.js').CompositionEntry} StackEntry */
 /** @typedef {import('../../../connection-profiles/composition.js').CompositionChoice} StackChoice */
 /** @typedef {import('../../../connection-profiles/composition.js').ResolvedComposition} ResolvedStack */
@@ -101,14 +96,102 @@ const press = (id) => () => document.getElementById(id).click();
 
 /**
  * The dropdown of the API drawer is only filled when the drawer itself changes the list.
- * @param {string[]} ids Profiles that were added elsewhere
+ * @param {string[]} ids Profiles that were added, renamed or deleted elsewhere
  */
-function addToDropdown(ids) {
+function updateDropdown(ids) {
     const dropdown = /** @type {HTMLSelectElement} */ (document.getElementById('connection_profiles'));
-    for (const profile of extension_settings.connectionManager.profiles.filter(x => ids.includes(x.id) && isCompletionProfile(x))) {
+    const { profiles, selectedProfile } = extension_settings.connectionManager;
+    for (const id of ids) {
+        const profile = profiles.find(x => x.id === id && isCompletionProfile(x));
+        [...dropdown.options].find(option => option.value === id)?.remove();
+        if (!profile) continue;
         const next = [...dropdown.options].slice(1).find(option => option.text.localeCompare(profile.name) > 0);
-        dropdown.add(new Option(profile.name, profile.id), next ?? null);
+        dropdown.add(new Option(profile.name, id, false, id === selectedProfile), next ?? null);
     }
+}
+
+/**
+ * @param {string|null} id Profile
+ * @param {TemporaryLayers} [live] Manual changes
+ * @returns {ResolvedStack} The profile with its stack, and for the selected one with what is on top for now
+ */
+function resolve(id, live) {
+    const { profiles, selectedProfile } = extension_settings.connectionManager;
+    const isSelected = id === (selectedProfile ?? null);
+    return resolveComposition({ profiles, profileId: id, live: isSelected ? { ...getLiveLayers(), ...live } : live });
+}
+
+/**
+ * Loads what a change of a stack changed for the selected profile. Other settings stay, also the ones the user changed by hand.
+ * @callback StackLoader
+ * @param {string[]} keys Settings that are different now
+ * @param {ResolvedStack} stack The selected profile with everything on top. A setting without a value there follows the settings preset again.
+ * @returns {Promise<void>} Rejects if it fails, and then leaves the settings as they were
+ */
+
+/**
+ * The actions for stacks. Without a way to load a stack, there are only the ones that save it.
+ * @param {StackLoader} [load] Loads the changed settings of the selected profile
+ * @returns {Partial<ProfileOperations>} Actions
+ */
+export function createStackOperations(load) {
+    const getFields = () => {
+        const stack = resolve(extension_settings.connectionManager.selectedProfile ?? null);
+        return { stack, values: Object.fromEntries(Object.entries(stack.fields).map(([key, { value }]) => [key, value])) };
+    };
+    const loadChanges = async (before) => {
+        const { stack, values } = getFields();
+        const keys = [...new Set([...Object.keys(before), ...Object.keys(values)])].filter(key => !isSameValue(key, before[key], values[key]) || Object.hasOwn(before, key) !== Object.hasOwn(values, key));
+        if (load && keys.length) await load(keys, stack);
+    };
+    /** Makes a change and loads it. If it cannot be loaded, the change is taken back. */
+    const apply = async (/** @type {() => (() => any)|Promise<() => any>} */ change) => {
+        const before = getFields().values;
+        const undo = await change();
+        try {
+            await loadChanges(before);
+        } catch (error) {
+            await undo();
+            throw error;
+        }
+        return async () => {
+            const current = getFields().values;
+            await undo();
+            await loadChanges(current);
+        };
+    };
+
+    return {
+        savePartial: async (draft) => {
+            const before = getFields().values;
+            const id = await savePartialProfile(draft);
+            updateDropdown([id]);
+            await loadChanges(before);
+            return id;
+        },
+        stack: async (profileId, stackedId) => { await apply(() => addToStack(profileId, stackedId)); },
+        saveEnabled: async (path, enabled) => { await apply(() => saveEnabled(path, enabled)); },
+        removeEntry: async (path) => { await apply(() => removeEntry(path)); },
+        moveEntry: async (path, offset) => { await apply(() => moveEntry(path, offset)); },
+        setConnection: async (profileId, sharedId) => { await apply(() => setSharedConnection(profileId, sharedId)); },
+        shareConnection: (profileIds) => apply(() => shareConnection(profileIds)),
+        addVariantAsPartial: async (baseId, variantId) => {
+            const known = extension_settings.connectionManager.profiles.map(({ id }) => id);
+            const undo = await apply(() => addVariantAsPartial(baseId, variantId));
+            const added = extension_settings.connectionManager.profiles.map(({ id }) => id).filter(id => !known.includes(id));
+            updateDropdown(added);
+            return async () => {
+                await undo();
+                updateDropdown(added);
+            };
+        },
+        ...(load ? {
+            setEnabled: async (path, enabled) => { await apply(() => setLiveEnabled(path, enabled)); },
+            setChoice: async (path, choice) => { await apply(() => setLiveChoice(path, choice)); },
+            stackForNow: async (profileId) => { await apply(() => stackForNow(profileId)); },
+            keepEntry: async (path) => { await apply(() => keepEntry(path)); },
+        } : {}),
+    };
 }
 
 /**
@@ -128,6 +211,7 @@ export const drawerOperations = {
         if (profile && profiles.find(x => x.name === profile.name) !== profile) {
             throw new Error(t`Another profile has the same name. Choose it in the dropdown of the API panel, then rename it.`);
         }
+        clearLiveLayers();
         await SlashCommandParser.commands.profile.callback({ await: 'true', timeout: '0' }, profile?.name ?? '<None>');
         if ((extension_settings.connectionManager.selectedProfile ?? null) !== (id ?? null)) {
             throw new Error(t`The profile could not be loaded.`);
@@ -137,21 +221,26 @@ export const drawerOperations = {
     update: press('update_connection_profile'),
     edit: press('edit_connection_profile'),
     remove: press('delete_connection_profile'),
-    resolve: (id, live) => resolveComposition({ profiles: extension_settings.connectionManager.profiles, profileId: id, live }),
+    resolve,
     describe: setProfileDescription,
     duplicate: async (id) => {
         const copy = await duplicateProfile(id);
-        addToDropdown([copy.id]);
+        updateDropdown([copy.id]);
         return copy.id;
     },
     save: async (data) => (await saveProfile(data)).id,
-    removeById: deleteProfile,
+    removeById: async (id) => {
+        const isWriter = isCompletionProfile(extension_settings.connectionManager.profiles.find(x => x.id === id));
+        await (isWriter ? deleteUnselectedProfile : deleteProfile)(id);
+        updateDropdown([id]);
+    },
     exportProfiles: exportProfilesById,
     importProfiles: async (data) => {
         const result = await importProfilesFromData(data);
-        addToDropdown(result.profiles.map(profile => profile.id));
+        updateDropdown(result.profiles.map(profile => profile.id));
         return result;
     },
     listDeciders: listDecisionProfiles,
+    ...createStackOperations(),
     routing: { getActive: getActiveRoute, getScopes, set: setRoute, getPinned: getPinnedProfileId, pin: pinNextReply, test: testRoute },
 };

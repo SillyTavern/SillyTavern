@@ -40,8 +40,12 @@ test.beforeAll(async ({ browser }) => {
         const { mountProfileManager } = await import('./scripts/extensions/connection-manager/manager/drawer.js');
         const { PROFILE_SETTINGS, resolveComposition } = await import('./scripts/connection-profiles/composition.js');
         const { accountStorage } = await import('./scripts/util/AccountStorage.js');
+        const { oai_settings, openai_setting_names, openai_settings } = await import('./scripts/openai.js');
         $('#main_api').val('openai').trigger('change');
         $('#chat_completion_source').val('openai').trigger('change');
+        // Other tests may have left a length that differs from the settings preset
+        const preset = openai_settings[openai_setting_names[oai_settings.preset_settings_openai]];
+        $('#openai_max_tokens').val(preset.openai_max_tokens).trigger('input');
         $('#stream_toggle').prop('checked', true).trigger('change');
 
         const state = {
