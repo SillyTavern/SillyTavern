@@ -1,6 +1,7 @@
+import { CUSTOM_CONNECTION_KEYS, getProfileMode, getSettingEffect, PROFILE_SETTINGS } from '../../../connection-profiles/composition.js';
+
 /**
- * What a setup consists of, how its values are compared, and how they are shown.
- * No imports and no side effects.
+ * What a setup consists of, how its values are compared, and how they are shown. No side effects.
  */
 
 /**
@@ -16,33 +17,33 @@
 
 /** @type {SetupField[]} */
 export const SETUP_FIELDS = [
-    { key: 'api', label: 'API', icon: 'fa-plug', group: 'connection', modes: ['cc', 'tc'] },
-    { key: 'custom-connection', label: 'Custom connection', icon: 'fa-server', group: 'connection', modes: ['cc'] },
-    { key: 'api-url', label: 'Server URL', icon: 'fa-link', group: 'connection', modes: ['cc', 'tc'] },
-    { key: 'model', label: 'Model', icon: 'fa-microchip', group: 'connection', modes: ['cc', 'tc'] },
-    { key: 'secret-id', label: 'Secret', icon: 'fa-key', group: 'connection', modes: ['cc', 'tc'] },
-    { key: 'proxy', label: 'Proxy Preset', icon: 'fa-route', group: 'connection', modes: ['cc'] },
-    { key: 'openrouter-providers', label: 'OpenRouter Providers', icon: 'fa-list-ol', group: 'connection', modes: ['cc'] },
-    { key: 'prompt-post-processing', label: 'Prompt Post-Processing', icon: 'fa-shuffle', group: 'connection', modes: ['cc'], canClear: true },
-    { key: 'additional-parameters', label: 'Additional Parameters', icon: 'fa-code', group: 'connection', modes: ['cc'], canClear: true },
-    { key: 'preset', label: 'Settings Preset', icon: 'fa-sliders', group: 'generation', modes: ['cc', 'tc'] },
-    { key: 'reasoning-effort', label: 'Reasoning Effort', icon: 'fa-brain', group: 'generation', modes: ['cc'], generation: true },
-    { key: 'temperature', label: 'Temperature', icon: 'fa-temperature-half', group: 'generation', modes: ['cc', 'tc'], generation: true },
-    { key: 'response-length', label: 'Response (tokens)', icon: 'fa-align-left', group: 'generation', modes: ['cc', 'tc'], generation: true },
-    { key: 'streaming', label: 'Streaming', icon: 'fa-water', group: 'generation', modes: ['cc', 'tc'], generation: true },
-    { key: 'function-calling', label: 'Enable function calling', icon: 'fa-wrench', group: 'generation', modes: ['cc'], generation: true },
-    { key: 'web-search', label: 'Enable web search', icon: 'fa-globe', group: 'generation', modes: ['cc'], generation: true },
-    { key: 'sysprompt-state', label: 'Use System Prompt', icon: 'fa-toggle-on', group: 'formatting', modes: ['tc'] },
-    { key: 'sysprompt', label: 'System Prompt Name', icon: 'fa-scroll', group: 'formatting', modes: ['tc'] },
-    { key: 'instruct-state', label: 'Instruct Mode', icon: 'fa-toggle-on', group: 'formatting', modes: ['tc'] },
-    { key: 'instruct', label: 'Instruct Template', icon: 'fa-file-lines', group: 'formatting', modes: ['tc'] },
-    { key: 'context', label: 'Context Template', icon: 'fa-file-lines', group: 'formatting', modes: ['tc'] },
-    { key: 'tokenizer', label: 'Tokenizer', icon: 'fa-scissors', group: 'formatting', modes: ['tc'] },
-    { key: 'reasoning-template', label: 'Reasoning Template', icon: 'fa-brain', group: 'formatting', modes: ['cc', 'tc'] },
-    { key: 'stop-strings', label: 'Custom Stopping Strings', icon: 'fa-hand', group: 'formatting', modes: ['cc', 'tc'], canClear: true },
-    { key: 'start-reply-with', label: 'Start Reply With', icon: 'fa-quote-left', group: 'formatting', modes: ['cc', 'tc'], canClear: true },
-    { key: 'regex-preset', label: 'Regex Preset', icon: 'fa-asterisk', group: 'formatting', modes: ['cc', 'tc'] },
-];
+    { key: 'api', label: 'API', icon: 'fa-plug', group: 'connection' },
+    { key: 'custom-connection', label: 'Custom connection', icon: 'fa-server', group: 'connection' },
+    { key: 'api-url', label: 'Server URL', icon: 'fa-link', group: 'connection' },
+    { key: 'model', label: 'Model', icon: 'fa-microchip', group: 'connection' },
+    { key: 'secret-id', label: 'Secret', icon: 'fa-key', group: 'connection' },
+    { key: 'proxy', label: 'Proxy Preset', icon: 'fa-route', group: 'connection' },
+    { key: 'openrouter-providers', label: 'OpenRouter Providers', icon: 'fa-list-ol', group: 'connection' },
+    { key: 'prompt-post-processing', label: 'Prompt Post-Processing', icon: 'fa-shuffle', group: 'connection' },
+    { key: 'additional-parameters', label: 'Additional Parameters', icon: 'fa-code', group: 'connection' },
+    { key: 'preset', label: 'Settings Preset', icon: 'fa-sliders', group: 'generation' },
+    { key: 'reasoning-effort', label: 'Reasoning Effort', icon: 'fa-brain', group: 'generation' },
+    { key: 'temperature', label: 'Temperature', icon: 'fa-temperature-half', group: 'generation' },
+    { key: 'response-length', label: 'Response (tokens)', icon: 'fa-align-left', group: 'generation' },
+    { key: 'streaming', label: 'Streaming', icon: 'fa-water', group: 'generation' },
+    { key: 'function-calling', label: 'Enable function calling', icon: 'fa-wrench', group: 'generation' },
+    { key: 'web-search', label: 'Enable web search', icon: 'fa-globe', group: 'generation' },
+    { key: 'sysprompt-state', label: 'Use System Prompt', icon: 'fa-toggle-on', group: 'formatting' },
+    { key: 'sysprompt', label: 'System Prompt Name', icon: 'fa-scroll', group: 'formatting' },
+    { key: 'instruct-state', label: 'Instruct Mode', icon: 'fa-toggle-on', group: 'formatting' },
+    { key: 'instruct', label: 'Instruct Template', icon: 'fa-file-lines', group: 'formatting' },
+    { key: 'context', label: 'Context Template', icon: 'fa-file-lines', group: 'formatting' },
+    { key: 'tokenizer', label: 'Tokenizer', icon: 'fa-scissors', group: 'formatting' },
+    { key: 'reasoning-template', label: 'Reasoning Template', icon: 'fa-brain', group: 'formatting' },
+    { key: 'stop-strings', label: 'Custom Stopping Strings', icon: 'fa-hand', group: 'formatting' },
+    { key: 'start-reply-with', label: 'Start Reply With', icon: 'fa-quote-left', group: 'formatting' },
+    { key: 'regex-preset', label: 'Regex Preset', icon: 'fa-asterisk', group: 'formatting' },
+].map(field => ({ ...field, ...PROFILE_SETTINGS[field.key] }));
 
 /** Section titles, in display order */
 export const FIELD_GROUPS = [
@@ -51,8 +52,8 @@ export const FIELD_GROUPS = [
     { key: 'formatting', label: 'Formatting' },
 ];
 
-/** A custom connection saves these as one unit, so they are not separate settings of the profile */
-export const CUSTOM_CONNECTION_KEYS = ['api', 'api-url', 'model', 'prompt-post-processing', 'additional-parameters', 'secret-id'];
+/** What a profile does with a setting when it is loaded */
+export const getFieldEffect = getSettingEffect;
 
 const fieldsByKey = new Map(SETUP_FIELDS.map(field => [field.key, field]));
 
@@ -65,35 +66,13 @@ export function getField(key) {
 }
 
 /**
- * What a profile does with a setting when it is loaded.
- * @param {Record<string, any>} profile Connection profile
- * @param {string} key Field key
- * @returns {'set'|'clear'|'keep'} Sets a value, clears the setting, or keeps whatever was there before
- */
-export function getFieldEffect(profile, key) {
-    if (key === 'custom-connection') {
-        const connection = profile[key];
-        return connection && connection.excluded !== true ? 'set' : 'keep';
-    }
-    const value = profile[key];
-    if (value === '' || (key === 'stop-strings' && value === '[]')) {
-        return getField(key)?.canClear ? 'clear' : 'keep';
-    }
-    // Older profiles hold "none" instead of an empty value
-    if (key === 'prompt-post-processing' && value === 'none') {
-        return 'clear';
-    }
-    return value ? 'set' : 'keep';
-}
-
-/**
  * The settings a profile knows in its mode, without the ones its custom connection holds.
  * @param {Record<string, any>} profile Connection profile
  * @returns {SetupField[]} Fields in display order
  */
 export function getProfileFields(profile) {
     const atomic = Object.hasOwn(profile, 'custom-connection');
-    const mode = profile.mode === 'tc' ? 'tc' : 'cc';
+    const mode = getProfileMode(profile);
     return SETUP_FIELDS.filter(field => {
         if (field.generation || !field.modes.includes(mode)) return false;
         return field.key === 'custom-connection' ? atomic : !(atomic && CUSTOM_CONNECTION_KEYS.includes(field.key));
