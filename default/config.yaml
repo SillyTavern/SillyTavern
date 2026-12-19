@@ -273,6 +273,18 @@ performance:
   memoryCacheCapacity: '100mb'
   # Enables disk caching for character cards. Improves performances with large card libraries.
   useDiskCache: true
+  # Configures response compression (zstd preferred, then brotli, gzip or deflate).
+  responseCompression:
+    # Enable response compression.
+    enabled: true
+    # Minimum payload size in bytes to trigger compression.
+    threshold: 1024
+    # zstd compression level (1 = fastest, 22 = smallest).
+    zstdLevel: 3
+    # gzip/deflate compression level (1 = fastest, 9 = smallest).
+    gzipLevel: 3
+    # brotli quality (0 = fastest, 11 = smallest).
+    brotliQuality: 4
   # Configures gzip compression for client requests with large payloads (e.g. settings or chat saves).
   requestCompression:
     # Enable request compression.
