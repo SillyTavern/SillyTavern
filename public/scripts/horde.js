@@ -31,6 +31,8 @@ export let horde_settings = {
 
 const MAX_RETRIES = 480;
 const CHECK_INTERVAL = 2500;
+/** Status checks that may fail in a row before waiting for a reply ends. About a minute. */
+const MAX_FAILED_CHECKS = 24;
 const MIN_LENGTH = 16;
 
 /**
@@ -80,7 +82,13 @@ async function getTaskStatus(taskId) {
         throw new Error(`Failed to get task status: ${response.statusText}`);
     }
 
-    return await response.json();
+    const status = await response.json();
+    // Horde's own errors, such as an unknown task, come with a message in place of a status.
+    if (status?.done === undefined) {
+        throw new Error(`Failed to get task status: ${status?.message || 'Unknown error'}`);
+    }
+
+    return status;
 }
 
 /**
@@ -239,6 +247,7 @@ export async function generateHorde(prompt, params, signal, reportProgress) {
 
     const taskId = responseJson.id;
     let queue_position_first = null;
+    let failedChecks = 0;
     console.log(`Horde task id = ${taskId}`);
 
     for (let retryNumber = 0; retryNumber < MAX_RETRIES; retryNumber++) {
@@ -247,7 +256,19 @@ export async function generateHorde(prompt, params, signal, reportProgress) {
             throw new Error('Request aborted');
         }
 
-        const statusCheckJson = await getTaskStatus(taskId);
+        let statusCheckJson;
+        try {
+            statusCheckJson = await getTaskStatus(taskId);
+            failedChecks = 0;
+        } catch (error) {
+            // Horde goes on writing while the connection is down, for example on a phone that was locked.
+            if (++failedChecks >= MAX_FAILED_CHECKS) {
+                throw error;
+            }
+            console.warn('Horde status check failed, trying again', error);
+            await delay(CHECK_INTERVAL);
+            continue;
+        }
         console.log(statusCheckJson);
 
         if (statusCheckJson.faulted === true) {
