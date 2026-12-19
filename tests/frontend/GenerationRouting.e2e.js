@@ -47,15 +47,16 @@ async function openCharacter(page) {
 
 const getTexts = page => page.evaluate(() => SillyTavern.getContext().chat.filter(x => !x.is_system).map(x => x.mes));
 const getLast = page => page.evaluate(() => structuredClone(SillyTavern.getContext().chat.at(-1)));
-/** Waits until the next message can be sent. The app ignores the button while it still finishes a reply. */
-const isIdle = page => page.waitForFunction(async () => {
-    const { is_send_press } = await import('./script.js');
-    return !is_send_press && document.body.dataset.generating !== 'true' && SillyTavern.getContext().swipe.isAllowed();
-});
+const isIdle = page => page.waitForFunction(() => document.body.dataset.generating !== 'true' && SillyTavern.getContext().swipe.isAllowed());
 const getLiveSettings = page => page.evaluate(async () => JSON.stringify([(await import('./scripts/openai.js')).oai_settings, (await import('./scripts/power-user.js')).power_user.custom_stopping_strings, SillyTavern.getContext().mainApi, SillyTavern.getContext().extensionSettings.connectionManager.selectedProfile]));
+/** Sends a message. The button does nothing while the app still finishes the last reply, and nothing on the page tells when that is. */
 const send = async (page, text) => {
-    await page.locator('#send_textarea').fill(text);
-    await page.locator('#send_but').click();
+    const input = page.locator('#send_textarea');
+    await input.fill(text);
+    await expect(async () => {
+        if (await input.inputValue()) await page.locator('#send_but').click();
+        await expect(input).toHaveValue('', { timeout: 500 });
+    }).toPass({ timeout: 15000 });
 };
 /** Waits until the new swipe is written */
 const swipe = async page => {
