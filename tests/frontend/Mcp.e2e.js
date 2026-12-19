@@ -162,6 +162,63 @@ test.describe('Tools of an MCP server', () => {
         expect(getPrompt(requests[1]).at(-1)).toContain('[A sound, shown to the user.]\n\n[The file "tide report.pdf" (application/pdf), which the user can download.');
     });
 
+    test('can link to files that the model reads in parts after the user allowed it', async ({ page }) => {
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'files_read', { links: true })] },
+            { tool_calls: [toolCall('call_2', 'read_linked_file', { uri: 'harbour://logs/year' })] },
+            { tool_calls: [toolCall('call_3', 'read_linked_file', { uri: 'harbour://logs/year', start: 20000 })] },
+            { tool_calls: [toolCall('call_4', 'read_linked_file', { uri: 'harbour://secrets' })] },
+            { content: 'There was a storm.' },
+        ]);
+        await connect(page, { 'files.read': 'free' });
+        await page.evaluate(async () => (await import('./scripts/openai.js')).oai_settings.openai_max_context = 100000);
+        await send(page, 'How was the year?');
+        await expect(question(page)).toContainText('harbour://logs/year');
+        expect(server.mcp.seen).not.toContain('resources/read');
+        await question(page).getByText('Run once').click();
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('There was a storm.');
+
+        expect(offeredTools(requests[0])).not.toContain('read_linked_file');
+        expect(offeredTools(requests[1])).toContain('read_linked_file');
+        expect(getPrompt(requests[1]).at(-1)).toContain('[Linked file] year (text/plain): harbour://logs/year');
+        expect(getPrompt(requests[2]).at(-1)).toContain('Read on with start: 20000.');
+        expect(getPrompt(requests[3]).at(-1)).toContain('Storm in December.');
+        expect(getPrompt(requests[4]).at(-1)).toContain('No tool result links to "harbour://secrets"');
+        expect(server.mcp.seen.filter(x => x === 'resources/read')).toHaveLength(1);
+    });
+
+    test('can link to files that are no text', async ({ page }) => {
+        const uris = ['harbour://rules.pdf', 'harbour://chart.png', 'harbour://crew'];
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_0', 'files_read', { links: true })] },
+            { tool_calls: uris.map((uri, index) => ({ ...toolCall(`call_${index + 1}`, 'read_linked_file', { uri }), index })) },
+            { content: 'Read them all.' },
+        ]);
+        await connect(page, { 'files.read': 'free', '(linked files)': 'free' });
+        await send(page, 'What is in the files?');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Read them all.');
+        const prompt = getPrompt(requests[2]).join('\n');
+        expect(prompt).toContain('The harbour closes at nine.');
+        expect(prompt).toContain('[An image, shown to the user.]');
+        expect(prompt).toContain('Ada, captain');
+        await expect(page.locator('.last_mes .tool_call_block img')).toHaveCount(1);
+        await expect(page.locator('.last_mes .tool_call_file')).toHaveCount(2);
+    });
+
+    test('have a permission for linked files that can turn them off', async ({ page }) => {
+        server.mcp.hasFiles = true;
+        const requests = await setupToolCallChat(page, true, [{ tool_calls: [toolCall('call_1', 'files_read', { links: true })] }, { content: 'Only links.' }]);
+        await connect(page, { 'files.read': 'free' });
+        await page.locator('#tools-settings-button .drawer-toggle').click();
+        const entry = page.locator('.tools_entry').filter({ hasText: `Test harbour ${url}` });
+        await entry.locator('.tools_toggle').click();
+        await entry.getByLabel('Permission for linked files').selectOption('Off');
+        await page.locator('#tools-settings-button .drawer-toggle').click();
+        await send(page, 'What is in the files?');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Only links.');
+        expect(offeredTools(requests[1])).not.toContain('read_linked_file');
+    });
+
     test('give the model their structured results, but not twice', async ({ page }) => {
         const requests = await setupToolCallChat(page, true, [
             { tool_calls: [toolCall('call_1', 'files_read'), { ...toolCall('call_2', 'files_read', { repeated: true }), index: 1 }] },

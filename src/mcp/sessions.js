@@ -181,11 +181,13 @@ export class McpSessions {
     /**
      * Gets the tools a server offers right now.
      * @param {string} id Id of the connection
-     * @returns {Promise<import('@modelcontextprotocol/client').Tool[]>} Tools
+     * @returns {Promise<{tools: import('@modelcontextprotocol/client').Tool[], hasFiles: boolean}>} Tools, and whether the server has files that they can link to
      */
     async listTools(id) {
-        const { tools } = await this.#use(id, ({ client }) => client.listTools({}, { cacheMode: 'refresh', timeout: CONNECT_TIMEOUT }));
-        return tools;
+        return this.#use(id, async ({ client }) => {
+            const { tools } = await client.listTools({}, { cacheMode: 'refresh', timeout: CONNECT_TIMEOUT });
+            return { tools, hasFiles: !!client.getServerCapabilities()?.resources };
+        });
     }
 
     /**

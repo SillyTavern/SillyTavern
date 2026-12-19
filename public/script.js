@@ -267,6 +267,7 @@ import { initSystemPrompts } from './scripts/sysprompt.js';
 import { registerExtensionSlashCommands as initExtensionSlashCommands } from './scripts/extensions-slashcommands.js';
 import { ToolManager } from './scripts/tool-calling.js';
 import { initMcp } from './scripts/mcp.js';
+import { initLinkedFiles } from './scripts/mcp-files.js';
 import { addSkillsToPrompt, initSkills } from './scripts/skills.js';
 import { initAskUserTool } from './scripts/tool-ask-user.js';
 import { initToolLookup } from './scripts/tool-lookup.js';
@@ -825,6 +826,7 @@ async function firstLoadInit() {
     initAccessibility();
     initSwipePicker();
     initToolLookup();
+    initLinkedFiles();
     initAskUserTool();
     initToolsDrawer();
     initMcp();

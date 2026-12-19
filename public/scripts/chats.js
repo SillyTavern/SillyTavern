@@ -129,9 +129,9 @@ function isConvertible(type) {
 /**
  * Gets the converter function for a file type.
  * @param {string} type MIME type
- * @returns {ConverterFunction} Converter function
+ * @returns {ConverterFunction|undefined} Converter function, if there is one
  */
-function getConverter(type) {
+export function getConverter(type) {
     const key = findConverterKey(type);
     return key && converters[key];
 }

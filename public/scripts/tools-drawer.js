@@ -9,7 +9,7 @@ import { registerSkillCommand } from './skill-command.js';
 import { getSkills, getSkillsPrompt, getSkillsToLookUp, isSkillLoaded, refreshSkills } from './skills.js';
 import { createSkillDetails, createSkillForm, createSkillStatus } from './skills-panel.js';
 import { getTokenCountAsync } from './tokenizers.js';
-import { getPageRule, getSelectedToolsProfile, getWebsiteAnswers, setPageRule, setToolRule, setToolRules, toolEvents, TOOL_RULE, TOOL_STATE } from './tool-access.js';
+import { getPageRule, getSelectedToolsProfile, getToolAccess, getWebsiteAnswers, LINKED_FILES, setPageRule, setToolRule, setToolRules, toolEvents, TOOL_RULE, TOOL_STATE } from './tool-access.js';
 import { createSourceMark } from './tool-call-display.js';
 import { ToolManager } from './tool-calling.js';
 import { getToolsToLookUp } from './tool-lookup.js';
@@ -138,7 +138,8 @@ function createStatusText(entry) {
  */
 function createConnectionDetails(entry) {
     const { connection } = entry;
-    const { error, isLoading } = getMcpStatus(entry.id);
+    const { error, isLoading, hasFiles } = getMcpStatus(entry.id);
+    const { rule: fileRule } = getToolAccess('', { id: entry.id, name: connection.name, tool: LINKED_FILES, target: connection.target });
     const isOff = entry.state === TOOL_STATE.OFF;
     const remove = async () => {
         const answer = await Popup.show.confirm(t`Remove "${escapeHtml(connection.name)}"?`, t`The address, login and tool settings will be deleted.`);
@@ -154,6 +155,11 @@ function createConnectionDetails(entry) {
         isOff && create('p', { class: 'tools_quiet' }, t`Turn on to load the tools.`),
         entry.tools.length > 1 && createAllToolsRow(entry),
         ...entry.tools.map(tool => createToolRow(entry, tool)),
+        // Also without such files if it was changed, so that it can be changed back
+        (hasFiles || fileRule !== TOOL_RULE.ASK) && createRow(
+            t`Linked files`,
+            t`Files that the results of these tools link to`,
+            createSelect(getRuleLabels(), fileRule, t`Permission for linked files: ${connection.name}`, `files ${entry.id}`, rule => setToolRule(entry.id, LINKED_FILES, rule))),
         getMcpStatus(entry.id).tools.some(getAppAddress) && createRow(
             t`Load from other websites`,
             t`Applies to the pages of this server`,

@@ -44,6 +44,29 @@ const REPORT = {
     ],
 };
 
+// Files that a result only links to. The last one has no type, like those of some servers.
+const toBase64 = value => Buffer.from(value).toString('base64');
+const PDF_PAGE = 'BT /F1 24 Tf 72 700 Td (The harbour closes at nine.) Tj ET';
+const LINKED = {
+    'harbour://logs/year': { mimeType: 'text/plain', text: `${'calm\n'.repeat(5000)}Storm in December.` },
+    'harbour://rules.pdf': {
+        mimeType: 'application/pdf',
+        blob: toBase64(`%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj
+4 0 obj<</Length ${PDF_PAGE.length}>>stream
+${PDF_PAGE}
+endstream endobj
+5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
+trailer<</Root 1 0 R>>
+%%EOF`),
+    },
+    'harbour://chart.png': { mimeType: 'image/png', blob: PIXEL },
+    'harbour://crew': { blob: toBase64('Ada, captain') },
+};
+const LINKS = { content: Object.entries(LINKED).map(([uri, { mimeType }]) => ({ type: 'resource_link', uri, name: uri.split('/').pop(), mimeType })) };
+
 const FILE = { name: 'tides.txt', lines: 2 };
 
 const text = value => ({ content: [{ type: 'text', text: String(value) }] });
@@ -58,7 +81,7 @@ const APP_TOOLS = [
  * Creates the part of the server that answers messages.
  * With a question, it also offers the tool "ask" that asks the user and returns the answer.
  * With an app, it also offers the tool "board" with this page, and the tool "move" for the page.
- * @returns {{seen: string[], cancelled: any[], question: object|null, app: {html: string, meta?: object}|null, icons: object[]|null, handle: (message: any, send: (message: any) => void) => Promise<any>}} Server
+ * @returns {{seen: string[], cancelled: any[], question: object|null, app: {html: string, meta?: object}|null, icons: object[]|null, hasFiles: boolean, handle: (message: any, send: (message: any) => void) => Promise<any>}} Server
  */
 export function createMcpServer() {
     const seen = [];
@@ -74,16 +97,16 @@ export function createMcpServer() {
         fail: () => ({ ...text('The harbour is closed.'), isError: true }),
         slow: () => new Promise(() => { }),
         environment: () => text(JSON.stringify({ token: process.env.TEST_TOKEN ?? null, other: process.env.ST_TEST_UNRELATED ?? null, args: process.argv.slice(2), cwd: process.cwd() })),
-        'files.read': ({ repeated, report }) => report ? REPORT : ({ ...text(repeated ? JSON.stringify(FILE, null, 2) : 'file'), structuredContent: FILE }),
+        'files.read': ({ repeated, report, links }) => links ? LINKS : report ? REPORT : ({ ...text(repeated ? JSON.stringify(FILE, null, 2) : 'file'), structuredContent: FILE }),
         board: args => ({ ...text('The board is open.'), structuredContent: { game: args.game, turn: 'white' }, _meta: { secret: 'only for the page' } }),
         move: args => text(`Moved to ${args.to}.`),
         map: () => ({ content: [{ type: 'image', mimeType: 'image/png', data: PIXEL }, { type: 'text', text: 'The harbour is north.' }] }),
     };
     const methods = {
-        initialize: params => (mcp.capabilities = params.capabilities) && ({ protocolVersion: params.protocolVersion, capabilities: { tools: {}, ...(mcp.app && { resources: {} }) }, serverInfo: { name: 'test', version: '1', ...(mcp.icons && { icons: mcp.icons }) } }),
+        initialize: params => (mcp.capabilities = params.capabilities) && ({ protocolVersion: params.protocolVersion, capabilities: { tools: {}, ...((mcp.app || mcp.hasFiles) && { resources: {} }) }, serverInfo: { name: 'test', version: '1', ...(mcp.icons && { icons: mcp.icons }) } }),
         ping: () => ({}),
         'tools/list': params => params?.cursor ? { tools: PAGES[1] } : { tools: [...PAGES[0], ...(mcp.question ? [tool('ask')] : []), ...(mcp.app ? APP_TOOLS : [])], nextCursor: 'more' },
-        'resources/read': ({ uri }) => ({ contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: mcp.app.html, _meta: { ui: mcp.app.meta ?? {} } }] }),
+        'resources/read': ({ uri }) => LINKED[uri] ? { contents: [{ uri, ...LINKED[uri] }] } : ({ contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: mcp.app.html, _meta: { ui: mcp.app.meta ?? {} } }] }),
         'tools/call': (params, send) => callTool[params.name](params.arguments ?? {}, send),
     };
 
@@ -93,6 +116,7 @@ export function createMcpServer() {
         question: null,
         app: null,
         icons: null,
+        hasFiles: false,
         capabilities: null,
         handle: async ({ id, method, params, result }, send) => {
             if (!method) {
