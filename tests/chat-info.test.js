@@ -60,6 +60,14 @@ describe('getChatInfo', () => {
         expect(info.match).toBe(false);
     });
 
+    test('tells a chat that only has its header from one with an empty message', async () => {
+        const [header, message] = makeChatJsonl().split('\n');
+        fs.writeFileSync(chatFile, header);
+        expect(await chats.getChatInfo(chatFile)).toMatchObject({ is_empty: true, chat_items: 0, mes: '[The chat is empty]', match: true });
+        fs.writeFileSync(chatFile, `${header}\n${JSON.stringify({ ...JSON.parse(message), mes: '' })}`);
+        expect(await chats.getChatInfo(chatFile)).toMatchObject({ is_empty: false, chat_items: 1, mes: '[The message is empty]' });
+    });
+
     test('applies the matcher against message content', async () => {
         fs.writeFileSync(chatFile, makeChatJsonl());
         const matching = await chats.getChatInfo(chatFile, {}, false, lines => lines.some(l => l.includes('Second')));
@@ -103,6 +111,7 @@ describe('getChatInfo', () => {
         expect(info.file_id).toBe('chat');
         expect(info.file_name).toBe('chat.jsonl');
         expect(info.chat_items).toBe(0);
+        expect(info.is_empty).toBe(false);
         expect(info.mes).toBe('[The message is empty]');
         expect(info.match).toBe(true);
     });
