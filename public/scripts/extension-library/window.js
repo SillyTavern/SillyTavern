@@ -655,6 +655,8 @@ export async function openExtensionLibrary({ listUrl = '' } = {}) {
     });
     // On a phone, focusing the field would open the keyboard
     popup = new Popup(root, POPUP_TYPE.DISPLAY, '', { wide: true, large: true, leftAlign: true, onOpen: () => { if (!isNarrow()) search.focus(); } });
+    // The popup is made from a template and belongs to its inactive document until it is shown. Firefox refuses stored pictures there
+    document.adoptNode(popup.dlg);
     popup.dlg.classList.add('extlib-popup');
     // Escape first closes what is open on top of the gallery, then the library
     popup.dlg.addEventListener('keydown', event => {
