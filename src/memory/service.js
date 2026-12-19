@@ -593,6 +593,11 @@ export class MemoryService {
      * @returns {Promise<number|null>} Milliseconds until the next step, null if there is nothing left to do
      */
     async #compare() {
+        if (this.#isUsingLocal && this.local?.isEmpty && Object.keys(this.state.documents).length) {
+            // A backup does not contain the database. Everything is learned again.
+            Object.assign(this.state, { bank: createBankId(), documents: {}, unconsolidated: 0 });
+            this.store.save();
+        }
         if (this.#isUsingLocal && this.local && !this.local.getConnection()) {
             return this.pollTime;
         }
@@ -1080,9 +1085,11 @@ export class MemoryService {
     /** Deletes all memories and notes. Chats are not touched, and only what comes next is learned. */
     async clear() {
         await this.#changeStopped(async () => {
-            if (this.#target) {
+            if (!this.state.settings.local && this.#target) {
                 await this.#getClient().deleteBank();
             }
+            // Also if it is not used or not installed any more
+            await this.local?.clear();
             await this.#readChats();
             for (const [id, chat] of Object.entries(this.state.chats)) {
                 if (chat.deleted) {

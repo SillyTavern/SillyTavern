@@ -18,6 +18,30 @@ const PACKAGE = 'sillytavern-hindsight';
 /** @returns {string} Folder of the installation, for all users */
 const getDirectory = () => path.resolve(globalThis.DATA_ROOT, '_hindsight');
 
+/** @returns {string} Why the downloads would not use the proxy of SillyTavern (`requestProxy`), empty if they do */
+function getProxyProblem() {
+    const proxy = process.env.all_proxy;
+    if (proxy && !/^https?:/i.test(proxy)) {
+        return 'Hindsight can only be downloaded through an HTTP proxy.';
+    }
+    if (proxy && !process.allowedNodeEnvironmentFlags.has('--use-env-proxy')) {
+        return 'Hindsight can\'t be downloaded through your proxy with this version of Node.js. Please update Node.js.';
+    }
+    return '';
+}
+
+/** @returns {NodeJS.ProcessEnv} What the program gets to know */
+function getEnvironment() {
+    const proxy = process.env.all_proxy;
+    return {
+        // Settings of another Hindsight on this computer could make all users share one database.
+        ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^HINDSIGHT_/i.test(name))),
+        ...(proxy ? { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: proxy, HTTPS_PROXY: proxy } : {}),
+        // In the Electron app, this makes the program behave like Node.js.
+        ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
+    };
+}
+
 /** @returns {string} Path of a file of the package, empty if the package is not there */
 function findInPackage(name) {
     try {
@@ -40,8 +64,7 @@ export function startHelper(args, onMessage, env = {}) {
         windowsHide: true,
         // Otherwise a terminal that is closed ends it at once
         detached: process.platform !== 'win32',
-        // In the Electron app, this makes the program behave like Node.js.
-        env: { ...process.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}), ...env },
+        env: { ...getEnvironment(), ...env },
     });
     let problem = '';
     child.stdin.on('error', () => { /* It has ended already */ });
@@ -66,6 +89,9 @@ export function startHelper(args, onMessage, env = {}) {
 class HindsightInstallation {
     /** @type {{ stop: () => void, ended: Promise<string> }|null} */
     #helper = null;
+    /** @type {Promise<boolean>|null} While something is under way */
+    #work = null;
+    #isCancelled = false;
     /** @type {HelperMessage|null} Last message while something is under way */
     #progress = null;
     /** Why it did not work the last time */
@@ -77,62 +103,85 @@ class HindsightInstallation {
     }
 
     /**
-     * @returns {Promise<{ state: 'unavailable'|'missing'|'outdated'|'busy'|'installed', problem: string, progress: HelperMessage|null }>}
+     * @returns {Promise<{ state: 'unavailable'|'missing'|'outdated'|'busy'|'installed', problem: string, progress?: HelperMessage|null, canRemove?: boolean }>}
      * What is there. `problem` says why it is unavailable, or what went wrong the last time
      */
     async getState() {
         const module = findInPackage(PACKAGE);
         if (!module) {
-            return { state: 'unavailable', problem: 'This version of SillyTavern can\'t install Hindsight.', progress: null };
+            return { state: 'unavailable', problem: 'This version of SillyTavern can\'t install Hindsight.' };
         }
-        if (this.#helper) {
+        if (this.#work) {
             return { state: 'busy', problem: '', progress: this.#progress };
         }
-        const { getInstallation, getSystemProblem, isInstalled } = await import(pathToFileURL(module).href);
+        const { getInstallation, getSystemProblem, isInstalled, isRemovable } = await import(pathToFileURL(module).href);
         const directory = getDirectory();
         const systemProblem = getSystemProblem(directory);
         if (systemProblem) {
-            return { state: 'unavailable', problem: systemProblem, progress: null };
+            return { state: 'unavailable', problem: systemProblem };
         }
         const state = isInstalled(directory) ? 'installed' : getInstallation(directory) ? 'outdated' : 'missing';
-        return { state, problem: this.#problem, progress: null };
+        return { state, problem: this.#problem, canRemove: isRemovable(directory) };
     }
 
     /**
      * Installs or updates it. Does not wait for it, because that takes minutes.
+     * @param {() => Promise<any>} stopAll Ends every Hindsight that runs. None can start again until this is done
      * @param {() => void} onInstalled Called if it worked
      */
-    install(onInstalled) {
-        this.#start('install').then(isDone => isDone && onInstalled());
+    install(stopAll, onInstalled) {
+        this.#start('install', stopAll).then(isDone => isDone && onInstalled());
     }
 
-    /** Deletes it. Nobody may use it any more. The memories stay. */
-    async remove() {
-        await this.#start('remove');
+    /**
+     * Deletes it. The memories stay.
+     * @param {() => Promise<any>} stopAll Ends every Hindsight that runs. None can start again
+     */
+    async remove(stopAll) {
+        await this.#start('remove', stopAll);
     }
 
     /** Ends what is under way. */
     async cancel() {
+        this.#isCancelled = true;
         this.#helper?.stop();
-        await this.#helper?.ended;
+        await this.#work;
     }
 
     /**
      * @param {string} command Command of the program
+     * @param {() => Promise<any>} stopAll Happens before it
      * @returns {Promise<boolean>} Whether it worked
      */
-    async #start(command) {
-        if (this.#helper) {
+    async #start(command, stopAll) {
+        if (this.#work) {
             return false;
         }
-        console.info('Memory: Hindsight,', command);
-        this.#problem = '';
+        this.#isCancelled = false;
         this.#progress = null;
+        this.#work = this.#run(command, stopAll).catch(error => error.message).then(problem => {
+            this.#helper = null;
+            this.#work = null;
+            this.#problem = problem;
+            problem && console.warn('Memory:', problem);
+            return !problem;
+        });
+        return this.#work;
+    }
+
+    /** @returns {Promise<string>} Why it did not work, empty if it did */
+    async #run(command, stopAll) {
+        const problem = command === 'install' ? getProxyProblem() : '';
+        if (problem) {
+            return problem;
+        }
+        await stopAll();
+        if (this.#isCancelled) {
+            return 'Cancelled';
+        }
+        console.info('Memory: Hindsight,', command);
         this.#helper = startHelper([command], message => { this.#progress = message; });
-        this.#problem = await this.#helper.ended;
-        this.#helper = null;
-        this.#problem && console.warn('Memory:', this.#problem);
-        return !this.#problem;
+        return this.#helper.ended;
     }
 }
 

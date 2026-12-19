@@ -115,7 +115,7 @@ async function recall(messages, _contextSize, _abort, type) {
         }
         result.memories = memories;
         // Macros that someone wrote in a chat must not run again here.
-        const text = memories.map(formatMemory).join('\n').replaceAll('{{', '{ {');
+        const text = memories.map(formatMemory).join('\n').replaceAll(/\{(?=\{)/g, '{ ');
         setPrompt(settings.prompt.replace(MEMORIES_PLACEHOLDER, () => text));
     } catch (error) {
         // A reply without memories is better than none.
@@ -270,11 +270,11 @@ function showServerSettings() {
     $('#long_term_memory_new_chats').prop('disabled', !status).not(':focus').val(status?.settings.newChats ?? 'shared');
     $('#long_term_memory_deleted_chats').prop('disabled', !status).not(':focus').val(status?.settings.deletedChats ?? 'forget');
 
-    const { state, canInstall } = status?.installation ?? {};
+    const { state, canInstall, canRemove } = status?.installation ?? {};
     $('#long_term_memory_install').toggle(!!canInstall && ['missing', 'outdated'].includes(state))
         .find('span').text(state === 'outdated' ? t`Update Hindsight` : t`Install Hindsight`);
     $('#long_term_memory_cancel_install').toggle(!!canInstall && state === 'busy');
-    $('#long_term_memory_uninstall').toggle(!!canInstall && ['installed', 'outdated'].includes(state));
+    $('#long_term_memory_uninstall').toggle(!!canInstall && !!canRemove);
 }
 
 async function installHindsight() {

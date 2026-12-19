@@ -716,6 +716,28 @@ describe('trouble with the server', () => {
         expect(server.banks.has(`${URL} ${bank}`)).toBe(false);
     });
 
+    onlyFake('everything is learned again if the database is gone', async () => {
+        const local = { isEmpty: false, isStarting: false, modelProblem: '', getConnection: () => ({ url: URL, key: '' }), stop: async () => { }, clear: async () => { local.isEmpty = true; } };
+        const service = new MemoryService(/** @type {any} */ (directories), { settleTime: 0, pollTime: 5, createClient: /** @type {any} */ (server.createClient), createLocalServer: /** @type {any} */ (() => local) });
+        services.unshift(service);
+        await service.updateSettings({ enabled: true, local: true });
+        save(sera('one'), exchange('I play the cello.', 'How nice.'));
+        await service.open(sera('one'));
+        await service.setChatLearned(sera('one'), true);
+        await finish(service);
+        const { bank } = service.state;
+        // For example after a backup was restored
+        local.isEmpty = true;
+        service.wake();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        local.isEmpty = false;
+        await finish(service);
+        expect(service.state.bank).not.toBe(bank);
+        expect(Object.values(service.state.documents)).toMatchObject([{ state: 'ready' }]);
+        await service.clear();
+        expect(local.isEmpty).toBe(true);
+    });
+
     onlyFake('memories are not sent to another server without a question', async () => {
         const service = await start();
         save(sera('one'), exchange('I play the cello.', 'How nice.'));

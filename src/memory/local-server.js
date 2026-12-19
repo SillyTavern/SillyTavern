@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { HindsightError } from './hindsight.js';
 import { installation, startHelper } from './installation.js';
 
@@ -11,6 +14,8 @@ export class LocalHindsight {
     #connection = null;
     /** @type {Promise<void>|null} While it starts */
     #starting = null;
+    /** @type {Promise<void>|null} While it stops, and what has to happen before it may start again */
+    #stopping = null;
     /** Why it is not running, until someone was told */
     #failure = '';
     /** Changes when it is stopped, so that a start that is under way notices */
@@ -30,6 +35,11 @@ export class LocalHindsight {
         return !!this.#starting;
     }
 
+    /** Whether there are no memories yet, or not any more */
+    get isEmpty() {
+        return !fs.existsSync(path.join(this.directory, 'database'));
+    }
+
     /** Why the language model did not answer, empty if it did */
     get modelProblem() {
         return this.relay.problem;
@@ -40,6 +50,9 @@ export class LocalHindsight {
      * @returns {HindsightConnection|null} How to reach it, null while it starts. Throws if it could not be started, and tries again the next time
      */
     getConnection() {
+        if (this.#stopping) {
+            return null;
+        }
         if (this.#connection || this.#starting) {
             return this.#connection;
         }
@@ -57,8 +70,9 @@ export class LocalHindsight {
 
     /** @param {number} start Number of this start */
     async #start(start) {
-        if ((await installation.getState()).state !== 'installed') {
-            throw new Error('Hindsight is not installed');
+        const { state } = await installation.getState();
+        if (state !== 'installed') {
+            throw new Error(state === 'busy' ? 'Hindsight is being installed or removed' : 'Hindsight is not installed');
         }
         const { url, password } = await this.relay.start();
         if (start !== this.#starts) {
@@ -78,6 +92,9 @@ export class LocalHindsight {
                 HINDSIGHT_API_LLM_API_KEY: password,
                 HINDSIGHT_API_LLM_MODEL: 'sillytavern',
                 HINDSIGHT_API_SKIP_LLM_VERIFICATION: 'true',
+                // It only talks to the relay. That must not take the way through a proxy.
+                NO_PROXY: '*',
+                no_proxy: '*',
             });
             helper.ended.then(problem => {
                 this.#helper = null;
@@ -89,8 +106,30 @@ export class LocalHindsight {
         });
     }
 
-    /** Stops the server, and waits until its database is closed. */
-    async stop() {
+    /**
+     * Stops the server, and waits until its database is closed.
+     * @param {() => Promise<void>} [change] Something that has to happen before it may start again
+     */
+    async stop(change) {
+        const before = this.#stopping;
+        const stopping = this.#stopping = (async () => {
+            await before?.catch(() => { /* Someone else was told */ });
+            await this.#end();
+            await change?.();
+        })();
+        try {
+            await stopping;
+        } finally {
+            this.#stopping = this.#stopping === stopping ? null : this.#stopping;
+        }
+    }
+
+    /** Deletes all memories. */
+    async clear() {
+        await this.stop(() => fs.promises.rm(this.directory, { recursive: true, force: true, maxRetries: 5 }));
+    }
+
+    async #end() {
         this.#starts++;
         this.#connection = null;
         this.#failure = '';

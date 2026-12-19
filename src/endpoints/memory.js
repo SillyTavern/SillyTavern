@@ -50,6 +50,16 @@ export async function stopMemory() {
     await Promise.allSettled([installation.cancel(), ...[...services.values()].map(x => x.shutdown())]);
 }
 
+/**
+ * Stops the memory of one user, before the user or the folders are deleted.
+ * @param {import('../users.js').UserDirectoryList} directories Folders of the user
+ */
+export async function closeMemory(directories) {
+    const service = services.get(directories.root);
+    services.delete(directories.root);
+    await service?.shutdown();
+}
+
 /** A request that can't be used. */
 class BadRequest extends Error { }
 
@@ -117,14 +127,13 @@ router.use('/installation', requireAdminMiddleware, (_request, response, next) =
     return installation.isAllowed ? next() : response.sendStatus(403);
 });
 
-addRoute('/installation/install', () => installation.install(() => services.forEach(x => x.wake())));
+const stopAll = () => Promise.all([...services.values()].map(x => x.local?.stop()));
+
+addRoute('/installation/install', () => installation.install(stopAll, () => services.forEach(x => x.wake())));
 
 addRoute('/installation/cancel', () => installation.cancel());
 
-addRoute('/installation/remove', async () => {
-    await Promise.all([...services.values()].map(x => x.local?.stop()));
-    await installation.remove();
-});
+addRoute('/installation/remove', () => installation.remove(stopAll));
 
 addRoute('/open', (service, { chat }) => service.open(parseChat(chat)));
 
