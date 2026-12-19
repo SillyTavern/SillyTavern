@@ -5,7 +5,7 @@
  */
 
 /** Address in a Content Security Policy, for example https://*.example.com */
-const SOURCE = /^(?:https?|wss?):\/\/(?:\*\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(\d{1,5}|\*))?(?:\/[\w\-.~/%]*)?$/i;
+const SOURCE = /^(?:https?|wss?):\/\/(\*\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(\d{1,5}|\*))?(?:\/[\w\-.~/%]*)?$/i;
 
 const PERMISSIONS = 'allow-scripts allow-forms';
 
@@ -17,8 +17,10 @@ const PERMISSIONS = 'allow-scripts allow-forms';
  */
 function getAllowedSources(sources, own) {
     return (Array.isArray(sources) ? sources : []).filter(source => {
-        const [match, hostname, port = ''] = SOURCE.exec(String(source)) ?? [];
-        return match && port !== '*' && port !== own.port && hostname.toLowerCase() !== own.hostname.toLowerCase();
+        const [match, wildcard, hostname = '', port = ''] = SOURCE.exec(String(source)) ?? [];
+        const [ownName, name] = [own.hostname, hostname].map(x => x.toLowerCase());
+        const isOwn = ownName === name || (wildcard && ownName.endsWith(`.${name}`));
+        return match && port !== '*' && port !== own.port && !isOwn;
     });
 }
 
