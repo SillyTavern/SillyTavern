@@ -241,7 +241,7 @@ export function getListName(url) {
 export function readList(json, url) {
     const source = Array.isArray(json) ? { extensions: json.filter(x => x?.type === 'extension') } : json;
     if (!isObject(source) || !Array.isArray(source.extensions)) {
-        throw new Error('This file is not a list of extensions');
+        throw new Error('Not a valid extension list');
     }
 
     /** @type {Map<string, ListEntry>} */

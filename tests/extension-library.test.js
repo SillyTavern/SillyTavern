@@ -28,7 +28,7 @@ describe('reading a list', () => {
     });
 
     test.each([[{}], [null], ['text'], [{ extensions: {} }]])('refuses %j', json => {
-        expect(() => readList(json, LIST_URL)).toThrow('not a list of extensions');
+        expect(() => readList(json, LIST_URL)).toThrow('Not a valid extension list');
     });
 
     test('skips entries without a web address and repeated ones', () => {
