@@ -62,7 +62,9 @@ export const DECISION_MODES = Object.freeze({
  * @returns {string|null} Mode, or null for a value this version does not know
  */
 export function getDecisionMode(entry) {
-    const mode = entry.decisionMode || DECISION_MODES.OFF;
+    const mode = entry.decisionMode;
+    // Almost every entry ends here, and a scan asks for thousands of them.
+    if (!mode || mode === DECISION_MODES.OFF) return DECISION_MODES.OFF;
     return Object.values(DECISION_MODES).includes(mode) ? mode : null;
 }
 

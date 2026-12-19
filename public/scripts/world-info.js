@@ -5256,6 +5256,23 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
         // Entries that activate only if their condition is met. They are in activatedNow too, which keeps their place in the order.
         const undecidedNow = new Set();
 
+        /** Activates an entry after its keywords were compared, or leaves it to its condition. */
+        const onKeysChecked = (entry, decisionMode, isMatch) => {
+            switch (decisionMode) {
+                case DECISION_MODES.KEYWORD_AND_DECISION:
+                    if (!isMatch) return getConditionChecks().skip(entry);
+                    undecidedNow.add(entry);
+                    break;
+                case DECISION_MODES.KEYWORD_OR_DECISION:
+                    if (isMatch) getConditionChecks().skip(entry);
+                    else undecidedNow.add(entry);
+                    break;
+                default:
+                    if (!isMatch) return;
+            }
+            activatedNow.add(entry);
+        };
+
         for (const entry of sortedEntries) {
             // Logging preparation
             let headerLogged = false;
@@ -5368,29 +5385,16 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
                 continue;
             }
 
-            const checkCondition = () => {
+            if (decisionMode === DECISION_MODES.DECISION) {
                 log('waiting for its condition', entry.decisionCondition);
                 activatedNow.add(entry);
                 undecidedNow.add(entry);
-            };
-            const onKeysMatch = () => {
-                if (decisionMode === DECISION_MODES.KEYWORD_AND_DECISION) return checkCondition();
-                if (decisionMode === DECISION_MODES.KEYWORD_OR_DECISION) getConditionChecks().skip(entry);
-                activatedNow.add(entry);
-            };
-            const onNoKeysMatch = () => {
-                if (decisionMode === DECISION_MODES.KEYWORD_OR_DECISION) checkCondition();
-                if (decisionMode === DECISION_MODES.KEYWORD_AND_DECISION) getConditionChecks().skip(entry);
-            };
-
-            if (decisionMode === DECISION_MODES.DECISION) {
-                checkCondition();
                 continue;
             }
 
             if (!Array.isArray(entry.key) || !entry.key.length) {
                 log('has no keys defined, skipped');
-                onNoKeysMatch();
+                onKeysChecked(entry, decisionMode, false);
                 continue;
             }
 
@@ -5405,7 +5409,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
 
             if (!primaryKeyMatch) {
                 // Don't write logs for simple no-matches
-                onNoKeysMatch();
+                onKeysChecked(entry, decisionMode, false);
                 continue;
             }
 
@@ -5418,7 +5422,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
             if (!hasSecondaryKeywords) {
                 // Handle cases where secondary is empty
                 log('activated by primary key match', primaryKeyMatch);
-                onKeysMatch();
+                onKeysChecked(entry, decisionMode, true);
                 continue;
             }
 
@@ -5468,12 +5472,12 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
             const matched = matchSecondaryKeys();
             if (!matched) {
                 log('skipped. Secondary keywords not satisfied', entry.keysecondary);
-                onNoKeysMatch();
+                onKeysChecked(entry, decisionMode, false);
                 continue;
             }
 
             // Success logging was already done inside the function, so just add the entry
-            onKeysMatch();
+            onKeysChecked(entry, decisionMode, true);
             continue;
         }
 
