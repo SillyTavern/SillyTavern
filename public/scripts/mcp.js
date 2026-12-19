@@ -309,10 +309,10 @@ export function leadsTo(id, target) {
 export function getUsableConnection(id, target) {
     const connection = connections.find(x => x.id === id);
     if (!connection) {
-        throw new Error(t`The connection does not exist anymore.`);
+        throw new Error(t`This connection no longer exists.`);
     }
     if (!leadsTo(id, target)) {
-        throw new Error(t`"${connection.name}" leads to another server now.`);
+        throw new Error(t`"${connection.name}" now uses a different server.`);
     }
     if (!isOn(id)) {
         throw new Error(t`Turn on "${connection.name}" in the Tools menu first.`);

@@ -53,7 +53,7 @@ function handle(action) {
                 return response.status(400).json({ error: error.message });
             }
             console.error('Skill request failed:', error);
-            return response.status(500).json({ error: 'Something went wrong. The server console has the details.' });
+            return response.status(500).json({ error: 'Something went wrong. See the server console for details.' });
         }
     };
 }
@@ -74,7 +74,7 @@ async function search(request) {
         const data = await fs.promises.readFile(request.file.path);
         const result = await readPackage(data);
         if (!result) {
-            throw new SkillError(`This file is no skill. It can be a ZIP, a .tar.gz or a ${SKILL_FILE}.`);
+            throw new SkillError(`This file is not a skill. Supported: ZIP, .tar.gz or ${SKILL_FILE}.`);
         }
         return getPackageSearch({ files: result.files, version: createHash('sha256').update(data).digest('hex'), root: '', note: '' }, '');
     }
@@ -84,10 +84,10 @@ async function search(request) {
         return getPackageSearch(await loadFromWeb(address), address);
     }
     if (!canUseFolders(request)) {
-        throw new SkillError('Folders on the computer that runs SillyTavern can only be added by an admin, and only if skills.allowFolders is on in config.yaml.');
+        throw new SkillError('Adding folders of the SillyTavern server requires an admin account and skills.allowFolders in config.yaml.');
     }
     if (!fs.statSync(address, { throwIfNoEntry: false })?.isDirectory()) {
-        throw new SkillError('There is no such folder on the computer that runs SillyTavern.');
+        throw new SkillError('Folder not found on the SillyTavern server.');
     }
     const folder = path.resolve(address);
     const names = listFiles(folder).map(file => file.path);
@@ -113,7 +113,7 @@ router.post('/find', handle(async ({ request }) => {
     const { names, read, root, note, ...found } = await search(request);
     const roots = findSkillFolders(names.filter(name => !root || name.startsWith(`${root}/`)));
     if (!roots.length) {
-        throw new SkillError(`There is no ${SKILL_FILE} at this place.`);
+        throw new SkillError(`No ${SKILL_FILE} found at this location.`);
     }
     const skills = roots.map(root => {
         const files = names.filter(name => !root || name.startsWith(`${root}/`)).length;

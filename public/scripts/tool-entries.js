@@ -45,7 +45,7 @@ export function getToolEntries() {
             tools: getMcpStatus(connection.id).tools.map(tool => ({
                 tool: tool.name,
                 title: tool.title || tool.name,
-                about: [isForModel(tool) ? '' : t`Only for the pages of this server.`, tool.description].filter(Boolean).join(' '),
+                about: [isForModel(tool) ? '' : t`Used by the pages of this server.`, tool.description].filter(Boolean).join(' '),
                 rule: getAccess(tool.name).rule,
             })),
             connection,
@@ -80,11 +80,11 @@ export function registerToolStateCommand() {
     const states = Object.values(TOOL_STATE);
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'tools-state',
-        returns: t`the state: always, demand or off`,
+        returns: t`state: always, demand or off`,
         namedArgumentList: [
             SlashCommandNamedArgument.fromProps({
                 name: 'state',
-                description: t`when the model gets the tools`,
+                description: t`new state`,
                 typeList: [ARGUMENT_TYPE.STRING],
                 enumList: states,
                 forceEnum: true,
