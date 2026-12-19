@@ -113,10 +113,10 @@ async function runScriptTool({ skill: name, ...parameters }, { signal }) {
     const parts = [
         { title: t`Script`, text: run.script },
         run.args.length && { title: t`Arguments`, text: JSON.stringify(run.args) },
-        ...Object.entries(run.files).map(([path, text]) => ({ title: t`File that is written first: ${path}`, text })),
-        run.attachments.length && { title: t`Files of the chat it can read`, text: run.attachments.map(file => file.name).join('\n') },
+        ...Object.entries(run.files).map(([path, text]) => ({ title: t`File to create: ${path}`, text })),
+        run.attachments.length && { title: t`Readable chat files`, text: run.attachments.map(file => file.name).join('\n') },
     ].filter(Boolean);
-    const details = { title: run.isOwnCode ? t`Code of the model` : run.script, source: skill.name, parts };
+    const details = { title: run.isOwnCode ? t`Code from the model` : run.script, source: skill.name, parts };
     if (!await isAllowedToRun(getSkillAccess(skill, run.isOwnCode ? 'code' : 'scripts'), details, signal)) {
         return new ToolResult('The user did not allow this. It was not run.', { isError: true });
     }
@@ -141,13 +141,13 @@ export function getSkillTools(offered, canRunScripts) {
             displayName: t`Use a skill`,
             description: `Skills are instructions for certain tasks. When one fits what the user asks for, load it before you start, and follow it. These skills are there:\n${catalog}`,
             parameters: { type: 'object', properties: { skill }, required: ['skill'] },
-            formatMessage: () => t`Getting a skill`,
+            formatMessage: () => t`Loading a skill`,
             shouldRegister: async () => loaded.length < offered.length,
             action: runLoadTool,
         },
         {
             name: SKILL_TOOLS.READ,
-            displayName: t`Read a file of a skill`,
+            displayName: t`Read a skill file`,
             description: 'Read a file that belongs to a skill in use. Long texts come in parts.',
             parameters: {
                 type: 'object',
@@ -158,13 +158,13 @@ export function getSkillTools(offered, canRunScripts) {
                 },
                 required: ['skill', 'path'],
             },
-            formatMessage: () => t`Reading a file of a skill`,
+            formatMessage: () => t`Reading a skill file`,
             shouldRegister: async () => loaded.some(x => x.files.length > 1),
             action: runReadTool,
         },
         {
             name: SKILL_TOOLS.RUN,
-            displayName: t`Run a script of a skill`,
+            displayName: t`Run a skill script`,
             description: 'Run a script that belongs to a skill in use, or one that you write for it. It runs in a work folder that stays the same in this chat. The files of the chat are in its folder "input". New files are shown to the user. Nobody can answer questions of the script.',
             parameters: {
                 type: 'object',

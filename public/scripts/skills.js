@@ -214,7 +214,7 @@ export async function addSkillsToPrompt(isDryRun) {
         } catch (error) {
             loadedContents.delete(skill.id);
             console.error(`[Skills] ${skill.name}:`, error);
-            isDryRun || toastr.warning(error.message, t`The skill "${skill.name}" was left out`);
+            isDryRun || toastr.warning(error.message, t`Skill "${skill.name}" not added to the prompt`);
         }
     }));
     // What looks like a macro in a skill is an example or a template, so it has to stay
@@ -242,8 +242,8 @@ export function getSkillRows(skill) {
     }
     const scripts = skill.files.map(file => file.path).filter(name => SCRIPT_FILE.test(name));
     return [
-        ...(scripts.length ? [{ tool: /** @type {const} */ ('scripts'), title: t`Run its scripts`, about: scripts.join(', ') }] : []),
-        { tool: /** @type {const} */ ('code'), title: t`Run code the model writes`, about: t`For example Python, when the instructions ask for it.` },
+        ...(scripts.length ? [{ tool: /** @type {const} */ ('scripts'), title: t`Run skill scripts`, about: scripts.join(', ') }] : []),
+        { tool: /** @type {const} */ ('code'), title: t`Run code written by the model`, about: '' },
     ].map(row => ({ ...row, rule: getSkillAccess(skill, row.tool).rule }));
 }
 

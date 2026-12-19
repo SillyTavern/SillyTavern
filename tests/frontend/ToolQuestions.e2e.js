@@ -38,8 +38,8 @@ test.describe('Questions of tools', () => {
         await card(page).getByRole('button', { name: 'Left' }).click();
 
         await expect(card(page)).toContainText('And then?');
-        await card(page).getByLabel('Your own answer').fill('I light a torch');
-        await card(page).getByLabel('Your own answer').press('Enter');
+        await card(page).getByLabel('Custom answer').fill('I light a torch');
+        await card(page).getByLabel('Custom answer').press('Enter');
 
         await expect(lastText(page)).toContainText('You go on.');
         await expect(card(page)).toHaveCount(0);
@@ -96,7 +96,7 @@ test.describe('Questions of tools', () => {
         await send(page, 'I enter the cave.');
         await expect(card(page)).toBeInViewport();
 
-        const hint = page.getByText('A question is waiting for you');
+        const hint = page.getByText('Unanswered question');
         await expect(hint).toBeHidden();
         await page.locator('#chat').evaluate(chat => chat.scrollTo(0, 0));
         await hint.click();

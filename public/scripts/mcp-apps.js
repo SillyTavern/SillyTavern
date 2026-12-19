@@ -157,7 +157,7 @@ async function loadPage(block, signal) {
     const { contents = [] } = await readMcpResource(block, uri, signal);
     const page = contents.find(content => content.uri === uri) ?? contents[0];
     if (!PAGE_TYPE.test(page?.mimeType ?? '')) {
-        throw new Error(t`The server did not send a page that can be shown.`);
+        throw new Error(t`The server did not return a valid page.`);
     }
     const html = page.text ?? new TextDecoder().decode(Uint8Array.from(atob(page.blob ?? ''), character => character.charCodeAt(0)));
     const { csp = {}, prefersBorder = true } = page._meta?.ui ?? {};
@@ -308,7 +308,7 @@ class ToolCallApp extends HTMLElement {
     #reopen() {
         const { id, result } = this.block;
         if (!openApps.has(id) && !result) {
-            return this.#showProblem(t`The result of this tool was too large to keep it in the chat.`);
+            return this.#showProblem(t`The tool result is too large to save in the chat.`);
         }
         openAppsChat = getCurrentChatId();
         openApps.set(id, openApps.get(id) ?? result);
@@ -323,7 +323,7 @@ class ToolCallApp extends HTMLElement {
                 // Nothing of this page may go to the new server
                 this.#setDisplayMode('inline');
                 this.#stop();
-                this.#showProblem(t`The page was closed, because "${source}" was changed or removed.`);
+                this.#showProblem(t`Page closed: "${source}" was changed or removed.`);
             }
         }, { signal });
         this.#draw('loading', Object.assign(document.createElement('p'), { className: 'tool_app_loading', textContent: t`Loading…` }));
@@ -359,11 +359,11 @@ class ToolCallApp extends HTMLElement {
         const createChoice = (textContent, isAllowed) => Object.assign(document.createElement('button'), { type: 'button', className: 'menu_button', textContent, onclick: () => setWebsiteAnswers(connection, unknown, isAllowed) });
         const choices = document.createElement('div');
         choices.className = 'tool_app_choices';
-        choices.append(createChoice(t`Allow`, true), createChoice(t`Open without them`, false));
+        choices.append(createChoice(t`Allow`, true), createChoice(t`Don't allow`, false));
         this.#draw('asking',
-            createText('', t`This page wants to load from other websites:`),
+            createText('', t`Allow this page to load content from these websites?`),
             createText('tool_app_websites', unknown.join(', ')),
-            createText('tool_app_loading', t`They will see your IP address. "${source}" asks only once for each website. You can change it in the Tools menu.`),
+            createText('tool_app_loading', t`Your IP address is sent to them. The answer is saved for "${source}".`),
             choices);
         this.closest('.last_mes') && scrollChatToBottom({ waitForFrame: true });
         // Another page of the same connection or the Tools menu can answer it too
@@ -535,7 +535,7 @@ class ToolCallApp extends HTMLElement {
         if (!/^https?:\/\//i.test(url) || !URL.canParse(url)) {
             throw new Error('Only web pages can be opened.');
         }
-        await this.#askUser(t`"${this.block.title}" wants to open a web page:`, url, t`Open`, t`Don't open`);
+        await this.#askUser(t`Allow "${this.block.title}" to open this web page?`, url, t`Open`, t`Don't open`);
         window.open(url, '_blank', 'noopener,noreferrer');
         return {};
     }
@@ -545,7 +545,7 @@ class ToolCallApp extends HTMLElement {
         if (!text) {
             throw new Error('Only messages with text can be sent.');
         }
-        await this.#askUser(t`"${this.block.title}" wants to send this message as you:`, text, t`Send`, t`Don't send`);
+        await this.#askUser(t`Allow "${this.block.title}" to send this message as you?`, text, t`Send`, t`Don't send`);
         if (isGenerating()) {
             throw new Error('A reply is being written right now.');
         }
