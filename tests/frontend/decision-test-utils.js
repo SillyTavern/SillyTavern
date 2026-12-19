@@ -12,12 +12,23 @@ export const DECISION_URL = 'https://decisions.example/v1/systemone';
 export const run = (page, script) => page.evaluate(async text => (await SillyTavern.getContext().executeSlashCommandsWithOptions(text)).pipe, script);
 
 /**
+ * Keeps the settings of a test from the server, and so from the next test.
+ * This is done inside the page, because a request that is sent while the page closes can get past a route.
+ * @param {import('@playwright/test').Page} page Page that is not loaded yet
+ */
+export async function blockSaving(page) {
+    await page.addInitScript(() => {
+        const { fetch } = window;
+        window.fetch = (url, options) => String(url).includes('/api/settings/save') ? Promise.resolve(Response.json({ result: 'ok' })) : fetch(url, options);
+    });
+}
+
+/**
  * Loads SillyTavern without any saved connection, and with a decision profile as the default one.
  * @param {{page: import('@playwright/test').Page}} params Test fixtures
  */
 export async function setupDecisions({ page }) {
-    // Nothing of a test may reach the next one
-    await page.route('**/api/settings/save', route => route.fulfill({ json: { result: 'ok' } }));
+    await blockSaving(page);
     await testSetup.awaitST({ page });
     await page.waitForFunction(() => document.querySelector('dialog[open] .onboarding') || SillyTavern.getContext().eventSource.autoFireLastArgs.has('app_ready'));
     const welcome = page.locator('dialog[open]').filter({ has: page.locator('.onboarding') });
@@ -119,7 +130,7 @@ export async function createCharacters(page, cards) {
  */
 export async function deleteTestData(page, avatars, groupIds = []) {
     await page.evaluate(async ({ avatars, groupIds }) => {
-        // Settings are saved a moment after a change. While the page closes, the route of the test does not stop that anymore.
+        // For tests that let the page save. While it closes, their route does not stop that anymore.
         const { fetch } = window;
         window.fetch = (url, options) => String(url).includes('/api/settings/save') ? new Promise(() => { }) : fetch(url, options);
         const { getRequestHeaders } = await import('./script.js');

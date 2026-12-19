@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createCharacters, deleteTestData, mockDecisionServer, mockWriter, run } from './decision-test-utils.js';
+import { blockSaving, createCharacters, deleteTestData, mockDecisionServer, mockWriter, run } from './decision-test-utils.js';
 import { testSetup } from './frontent-test-utils.js';
 
 /**
@@ -43,7 +43,7 @@ async function load(page, disabledExtensions, saved = { connectionManager: MANAG
     errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-    await page.route('**/api/settings/save', route => route.fulfill({ json: { result: 'ok' } }));
+    await blockSaving(page);
     await page.route('**/api/backends/chat-completions/status', route => route.fulfill({ json: { data: [] } }));
     await page.route('**/api/settings/get', async route => {
         const response = await route.fetch();

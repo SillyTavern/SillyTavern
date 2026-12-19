@@ -88,6 +88,7 @@ test.describe('Local decision model', () => {
         await setupDecisions({ page });
         expect(await run(page, '/decision-model api=local')).toBe('kev-0.8b');
         await openPanel(page);
+        await expect(panel(page).locator('[data-field="text"]')).toHaveText('Local model not downloaded.');
         await expect(panel(page).locator('.warning')).toContainText('The server has 4 GB in total');
         await panel(page).getByText('Download', { exact: true }).click();
         await expect(page.locator('dialog[open]')).toContainText('may become slow or unstable');

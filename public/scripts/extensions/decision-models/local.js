@@ -89,11 +89,13 @@ export function initLocalModelPanel(container, isSelected) {
         const { progress, installed, supported, canManage, diskSize } = status;
         const isUnused = !progress && !installed;
         container.style.display = isSelected() || progress || diskSize ? '' : 'none';
-        text.textContent = progress ? t`Downloading local model: ${Math.floor(100 * progress.done / progress.total)}%`
-            : installed ? t`Local model: ${humanFileSize(diskSize, true, 0)} on disk. Requires about ${REQUIRED_MEMORY} of memory.`
+        const memoryWarning = supported ? getMemoryWarning(status) : '';
+        const state = progress ? t`Downloading local model: ${Math.floor(100 * progress.done / progress.total)}%`
+            : installed ? t`Local model: ${humanFileSize(diskSize, true, 0)} on disk.`
                 : !supported ? t`The local model is not supported on this system.`
-                    : t`Local model not downloaded. Requires about ${REQUIRED_MEMORY} of memory.`;
-        warning.textContent = supported ? getMemoryWarning(status) : '';
+                    : t`Local model not downloaded.`;
+        text.textContent = supported && !progress && !memoryWarning ? `${state} ${t`Requires about ${REQUIRED_MEMORY} of memory.`}` : state;
+        warning.textContent = memoryWarning;
         part('size').textContent = humanFileSize(status.downloadSize, true, 0);
         download.style.display = isUnused && supported && canManage && isSelected() ? '' : 'none';
         cancel.style.display = progress && canManage ? '' : 'none';

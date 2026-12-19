@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { createCharacters, deleteTestData, mockDecisionServer, mockWriter, run, setupDecisions } from './decision-test-utils.js';
+import { blockSaving, createCharacters, deleteTestData, mockDecisionServer, mockWriter, run, setupDecisions } from './decision-test-utils.js';
 import { testSetup } from './frontent-test-utils.js';
 
 const OPENAI_URL = 'https://api.openai.com/v1/decisions';
@@ -16,7 +16,7 @@ const getSavedProfiles = page => page.evaluate(() => structuredClone(SillyTavern
  * @param {object} extensionSettings Extension settings to add
  */
 async function loadWithSettings(page, extensionSettings) {
-    await page.route('**/api/settings/save', route => route.fulfill({ json: { result: 'ok' } }));
+    await blockSaving(page);
     await page.route('**/api/settings/get', async route => {
         const response = await route.fetch();
         const data = await response.json();
@@ -100,7 +100,7 @@ test.describe('Decision model', () => {
         await run(page, '/api openai');
         await run(page, '/profile-create First || /decision-model api=openai || /profile-create Second || /profile-delete Jev');
         expect(await run(page, '/profile await=true timeout=0 First')).toBe('First');
-        await expect(page.locator('.toast-warning').last()).toContainText('Connection profile not found');
+        await expect(page.locator('.toast-warning').last()).toContainText('There is no connection profile');
         expect(await run(page, '/decision-profile')).toBe('OpenAI gpt-6-luna');
     });
 
@@ -127,7 +127,7 @@ test.describe('Decision model', () => {
         await popup.getByLabel('Model Name').fill('local-model');
         await popup.locator('.popup-button-ok').click();
         // Without an address, it stays open with what was typed
-        await expect(popup.getByRole('alert')).toContainText('address');
+        await expect(popup.getByRole('alert')).toContainText('valid http or https URL');
         await expect(popup.getByLabel('Model Name')).toHaveValue('local-model');
         await popup.getByLabel('API URL').fill('http://127.0.0.1:9999/v1/systemone');
         await popup.getByLabel('API URL').blur();
