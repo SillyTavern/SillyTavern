@@ -8,7 +8,7 @@ export function initAskUserTool() {
     ToolManager.registerFunctionTool({
         name: ASK_USER,
         displayName: t`Ask the user`,
-        description: 'Ask the user a question and wait for the answer before you go on. Use it when you need a decision or something only the user knows. Give two to five options when you can. The user can always write an own answer instead.',
+        description: 'Show the user a question with options to click, and wait for the answer. Use this instead of asking in your text whenever the user should decide something or you need something only the user knows. This also goes for stories and roleplay, for example when there are several ways to go on. Give two to five options when you can. The user can always write an own answer instead.',
         parameters: {
             type: 'object',
             properties: {
