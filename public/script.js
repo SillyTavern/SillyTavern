@@ -5635,8 +5635,12 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             }
 
             if (isStreamFinished) {
-                await streamingProcessor.onFinishStreaming(streamingProcessor.messageId, getMessage);
-                streamingProcessor = null;
+                const finishedProcessor = streamingProcessor;
+                await finishedProcessor.onFinishStreaming(finishedProcessor.messageId, getMessage);
+                // This also saves the chat. A swipe may have started meanwhile, with a processor of its own.
+                if (streamingProcessor === finishedProcessor) {
+                    streamingProcessor = null;
+                }
                 triggerAutoContinue(messageChunk, isImpersonate);
                 return Object.defineProperties(new String(getMessage), {
                     'messageChunk': { value: messageChunk },
