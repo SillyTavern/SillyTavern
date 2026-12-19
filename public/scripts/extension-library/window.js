@@ -232,7 +232,7 @@ const createItemButton = (item, name, ...children) => h('button', {
 }, children);
 
 const createRow = (item, rank) => createItemButton(item, 'extlib-row',
-    h('span', { class: 'extlib-rank' }, rank),
+    rank === null ? null : h('span', { class: 'extlib-rank' }, rank),
     createTile(item, state.tags),
     h('span', { class: 'extlib-what' },
         h('span', { class: 'extlib-name' }, h('strong', {}, item.name), createMarker(item)),
@@ -276,10 +276,12 @@ function drawRows() {
     const titles = { unranked: getActiveOrder() === 'release' ? t`No releases` : t`No data`, core: t`Built-in` };
     const total = groups.reduce((sum, x) => sum + x.items.length, 0);
     const isGallery = state.view === 'gallery';
+    // Rows without a rank only leave room for it next to rows that have one
+    const hasRanks = groups.some(x => x.kind === 'ranked');
     const createGroup = ({ kind, items }) => [
         titles[kind] && groups.length > 1 ? h('h4', {}, titles[kind], h('span', {}, ` ${items.length}`)) : null,
         h(kind === 'ranked' ? 'ol' : 'ul', { class: isGallery ? 'extlib-cards' : null },
-            items.map((x, i) => h('li', { 'data-row': x.id }, isGallery ? createCard(x) : createRow(x, kind === 'ranked' ? i + 1 : '')))),
+            items.map((x, i) => h('li', { 'data-row': x.id }, isGallery ? createCard(x) : createRow(x, !hasRanks ? null : kind === 'ranked' ? i + 1 : '')))),
     ];
     // The list view has a panel for this. The gallery and a phone do not
     const offer = !state.query && state.scope === 'all' ? createOffer() : null;
