@@ -471,7 +471,7 @@ async function applyConnectionProfile(profile, isCurrent, qualifyConnection) {
     const previousMainApi = main_api;
     const previousProviderId = previous.custom_provider_state?.active?.provider?.id ?? null;
     const previousApi = await SlashCommandParser.commands.api.callback(getNamedArguments(), '');
-    const preset = getPresetManager('openai')?.getCompletionPresetByName(profile.preset) ?? {};
+    const preset = (profile.preset && getPresetManager('openai')?.getCompletionPresetByName(profile.preset)) || {};
     const changesLegacyRoot = profile['api-url'] !== undefined && profile['api-url'] !== oai_settings.custom_url || oai_settings.bind_preset_to_connection && CUSTOM_CONNECTION_FIELDS.some(field => field !== 'custom_model' && preset[field] !== undefined && preset[field] !== oai_settings[field]);
     const legacy = snapshot === undefined && (profile.api === 'custom' || !profile.api && oai_settings.chat_completion_source === 'custom' && changesLegacyRoot) ? resolveLegacyCustomConnection(oai_settings, profile, preset) : undefined;
     const resolvedCustomConnection = snapshot ?? legacy;
