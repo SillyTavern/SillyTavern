@@ -98,6 +98,17 @@ const createCredentials = () => ({ key: '', env: {}, headers: {}, login: {} });
 const getServer = connection => connection.type === 'http' ? new URL(connection.url).origin : 'local';
 
 /**
+ * Gets what identifies the server a connection leads to. A page or a permission for one server does not count for another one.
+ * The chat keeps it, so it does not tell the address.
+ * @param {McpConnection} connection The connection
+ * @returns {string} The same text as long as the connection leads to the same server
+ */
+export function getTarget(connection) {
+    const target = connection.type === 'http' ? connection.url : [connection.command, connection.args, connection.cwd];
+    return createHash('sha256').update(JSON.stringify(target)).digest('hex').slice(0, 16);
+}
+
+/**
  * @param {McpConnection} a A connection
  * @param {McpConnection} b Another connection
  * @returns {boolean} Whether a login for one of them also belongs to the other one
@@ -175,17 +186,6 @@ function readLocalConnection(input) {
         throw new McpInputError('The folder must be a full path.');
     }
     return { type: 'stdio', command: readText(input.command, 'The program'), args, cwd };
-}
-
-/**
- * Gets what identifies the server a connection leads to. A page or a permission for one server does not count for another one.
- * The chat keeps it, so it does not tell the address.
- * @param {McpConnection} connection The connection
- * @returns {string} The same text as long as the connection leads to the same server
- */
-export function getTarget(connection) {
-    const target = connection.type === 'http' ? connection.url : [connection.command, connection.args, connection.cwd];
-    return createHash('sha256').update(JSON.stringify(target)).digest('hex').slice(0, 16);
 }
 
 /**
