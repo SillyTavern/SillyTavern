@@ -7,6 +7,7 @@ import { compareSetups, FIELD_GROUPS, findSharedValues, getFieldEffect, getLiveC
 import { formatValue, getFieldLabel } from './format.js';
 import { createProfileIcon, getPresentation, getSubtitle } from './library.js';
 import { countChanges, getManualLayer } from './live.js';
+import { isPartlyUsed } from './operations.js';
 import { renderDecision, renderRoute } from './special.js';
 import { getEntryName, renderStack } from './stack.js';
 
@@ -111,12 +112,13 @@ function renderHeader(manager, profile) {
         ]),
         isWriter && create('div', { class: 'cpm-hero-actions' }, [
             !isSelected && button({ key: 'use', icon: 'fa-check', text: presentation === 'overlay' ? t`Apply to current setup` : t`Use profile`, class: 'menu_button_default', disabled: manager.busy, onClick: () => manager.use(profile.id) }),
-            !isSelected && operations.routing && presentation === 'completion' && getProfileMode(profile) === 'cc' && button({
+            !isSelected && operations.routing && presentation === 'completion' && !isPartlyUsed(operations, profile) && getProfileMode(profile) === 'cc' && button({
                 key: 'pin', icon: 'fa-thumbtack', text: t`Next reply only`, title: t`Let this profile write the next reply, without selecting it`,
                 attributes: { 'aria-pressed': String(isPinned) }, disabled: manager.busy, onClick: () => isPinned ? manager.run(async () => operations.routing.pin('')) : manager.pin(profile),
             }),
             isSelected && button({ key: 'save', icon: 'fa-save', text: t`Save current setup`, title: t`Save the current settings into this profile`, disabled: manager.busy, onClick: () => manager.update() }),
             isSelected && button({ key: 'reload', icon: 'fa-recycle', text: t`Load again`, title: t`Set everything back to what this profile has saved`, disabled: manager.busy, onClick: () => manager.use(profile.id) }),
+            isPartlyUsed(operations, profile) && create('small', { class: 'cpm-hint', text: t`This version only loads the own settings of this profile, not its included profiles and switches.` }),
             isSelected && create('small', { class: 'cpm-hint', text: changes ? t`Changed since loading: ${changes}` : t`The current setup matches this profile.` }),
         ]),
     ]);

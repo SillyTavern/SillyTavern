@@ -1,12 +1,12 @@
 import { chat, getOverswipeBehavior, isMessageSwipeable, isSwipingAllowed, swipe } from '../../../../script.js';
 import { registerAction } from '../../../actions.js';
 import { getProfileMode } from '../../../connection-profiles/composition.js';
-import { isCompletionProfile } from '../../../connection-profiles/model.js';
 import { OVERSWIPE_BEHAVIOR, SWIPE_DIRECTION } from '../../../constants.js';
 import { t } from '../../../i18n.js';
 import { Popup, POPUP_TYPE } from '../../../popup.js';
 import { create } from './dom.js';
-import { createProfileIcon, getSubtitle } from './library.js';
+import { createProfileIcon, getPresentation, getSubtitle } from './library.js';
+import { isPartlyUsed } from './operations.js';
 
 /** Who wrote a reply, and writing the next swipe with another connection. */
 
@@ -47,7 +47,7 @@ export function describeWriter(extra) {
  * @returns {Record<string, any>[]} Profiles that can write a reply without being selected
  */
 export function listWriters(operations) {
-    return operations.list().filter(profile => isCompletionProfile(profile) && getProfileMode(profile) === 'cc').sort((a, b) => a.name.localeCompare(b.name));
+    return operations.list().filter(profile => getPresentation(profile) === 'completion' && getProfileMode(profile) === 'cc' && !isPartlyUsed(operations, profile)).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**

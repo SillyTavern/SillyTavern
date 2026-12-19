@@ -67,6 +67,16 @@ import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.j
  * @property {(options: {routeId: string, live?: boolean}) => Promise<import('../../../decisions/routing.js').RouteTest>} test Checks the connections of an adaptive profile. Only a live test sends something.
  */
 
+/**
+ * Whether only the own settings of a profile would be used, and not the profiles and switches that belong to it.
+ * @param {ProfileOperations} operations What this version can do
+ * @param {Record<string, any>} profile Completion profile
+ * @returns {boolean} True if a part of it would be left out
+ */
+export function isPartlyUsed(operations, profile) {
+    return !operations.setEnabled && Boolean(profile.includes?.length || profile.switches?.length);
+}
+
 /** @returns {string[]} Scopes that exist right now */
 function getScopes() {
     return [

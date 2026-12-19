@@ -80,6 +80,9 @@ test('a composed profile shows its parts, and every setting names where it comes
     await expect(stops).toContainText('from: Style');
     await expect(detail.locator('.cpm-value', { hasText: 'From: Short' })).toContainText('Clears the setting');
 
+    await expect(page.locator('.cpm-hero'), 'the parts are not applied yet').toContainText('only loads the own settings');
+    await expect(page.getByRole('button', { name: 'Next reply only' })).toHaveCount(0);
+
     await row('Style').click();
     await page.getByRole('tab', { name: 'Usage' }).click();
     await expect(detail.locator('.cpm-usage')).toContainText('Scene');
@@ -235,6 +238,7 @@ test.describe('swipes', () => {
         const before = await settings();
         await openAction();
         await expect(dialog().locator('.cpm-swipes')).toContainText('writer-test-model');
+        await expect(dialog().locator('.cpm-row', { hasText: 'Scene' }), 'only a part of it would write').toHaveCount(0);
         await dialog().locator('.cpm-row', { hasText: 'Quality' }).click();
         await expect.poll(() => page.evaluate(() => SillyTavern.getContext().chat.at(-1).swipes)).toEqual(['Reply 0.', 'Reply 1.']);
         await isIdle();
