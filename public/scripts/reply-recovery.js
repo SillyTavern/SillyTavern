@@ -297,7 +297,7 @@ async function recoverReply() {
             return;
         }
         if (note.format !== getFormat()) {
-            toastr.info(t`A reply in this chat was interrupted. To get it, go back to the API it was generated with and open the chat again.`, t`Interrupted reply`, { preventDuplicates: true });
+            toastr.info(t`Select the API and streaming setting it was generated with, then reopen the chat to recover it.`, t`Interrupted reply`, { preventDuplicates: true });
             return;
         }
 

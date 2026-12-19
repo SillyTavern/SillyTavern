@@ -121,7 +121,7 @@ class ResumableRequest {
             this.tracker?.onSend(this.id);
             let response;
             try {
-                if (this.tracker?.resumeId) throw new Error('The server does not have the interrupted reply any longer.');
+                if (this.tracker?.resumeId) throw new Error('The interrupted reply is no longer available on the server.');
                 response = await this.#connect(this.url, { ...this.init, headers: { ...this.headers, [RESUMABLE_HEADER]: this.id } });
             } catch (error) {
                 response = await this.#reconnect(error);
