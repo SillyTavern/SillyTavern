@@ -41,6 +41,7 @@ function use(...profiles) {
     connectionManager.selectedProfile = 'story';
     events.length = 0;
     store.clearLiveLayers();
+    delete connectionManager.lastOrganize;
 }
 
 beforeEach(() => use(STORY, CALM, WILD, OTHER, JEV));
@@ -140,6 +141,46 @@ describe('on top for now', () => {
 
         connectionManager.selectedProfile = 'other';
         expect(store.getLiveLayers()).toEqual({ stack: [], choices: {}, enabled: {} });
+    });
+
+    test('it is saved with the current settings, which already have its values', () => {
+        store.stackForNow('wild');
+        const layers = store.getLiveLayers();
+        Object.assign(connectionManager, JSON.parse(JSON.stringify(connectionManager)));
+        expect(store.getLiveLayers()).toEqual(layers);
+        store.clearLiveLayers();
+        expect(connectionManager).not.toHaveProperty('liveLayers');
+    });
+});
+
+describe('undo of a suggestion', () => {
+    const reload = () => Object.assign(connectionManager, JSON.parse(JSON.stringify(connectionManager)));
+
+    const suggestions = {
+        connection: { count: 2, change: () => store.shareConnection(['story', 'other']) },
+        variant: { count: 1, change: () => store.addVariantAsPartial('story', 'other') },
+    };
+    for (const [type, { count, change }] of Object.entries(suggestions)) {
+        test(`${type}: it still works after a reload`, async () => {
+            const before = snapshot();
+            await change();
+            reload();
+            expect(store.getLastOrganize()).toEqual({ type, count });
+            const after = snapshot();
+            const redo = await store.undoLastOrganize();
+            expect(snapshot()).toEqual(before);
+            expect(store.getLastOrganize()).toBeNull();
+            await redo();
+            expect(snapshot()).toEqual(after);
+        });
+    }
+
+    test('a newer change ends it, and no copy of the profiles stays behind', async () => {
+        await store.shareConnection(['story', 'other']);
+        get('other').model = 'newer';
+        expect(store.getLastOrganize()).toBeNull();
+        expect(connectionManager).not.toHaveProperty('lastOrganize');
+        await expect(store.undoLastOrganize()).rejects.toThrow('changed again');
     });
 });
 

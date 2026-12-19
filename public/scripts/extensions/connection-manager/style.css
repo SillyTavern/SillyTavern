@@ -966,6 +966,12 @@ body.reduced-motion .cpm-quick * {
     color: var(--SmartThemeBodyColor);
 }
 
+.cpm-pill.cpm-pill-overridden {
+    border-style: dashed;
+    background-color: transparent;
+    color: var(--SmartThemeEmColor);
+}
+
 .cpm-quick-row > select {
     width: auto;
     max-width: 60%;
@@ -995,7 +1001,19 @@ body.reduced-motion .cpm-quick * {
     overflow-y: auto;
 }
 
-.cpm-tiles > .cpm-group-title,
+#connection_profile_quick > .cpm-group-title {
+    padding: 4px 0 0;
+}
+
+.cpm-tiles-partial {
+    max-height: calc(var(--mainFontSize) * 8.5);
+}
+
+/* Its settings are what matters about it */
+.cpm-tiles-partial .cpm-row-text > small {
+    white-space: normal;
+}
+
 .cpm-tiles > .cpm-empty {
     grid-column: 1 / -1;
     padding: 4px 0 0;

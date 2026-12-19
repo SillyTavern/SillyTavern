@@ -1,3 +1,4 @@
+import { PROFILE_SETTINGS, resolveComposition } from '../../../connection-profiles/composition.js';
 import { getFieldEffect, getProfileFields, isSameValue, toComparable } from './fields.js';
 
 /**
@@ -6,7 +7,7 @@ import { getFieldEffect, getProfileFields, isSameValue, toComparable } from './f
  */
 
 /** Settings that decide where a request goes and with which key. All of them have to match. */
-const CONNECTION_IDENTITY = ['api', 'api-url', 'secret-id', 'proxy', 'additional-parameters'];
+const CONNECTION_IDENTITY = ['api', 'api-url', 'secret-id', 'proxy', 'openrouter-providers', 'additional-parameters'];
 
 /** A variant differs in no more settings than this */
 const MAX_VARIANT_DIFFERENCES = 3;
@@ -33,15 +34,16 @@ const MAX_VARIANT_DIFFERENCES = 3;
  * @returns {Record<string, any>|null} Values by field key, or null if the profile does not choose a connection
  */
 function getConnectionIdentity(profile) {
+    const identity = Object.fromEntries(CONNECTION_IDENTITY.map(key => [key, toDefinite(profile, key)]));
     if (Object.hasOwn(profile, 'custom-connection')) {
         if (getFieldEffect(profile, 'custom-connection') !== 'set') return null;
         const connection = structuredClone(profile['custom-connection']);
         delete connection.models;
         delete connection.settings?.custom_model;
-        return { 'custom-connection': connection };
+        return { ...identity, 'custom-connection': connection };
     }
     if (getFieldEffect(profile, 'api') !== 'set') return null;
-    return Object.fromEntries(CONNECTION_IDENTITY.map(key => [key, toDefinite(profile, key)]));
+    return identity;
 }
 
 /**
@@ -104,7 +106,10 @@ export function findConnectionGroups(profiles) {
  * @returns {VariantSuggestion[]} Suggestions; a profile is part of only one
  */
 export function findVariants(profiles) {
+    // Without a connection there is nothing to be a variant of. That is a partial profile already.
     const regular = profiles.filter(profile => !profile.kind || profile.kind === 'completion')
+        .map(profile => profile.connectionProfileId ? withOwnConnection(profiles, profile) : profile)
+        .filter(getConnectionIdentity)
         .map(profile => ({ id: profile.id, mode: profile.mode, settings: getDefiniteSettings(profile) }));
     const neighbors = new Map(regular.map(profile => [profile.id, regular
         .filter(other => other !== profile && other.mode === profile.mode)
@@ -126,11 +131,25 @@ export function findVariants(profiles) {
 }
 
 /**
+ * @param {Record<string, any>[]} profiles Connection profiles
+ * @param {Record<string, any>} profile Profile with a shared connection
+ * @returns {Record<string, any>} How it would look with its own copy of that connection
+ */
+function withOwnConnection(profiles, profile) {
+    const alone = profiles.map(x => x === profile ? { ...x, stack: [] } : x);
+    return { ...resolveComposition({ profiles: alone, profileId: profile.id }).profile, id: profile.id };
+}
+
+/**
  * @param {Record<string, any>} profile Connection profile
  * @returns {Map<string, string>} Comparable value of every setting the profile does not leave alone
  */
 function getDefiniteSettings(profile) {
-    return new Map(getProfileFields(profile).filter(({ key }) => getFieldEffect(profile, key) !== 'keep').map(({ key }) => [key, toDefinite(profile, key)]));
+    const generation = Object.entries(profile.values ?? {}).filter(([key]) => PROFILE_SETTINGS[key]?.generation);
+    return new Map([
+        ...getProfileFields(profile).filter(({ key }) => getFieldEffect(profile, key) !== 'keep').map(({ key }) => /** @type {[string, string]} */ ([key, toDefinite(profile, key)])),
+        ...generation.map(([key, value]) => /** @type {[string, string]} */ ([key, `set:${toComparable(value)}`])),
+    ]);
 }
 
 /**

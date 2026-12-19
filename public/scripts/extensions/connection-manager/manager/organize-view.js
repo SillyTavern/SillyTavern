@@ -14,14 +14,14 @@ export function renderOrganize(manager) {
     const suggestions = manager.getSuggestions();
     const rank = { recommend: 0, possible: 1, separate: 3 };
     const sorted = [...suggestions].sort((a, b) => (rank[manager.assistance.get(a.id)] ?? 2) - (rank[manager.assistance.get(b.id)] ?? 2));
-    const { undoOrganize } = manager;
+    const last = manager.operations.getLastOrganize?.();
 
     return [
         create('header', { class: 'cpm-hero' }, [
             create('h3', { class: 'cpm-name', text: t`Organize profiles` }),
             create('p', { text: t`These profiles have something in common. Everything keeps working if you leave it as it is.` }),
-            undoOrganize && create('div', { class: 'cpm-hero-actions' }, [
-                create('span', { text: undoOrganize.message }),
+            last && create('div', { class: 'cpm-hero-actions' }, [
+                create('span', { text: last.type === 'connection' ? t`${last.count} profiles share a connection now.` : t`The partial profile was added. It is off until you turn it on.` }),
                 button({ key: 'undo', icon: 'fa-rotate-left', text: t`Undo`, disabled: manager.busy, onClick: () => manager.undoLastOrganize() }),
             ]),
             manager.operations.assist && suggestions.length > 1 && create('div', { class: 'cpm-hero-actions' }, [

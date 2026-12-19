@@ -33,7 +33,6 @@ import { initStackCommands } from './stack-commands.js';
 import { mountProfileManager } from './manager/drawer.js';
 import { getField } from './manager/fields.js';
 import { applyGenerationValues, readLiveSetup } from './manager/live.js';
-import { updateDropdown } from './manager/operations.js';
 import { separateOwnSettings } from './stack-changes.js';
 
 const CUSTOM_CONNECTION_COMMANDS = ['api', 'api-url', 'model', 'prompt-post-processing', 'additional-parameters', 'secret-id'];
@@ -593,6 +592,20 @@ function findEntry(entries, path) {
 }
 
 /**
+ * Adds, renames or removes a profile in the dropdown.
+ * @param {string} id Profile that was created, changed or deleted
+ */
+function updateDropdown(id) {
+    const dropdown = /** @type {HTMLSelectElement} */ (document.getElementById('connection_profiles'));
+    const { profiles, selectedProfile } = extension_settings.connectionManager;
+    const profile = profiles.find(x => x.id === id && isCompletionProfile(x));
+    [...dropdown.options].find(option => option.value === id)?.remove();
+    if (!profile) return;
+    const next = [...dropdown.options].slice(1).find(option => option.text.localeCompare(profile.name) > 0);
+    dropdown.add(new Option(profile.name, id, false, id === selectedProfile), next ?? null);
+}
+
+/**
  * Renders the connection profile details.
  * @param {HTMLSelectElement} profiles Select element containing connection profiles
  */
@@ -1081,9 +1094,9 @@ export async function init() {
     });
 
     initProfileCommands();
-    // Commands and other extensions change the list too
-    for (const event of [event_types.CONNECTION_PROFILE_CREATED, event_types.CONNECTION_PROFILE_DELETED]) {
-        eventSource.on(event, profile => updateDropdown([profile.id]));
+    // The profile manager, commands and other extensions change the list too
+    for (const event of [event_types.CONNECTION_PROFILE_CREATED, event_types.CONNECTION_PROFILE_UPDATED, event_types.CONNECTION_PROFILE_DELETED]) {
+        eventSource.on(event, (...args) => updateDropdown(args.at(-1).id));
     }
     initStackCommands();
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({

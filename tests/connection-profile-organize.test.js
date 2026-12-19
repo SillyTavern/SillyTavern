@@ -50,6 +50,15 @@ test('a custom connection is shared only if everything but the model is equal', 
     expect(group.separate).toEqual([{ id: '3', because: ['custom-connection'] }]);
 });
 
+test('a connection is not suggested if sharing it would be refused', () => {
+    const unit = { version: 1, settings: { custom_url: 'https://one.example/v1', custom_model: 'a' } };
+    const custom = (id, more) => ({ id, mode: 'cc', api: 'custom', model: 'a', 'custom-connection': unit, ...more });
+    const router = (id, providers) => ({ id, mode: 'cc', api: 'openrouter', model: 'a', 'openrouter-providers': providers });
+    // One clears the additional parameters, the other one was saved by a version that did not know them
+    expect(findConnectionGroups([custom('new', { 'additional-parameters': '' }), custom('old')])).toEqual([]);
+    expect(findConnectionGroups([router('1', '["One"]'), router('2', '["Two"]')])).toEqual([]);
+});
+
 test('profiles that differ in a few settings are variants of one of them', () => {
     const profiles = [local('base'), local('big', { model: 'qwen-32b' }), local('wild', { preset: 'Climax', 'start-reply-with': 'So,' }), { id: 'cloud', mode: 'cc', api: 'openai', model: 'gpt-4o' }];
     expect(findVariants(profiles)).toEqual([{
@@ -64,6 +73,17 @@ test('a profile with another key or server is not a variant', () => {
 
 test('a decision or adaptive profile is not a variant of a writer', () => {
     expect(findVariants([local('1'), local('2', { kind: 'decision' }), local('3', { kind: 'adaptive' })])).toEqual([]);
+});
+
+test('a partial profile is not a variant, and a shared connection counts like an own one', () => {
+    const calm = { id: 'calm', mode: 'tc', name: 'Calm', values: { temperature: 0.4 }, exclude: ['api', 'model', 'preset'] };
+    const shared = { id: 'shared', mode: 'tc', name: 'Shared', connectionProfileId: 'base', model: 'qwen-32b', preset: 'Roleplay', exclude: ['api', 'api-url', 'secret-id'] };
+    expect(findVariants([calm, { ...calm, id: 'calm-2' }, local('base'), shared])).toEqual([expect.objectContaining({ base: 'base', variants: [{ id: 'shared', differences: ['model'] }] })]);
+});
+
+test('other generation settings are a difference', () => {
+    const [{ variants }] = findVariants([local('1', { values: { temperature: 1 } }), local('2', { values: { temperature: 0.4 } })]);
+    expect(variants).toEqual([{ id: '2', differences: ['temperature'] }]);
 });
 
 test('dismissed suggestions come back only when their members change, and nothing is modified', () => {

@@ -1,8 +1,9 @@
 import { characters, event_types, eventSource, getCurrentChatId, this_chid } from '../../../../script.js';
 import { resolveComposition } from '../../../connection-profiles/composition.js';
 import {
-    addToStack, addVariantAsPartial, deleteUnselectedProfile, getLiveLayers, keepEntry, moveEntry, removeEntry,
+    addToStack, addVariantAsPartial, deleteUnselectedProfile, getLastOrganize, getLiveLayers, keepEntry, moveEntry, removeEntry,
     saveEnabled, savePartialProfile, setLiveChoice, setLiveEnabled, setSharedConnection, shareConnection, stackForNow,
+    undoLastOrganize,
 } from '../../../connection-profiles/composition-store.js';
 import { isCompletionProfile } from '../../../connection-profiles/model.js';
 import { deleteProfile, duplicateProfile, exportProfilesById, importProfilesFromData, saveProfile, setProfileDescription } from '../../../connection-profiles/store.js';
@@ -50,8 +51,10 @@ import { isSameValue } from './fields.js';
  * @property {(path: string) => Promise<void>} [removeEntry] Takes a profile out of a stack
  * @property {(path: string, offset: number) => Promise<void>} [moveEntry] Moves a stacked profile higher (1) or lower (-1)
  * @property {(profileId: string, sharedId: string) => Promise<void>} [setConnection] Lets a profile use the connection of another one instead of its own. Empty gives it an own copy again. Its model stays if both use the same API.
- * @property {(profileIds: string[]) => Promise<() => Promise<void>>} [shareConnection] Makes profiles use one saved connection. Checks again that nothing changes for them, and returns the way back.
- * @property {(baseId: string, variantId: string) => Promise<() => Promise<void>>} [addVariantAsPartial] Saves the differences of a profile to another one as a partial profile on top of that, turned off, and returns the way back
+ * @property {(profileIds: string[]) => Promise<void>} [shareConnection] Makes profiles use one saved connection. Checks again that nothing changes for them.
+ * @property {(baseId: string, variantId: string) => Promise<void>} [addVariantAsPartial] Saves the differences of a profile to another one as a partial profile on top of that, turned off
+ * @property {() => {type: 'connection'|'variant', count: number}|null} [getLastOrganize] The last of these two changes, as long as it can be taken back
+ * @property {() => Promise<void>} [undoOrganize] Takes it back
  * @property {{destination: () => string, ask: (request: object) => Promise<any>}} [assist] Optional model that sorts suggestions, with the name of where it runs
  */
 
@@ -95,22 +98,6 @@ function getScopes() {
  * @returns {() => void} Function that uses the button
  */
 const press = (id) => () => document.getElementById(id).click();
-
-/**
- * The dropdown of the API drawer is only filled when the drawer itself changes the list.
- * @param {string[]} ids Profiles that were added, renamed or deleted elsewhere
- */
-export function updateDropdown(ids) {
-    const dropdown = /** @type {HTMLSelectElement} */ (document.getElementById('connection_profiles'));
-    const { profiles, selectedProfile } = extension_settings.connectionManager;
-    for (const id of ids) {
-        const profile = profiles.find(x => x.id === id && isCompletionProfile(x));
-        [...dropdown.options].find(option => option.value === id)?.remove();
-        if (!profile) continue;
-        const next = [...dropdown.options].slice(1).find(option => option.text.localeCompare(profile.name) > 0);
-        dropdown.add(new Option(profile.name, id, false, id === selectedProfile), next ?? null);
-    }
-}
 
 /**
  * @param {string|null} id Profile
@@ -167,7 +154,6 @@ export function createStackOperations(load) {
         savePartial: async (draft) => {
             const before = getFields().values;
             const id = await savePartialProfile(draft);
-            updateDropdown([id]);
             await loadChanges(before);
             return id;
         },
@@ -176,17 +162,10 @@ export function createStackOperations(load) {
         removeEntry: async (path) => { await apply(() => removeEntry(path)); },
         moveEntry: async (path, offset) => { await apply(() => moveEntry(path, offset)); },
         setConnection: async (profileId, sharedId) => { await apply(() => setSharedConnection(profileId, sharedId)); },
-        shareConnection: (profileIds) => apply(() => shareConnection(profileIds)),
-        addVariantAsPartial: async (baseId, variantId) => {
-            const known = extension_settings.connectionManager.profiles.map(({ id }) => id);
-            const undo = await apply(() => addVariantAsPartial(baseId, variantId));
-            const added = extension_settings.connectionManager.profiles.map(({ id }) => id).filter(id => !known.includes(id));
-            updateDropdown(added);
-            return async () => {
-                await undo();
-                updateDropdown(added);
-            };
-        },
+        shareConnection: async (profileIds) => { await apply(() => shareConnection(profileIds)); },
+        addVariantAsPartial: async (baseId, variantId) => { await apply(() => addVariantAsPartial(baseId, variantId)); },
+        getLastOrganize,
+        undoOrganize: async () => { await apply(undoLastOrganize); },
         ...(load ? {
             setEnabled: async (path, enabled) => { await apply(() => setLiveEnabled(path, enabled)); },
             setChoice: async (path, choice) => { await apply(() => setLiveChoice(path, choice)); },
@@ -236,23 +215,14 @@ export const drawerOperations = {
     remove: press('delete_connection_profile'),
     resolve,
     describe: setProfileDescription,
-    duplicate: async (id) => {
-        const copy = await duplicateProfile(id);
-        updateDropdown([copy.id]);
-        return copy.id;
-    },
+    duplicate: async (id) => (await duplicateProfile(id)).id,
     save: async (data) => (await saveProfile(data)).id,
     removeById: async (id) => {
         const isWriter = isCompletionProfile(extension_settings.connectionManager.profiles.find(x => x.id === id));
         await (isWriter ? deleteUnselectedProfile : deleteProfile)(id);
-        updateDropdown([id]);
     },
     exportProfiles: exportProfilesById,
-    importProfiles: async (data) => {
-        const result = await importProfilesFromData(data);
-        updateDropdown(result.profiles.map(profile => profile.id));
-        return result;
-    },
+    importProfiles: importProfilesFromData,
     listDeciders: listDecisionProfiles,
     ...createStackOperations(loadStack),
     routing: { getActive: getActiveRoute, getScopes, set: setRoute, getPinned: getPinnedProfileId, pin: pinNextReply, test: testRoute },
