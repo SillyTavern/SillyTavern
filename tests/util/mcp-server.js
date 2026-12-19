@@ -18,6 +18,32 @@ const PAGES = [
 // A red image with a single pixel.
 export const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
 
+// A quiet sound of a few samples
+const SOUND = (() => {
+    const sound = Buffer.alloc(44 + 800);
+    sound.write('RIFF', 0);
+    sound.writeUInt32LE(sound.length - 8, 4);
+    sound.write('WAVEfmt ', 8);
+    sound.writeUInt32LE(16, 16);
+    sound.writeUInt16LE(1, 20);
+    sound.writeUInt16LE(1, 22);
+    sound.writeUInt32LE(8000, 24);
+    sound.writeUInt32LE(8000, 28);
+    sound.writeUInt16LE(1, 32);
+    sound.writeUInt16LE(8, 34);
+    sound.write('data', 36);
+    sound.writeUInt32LE(800, 40);
+    return sound.fill(128, 44).toString('base64');
+})();
+
+// A sound, and a file that is no text
+const REPORT = {
+    content: [
+        { type: 'audio', mimeType: 'audio/wav', data: SOUND },
+        { type: 'resource', resource: { uri: 'harbour://reports/tide%20report.pdf?page=1', mimeType: 'application/pdf', blob: Buffer.from('%PDF').toString('base64') } },
+    ],
+};
+
 const FILE = { name: 'tides.txt', lines: 2 };
 
 const text = value => ({ content: [{ type: 'text', text: String(value) }] });
@@ -48,7 +74,7 @@ export function createMcpServer() {
         fail: () => ({ ...text('The harbour is closed.'), isError: true }),
         slow: () => new Promise(() => { }),
         environment: () => text(JSON.stringify({ token: process.env.TEST_TOKEN ?? null, other: process.env.ST_TEST_UNRELATED ?? null, args: process.argv.slice(2), cwd: process.cwd() })),
-        'files.read': ({ repeated }) => ({ ...text(repeated ? JSON.stringify(FILE, null, 2) : 'file'), structuredContent: FILE }),
+        'files.read': ({ repeated, report }) => report ? REPORT : ({ ...text(repeated ? JSON.stringify(FILE, null, 2) : 'file'), structuredContent: FILE }),
         board: args => ({ ...text('The board is open.'), structuredContent: { game: args.game, turn: 'white' }, _meta: { secret: 'only for the page' } }),
         move: args => text(`Moved to ${args.to}.`),
         map: () => ({ content: [{ type: 'image', mimeType: 'image/png', data: PIXEL }, { type: 'text', text: 'The harbour is north.' }] }),

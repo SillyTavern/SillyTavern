@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { createMcpHttpServer } from '../util/mcp-server.js';
@@ -140,6 +141,25 @@ test.describe('Tools of an MCP server', () => {
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('Here is the map.');
         expect(getPrompt(requests[1]).at(-2)).toContain('The harbour is north.');
         expect(requests[1].messages.at(-1)).toMatchObject({ role: 'user', content: [{ type: 'text' }, { type: 'image_url', image_url: { url: expect.stringMatching(/^data:image\/png;base64,/) } }] });
+    });
+
+    test('can return sounds, and files that are no text', async ({ page }) => {
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'files_read', { report: true })] },
+            { content: 'Here is the report.' },
+        ]);
+        await connect(page, { 'files.read': 'free' });
+        await send(page, 'Report, please.');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Here is the report.');
+
+        const sound = page.locator('.last_mes .tool_call_block audio');
+        await expect(sound).toHaveAttribute('src', /^\/?user\/images\/mcp\/.+\.wav$/);
+        await expect.poll(() => sound.evaluate(x => /** @type {HTMLAudioElement} */(x).duration)).toBeCloseTo(0.1);
+        const download = page.waitForEvent('download');
+        await page.locator('.last_mes .tool_call_file').click();
+        expect((await download).suggestedFilename()).toBe('tide report.pdf');
+        expect(fs.readFileSync(await (await download).path(), 'utf8')).toBe('%PDF');
+        expect(getPrompt(requests[1]).at(-1)).toContain('[A sound, shown to the user.]\n\n[The file "tide report.pdf" (application/pdf), which the user can download.');
     });
 
     test('give the model their structured results, but not twice', async ({ page }) => {

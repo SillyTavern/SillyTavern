@@ -1,5 +1,6 @@
 import { lodash } from '../lib.js';
 import { getRequestHeaders } from '../script.js';
+import { uploadFileAttachment } from './chats.js';
 import { t } from './i18n.js';
 import { extension_settings } from './extensions.js';
 import { getAppAddress, isForApps, isForModel, openNewApp } from './mcp-apps.js';
@@ -45,7 +46,25 @@ import { saveBase64AsFile } from './utils.js';
  * @property {Record<string, any>} [_meta] More about the tool, for example the page that shows its results
  */
 
-const IMAGE_FOLDER = 'mcp';
+const MEDIA_FOLDER = 'mcp';
+/** Images and sounds that can be shown, with the extension of their files. */
+const MEDIA_TYPES = {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+    'image/bmp': 'bmp',
+    'audio/mpeg': 'mp3',
+    'audio/mp3': 'mp3',
+    'audio/wav': 'wav',
+    'audio/x-wav': 'wav',
+    'audio/wave': 'wav',
+    'audio/ogg': 'ogg',
+    'audio/flac': 'flac',
+    'audio/aac': 'aac',
+    'audio/mp4': 'm4a',
+    'audio/webm': 'webm',
+};
 // Same name as in the page that the server shows after a sign-in
 const SIGN_IN_CHANNEL = 'mcp-sign-in';
 // What the model providers accept as the name of a tool.
@@ -394,12 +413,19 @@ async function createToolResult(result, tool, connection) {
     for (const item of content) {
         if (item.type === 'text') {
             texts.push(item.text);
-        } else if (item.type === 'image') {
-            const url = await saveImage(item);
-            url && blocks.push({ type: 'image', url, title: tool.title || tool.name });
-            texts.push(url ? '[An image, shown to the user.]' : '[An image that cannot be shown.]');
+        } else if (item.type === 'image' || item.type === 'audio') {
+            const url = await saveMedia(item);
+            url && blocks.push({ type: item.type, url, title: tool.title || tool.name });
+            const isImage = item.type === 'image';
+            texts.push(url ? `[${isImage ? 'An image' : 'A sound'}, shown to the user.]` : `[${isImage ? 'An image' : 'A sound'} that cannot be shown.]`);
         } else if (item.type === 'resource' && typeof item.resource?.text === 'string') {
             texts.push(item.resource.text);
+        } else if (item.type === 'resource' && item.resource?.blob) {
+            const { uri, mimeType, blob } = item.resource;
+            const name = getFileName(String(uri));
+            const url = await saveFile(blob);
+            url && blocks.push({ type: 'file', url, name, size: getBase64Size(blob) });
+            texts.push(`[The file "${name}" (${mimeType || 'unknown type'}), ${url ? 'which the user can download' : 'which could not be saved'}. You cannot see what is in it.]`);
         } else if (item.type === 'resource_link') {
             texts.push(`${item.title || item.name}: ${item.uri}`);
         } else {
@@ -417,23 +443,50 @@ async function createToolResult(result, tool, connection) {
     return new ToolResult(texts.join('\n\n'), { blocks, isError });
 }
 
+const getUniqueFileName = () => `${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
+
 /**
- * Saves an image of a tool result with the images of the user, so that the chat only has to keep a link.
- * @param {{data: string, mimeType: string}} image Image of the server
- * @returns {Promise<string>} Address of the image, empty if it could not be saved
+ * Saves an image or a sound of a tool result with the images of the user, so that the chat only has to keep a link.
+ * @param {{data: string, mimeType: string}} media What the server sent
+ * @returns {Promise<string>} Address, empty if it could not be saved
  */
-async function saveImage({ data, mimeType }) {
-    const format = /^image\/(png|jpeg|webp|gif|bmp|avif)$/.exec(mimeType)?.[1];
-    if (!format) {
+async function saveMedia({ data, mimeType }) {
+    const extension = MEDIA_TYPES[String(mimeType).split(';')[0].trim().toLowerCase()];
+    if (!extension) {
         return '';
     }
     try {
-        return await saveBase64AsFile(data, IMAGE_FOLDER, `${Date.now()}_${crypto.randomUUID().slice(0, 8)}`, format === 'jpeg' ? 'jpg' : format);
+        return await saveBase64AsFile(data, MEDIA_FOLDER, getUniqueFileName(), extension);
     } catch (error) {
-        console.error('[MCP] Could not save an image of a tool:', error);
+        console.error('[MCP] Could not save what a tool returned:', error);
         return '';
     }
 }
+
+/**
+ * Saves a file of a tool result with the files of the user.
+ * Its real name is only used for the download, because not every kind of file can be uploaded.
+ * @param {string} data Content as base64
+ * @returns {Promise<string>} Address, empty if it could not be saved
+ */
+async function saveFile(data) {
+    return await uploadFileAttachment(`mcp_${getUniqueFileName()}.bin`, data) ?? '';
+}
+
+/**
+ * @param {string} uri Address on the server, of any kind
+ * @returns {string} Name of the file
+ */
+function getFileName(uri) {
+    const name = uri.split(/[?#]/)[0].split('/').pop() || 'file';
+    try {
+        return decodeURIComponent(name);
+    } catch {
+        return name;
+    }
+}
+
+const getBase64Size = data => Math.floor(data.replace(/=+$/, '').length * 3 / 4);
 
 /**
  * @param {McpConnection} connection Connection with the problem
