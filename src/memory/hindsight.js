@@ -19,6 +19,13 @@ export class HindsightError extends Error {
 }
 
 const REQUEST_TIMEOUT = 15000;
+/** Hindsight sorts all memories again for each page. With many of them that takes a while, so a few pages are loaded at once. */
+const LIST_PAGE = 1000;
+/** The pages overlap, because what is learned or deleted meanwhile moves the others. */
+const LIST_OVERLAP = 100;
+const LIST_REQUESTS = 4;
+const LIST_TIMEOUT = 60000;
+const LIST_ATTEMPTS = 3;
 
 /** What the model that extracts memories should know about the text it gets. */
 const RETAIN_MISSION = 'The text is an exchange from a chat between a user and one or more characters. It is often fiction or roleplay. '
@@ -202,15 +209,24 @@ export class HindsightClient {
      */
     async listDocuments() {
         const ids = new Set();
-        const limit = 100;
-        for (let offset = 0; ; offset += limit) {
-            const page = await this.request('GET', `${this.bankPath}/documents?limit=${limit}&offset=${offset}`);
-            const items = page?.items ?? [];
-            items.forEach(item => ids.add(item.id));
-            if (items.length < limit) {
+        // In an order that stays the same. If one was missing here, it would be learned again, which can cost money.
+        const filter = new URLSearchParams({ limit: String(LIST_PAGE), time_field: 'created_at' });
+        for (;;) {
+            const page = await this.request('GET', `${this.bankPath}/documents?${filter}`, undefined, { timeout: LIST_TIMEOUT });
+            page?.items?.forEach(item => ids.add(item.id));
+            if (!page?.next_cursor) {
                 return ids;
             }
+            filter.set('cursor', page.next_cursor);
         }
+    }
+
+    /**
+     * @param {string} id Document id
+     * @returns {Promise<boolean>} Whether it is in the bank
+     */
+    async hasDocument(id) {
+        return !!await this.request('GET', `${this.bankPath}/documents/${id}`, undefined, { accept: [404] });
     }
 
     /** Starts to combine new facts into observations. */
@@ -238,8 +254,6 @@ export class HindsightClient {
      * @returns {Promise<object[]>} Facts from the oldest to the newest, without observations
      */
     async listFacts({ tags = [], documentId = '' } = {}) {
-        const facts = [];
-        const limit = 1000;
         const filter = new URLSearchParams(tags.map(tag => ['tags', tag]));
         if (tags.length) {
             filter.set('tags_match', 'any_strict');
@@ -247,13 +261,28 @@ export class HindsightClient {
         if (documentId) {
             filter.set('document_id', documentId);
         }
-        for (let offset = 0; ; offset += limit) {
-            const page = await this.request('GET', `${this.bankPath}/memories/list?${filter}&limit=${limit}&offset=${offset}`);
-            const items = page?.items ?? [];
-            facts.push(...items.filter(item => item.document_id));
-            if (items.length < limit) {
+        const getPage = async offset => {
+            const page = await this.request('GET', `${this.bankPath}/memories/list?${filter}&limit=${LIST_PAGE}&offset=${offset}`, undefined, { timeout: LIST_TIMEOUT });
+            return { items: page?.items ?? [], total: page?.total ?? 0 };
+        };
+        for (let attempt = 1; ; attempt++) {
+            const step = LIST_PAGE - LIST_OVERLAP;
+            const pages = [await getPage(0)];
+            const { total } = pages[0];
+            let end = total;
+            let next = step;
+            await Promise.all(Array.from({ length: LIST_REQUESTS }, async () => {
+                while (next < end) {
+                    const offset = next;
+                    next += step;
+                    const page = pages[offset / step] = await getPage(offset);
+                    end = Math.max(end, page.total);
+                }
+            }));
+            if (pages.every(x => Math.abs(x.total - total) < LIST_OVERLAP) || attempt === LIST_ATTEMPTS) {
+                const facts = new Map(pages.flatMap(x => x.items).filter(x => x.document_id).map(x => [x.id, x]));
                 // Hindsight lists the newest first.
-                return facts.reverse();
+                return [...facts.values()].reverse();
             }
         }
     }

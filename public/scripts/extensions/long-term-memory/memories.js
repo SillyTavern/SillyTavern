@@ -119,13 +119,14 @@ export async function search(query, { maxTokens = DEFAULT_SEARCH_TOKENS } = {}) 
 /**
  * @param {object} [options]
  * @param {'known'|'chat'|'all'} [options.from] What the open chat may know, what comes from it, or everything
+ * @param {number} [options.limit] How many entries to return, everything if not set
  * @returns {Promise<import('../../memory.js').MemoryEntry[]>} What is remembered, the newest first
  */
-export async function list({ from = 'known' } = {}) {
+export async function list({ from = 'known', limit } = {}) {
     if (!status?.settings.enabled) {
         return [];
     }
-    const { entries, problem } = await request('list', { chat: getOpenChat(), persona: getPersona(), from });
+    const { entries, problem } = await request('list', { chat: getOpenChat(), persona: getPersona(), from, limit });
     if (problem) {
         throw new Error(problem);
     }

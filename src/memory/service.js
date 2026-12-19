@@ -42,6 +42,19 @@ import { CHAT_MODE, getCharacterTag, getChatLearns, getChatMode, getChatTag, get
  * @property {{ id: string, text: string, isPinned: boolean, isEdited: boolean }[]} facts What is remembered
  */
 
+/**
+ * @typedef {object} MemoryList Part of the memories, for the interface
+ * @property {MemoryEntry[]} entries Exchanges and notes
+ * @property {string} problem Why what was learned is missing, empty if nothing is
+ * @property {boolean} isComplete Whether everything was looked at. Otherwise, only the entries are right, and not the numbers
+ * @property {boolean} hasMore Whether there are more entries than these
+ * @property {number} count Number of memories, also of those that are not returned
+ * @property {number} empty Number of exchanges with nothing worth remembering
+ * @property {string[]} pinned Texts of everything that is pinned, also if it is not what the user is looking for
+ * @property {string[]} owners Characters and groups that have memories, see `getOwnerKey()`
+ * @property {string[]} personas Personas that have memories
+ */
+
 /** @typedef {{ noteId?: string, unit?: UnitInfo, chat?: string, documentId?: string }} FoundMemory A note, or an exchange with one of its chats and documents */
 
 /** The last exchange of an open chat is often swiped or edited. It is learned when the chat goes on, is left, or rests this long. */
@@ -62,6 +75,11 @@ const RECALL_RESERVE = 4;
 const CHARACTERS_PER_TOKEN = 3.5;
 /** With more scopes than this, it is better to ask for everything. They are sent in the address. */
 const MAX_LISTED_SCOPES = 20;
+/** Up to this many documents are asked for one by one. For more of them, it is faster to ask for everything. */
+const MAX_SINGLE_DOCUMENTS = 100;
+const DOCUMENT_REQUESTS = 8;
+/** What was learned stays in memory for this long after it was listed, so that searching and scrolling is fast. */
+const KEEP_TEXTS = 10 * 60 * 1000;
 /** What was forgotten can be restored until this many others are, or until SillyTavern is closed. */
 const MAX_RESTORABLE = 100;
 
@@ -91,6 +109,11 @@ function mergeResults([first, second = []]) {
     return [...merged.values()];
 }
 
+/**
+ * @param {{ avatar?: string, group?: string }} owner Character or group
+ * @returns {string} Key of it, empty if there is none
+ */
+const getOwnerKey = ({ avatar, group }) => group ? `group:${group}` : avatar ? `avatar:${avatar}` : '';
 const isSameOwner = (a, b) => a.group || b.group ? a.group === b.group : a.avatar === b.avatar;
 const isSameChat = (a, b) => a.file === b.file && isSameOwner(a, b);
 
@@ -135,6 +158,14 @@ export class MemoryService {
     #prepared = '';
     /** @type {ChatRef|null} */
     #openChat = null;
+    /**
+     * What was learned from each document. This never changes, because a message with another text is another document.
+     * @type {WeakMap<import('./store.js').SavedDocument, string[]>}
+     */
+    #texts = new WeakMap();
+    #textsTimer = null;
+    /** @type {Promise<any>} */
+    #loadingTexts = Promise.resolve();
     /**
      * Brings back what was forgotten, by its id
      * @type {Map<string, () => void>}
@@ -491,10 +522,16 @@ export class MemoryService {
                 });
             }
         }
+        const tags = new Map();
+        const getTag = (id, persona) => {
+            const key = `${id} ${persona}`;
+            tags.has(key) || tags.set(key, getRelationshipTag(this.state.chats[id], persona));
+            return tags.get(key);
+        };
         for (const memory of wanted.values()) {
             // One scope for each memory, even if several branches contain it. Hindsight has to work through it again for another one.
             const shared = memory.holders.find(x => this.#views.get(x.id).mode === CHAT_MODE.SHARED);
-            memory.tag = shared ? getRelationshipTag(this.state.chats[shared.id], memory.persona) : getChatTag(memory.holders[0].id);
+            memory.tag = shared ? getTag(shared.id, memory.persona) : getChatTag(memory.holders[0].id);
         }
         for (const [id, note] of Object.entries(this.state.notes)) {
             wanted.set(getFactId(id, note.text), { tag: this.#getNoteTag(note), persona: note.persona ?? null, holders: [], noteId: id, note });
@@ -783,7 +820,8 @@ export class MemoryService {
                 continue;
             }
             const { status, error } = await client.getOperation(document.operation);
-            if (status === 'completed') {
+            // Hindsight forgets finished operations after some time. That must not make it learn the same again.
+            if (status === 'completed' || (status === 'not_found' && await client.hasDocument(id))) {
                 this.state.documents[id] = { state: 'ready', tag: document.tag };
                 this.state.unconsolidated++;
             } else if (status === 'not_found') {
@@ -1023,14 +1061,52 @@ export class MemoryService {
     }
 
     /**
+     * Gets what was learned from documents.
+     * @param {string[]} ids Documents that are ready
+     */
+    async #loadTexts(ids) {
+        const { documents } = this.state;
+        clearTimeout(this.#textsTimer);
+        this.#textsTimer = setTimeout(() => { this.#texts = new WeakMap(); }, KEEP_TEXTS);
+        this.#textsTimer.unref();
+
+        // As they are now. If one is learned again in the meantime, it is another object.
+        const missing = new Map(ids.filter(x => !this.#texts.has(documents[x])).map(x => [x, { document: documents[x], texts: new Set() }]));
+        if (!missing.size) {
+            return;
+        }
+        const client = this.#getClient();
+        const add = facts => facts.forEach(x => missing.get(x.document_id)?.texts.add(getFactText(x.text)));
+        if (missing.size <= MAX_SINGLE_DOCUMENTS) {
+            const open = [...missing.keys()];
+            await Promise.all(Array.from({ length: DOCUMENT_REQUESTS }, async () => {
+                for (let documentId; (documentId = open.shift());) {
+                    add(await client.listFacts({ documentId }));
+                }
+            }));
+        } else {
+            const tags = [...new Set([...missing.values()].map(x => x.document.tag))];
+            add(await client.listFacts({ tags: tags.length > MAX_LISTED_SCOPES || tags.includes('') ? [] : tags }));
+        }
+        missing.forEach(({ document, texts }) => this.#texts.set(document, [...texts]));
+    }
+
+    /**
      * Lists what is remembered.
      * @param {object} request
      * @param {ChatRef|null} request.chat Chat that is open
      * @param {string} request.persona Persona that is talking
      * @param {'chat'|'known'|'all'} request.from What comes from this chat, what it may know, or everything
-     * @returns {Promise<{ entries: MemoryEntry[], problem: string }>} Exchanges and notes, the newest first. If there is a problem, what was learned is missing
+     * @param {number} [request.limit] How many entries to return
+     * @param {boolean} [request.isQuick] Whether to answer before everything is counted, if that takes long
+     * @param {string} [request.search] Only what contains all of these words
+     * @param {string} [request.owner] Only what belongs to this character or group, see `getOwnerKey()`
+     * @param {boolean} [request.onlyPinned] Only what the user has pinned
+     * @param {Record<string, string>} [request.names] Names of characters, groups and personas, as the user sees them. Searched too
+     * @param {string} [request.locale] Language in which the user sees dates. Searched too
+     * @returns {Promise<MemoryList>} Exchanges and notes, the newest first
      */
-    async list({ chat: ref, persona, from }) {
+    async list({ chat: ref, persona, from, limit = Infinity, isQuick = false, search = '', owner = '', onlyPinned = false, names = {}, locale }) {
         await this.#readChats();
         const id = ref ? this.#findChat(ref) : null;
         /** @type {Map<string, WantedMemory>} */
@@ -1043,47 +1119,112 @@ export class MemoryService {
             wanted = new Map([...this.#getWanted()].filter(([, { note, holders }]) => note ? note.chat === id : holders.some(x => x.id === id)));
         }
 
+        /** @type {Map<string, { source: any, time: number, memories: { documentId: string, memory: WantedMemory }[] }>} */
+        const groups = new Map();
+        for (const [documentId, memory] of wanted) {
+            const source = this.#describeSource(memory, id);
+            const group = groups.get(source.id) ?? { source, time: memory.note ? Date.parse(memory.note.date) || 0 : memory.holders[0].unit.time, memories: [] };
+            group.memories.push({ documentId, memory });
+            groups.set(source.id, group);
+        }
+        const sources = [...groups.values()].map(x => x.source);
+        const sorted = [...groups.values()].filter(x => !owner || getOwnerKey(x.source) === owner)
+            .sort((a, b) => b.time - a.time || (b.source.first ?? 0) - (a.source.first ?? 0));
+
+        // Hindsight only has to be asked for what the user did not decide about, and nothing of that is pinned.
         const { documents } = this.state;
-        const isLearned = ([documentId, { note, fact }]) => !note && !fact && documents[documentId]?.state === 'ready';
-        const tags = new Set([...wanted].filter(isLearned).map(([documentId]) => documents[documentId].tag));
-        const scopes = tags.size > MAX_LISTED_SCOPES || tags.has('') ? [] : [...tags];
-        /** @type {Map<string, Set<string>>} */
-        const learned = new Map();
+        const isLearned = ({ documentId, memory: { note, fact } }) => !note && !fact && documents[documentId]?.state === 'ready';
+        const getLearnedIds = list => list.flatMap(x => x.memories).filter(isLearned).map(x => x.documentId);
+        const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+        const isFiltering = onlyPinned || words.length > 0;
+        const matches = this.#createMatcher(words, names, locale);
+
+        const createEntry = ({ source, memories }) => {
+            const [{ documentId, memory }] = memories;
+            const isWritten = !!memory.note || !!memory.fact;
+            const facts = memories.flatMap(({ documentId, memory }) => {
+                const written = memory.note ?? memory.fact;
+                const texts = written ? [written.text] : documents[documentId]?.state === 'ready' ? this.#texts.get(documents[documentId]) ?? [] : [];
+                return texts.filter(text => (!onlyPinned || written?.isPinned) && matches(text, source))
+                    .map(text => ({ memory, text, isPinned: !!written?.isPinned, isEdited: !!memory.fact?.isEdited }));
+            });
+            return {
+                source,
+                // What the user wrote does not have to be learned to be shown.
+                state: isWritten ? 'ready' : documents[documentId]?.state ?? (this.#getSettledAt(memory) > Date.now() ? 'resting' : 'waiting'),
+                error: documents[documentId]?.error ?? '',
+                facts,
+            };
+        };
+        // Only for what is returned, because there can be very many.
+        const addIds = ({ facts, ...entry }) => ({ ...entry, facts: facts.map(({ memory, ...fact }) => ({ id: this.#getPublicId(memory, fact.text), ...fact })) });
+        // Those where nothing was worth remembering are only of interest for someone who gets everything.
+        const isShown = entry => entry.facts.length > 0 || (!isFiltering && (limit === Infinity || entry.state !== 'ready'));
+
         let problem = '';
+        let isComplete = true;
+        let entries = [];
         try {
-            for (const fact of tags.size && this.isActive ? await this.#getClient().listFacts({ tags: scopes }) : []) {
-                learned.set(fact.document_id, (learned.get(fact.document_id) ?? new Set()).add(getFactText(fact.text)));
+            const open = this.isActive && !onlyPinned ? getLearnedIds(sorted).filter(x => !this.#texts.has(documents[x])) : [];
+            if (isQuick && !isFiltering && open.length > MAX_SINGLE_DOCUMENTS) {
+                isComplete = false;
+                for (let i = 0; i < sorted.length && entries.length < limit; i += MAX_SINGLE_DOCUMENTS) {
+                    const part = sorted.slice(i, i + MAX_SINGLE_DOCUMENTS);
+                    await this.#loadTexts(getLearnedIds(part));
+                    entries.push(...part.map(createEntry).filter(isShown));
+                }
+            } else if (open.length) {
+                // One after the other, because the next one may need the same.
+                const loading = this.#loadingTexts.then(() => this.#loadTexts(getLearnedIds(sorted)));
+                this.#loadingTexts = loading.catch(() => { });
+                await loading;
             }
         } catch (error) {
             problem = error.message;
+            isComplete = true;
         }
+        if (isComplete) {
+            entries = sorted.filter(x => !problem || !x.memories.some(isLearned)).map(createEntry);
+        }
+        const shown = isComplete ? entries.filter(isShown) : entries;
+        const getKeys = getKey => [...new Set(sources.map(getKey))].filter(Boolean);
+        return {
+            problem,
+            entries: shown.slice(0, limit).map(addIds),
+            isComplete,
+            hasMore: shown.length > limit || !isComplete,
+            count: shown.reduce((sum, x) => sum + x.facts.length, 0),
+            empty: entries.filter(x => x.state === 'ready' && !x.facts.length).length,
+            pinned: [...wanted.values()].map(x => x.note ?? x.fact).filter(x => x?.isPinned).map(x => x.text),
+            owners: getKeys(getOwnerKey),
+            personas: getKeys(x => x.persona),
+        };
+    }
 
-        /** @type {Map<string, { entry: MemoryEntry, time: number, index: number }>} */
-        const entries = new Map();
-        for (const [documentId, memory] of wanted) {
-            const { note, fact, holders } = memory;
-            const written = note ?? fact;
-            if (problem && isLearned([documentId, memory])) {
-                continue;
-            }
-            const source = this.#describeSource(memory, id);
-            const document = documents[documentId];
-            const { entry } = entries.get(source.id) ?? {
-                entry: {
-                    source,
-                    // What the user wrote does not have to be learned to be shown.
-                    state: written ? 'ready' : document?.state ?? (this.#getSettledAt(memory) > Date.now() ? 'resting' : 'waiting'),
-                    error: document?.error ?? '',
-                    facts: [],
-                },
-            };
-            const texts = written ? [written.text] : document?.state === 'ready' ? [...learned.get(documentId) ?? []] : [];
-            entry.facts.push(...texts.map(text => ({
-                id: this.#getPublicId(memory, text), text, isPinned: !!written?.isPinned, isEdited: !!fact?.isEdited,
-            })));
-            entries.set(source.id, { entry, time: note ? Date.parse(note.date) || 0 : holders[0].unit.time, index: source.first ?? 0 });
+    /**
+     * @param {string[]} words What the user is looking for, in lower case
+     * @param {Record<string, string>} names Names that the user sees, by `getOwnerKey()` or `persona:` and the persona
+     * @param {string} [locale] Language of the dates
+     * @returns {(text: string, source: any) => boolean} Whether a memory contains all words, in its text or in what is shown about its source
+     */
+    #createMatcher(words, names, locale) {
+        if (!words.length) {
+            return () => true;
         }
-        return { problem, entries: [...entries.values()].sort((a, b) => b.time - a.time || b.index - a.index).map(x => x.entry) };
+        const format = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' });
+        const descriptions = new Map();
+        const describe = source => {
+            if (!descriptions.has(source)) {
+                const time = Date.parse(source.date);
+                const parts = [names[getOwnerKey(source)], names[`persona:${source.persona}`], source.file, time ? format.format(time) : ''];
+                descriptions.set(source, parts.filter(Boolean).join(' ').toLowerCase());
+            }
+            return descriptions.get(source);
+        };
+        return (text, source) => {
+            const lower = text.toLowerCase();
+            return words.every(x => lower.includes(x) || describe(source).includes(x));
+        };
     }
 
     /**

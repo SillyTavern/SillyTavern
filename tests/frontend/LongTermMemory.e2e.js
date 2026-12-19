@@ -272,6 +272,63 @@ test('the user can correct, pin, share and forget memories, and go to their mess
     await reset(page);
 });
 
+test('the window only asks for what it shows, and does not disturb someone who writes', async ({ page }) => {
+    // eslint-disable-next-line playwright/no-skipped-test
+    test.skip(!HINDSIGHT_URL, 'Needs HINDSIGHT_TEST_URL');
+    await setup(page, []);
+    await reset(page);
+    await call(page, '/api/memory/settings', { local: false, url: HINDSIGHT_URL });
+    expect(await run(page, '/memory on')).toBe('true');
+
+    const requests = [];
+    let finishCounting = () => { };
+    const isCounted = new Promise(resolve => { finishCounting = () => resolve(); });
+    let finishSearch = () => { };
+    const isFound = new Promise(resolve => { finishSearch = () => resolve(); });
+    await page.route('**/api/memory/list', async route => {
+        const { limit, search, isQuick } = route.request().postDataJSON();
+        requests.push({ limit, search, isQuick });
+        isQuick || await isCounted;
+        search !== 'slow' || await isFound;
+        const entries = Array.from({ length: limit }, (_, i) => ({ source: { id: `s${i}`, avatar: 'x.png', file: 'One', first: i, last: i, date: '' }, state: 'ready', error: '', facts: [{ id: `f${i}`, text: `Memory ${i} ${search}`, isPinned: false, isEdited: false }] }));
+        await route.fulfill({ json: { problem: '', entries, isComplete: !isQuick || !!search, hasMore: true, count: isQuick && !search ? limit : 99784, empty: 0, pinned: [], owners: ['avatar:x.png'], personas: [] } });
+    });
+    const { manager, fact } = await openManager(page);
+    const summary = manager.locator('[data-part="summary"]');
+    await expect(manager.locator('.long_term_memory_entry')).toHaveCount(100);
+    await expect(summary).toHaveText('Counting…');
+    await fact(/Memory 7(?!\d)/).locator('[data-action="edit"]').click();
+    await manager.locator('.long_term_memory_editor textarea').fill('Half a sentence');
+    finishCounting();
+    await expect(summary).toHaveText('Memories: 99784');
+    await expect(manager.locator('.long_term_memory_editor textarea')).toHaveValue('Half a sentence');
+    await manager.locator('[data-action="cancel"]').click();
+
+    await manager.locator('[data-action="more"]').click();
+    await expect(manager.locator('.long_term_memory_entry')).toHaveCount(200);
+    await manager.locator('[data-part="search"]').fill('lantern');
+    await expect(fact('Memory 0 lantern')).toBeVisible();
+    await expect(manager.locator('.long_term_memory_entry')).toHaveCount(100);
+    expect(requests.at(-1)).toEqual({ limit: 100, search: 'lantern', isQuick: true });
+
+    // What is found too late waits until the user is done.
+    await manager.locator('[data-part="search"]').fill('slow');
+    await expect.poll(() => requests.at(-1).search).toBe('slow');
+    await fact(/Memory 7(?!\d)/).locator('[data-action="edit"]').click();
+    await manager.locator('.long_term_memory_editor textarea').fill('Half a sentence');
+    const answer = page.waitForResponse('**/api/memory/list');
+    finishSearch();
+    await (await answer).finished();
+    await expect(manager.locator('.long_term_memory_editor textarea')).toHaveValue('Half a sentence');
+    await manager.locator('[data-action="cancel"]').click();
+    await expect(fact('Memory 0 slow')).toBeVisible();
+
+    // Otherwise, Escape only empties it.
+    await manager.locator('[data-part="search"]').fill('');
+    await closeManager(page);
+    await reset(page);
+});
+
 test('the memories of a group lead to its chats', async ({ page }) => {
     // eslint-disable-next-line playwright/no-skipped-test
     test.skip(!HINDSIGHT_URL, 'Needs HINDSIGHT_TEST_URL');
@@ -345,6 +402,7 @@ test('scripts and other extensions can use memory, and a chat can be private', a
     expect(await run(page, `/memory-pin id=${id}`)).toBe(id);
     expect(await run(page, '/memory-edit id=nothing Nobody.')).toBe('');
     expect(await run(page, '/memory-list')).toMatch(/very afraid[^]*Kyoto/);
+    expect(await run(page, '/memory-list limit=1')).toBe('Ines is very afraid of storms.');
     expect(await run(page, '/memory-list from=chat')).toBe('');
     expect(JSON.parse(await run(page, '/memory-list return=object'))[0]).toMatchObject({ id, state: 'ready', facts: [{ id, isPinned: true }], source: { note: 'character' } });
     await waitForMemory(page, 2);

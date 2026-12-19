@@ -1,3 +1,4 @@
+import { moment } from '../../../lib.js';
 import { characters, getCurrentChatId, openCharacterChat, selectCharacterById } from '../../../script.js';
 import { renderExtensionTemplateAsync } from '../../extensions.js';
 import { groups, openGroupById, openGroupChat } from '../../group-chats.js';
@@ -20,8 +21,10 @@ import { add, attempt, edit, forget, getLastRecall, getOpenChat, getPersona, req
  * @property {{ id: string, text: string, isPinned: boolean, isEdited: boolean, isForgotten?: boolean }[]} facts What is remembered
  */
 
-/** Entries that are shown at once, so that thousands of them do not slow down the browser. */
+/** Entries that are shown at once. The server keeps the rest, because there can be many thousands. */
 const PAGE_SIZE = 100;
+/** After this time, the user is told that something is being loaded. */
+const SLOW_TIME = 300;
 const MAX_TEXT_LENGTH = 4000;
 /** A summary with more sources shows them only on demand. */
 const MAX_SOURCES = 3;
@@ -92,92 +95,140 @@ function describeSource(source) {
 
 // What is shown
 
-/** @returns {Entry[]} What was used for the last reply */
-function getUsedEntries() {
-    return getLastRecall().memories.map(({ sources, isSummary, id, text, isPinned }) => ({ sources, isSummary, state: 'ready', facts: [{ id, text, isPinned, isEdited: false }] }));
+/** @returns {object} What was used for the last reply, like an answer of the server */
+function getUsed() {
+    const { memories, problem } = getLastRecall();
+    const words = getSearch().toLowerCase().split(/\s+/).filter(Boolean);
+    const entries = memories
+        .filter(({ sources, text, isPinned }) => {
+            const all = `${text} ${sources.map(describeSource).join(' ')}`.toLowerCase();
+            return (!manager.onlyPinned || isPinned) && words.every(x => all.includes(x));
+        })
+        .map(({ sources, isSummary, id, text, isPinned }) => ({ sources, isSummary, state: 'ready', facts: [{ id, text, isPinned, isEdited: false }] }));
+    return { entries, problem, isComplete: true, hasMore: false, count: entries.length, empty: 0, owners: [], personas: [], pinned: memories.filter(x => x.isPinned).map(x => x.text) };
 }
 
-/** Loads the open view again and shows it. */
+/** Loads what fits to the open view and to what the user is looking for, and shows it. */
 async function load() {
-    const { view } = manager;
+    const { view, limit, owner, onlyPinned } = manager;
     const current = manager.loading = {};
+    const search = getSearch();
     // Saved before, so that a change in the meantime is noticed.
     const signature = getSignature();
-    const { entries, problem } = view === 'used'
-        ? { entries: getUsedEntries(), problem: getLastRecall().problem }
-        : await request('list', { chat: getOpenChat(), persona: getPersona(), from: view });
-    if (manager.loading !== current) {
+    const wasBusy = isBusy();
+    const showResult = result => {
+        if (manager.loading === current && isBusy() && !wasBusy) {
+            // It would replace what the user has started since then. It is loaded again after that.
+            manager.signature = '';
+        } else if (manager.loading === current) {
+            Object.assign(manager, result, { signature, isLoaded: true, entries: result.entries.map(({ source, ...entry }) => ({ ...entry, sources: entry.sources ?? [source] })) });
+            show();
+        }
+    };
+    if (view === 'used') {
+        showResult(getUsed());
         return;
     }
-    Object.assign(manager, { problem, signature, isLoaded: true, entries: view === 'used' ? entries : entries.map(({ source, ...entry }) => ({ ...entry, sources: [source] })) });
-    showOwners();
-    show();
+    const options = { chat: getOpenChat(), persona: getPersona(), from: view, limit, owner, onlyPinned, search, ...(search ? { names: getNames(), locale: moment.locale() } : {}) };
+    // With many memories, looking at all of them takes a moment the first time.
+    const timer = setTimeout(() => manager.loading === current && manager.isLoaded && getPart('summary').text(t`Loading…`), SLOW_TIME);
+    const knownOwners = manager.owners.join();
+    try {
+        const result = await request('list', { ...options, isQuick: true });
+        showResult(result);
+        if (search && manager.loading === current && manager.owners.join() !== knownOwners) {
+            // Now their names are known too.
+            await load();
+            return;
+        }
+        if (!result.isComplete && manager.loading === current) {
+            const { entries, ...numbers } = await request('list', options);
+            if (!isBusy()) {
+                showResult({ entries, ...numbers });
+            } else if (manager.loading === current) {
+                Object.assign(manager, numbers);
+                showNumbers();
+            }
+        }
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/** @returns {string} What the user is looking for */
+const getSearch = () => String(getPart('search').val()).trim();
+
+/** @returns {Record<string, string>} What the user sees instead of the keys that the server has */
+function getNames() {
+    return Object.fromEntries([
+        ...manager.owners.map(x => [x, getOwnerName(parseOwner(x))]),
+        ...manager.personas.map(x => [`persona:${x}`, getPersonaName(x)]),
+    ]);
+}
+
+/**
+ * @param {string} key Key of a character or group
+ * @returns {{ avatar?: string, group?: string }} The character or group
+ */
+function parseOwner(key) {
+    const [, type, value] = /^(avatar|group):(.*)$/s.exec(key) ?? [];
+    return { [type]: value };
 }
 
 /** @returns {string} Something that is different when the memories are */
 const getSignature = () => JSON.stringify([status?.ready, status?.waiting, status?.deleting, status?.problem, status?.chat]);
 
-/**
- * @returns {Entry[]} Entries that fit to what the user is looking for
- */
-function getFiltered() {
-    const { entries, onlyPinned, owner } = manager;
-    const words = String(getPart('search').val()).toLowerCase().split(/\s+/).filter(Boolean);
-    const isFiltering = onlyPinned || words.length > 0;
-    return entries
-        .filter(({ sources }) => !owner || sources.some(x => getOwnerKey(x) === owner))
-        .map(entry => {
-            const about = entry.sources.map(describeSource).join(' ');
-            const facts = entry.facts.filter(x => (!onlyPinned || x.isPinned) && words.every(word => `${x.text} ${about}`.toLowerCase().includes(word)));
-            return { ...entry, facts };
-        })
-        .filter(x => x.facts.length || (!isFiltering && x.state !== 'ready'));
-}
-
-const getOwnerKey = ({ avatar, group }) => group ? `group:${group}` : avatar ? `avatar:${avatar}` : '';
-
 /** Fills the list of characters. It is only needed if all memories are shown. */
 function showOwners() {
-    const sources = manager.entries.flatMap(x => x.sources).filter(getOwnerKey);
-    const names = new Map(sources.map(x => [getOwnerKey(x), getOwnerName(x)]));
-    manager.owner = manager.view === 'all' && names.has(manager.owner) ? manager.owner : '';
-    const options = [...names].sort(([, a], [, b]) => a.localeCompare(b)).map(([key, name]) => $('<option></option>').val(key).text(name));
-    getPart('owner').toggle(manager.view === 'all' && names.size > 1)
-        .empty().append($('<option value=""></option>').text(t`All characters`), options).val(manager.owner);
+    const { view, owners, owner } = manager;
+    const options = owners.map(key => ({ key, name: getOwnerName(parseOwner(key)) })).sort((a, b) => a.name.localeCompare(b.name))
+        .map(({ key, name }) => $('<option></option>').val(key).text(name));
+    const select = getPart('owner').toggle(view === 'all' && owners.length > 1);
+    // Filling it again would close it.
+    if (!select.is(':focus')) {
+        select.empty().append($('<option value=""></option>').text(t`All characters`), options).val(owner);
+    }
+}
+
+/** @returns {boolean} Whether nothing may move, because someone is writing or may still want to undo something */
+const isBusy = () => !!manager.editing || manager.entries.some(x => x.facts.some(fact => fact.isForgotten));
+
+/** Shows everything around the list. */
+function showNumbers() {
+    showOwners();
+    manager.content.find('[data-action="more"]').toggle(manager.hasMore);
+    void showSummary();
 }
 
 /** Shows what is loaded. Keeps the focus where it was. */
 function show() {
-    const { view, problem, entries, isLoaded, onlyPinned, content } = manager;
+    const { view, problem, entries, isLoaded, onlyPinned, content, empty } = manager;
     content.find('[data-view]').each((_, button) => void $(button).toggleClass('toggleEnabled', button.dataset.view === view).attr('aria-pressed', String(button.dataset.view === view)));
     content.find('[data-action="only-pinned"]').toggleClass('toggleEnabled', onlyPinned).attr('aria-pressed', String(onlyPinned));
 
     const focused = /** @type {HTMLElement} */ (document.activeElement)?.closest('[data-part="list"] [data-action]');
     const { action, id } = /** @type {HTMLElement} */ (focused)?.dataset ?? {};
 
-    const filtered = getFiltered();
-    getPart('list').empty().append(filtered.slice(0, manager.limit).map(createEntry));
-    content.find('[data-action="more"]').toggle(filtered.length > manager.limit);
+    getPart('list').empty().append(entries.map(createEntry));
 
     const list = getPart('list');
     if (problem) {
         list.prepend($('<div class="long_term_memory_note has_problem"></div>').text(t`Hindsight could not be asked, so only what you changed or wrote is shown: ${problem}`));
-    } else if (!filtered.length) {
+    } else if (!entries.length) {
         list.append($('<div class="long_term_memory_note"></div>').text(isLoaded ? getEmptyText() : t`Loading…`));
     }
-    const empty = view === 'chat' ? entries.filter(x => x.state === 'ready' && !x.facts.length).length : 0;
-    if (empty && filtered.length) {
+    if (view === 'chat' && empty && entries.length && !getSearch() && !onlyPinned) {
         list.append($('<small></small>').text(t`Exchanges with nothing worth remembering: ${empty}`));
     }
     if (action) {
         focusAction(action, id);
     }
-    void showSummary(filtered);
+    showNumbers();
 }
 
 /** @returns {string} Why nothing is shown */
 function getEmptyText() {
-    if (manager.entries.some(x => x.facts.length)) {
+    if (getSearch() || manager.onlyPinned || manager.owner) {
         return t`Nothing fits to what you are looking for.`;
     }
     switch (manager.view) {
@@ -188,22 +239,22 @@ function getEmptyText() {
     }
 }
 
-/**
- * Shows how many memories there are, and how much space the pinned ones take.
- * @param {Entry[]} filtered Entries that are shown
- */
-async function showSummary(filtered) {
-    const { view, entries } = manager;
-    const count = filtered.reduce((sum, x) => sum + x.facts.filter(fact => !fact.isForgotten).length, 0);
-    const pinned = entries.flatMap(x => x.facts).filter(x => x.isPinned && !x.isForgotten);
-    const parts = [t`Memories: ${count}`];
+/** Shows how many memories there are, and how much space the pinned ones take. */
+async function showSummary() {
+    const { view, isLoaded, isComplete, count, pinned } = manager;
+    const current = manager.summary = {};
+    if (!isLoaded) {
+        getPart('summary').text('');
+        return;
+    }
+    const parts = [isComplete ? t`Memories: ${count}` : t`Counting…`];
     if (pinned.length) {
-        const tokens = view === 'known' ? await getTokenCountAsync(pinned.map(x => `- ${x.text}`).join('\n')) : 0;
+        const tokens = view === 'known' ? await getTokenCountAsync(pinned.map(x => `- ${x}`).join('\n')) : 0;
         parts.push(tokens ? t`Pinned: ${pinned.length}, about ${tokens} tokens in every reply` : t`Pinned: ${pinned.length}`);
     }
     // Something else may be shown since the tokens were counted.
-    if (manager.entries === entries) {
-        getPart('summary').text(manager.isLoaded ? parts.join(' · ') : '');
+    if (manager.summary === current) {
+        getPart('summary').text(parts.join(' · '));
     }
 }
 
@@ -337,6 +388,29 @@ const showEditor = () => manager.content.find('.long_term_memory_editor')[0]?.sc
  */
 const findFact = id => manager.entries.flatMap(x => x.facts).find(x => x.id === id);
 
+/**
+ * Shows a change without loading everything again, so that nothing moves away.
+ * @param {string} id Id of the memory
+ * @param {{ isPinned?: boolean, isForgotten?: boolean }} changes What is different now
+ */
+async function changeShown(id, changes) {
+    // The list may have been loaded again while the change was saved.
+    const fact = findFact(id);
+    if (!fact) {
+        await load();
+        return;
+    }
+    const isPinned = () => fact.isPinned && !fact.isForgotten;
+    const before = { isPinned: isPinned(), isForgotten: !!fact.isForgotten };
+    Object.assign(fact, changes);
+    manager.count += Number(before.isForgotten) - Number(!!fact.isForgotten);
+    if (before.isPinned !== isPinned()) {
+        const index = manager.pinned.indexOf(fact.text);
+        manager.pinned = isPinned() ? [...manager.pinned, fact.text] : manager.pinned.filter((_, i) => i !== index);
+    }
+    show();
+}
+
 /** Tells that a memory is not there any more, and shows what is. */
 async function showMissing() {
     toastr.info(t`This memory does not exist any more. Its messages may have changed.`, t`Long-term Memory`);
@@ -421,12 +495,12 @@ const actions = {
     'learn-chat': () => learnOrForgetChat(true),
     'forget-chat': () => learnOrForgetChat(false),
     'only-pinned': () => {
-        manager.onlyPinned = !manager.onlyPinned;
-        show();
+        Object.assign(manager, { onlyPinned: !manager.onlyPinned, limit: PAGE_SIZE });
+        return load();
     },
     'more': () => {
         manager.limit += PAGE_SIZE;
-        show();
+        return load();
     },
     'add': () => setEditing(manager.editing === NEW ? null : NEW),
     'edit': button => setEditing(button.attr('data-id')),
@@ -443,16 +517,14 @@ const actions = {
         if (!await edit(fact.id, { isPinned })) {
             return showMissing();
         }
-        fact.isPinned = isPinned;
-        show();
+        await changeShown(fact.id, { isPinned });
     },
     'forget': async button => {
         const fact = findFact(button.attr('data-id'));
         if (!await forget(fact.id)) {
             return showMissing();
         }
-        fact.isForgotten = true;
-        show();
+        await changeShown(fact.id, { isForgotten: true });
         focusAction('restore', fact.id);
     },
     'restore': async button => {
@@ -460,8 +532,7 @@ const actions = {
         if (!await restore(fact.id)) {
             return showMissing();
         }
-        fact.isForgotten = false;
-        show();
+        await changeShown(fact.id, { isForgotten: false });
         focusAction('forget', fact.id);
     },
 };
@@ -481,9 +552,7 @@ export function refreshManager() {
     ];
     getPart('count').text(texts.filter(Boolean).join(' · '));
 
-    // Nothing moves while someone is writing or may still want to undo something.
-    const isBusy = manager.editing || manager.entries.some(x => x.facts.some(fact => fact.isForgotten));
-    if (manager.isLoaded && manager.signature !== getSignature() && !isBusy) {
+    if (manager.isLoaded && manager.signature !== getSignature() && !isBusy()) {
         void load().catch(error => console.warn('Long-term Memory:', error));
     }
 }
@@ -496,7 +565,7 @@ export async function openManager(refreshStatus) {
     const hasChat = !!getOpenChat();
     const content = $(await renderExtensionTemplateAsync('long-term-memory', 'manager'));
     const popup = new Popup(content, POPUP_TYPE.DISPLAY, '', { wide: true, large: true, allowVerticalScrolling: true, leftAlign: true });
-    manager = { content, popup, isOpen: true, view: hasChat ? lastView : 'all', entries: [], isLoaded: false, problem: '', owner: '', onlyPinned: false, limit: PAGE_SIZE, editing: null, signature: '', loading: null };
+    manager = { content, popup, isOpen: true, view: hasChat ? lastView : 'all', entries: [], isLoaded: false, problem: '', owner: '', onlyPinned: false, limit: PAGE_SIZE, editing: null, signature: '', loading: null, summary: null, owners: [], personas: [], pinned: [], isComplete: false, hasMore: false, count: 0, empty: 0 };
     const opened = manager;
     // jQuery can only show and hide what is in the page.
     const closed = popup.show().then(() => { opened.isOpen = false; });
@@ -509,20 +578,20 @@ export async function openManager(refreshStatus) {
         await refreshStatus();
     }));
     content.on('click', '[data-view]', event => attempt(async () => {
-        Object.assign(manager, { view: event.currentTarget.dataset.view, entries: [], isLoaded: false, limit: PAGE_SIZE });
+        Object.assign(manager, { view: event.currentTarget.dataset.view, owner: '', entries: [], isLoaded: false, hasMore: false, limit: PAGE_SIZE });
         lastView = hasChat ? manager.view : lastView;
         setEditing(null);
         $(event.currentTarget).trigger('focus');
         await load();
     }));
-    content.on('input', '[data-part="search"]', debounce(() => {
+    content.on('input', '[data-part="search"]', debounce(() => attempt(() => {
         manager.limit = PAGE_SIZE;
-        show();
-    }, debounce_timeout.quick));
-    content.on('change', '[data-part="owner"]', () => {
-        Object.assign(manager, { owner: String(getPart('owner').val()), limit: PAGE_SIZE });
-        show();
-    });
+        return load();
+    }), debounce_timeout.quick));
+    content.on('change', '[data-part="owner"]', () => attempt(() => {
+        Object.assign(manager, { owner: String(getPart('owner').trigger('blur').val()), limit: PAGE_SIZE });
+        return load();
+    }));
     content.on('keydown', '.long_term_memory_editor', event => {
         const isSaving = event.key === 'Enter' && (event.ctrlKey || event.metaKey);
         if (isSaving || event.key === 'Escape') {

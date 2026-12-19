@@ -92,6 +92,7 @@ export class FakeHindsight {
                 bank.observations = bank.observations.filter(x => !x.documents.includes(id));
             }),
             deleteDocument: call('deleteDocument', removeDocument),
+            hasDocument: call('hasDocument', (bank, id) => bank.documents.has(id)),
             listDocuments: call('listDocuments', bank => new Set(bank.documents.keys())),
             consolidate: call('consolidate', bank => {
                 bank.consolidating = new Map();

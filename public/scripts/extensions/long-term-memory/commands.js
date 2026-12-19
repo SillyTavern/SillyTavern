@@ -160,9 +160,14 @@ export function registerCommands({ setEnabled, openMemories }) {
                 ],
                 forceEnum: true,
             }),
+            SlashCommandNamedArgument.fromProps({
+                name: 'limit',
+                description: t`how many exchanges and notes to return, everything if not set`,
+                typeList: [ARGUMENT_TYPE.NUMBER],
+            }),
             createReturnArgument(),
         ],
-        callback: async args => slashCommandReturnHelper.doReturn(args.return ?? 'pipe', await list({ from: args.from }), { objectToStringFunc: x => toLines(x.flatMap(entry => entry.facts.map(fact => fact.text))) }),
+        callback: async args => slashCommandReturnHelper.doReturn(args.return ?? 'pipe', await list({ from: args.from, limit: args.limit ? Number(args.limit) : undefined }), { objectToStringFunc: x => toLines(x.flatMap(entry => entry.facts.map(fact => fact.text))) }),
     });
 
     addCommand({

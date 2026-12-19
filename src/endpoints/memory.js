@@ -61,6 +61,18 @@ export async function closeMemory(directories) {
     await service?.shutdown();
 }
 
+/**
+ * @param {string} locale Language from the request
+ * @returns {boolean} Whether dates can be written in it
+ */
+function isLanguage(locale) {
+    try {
+        return Intl.getCanonicalLocales(locale).length === 1;
+    } catch {
+        return false;
+    }
+}
+
 /** A request that can't be used. */
 class BadRequest extends Error { }
 
@@ -166,11 +178,18 @@ addRoute('/recall', (service, { chat, persona, query, conversation = '', context
     return service.recall({ chat: ref, persona: String(persona), query: query.slice(-MAX_QUERY_LENGTH), conversation: conversation.slice(-MAX_QUERY_LENGTH), contextStart, maxTokens: Math.min(maxTokens, MAX_TOKENS), withPinned: withPinned === true });
 });
 
-addRoute('/list', (service, { chat, persona, from }) => {
-    if (!LISTS.includes(from)) {
+addRoute('/list', (service, { chat, persona, from, limit, isQuick, search, owner, onlyPinned, names, locale }) => {
+    const isLimit = limit === undefined || (Number.isInteger(limit) && limit > 0);
+    const isLocale = locale === undefined || (typeof locale === 'string' && isLanguage(locale));
+    if (!LISTS.includes(from) || !isLimit || !isLocale) {
         throw new BadRequest('Not a list');
     }
-    return service.list({ chat: parseChat(chat), persona: String(persona), from });
+    return service.list({
+        chat: parseChat(chat), persona: String(persona), from, limit, locale,
+        isQuick: isQuick === true, onlyPinned: onlyPinned === true,
+        search: String(search ?? '').slice(0, MAX_QUERY_LENGTH), owner: String(owner ?? ''),
+        names: Object.fromEntries(Object.entries(names ?? {}).filter(([, name]) => typeof name === 'string')),
+    });
 });
 
 addRoute('/learn-chat', (service, { chat, learn }) => {

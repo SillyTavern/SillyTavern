@@ -56,7 +56,7 @@
  * @property {() => MemoryState} getState State of the memory
  * @property {(query: string, options?: { maxTokens?: number }) => Promise<Memory[]>} search Finds what the open chat may know
  * @property {() => Memory[]} getUsed Memories that were added to the prompt of the last reply
- * @property {(options?: { from?: 'known'|'chat'|'all' }) => Promise<MemoryEntry[]>} list Everything that the open chat may know, only what comes from it, or the memories of all chats
+ * @property {(options?: { from?: 'known'|'chat'|'all', limit?: number }) => Promise<MemoryEntry[]>} list Everything that the open chat may know, only what comes from it, or the memories of all chats. The newest first, up to the limit
  * @property {(text: string, options?: { scope?: MemoryScope, isPinned?: boolean }) => Promise<string>} add Adds a memory. Returns its id, empty if it could not be added
  * @property {(id: string, changes: { text?: string, isPinned?: boolean, scope?: MemoryScope }) => Promise<string>} edit Changes a memory.
  * Returns its id from now on, empty if it could not be changed. With a scope, something that was learned does not depend on its chat any more

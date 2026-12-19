@@ -525,6 +525,98 @@ describe('what is learned', () => {
     });
 });
 
+onlyFake('what was learned while SillyTavern was closed for long is not learned again', async () => {
+    const first = await start();
+    server.isLearningHeld = true;
+    save(sera('one'), exchange('I play the cello.', 'How nice.'));
+    await first.open(sera('one'));
+    await until(() => Object.values(first.state.documents).some(x => x.state === 'retaining'));
+    await first.stop();
+    server.release();
+    // Hindsight does not remember its finished work forever.
+    server.banks.forEach(bank => bank.operations.clear());
+    const second = await start({ enable: false });
+    await finish(second);
+    expect(await recall(second, sera('one'))).toContain('cello');
+    expect(server.learned).toHaveLength(1);
+});
+
+describe('very many memories', () => {
+    const date = Date.parse('2026-03-05T12:00:00.000Z');
+    const isMira = i => i % 3 === 0;
+
+    /** Learns 250 exchanges in two chats, without extracting anything. */
+    async function startWithMany() {
+        const service = await start();
+        await service.updateSettings({ extract: false, summarize: false });
+        for (const avatar of ['Mira.png', 'Sera.png']) {
+            const numbers = Array.from({ length: 250 }, (_, i) => i).filter(i => isMira(i) === (avatar === 'Mira.png'));
+            const messages = numbers.flatMap(i => exchange(`Number ${i} is ${i % 50 ? 'a key' : 'a lantern'}.`, `I see ${i}.`).map(x => ({ ...x, send_date: new Date(date + i * 60000).toISOString() })));
+            save({ avatar, file: 'one' }, messages);
+            await service.open({ avatar, file: 'one' });
+            await service.setChatLearned({ avatar, file: 'one' }, true);
+        }
+        await finishLearning(service, 250);
+        server.calls = [];
+        return service;
+    }
+    const all = { chat: sera('one'), persona: 'avatar:wolf.png', from: /** @type {const} */ ('all') };
+    const countCalls = () => server.calls.filter(x => x === 'listFacts').length;
+    const getNumbers = entries => entries.map(x => Number(/Number (\d+)/.exec(x.facts.map(fact => fact.text).join())[1]));
+
+    onlyFake('the first part is there before everything is counted, and nothing is asked for twice', async () => {
+        const service = await startWithMany();
+        const quick = await service.list({ ...all, limit: 20, isQuick: true });
+        expect(getNumbers(quick.entries)).toEqual(Array.from({ length: 20 }, (_, i) => 249 - i));
+        expect(quick).toMatchObject({ isComplete: false, hasMore: true, problem: '' });
+        expect(countCalls()).toBeLessThanOrEqual(100);
+
+        server.calls = [];
+        const whole = await service.list({ ...all, limit: 20 });
+        expect(whole.entries).toEqual(quick.entries);
+        expect(whole).toMatchObject({ isComplete: true, hasMore: true, count: 500, owners: ['avatar:Mira.png', 'avatar:Sera.png'] });
+        expect(countCalls()).toBe(1);
+        expect(await service.list({ ...all, limit: 250, isQuick: true })).toMatchObject({ isComplete: true, hasMore: false, count: 500 });
+        expect(countCalls()).toBe(1);
+
+        // Only what is new is asked for.
+        fs.appendFileSync(getPath(sera('one')), exchange('Number 999 is a key.', 'I see.').map(x => `\n${JSON.stringify({ ...x, send_date: new Date(date + 1e9).toISOString() })}`).join(''));
+        await service.open(sera('one'));
+        await finishLearning(service, 251);
+        const { entries, count } = await service.list({ ...all, limit: 1 });
+        expect([getNumbers(entries), count]).toEqual([[999], 502]);
+        expect(countCalls()).toBe(2);
+    });
+
+    onlyFake('everything is searched, also what is not shown', async () => {
+        const service = await startWithMany();
+        const search = async options => {
+            const { entries, count, hasMore } = await service.list({ ...all, limit: 2, isQuick: true, ...options });
+            return { numbers: getNumbers(entries), count, hasMore };
+        };
+        expect(await search({ search: 'LANTERN number' })).toEqual({ numbers: [200, 150], count: 5, hasMore: true });
+        expect(await search({ search: 'lantern', owner: 'avatar:Mira.png' })).toEqual({ numbers: [150, 0], count: 2, hasMore: false });
+        // The names and the date are only in what the user sees about the source.
+        const names = { 'avatar:Mira.png': 'Mira of the North', 'persona:avatar:wolf.png': 'Captain' };
+        expect(await search({ search: 'lantern north captain mar 2026', names, locale: 'en' })).toEqual({ numbers: [150, 0], count: 2, hasMore: false });
+        expect(await search({ search: 'nothing like this' })).toEqual({ numbers: [], count: 0, hasMore: false });
+
+        const id = await findId(service, sera('one'), 'Number 100 ');
+        await service.edit(id, { isPinned: true }, sera('one'), '');
+        expect(await search({ onlyPinned: true })).toEqual({ numbers: [100], count: 1, hasMore: false });
+        expect((await service.list({ ...all, limit: 1, search: 'nothing like this' })).pinned).toEqual(['Wolf: Number 100 is a lantern.']);
+    });
+
+    onlyFake('without Hindsight, what the user wrote is still there', async () => {
+        const service = await startWithMany();
+        await service.addNote({ text: 'The tower is old.', scope: 'global', isPinned: false }, sera('one'), '');
+        server.isDown = true;
+        const { entries, problem, isComplete } = await service.list({ ...all, limit: 20, isQuick: true });
+        expect(entries.map(x => x.facts[0].text)).toEqual(['The tower is old.']);
+        expect([problem, isComplete]).toEqual(['Hindsight can\'t be reached', true]);
+    });
+});
+
 describe('what the user changes', () => {
     const chat = sera('one');
     const cello = () => exchange('I play the cello.', 'How nice.');
@@ -633,7 +725,11 @@ describe('what the user changes', () => {
         const request = { chat, persona: 'avatar:wolf.png', query: 'Where is the harbor?', contextStart: 9999, maxTokens: 4000 };
         expect(await service.recall({ ...request, withPinned: true })).toMatchObject({ memories: [{ text: 'Wolf: I play the cello.' }], problem: expect.stringContaining('reached') });
         await expect(service.recall(request)).rejects.toThrow('reached');
-        const { entries, problem } = await service.list({ chat, persona: '', from: 'chat' });
+        // What was just loaded is still there. After a restart, it is not.
+        const shown = { chat, persona: '', from: /** @type {const} */ ('chat') };
+        expect(await service.list(shown)).toMatchObject({ problem: '', count: 4 });
+        await service.stop();
+        const { entries, problem } = await (await start({ enable: false })).list(shown);
         expect(problem).toContain('reached');
         expect(entries.map(x => x.source.first)).toEqual([0]);
     });
@@ -926,6 +1022,7 @@ describe('trouble with the server', () => {
         service.state.documents[id] = { state: 'retaining', tag: service.state.documents[id].tag, operation: 'never-arrived' };
         service.store.save();
         const [bank] = server.banks.values();
+        bank.documents.clear();
         bank.documents.set('stranger', { tag: 'global', facts: [] });
         const restarted = await start({ enable: false });
         await finish(restarted);
