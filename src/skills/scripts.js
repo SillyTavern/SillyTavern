@@ -253,7 +253,7 @@ async function runInWorkspace(run, { folder, directories, signal }) {
             return { ...result, ...saveCreatedFiles(folder, changed, directories) };
         }
     }
-    throw new SkillError(`${interpreter.name} is not installed on the computer that runs SillyTavern. "${run.script}" needs it.`);
+    throw new SkillError(`"${run.script}" requires ${interpreter.name}, which is not installed on the SillyTavern server.`);
 }
 
 /**

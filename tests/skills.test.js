@@ -253,7 +253,7 @@ describe('Skills from the web', () => {
         web.set(`${GITHUB}HEAD`, 'c'.repeat(40));
         expect((await ask('update', { id })).status).toBe(400);
         web.set(`https://codeload.github.com/harbour/skills/zip/${'c'.repeat(40)}`, await zip({ 'x/README.md': 'Moved' }));
-        expect((await ask('update', { id })).error).toMatch(/not at its address anymore/);
+        expect((await ask('update', { id })).error).toMatch(/no longer exists at its source/);
         expect((await ask('load', { id })).instructions).toBe('New.');
     });
 
@@ -273,7 +273,7 @@ describe('Skills from the web', () => {
         web.set('https://cdn.example/tides.md', single);
         const { skills, note } = await ask('find', { address: 'https://harbour.example' });
         expect(skills.map(skill => [skill.name, skill.files])).toEqual([['maps', 2], ['tides', 1]]);
-        expect(note).toMatch(/fake: .*not the one/);
+        expect(note).toMatch(/fake: .*does not match/);
     });
 
     test.each(['..\\..\\outside.txt', '../../outside.txt', 'C:outside.txt', '/outside.txt', '\\outside.txt', 'scripts/../../outside.txt'])('of an index are left out if a file is named %s', async file => {

@@ -420,17 +420,16 @@ nanogpt:
   useDirectApi: false
 # -- MCP CONFIGURATION --
 mcp:
-  # Let admins add MCP servers that are programs on this computer. SillyTavern starts them with its own rights.
-  # MCP servers with a web address work without this.
+  # Allow admins to add MCP servers that run as programs on this computer, with the rights of SillyTavern.
   # Requires a server restart after changing.
   allowLocalPrograms: false
 # -- SKILLS CONFIGURATION --
 skills:
-  # Let admins run the scripts of skills, and code the model writes for them, on this computer.
-  # They run with the rights of SillyTavern. This is not a sandbox, so only use skills you trust.
+  # Allow admins to run skill scripts, and code written by the model, on this computer.
+  # Scripts run with the rights of SillyTavern, without a sandbox. Only use skills you trust.
   # Requires a server restart after changing.
   allowScripts: false
-  # Let admins add skills from folders on this computer without copying them.
+  # Allow admins to add skills from folders on this computer.
   # Requires a server restart after changing.
   allowFolders: true
 # -- SERVER PLUGIN CONFIGURATION --

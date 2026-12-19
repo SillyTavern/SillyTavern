@@ -7,6 +7,7 @@ import { PassThrough } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { expect, test } from '@playwright/test';
 import archiver from 'archiver';
+import { testSetup } from './frontent-test-utils.js';
 import { getPrompt, send, setupToolCallChat, toolCall } from './tool-call-test-utils.js';
 
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
@@ -38,7 +39,7 @@ test.describe('Skills', () => {
     test.beforeEach(async ({ page }) => {
         folder = fs.mkdtempSync(path.join(os.tmpdir(), 'st-skill-'));
         name = `tides-${randomUUID().slice(0, 8)}`;
-        await page.goto('/');
+        await testSetup.awaitST({ page });
     });
 
     test.afterEach(async ({ page }) => {
@@ -68,14 +69,14 @@ test.describe('Skills', () => {
         await add.click();
         const question = page.locator('dialog[open]');
         await expect(question).toContainText(`Allow the skill "${name}"?`);
-        await expect(question).toContainText('From: tides.skill');
+        await expect(question).toContainText('Source: tides.skill');
         await question.getByText('Don\'t allow').click();
         await expect(question).toHaveCount(0);
         await expect(entry(page)).toHaveCount(0);
         await add.click();
         await question.getByText('Allow', { exact: true }).click();
 
-        await expect(entry(page).getByLabel(`When ${name} is active`)).toHaveValue('always');
+        await expect(entry(page).getByLabel(`State of ${name}`)).toHaveValue('always');
         await expect(entry(page)).toContainText('License: MIT');
         await entry(page).getByRole('button', { name: 'View' }).click();
         await expect(page.locator('dialog[open] .skill_text')).toHaveText('Look at {{user}} and the moon.');
@@ -122,9 +123,9 @@ test.describe('Skills', () => {
         await setupToolCallChat(page, true, []);
         await openDrawer(page);
         await page.getByRole('button', { name: 'Add skill' }).click();
-        await page.getByLabel('Where is the skill?').fill(folder);
+        await page.getByLabel('Skill source').fill(folder);
         await page.getByRole('button', { name: 'Find skills' }).click();
-        await expect(page.locator('.tools_form [role=alert]')).toContainText('There is no SKILL.md');
+        await expect(page.locator('.tools_form [role=alert]')).toContainText('No SKILL.md found');
         await page.locator('.tools_form').getByRole('button', { name: 'Cancel' }).click();
         await expect(page.getByRole('button', { name: 'Add skill' })).toBeFocused();
     });
@@ -210,8 +211,8 @@ test.describe('Skills', () => {
         await openDrawer(page);
         await entry(page).getByRole('button', { name }).click();
         await entry(page).getByRole('button', { name: 'Use in this chat' }).click();
-        await expect(entry(page)).toContainText('In use in this chat');
-        await expect(page.locator('.tools_totals')).toContainText(/The skill in use adds about \d+ tokens\./);
+        await expect(entry(page)).toContainText('In use');
+        await expect(page.locator('.tools_totals')).toContainText(/1 skill in use, about \d+ tokens\./);
         await openDrawer(page);
         await send(page, 'First');
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('One.');
@@ -281,7 +282,7 @@ test.describe('Skills', () => {
         const question = page.locator('.tool_ask');
         await expect(question, 'a busy computer needs a moment for two answers and the skill').toBeVisible({ timeout: 40000 });
         // Names of files cannot look like something else
-        await expect(question.locator('.tool_ask_detail_title')).toHaveText(['Script', 'File that is written first: run.js', 'File that is written first: script', 'File that is written first: args', 'Files of the chat it can read']);
+        await expect(question.locator('.tool_ask_detail_title')).toHaveText(['Script', 'File to create: run.js', 'File to create: script', 'File to create: args', 'Readable chat files']);
         await expect(question.locator('.tool_ask_details')).toHaveText(['run.js', 'console.log("first")', 'harmless.js', 'nothing', 'water (2).txt\nwater.txt']);
         await question.getByRole('button', { name: 'Run once' }).click();
         // Code from before is shown again
@@ -334,7 +335,7 @@ test.describe('Skills', () => {
         await setupToolCallChat(page, true, []);
         await openDrawer(page);
         await expect(entry(page).locator('.tool_call_source.isThirdParty')).toHaveText('Harbour');
-        const state = entry(page).getByLabel(`When ${name} is active`);
+        const state = entry(page).getByLabel(`State of ${name}`);
         await expect(state).toHaveValue('always');
         await entry(page).getByRole('button', { name }).click();
         await expect(entry(page).getByRole('button', { name: 'Remove' })).toHaveCount(0);
