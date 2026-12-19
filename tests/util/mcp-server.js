@@ -22,12 +22,19 @@ const text = value => ({ content: [{ type: 'text', text: String(value) }] });
 
 /**
  * Creates the part of the server that answers messages.
- * @returns {{seen: string[], cancelled: any[], handle: (message: any) => Promise<any>}} Server
+ * With a question, it also offers the tool "ask" that asks the user and returns the answer.
+ * @returns {{seen: string[], cancelled: any[], question: object|null, handle: (message: any, send: (message: any) => void) => Promise<any>}} Server
  */
 export function createMcpServer() {
     const seen = [];
     const cancelled = [];
+    const answers = new Map();
     const callTool = {
+        ask: ({ message = mcp.question.message, delay = 0 }, send) => new Promise(resolve => {
+            const id = `question-${randomUUID()}`;
+            answers.set(id, result => resolve(text(JSON.stringify(result))));
+            setTimeout(() => send({ jsonrpc: '2.0', id, method: 'elicitation/create', params: { ...mcp.question, message } }), delay);
+        }),
         echo: args => text(args.text),
         fail: () => ({ ...text('The harbour is closed.'), isError: true }),
         slow: () => new Promise(() => { }),
@@ -38,21 +45,27 @@ export function createMcpServer() {
     const methods = {
         initialize: params => ({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'test', version: '1' } }),
         ping: () => ({}),
-        'tools/list': params => params?.cursor ? { tools: PAGES[1] } : { tools: PAGES[0], nextCursor: 'more' },
-        'tools/call': params => callTool[params.name](params.arguments ?? {}),
+        'tools/list': params => params?.cursor ? { tools: PAGES[1] } : { tools: mcp.question ? [...PAGES[0], tool('ask')] : PAGES[0], nextCursor: 'more' },
+        'tools/call': (params, send) => callTool[params.name](params.arguments ?? {}, send),
     };
 
-    return {
+    const mcp = {
         seen,
         cancelled,
-        handle: async ({ id, method, params }) => {
+        question: null,
+        handle: async ({ id, method, params, result }, send) => {
+            if (!method) {
+                answers.get(id)?.(result);
+                return null;
+            }
             seen.push(method === 'tools/call' ? `${method} ${params.name}` : method);
             if (method === 'notifications/cancelled') cancelled.push(params.requestId);
             if (id === undefined) return null;
             if (!methods[method]) return { jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown method ${method}` } };
-            return { jsonrpc: '2.0', id, result: await methods[method](params) };
+            return { jsonrpc: '2.0', id, result: await methods[method](params, send) };
         },
     };
+    return mcp;
 }
 
 /**
@@ -106,10 +119,15 @@ export function createMcpHttpServer({ key = '', login = null } = {}) {
             return answer(404, 'Unknown session.');
         }
 
-        const result = await mcp.handle(message);
-        if (!result) return response.writeHead(202).end();
         // Answered as a stream, the way most servers do it.
-        response.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(`event: message\ndata: ${JSON.stringify(result)}\n\n`);
+        const send = event => {
+            response.headersSent || response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+            response.write(`event: message\ndata: ${JSON.stringify(event)}\n\n`);
+        };
+        const result = await mcp.handle(message, send);
+        if (!result) return response.writeHead(202).end();
+        send(result);
+        response.end();
     });
     return Object.assign(server, { mcp, sessions, requests, redirectTo: '', loginUrl: '', neededScope: '' });
 }
@@ -121,7 +139,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     const server = createMcpServer();
     readline.createInterface({ input: process.stdin }).on('line', async line => {
-        const result = await server.handle(JSON.parse(line));
-        if (result) process.stdout.write(`${JSON.stringify(result)}\n`);
+        const send = message => process.stdout.write(`${JSON.stringify(message)}\n`);
+        const result = await server.handle(JSON.parse(line), send);
+        if (result) send(result);
     }).on('close', () => process.exit(0));
 }
