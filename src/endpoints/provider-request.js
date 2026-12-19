@@ -167,9 +167,10 @@ router.post('/send', async (request, response) => {
         const { url, secretKey, secretId, method, headers, body, auth } = parseProviderRequest(request.body);
 
         key = readSecret(request.user.directories, secretKey, secretId) ?? '';
-        // A local server often has no key. Without one, only a JSON request can be sent, as to a Custom connection.
+        // A local server often has no key. Without one, only a JSON request or its list of models can be asked for, as with a Custom connection.
         const isJsonRequest = method === 'POST' && typeof request.body.body === 'object' && request.body.body !== null;
-        if (!key && (secretId || !(auth.optional && isJsonRequest))) {
+        const isModelList = method === 'GET' && url.pathname.endsWith('/models');
+        if (!key && (secretId || !(auth.optional && (isJsonRequest || isModelList)))) {
             throw new ProviderRequestError(secretId ? `The selected key for ${url.host} is not saved anymore.` : `No key is saved for ${url.host}.`);
         }
 

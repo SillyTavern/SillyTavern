@@ -198,13 +198,14 @@ test('a decision model is edited and deleted, after showing what uses it', async
     await row('Jev').click();
     await expect(page.getByRole('button', { name: 'Use profile' })).toHaveCount(0);
     await page.getByRole('button', { name: 'New decision model' }).click();
-    await expect(dialog().getByLabel('Name', { exact: true })).toBeFocused();
+    await expect(dialog().getByLabel('Service')).toBeFocused();
+    await dialog().getByLabel('Service').selectOption('Other server (System One)');
     await dialog().getByLabel('Name', { exact: true }).fill('Second');
     await dialog().getByLabel('Address').fill('not an address');
     await dialog().getByRole('button', { name: 'Save' }).click();
-    await expect(dialog().locator('.cpm-problem')).toHaveCount(2);
+    await expect(dialog().getByRole('alert').locator('div')).toHaveCount(2);
     await dialog().getByLabel('Address').fill('https://decisions.example/v1/systemone');
-    await dialog().getByLabel('Model').fill('jev-2');
+    await dialog().getByLabel('Model Name').fill('jev-2');
     await dialog().getByText('Limits of this server').click();
     await dialog().getByLabel('Questions per request').fill('4');
     await dialog().getByRole('button', { name: 'Save' }).click();
@@ -224,8 +225,8 @@ test('a decision model is edited and deleted, after showing what uses it', async
 test('a decision model of OpenAI needs no address, and an older one keeps its type', async () => {
     await page.getByRole('button', { name: 'New decision model' }).click();
     await dialog().getByLabel('Name', { exact: true }).fill('Luna');
-    await dialog().getByLabel('Type').selectOption('OpenAI Decisions');
-    await dialog().getByLabel('Model').fill('gpt-6-luna');
+    await dialog().getByLabel('Service').selectOption('OpenAI');
+    await expect(dialog().getByRole('combobox', { name: 'Model', exact: true })).toHaveValue('gpt-6-luna');
     await dialog().getByRole('button', { name: 'Save' }).click();
     await expect(page.locator('.cpm-name')).toHaveText('Luna');
     await expect(page.locator('.cpm-detail .manage-api-keys')).toHaveAttribute('data-key', 'api_key_openai');
@@ -233,7 +234,7 @@ test('a decision model of OpenAI needs no address, and an older one keeps its ty
 
     await row('Jev').click();
     await page.getByRole('button', { name: 'Edit this profile' }).click();
-    await expect(dialog().getByLabel('Type')).toHaveValue('systemone');
+    await expect(dialog().getByLabel('Service')).toHaveValue(/^(jev|other:systemone)$/);
 });
 
 test('a copy and an imported file arrive in the old dropdown too, without keys', async () => {

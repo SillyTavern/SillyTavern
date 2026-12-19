@@ -1,7 +1,6 @@
 import { DEFAULT_STACK_INSTRUCTION, getProfileMode, PROFILE_SETTINGS } from '../../../connection-profiles/composition.js';
-import { DECISION_PROTOCOLS, getProfileDescription, normalizeProfile, PROFILE_KINDS, validateProfile } from '../../../connection-profiles/model.js';
+import { getProfileDescription, normalizeProfile, PROFILE_KINDS, validateProfile } from '../../../connection-profiles/model.js';
 import { DEFAULT_SELECTION_INSTRUCTION } from '../../decision-models/candidates.js';
-import { DECISION_SERVICES } from '../../decision-models/connection.js';
 import { t, translate } from '../../../i18n.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../popup.js';
 import { uuidv4 } from '../../../utils.js';
@@ -10,7 +9,7 @@ import { getFieldEffect, getSavedValues, isSameValue, SETUP_FIELDS } from './fie
 import { formatValue, getFieldLabel } from './format.js';
 import { getPresentation, getSubtitle } from './library.js';
 import { getLoadedSetup, getManualChanges } from './live.js';
-import { choosesPartials, getLimitLabel } from './special.js';
+import { choosesPartials } from './special.js';
 
 /** Forms for what the Connection Profiles drawer cannot edit. They return what to save, and save nothing themselves. */
 
@@ -60,55 +59,6 @@ async function showForm(content, read, validate) {
         },
     });
     return await popup.show() === POPUP_RESULT.AFFIRMATIVE ? read() : null;
-}
-
-/**
- * @param {Record<string, any>[]} profiles All profiles
- * @param {Record<string, any>} [profile] Existing decision profile
- * @returns {Promise<Record<string, any>|null>} Profile to save, or null if it was canceled
- */
-export async function editDecision(profiles, profile) {
-    const draft = structuredClone(profile ?? { kind: PROFILE_KINDS.DECISION, name: '', url: '', model: '' });
-    const limits = Object.fromEntries(Object.entries(draft.limits ?? {}).map(([key, value]) => [key, String(value)]));
-    const read = () => normalizeProfile({
-        ...draft,
-        limits: Object.fromEntries(Object.entries(limits).filter(([, value]) => value !== '').map(([key, value]) => [key, Number(value)])),
-    });
-
-    const protocols = {
-        [DECISION_PROTOCOLS.SYSTEM_ONE]: { label: t`System One, such as Jev`, url: 'https://example.com/v1/systemone' },
-        [DECISION_PROTOCOLS.OPENAI]: { label: t`OpenAI Decisions`, url: t`Empty: ${DECISION_SERVICES.openai.url}`, model: 'gpt-6-luna' },
-    };
-    const protocol = draft.protocol || DECISION_PROTOCOLS.SYSTEM_ONE;
-    const url = textField({ key: 'url', label: t`Address`, target: draft, property: 'url', type: 'url' });
-    const model = textField({ key: 'model', label: t`Model`, target: draft, property: 'model' });
-    const setProtocol = (id) => {
-        draft.protocol = id;
-        url.querySelector('input').placeholder = protocols[id]?.url ?? '';
-        model.querySelector('input').placeholder = protocols[id]?.model ?? '';
-    };
-    setProtocol(protocol);
-
-    const content = create('div', { class: 'cpm-dialog' }, [
-        create('h3', { text: profile ? t`Edit decision model` : t`New decision model` }),
-        create('p', { class: 'cpm-hint', text: t`A decision model answers questions, such as which connection fits the next reply. It never writes one.` }),
-        textField({ key: 'name', label: t`Name`, target: draft, property: 'name' }),
-        create('label', { class: 'cpm-field' }, [create('span', { text: t`Type` }), dropdown({
-            key: 'protocol', value: protocol,
-            // A type of a newer version stays as it is
-            choices: [...new Set([...Object.keys(protocols), protocol])].map(id => ({ value: id, label: protocols[id]?.label ?? id })),
-            onChange: setProtocol,
-        })]),
-        url,
-        model,
-        create('details', { open: Object.keys(limits).length > 0 }, [
-            create('summary', { text: t`Limits of this server` }),
-            create('p', { class: 'cpm-hint', text: t`Leave a field empty to use the usual limit.` }),
-            create('div', { class: 'cpm-field-grid' }, ['requestTokens', 'questionTokens', 'questions', 'concurrent']
-                .map(key => textField({ key: `limit:${key}`, label: getLimitLabel(key), target: limits, property: key, type: 'number' }))),
-        ]),
-    ]);
-    return showForm(content, read, value => validateProfile(value, profiles));
 }
 
 /** The parts of a connection that can be changed without the rest of it */

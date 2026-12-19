@@ -33,6 +33,7 @@ import { initStackCommands } from './stack-commands.js';
 import { mountProfileManager } from './manager/drawer.js';
 import { getField } from './manager/fields.js';
 import { applyGenerationValues, readLiveSetup } from './manager/live.js';
+import { updateDropdown } from './manager/operations.js';
 import { separateOwnSettings } from './stack-changes.js';
 
 const CUSTOM_CONNECTION_COMMANDS = ['api', 'api-url', 'model', 'prompt-post-processing', 'additional-parameters', 'secret-id'];
@@ -1080,6 +1081,10 @@ export async function init() {
     });
 
     initProfileCommands();
+    // Commands and other extensions change the list too
+    for (const event of [event_types.CONNECTION_PROFILE_CREATED, event_types.CONNECTION_PROFILE_DELETED]) {
+        eventSource.on(event, profile => updateDropdown([profile.id]));
+    }
     initStackCommands();
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'profile',

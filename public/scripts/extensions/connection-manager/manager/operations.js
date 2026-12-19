@@ -100,7 +100,7 @@ const press = (id) => () => document.getElementById(id).click();
  * The dropdown of the API drawer is only filled when the drawer itself changes the list.
  * @param {string[]} ids Profiles that were added, renamed or deleted elsewhere
  */
-function updateDropdown(ids) {
+export function updateDropdown(ids) {
     const dropdown = /** @type {HTMLSelectElement} */ (document.getElementById('connection_profiles'));
     const { profiles, selectedProfile } = extension_settings.connectionManager;
     for (const id of ids) {

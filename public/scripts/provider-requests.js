@@ -18,7 +18,7 @@ const BUILT_IN_ROUTE_KEYS = Object.freeze({ 'https://api.openai.com/v1/decisions
  * @property {'bearer'|'header'} mode 'bearer' sends "Authorization: Bearer <key>", 'header' sends the key in the named header
  * @property {string} [name] Header name for the 'header' mode, e.g. "x-api-key"
  * @property {string} [prefix] Text in front of the key for the 'header' mode, e.g. "Token "
- * @property {boolean} [optional=false] Sends a POST request with a JSON body even if no key is saved, e.g. to a local server
+ * @property {boolean} [optional=false] Sends a POST request with a JSON body, or a GET request for a list of models (an address that ends with `/models`), even if no key is saved, e.g. to a local server
  */
 
 /**

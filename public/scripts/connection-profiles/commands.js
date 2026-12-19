@@ -5,7 +5,9 @@ import { commonEnumProviders, enumIcons } from '../slash-commands/SlashCommandCo
 import { SlashCommandEnumValue, enumTypes } from '../slash-commands/SlashCommandEnumValue.js';
 import { SlashCommandParser } from '../slash-commands/SlashCommandParser.js';
 import { isTrueBoolean } from '../utils.js';
-import { duplicateProfile, exportProfilesById, findProfile, getProfileById, getProfiles, importProfilesFromData, setProfileDescription } from './store.js';
+import { deleteUnselectedProfile } from './composition-store.js';
+import { isCompletionProfile } from './model.js';
+import { deleteProfile, duplicateProfile, exportProfilesById, findProfile, getProfileById, getProfiles, importProfilesFromData, setProfileDescription } from './store.js';
 
 /**
  * Commands for profiles of every kind, and what the commands of the Connection Manager and of Decision Models have in common.
@@ -129,6 +131,22 @@ export function initProfileCommands() {
             SlashCommandArgument.fromProps({ description: t`name of the profile`, typeList: [ARGUMENT_TYPE.STRING], isRequired: true, enumProvider: suggestProfiles() }),
         ],
         helpString: `<div>${t`Copies a connection profile of any kind.`}</div>`,
+    }));
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'profile-delete',
+        callback: async (args, value) => await runCommand(args, async () => {
+            const profile = getProfileById(readProfile(value) ?? '');
+            if (!profile) throw new Error(t`Enter the name of a profile.`);
+            await (isCompletionProfile(profile) ? deleteUnselectedProfile : deleteProfile)(profile.id);
+            return profile.name;
+        }),
+        returns: t`the name of the deleted profile`,
+        namedArgumentList: [quietArgument()],
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({ description: t`name of the profile`, typeList: [ARGUMENT_TYPE.STRING], isRequired: true, enumProvider: suggestProfiles() }),
+        ],
+        helpString: `<div>${t`Deletes a connection profile of any kind, without asking. The profile in use cannot be deleted, select another one first.`}</div>`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({

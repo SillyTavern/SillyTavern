@@ -1,13 +1,14 @@
 import { event_types, eventSource } from '../../../script.js';
 import { getProfileKind, PROFILE_KINDS } from '../../connection-profiles/model.js';
-import { deleteProfile, getProfileById } from '../../connection-profiles/store.js';
+import { deleteProfile, getProfileById, isConnectionManagerEnabled, saveProfile } from '../../connection-profiles/store.js';
 import { renderExtensionTemplateAsync } from '../../extensions.js';
 import { t } from '../../i18n.js';
-import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from '../../popup.js';
-import { createProviderKeyButton } from '../../provider-requests.js';
+import { Popup } from '../../popup.js';
+import { createProviderKeyButton, hasProviderKey } from '../../provider-requests.js';
 import { escapeHtml } from '../../utils.js';
 import { initDecisionSlashCommands } from './commands.js';
-import { DECISION_SERVICES, selectDecisionModel } from './connection.js';
+import { getServiceLabel } from './connection.js';
+import { editDecisionModel } from './editor.js';
 import { initDecisionProfileSelect } from './profile-select.js';
 import { evaluateDecisions } from './service.js';
 import { getDecisionSettings, MODULE_NAME, setDefaultDecisionProfile } from './settings.js';
@@ -18,8 +19,6 @@ import { getDecisionSettings, MODULE_NAME, setDefaultDecisionProfile } from './s
  * This adds the commands and the settings. Features outside of this folder ask `isDecisionModelsEnabled()`, and work without decisions if this extension is switched off.
  */
 
-const OTHER_SERVICE = 'other';
-
 /**
  * @returns {any|null} The selected profile, if it is one that only decides. Others belong to the Connection Manager.
  */
@@ -28,44 +27,37 @@ function getSelectedDecisionProfile() {
     return profile && getProfileKind(profile) === PROFILE_KINDS.DECISION ? profile : null;
 }
 
+/** @returns {string} What is selected, in one line */
+function describeSelected() {
+    const profile = getProfileById(getDecisionSettings().profileId);
+    if (!profile) return t`Nothing can be decided until you select or add one.`;
+    if (getProfileKind(profile) !== PROFILE_KINDS.DECISION) {
+        return t`This chat connection answers the questions. You can change it under API Connections.`;
+    }
+    const service = getServiceLabel(profile.url);
+    return hasProviderKey(profile.url) ? t`${profile.model} from ${service}. API key saved.` : t`${profile.model} from ${service}. No API key saved.`;
+}
+
 function showSelected() {
     const profile = getSelectedDecisionProfile();
     document.querySelector('#decision_models_key').replaceChildren(...(profile ? [createProviderKeyButton(profile.url)] : []));
-    $('#decision_models_delete').toggle(!!profile);
+    $('#decision_models_edit, #decision_models_delete').toggle(!!profile);
     $('#decision_models_test').toggle(!!getProfileById(getDecisionSettings().profileId));
+    $('#decision_models_profile_hint').toggle(isConnectionManagerEnabled());
+    $('#decision_models_details').text(describeSelected());
     $('#decision_models_status').text('');
 }
 
-async function onAddClick() {
-    const form = $(await renderExtensionTemplateAsync(MODULE_NAME, 'add'));
-    const service = form.find('[name="service"]');
-    const url = form.find('[name="url"]');
-    const model = form.find('[name="model"]');
-    service.append(...Object.entries(DECISION_SERVICES).map(([id, { label }]) => new Option(label, id)), new Option(t`Other server`, OTHER_SERVICE));
-    const showService = () => {
-        form.find('[data-for="url"]').toggle(service.val() === OTHER_SERVICE);
-        model.val(DECISION_SERVICES[String(service.val())]?.model ?? '');
-    };
-    service.on('change', showService);
-    showService();
-
-    await callGenericPopup(form, POPUP_TYPE.CONFIRM, '', {
-        okButton: t`Add`,
-        cancelButton: t`Cancel`,
-        // Stays open if something is missing, so that nothing has to be typed again.
-        onClosing: async popup => {
-            if (popup.result !== POPUP_RESULT.AFFIRMATIVE) return true;
-            try {
-                const api = service.val() === OTHER_SERVICE ? String(url.val()).trim() : String(service.val());
-                if (!api) throw new Error(t`Enter the address of the server.`);
-                await selectDecisionModel({ api, model: String(model.val()).trim() });
-                return true;
-            } catch (error) {
-                toastr.warning(error.message, t`Decision Models`);
-                return false;
-            }
-        },
-    });
+/** @param {any} [profile] Decision profile to change. Without one, a new one is added and selected. */
+async function editProfile(profile) {
+    const value = await editDecisionModel(profile);
+    if (!value) return;
+    try {
+        const { id } = await saveProfile(value);
+        if (!profile) await setDefaultDecisionProfile(id);
+    } catch (error) {
+        toastr.error(error.message, t`Decision Models`);
+    }
 }
 
 async function onDeleteClick() {
@@ -100,10 +92,11 @@ export async function init() {
         setValue: setDefaultDecisionProfile,
         emptyLabel: t`None`,
     });
-    $('#decision_models_add').on('click', onAddClick);
+    $('#decision_models_add').on('click', () => editProfile());
+    $('#decision_models_edit').on('click', () => editProfile(getSelectedDecisionProfile()));
     $('#decision_models_delete').on('click', onDeleteClick);
     $('#decision_models_test').on('click', onTestClick);
-    for (const event of [event_types.DECISION_PROFILE_CHANGED, event_types.CONNECTION_PROFILE_UPDATED, event_types.CONNECTION_PROFILE_DELETED]) {
+    for (const event of [event_types.DECISION_PROFILE_CHANGED, event_types.CONNECTION_PROFILE_UPDATED, event_types.CONNECTION_PROFILE_DELETED, event_types.SECRET_WRITTEN, event_types.SECRET_DELETED, event_types.SECRET_ROTATED]) {
         eventSource.on(event, showSelected);
     }
     showSelected();

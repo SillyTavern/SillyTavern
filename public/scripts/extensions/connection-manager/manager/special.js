@@ -1,6 +1,7 @@
 import { normalizeProfile, resolveProfileDescription, validateProfile } from '../../../connection-profiles/model.js';
 import { DEFAULT_STACK_INSTRUCTION } from '../../../connection-profiles/composition.js';
 import { DEFAULT_SELECTION_INSTRUCTION } from '../../decision-models/candidates.js';
+import { getLimitLabel } from '../../decision-models/connection.js';
 import { ROUTE_OFF, ROUTE_SCOPES } from '../../decision-models/routing.js';
 import { getDecisionSettings, isDecisionModelsEnabled } from '../../decision-models/settings.js';
 import { t, translate } from '../../../i18n.js';
@@ -88,14 +89,6 @@ export function renderDecision(manager, profile) {
         !problems.length && createProviderKeyButton(profile.url),
         create('p', { class: 'cpm-hint', text: t`Features that use decisions send recent messages and their questions to this address. It answers questions and never writes a reply. Nothing is sent until you switch such a feature on.` }),
     ].filter(Boolean);
-}
-
-/**
- * @param {string} key Name of a limit
- * @returns {string} Label
- */
-export function getLimitLabel(key) {
-    return { requestTokens: t`Tokens per request`, questionTokens: t`Tokens per question`, questions: t`Questions per request`, concurrent: t`Requests at the same time` }[key] ?? key;
 }
 
 /**

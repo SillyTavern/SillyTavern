@@ -170,6 +170,10 @@ describe('POST /send', () => {
         expect(response.headers.get('x-provider-status')).toBe('200');
         expect(seen.at(-1).headers.authorization).toBeUndefined();
 
+        const list = await send({ url: `${otherUrl}/v1/models`, method: 'GET', auth: { mode: 'bearer', optional: true } });
+        expect(list.headers.get('x-provider-status')).not.toBeNull();
+        expect(seen.at(-1)).toMatchObject({ method: 'GET', url: '/v1/models' });
+
         const count = seen.length;
         for (const request of [{ method: 'GET' }, { body: 'text' }, {}]) {
             const refused = await send({ url: `${otherUrl}/audio`, auth: { mode: 'bearer', optional: true }, ...request });

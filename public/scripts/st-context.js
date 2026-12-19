@@ -124,6 +124,7 @@ import { DECISION_API_VERSION } from './extensions/decision-models/contract.js';
 import { getActiveRoute, getPinnedProfileId, pinNextReply, setRoute, testRoute } from './extensions/decision-models/routing.js';
 import { selectConnectionProfile } from './extensions/decision-models/selection.js';
 import { isDecisionModelsEnabled } from './extensions/decision-models/settings.js';
+import { listModelsOfProfile } from './extensions/decision-models/models.js';
 import { evaluateDecisions, getDecisionCapabilities, getDecisionDiagnostics, listDecisionProfiles } from './extensions/decision-models/service.js';
 import { getWorldInfoDecisionReport } from './extensions/decision-models/world-info.js';
 import { deleteProfile, duplicateProfile, exportProfilesById, getProfileMetadataById, importProfilesFromData, isConnectionManagerEnabled, listProfileMetadata, saveProfile, setProfileDescription } from './connection-profiles/store.js';
@@ -165,7 +166,7 @@ export function getContext() {
          * The result is data. It is never run as a command.
          * Users can switch the extension "Decision Models" off. Then `isEnabled()` is false, and every answer has the error `disabled`.
          */
-        decisions: { apiVersion: DECISION_API_VERSION, isEnabled: isDecisionModelsEnabled, evaluate: evaluateDecisions, selectConnectionProfile, getCapabilities: getDecisionCapabilities, listProfiles: listDecisionProfiles, getDiagnostics: getDecisionDiagnostics, getWorldInfoReport: getWorldInfoDecisionReport, routing: { getActive: getActiveRoute, set: setRoute, pinNextReply, getPinned: getPinnedProfileId, test: testRoute } },
+        decisions: { apiVersion: DECISION_API_VERSION, isEnabled: isDecisionModelsEnabled, evaluate: evaluateDecisions, selectConnectionProfile, getCapabilities: getDecisionCapabilities, listProfiles: listDecisionProfiles, listModels: listModelsOfProfile, getDiagnostics: getDecisionDiagnostics, getWorldInfoReport: getWorldInfoDecisionReport, routing: { getActive: getActiveRoute, set: setRoute, pinNextReply, getPinned: getPinnedProfileId, test: testRoute } },
         /**
          * Saved connection profiles of all kinds, without addresses and keys. These do not change the active connection.
          * `stack` is about what is on top of a profile, and is also used right away if the profile is in use.

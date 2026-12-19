@@ -139,3 +139,18 @@ test('extensions can do the same', async ({ page }) => {
     });
     expect(result).toMatchObject({ isEnabled: true, added: [{ name: 'From an extension', enabled: true, saved: false, settings: ['temperature'] }], isOn: false, missing: 'There is no connection profile with the name "Nobody".', left: [], after: [] });
 });
+
+test('profiles of every kind can be deleted, and the list follows', async ({ page }) => {
+    const getOptions = () => page.evaluate(() => [...document.querySelectorAll('#connection_profiles option')].map(x => x.textContent));
+    expect(await run(page, '/profile-duplicate name="Second Quick" Quick')).toBe('Second Quick');
+    expect(await getOptions()).toContain('Second Quick');
+    await run(page, '/profile timeout=0 Second Quick');
+    expect(await run(page, '/profile-delete quiet=true Second Quick'), 'it is in use').toBe('');
+    await run(page, '/profile timeout=0 Quick');
+    for (const name of ['Second Quick', 'Wild', 'Mood']) {
+        expect(await run(page, `/profile-delete ${name}`)).toBe(name);
+        expect(await getProfile(page, name)).toBeUndefined();
+        expect(await getOptions()).not.toContain(name);
+    }
+    expect(await run(page, '/profile-delete quiet=true Wild')).toBe('');
+});

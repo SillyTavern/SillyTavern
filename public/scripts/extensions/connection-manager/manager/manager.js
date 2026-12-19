@@ -5,6 +5,7 @@ import { t } from '../../../i18n.js';
 import { Popup, POPUP_TYPE } from '../../../popup.js';
 import { debounce, download, getFileText } from '../../../utils.js';
 import { debounce_timeout } from '../../../constants.js';
+import { editDecisionModel } from '../../decision-models/editor.js';
 import { accountStorage } from '../../../util/AccountStorage.js';
 import { redraw } from './dom.js';
 import { renderDetail } from './detail.js';
@@ -14,7 +15,7 @@ import { getLoadedSetup, readLiveSetup, restoreLoadedSetup, revertToProfile, set
 import { readAssistAnswer } from './assist.js';
 import { findDependents } from './dependents.js';
 import { chooseConnection, chooseForStack } from './dialogs.js';
-import { chooseExport, confirmImpact, editDecision, editDescription, editPartial, editRoute } from './editors.js';
+import { chooseExport, confirmImpact, editDescription, editPartial, editRoute } from './editors.js';
 import { findSuggestions } from './organize.js';
 import { confirmAssistance, renderOrganize } from './organize-view.js';
 import { confirmLiveTest } from './special.js';
@@ -456,7 +457,7 @@ export class ConnectionProfileManager {
      */
     async editSpecial(kind, profile) {
         const profiles = this.operations.list();
-        const draft = kind === 'decision' ? await editDecision(profiles, profile) : await editRoute(profiles, this.operations.listDeciders(), profile, { canStack: Boolean(this.operations.stack) });
+        const draft = kind === 'decision' ? await editDecisionModel(profile) : await editRoute(profiles, this.operations.listDeciders(), profile, { canStack: Boolean(this.operations.stack) });
         if (!draft) return;
         let id;
         if (await this.run(async () => { id = await this.operations.save(draft); })) {

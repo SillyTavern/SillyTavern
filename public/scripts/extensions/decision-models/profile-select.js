@@ -1,4 +1,5 @@
 import { eventSource, event_types } from '../../../script.js';
+import { PROFILE_KINDS } from '../../connection-profiles/model.js';
 import { t } from '../../i18n.js';
 import { listDecisionProfiles } from './service.js';
 import { isDecisionModelsEnabled } from './settings.js';
@@ -30,7 +31,13 @@ export function initDecisionProfileSelect(select, { getValue, setValue, emptyLab
             return;
         }
         const profiles = listDecisionProfiles();
-        const options = [new Option(emptyLabel, ''), ...profiles.map(x => new Option(x.name, x.id))];
+        const options = /** @type {HTMLElement[]} */ ([new Option(emptyLabel, '')]);
+        for (const [kind, label] of [[PROFILE_KINDS.DECISION, t`Decision models`], [PROFILE_KINDS.COMPLETION, t`Chat models (slower)`]]) {
+            const group = document.createElement('optgroup');
+            group.label = label;
+            group.append(...profiles.filter(x => x.kind === kind).map(x => new Option(x.name, x.id)));
+            if (group.childElementCount) options.push(group);
+        }
         if (value && !profiles.some(x => x.id === value)) {
             // A deleted profile stays visible as such. Showing the default instead would hide why nothing is decided.
             options.push(new Option(t`Missing profile`, value));

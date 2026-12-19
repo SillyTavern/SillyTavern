@@ -104,8 +104,11 @@ test.describe('Decision model', () => {
         expect(await run(page, '/decision-profile')).toBe('OpenAI gpt-6-luna');
     });
 
-    test('can be added, tested and deleted in the settings', async ({ page }) => {
+    test('can be added, changed, tested and deleted in the settings', async ({ page }) => {
         const requests = await mockDecisionServer(page, () => ({ type: 'noul', noul: 0.9 }));
+        await page.route('**/api/provider-request/send', route => route.request().postDataJSON().url === 'http://127.0.0.1:9999/v1/models'
+            ? route.fulfill({ headers: { 'X-Provider-Status': '200' }, json: { models: [{ name: 'small', description: 'Fast' }, { name: 'large' }] } })
+            : route.fallback());
         await page.locator('#extensions-settings-button .drawer-toggle').click();
         const settings = page.locator('#decision_models_settings');
         await settings.locator('.inline-drawer-toggle').click();
@@ -113,22 +116,48 @@ test.describe('Decision model', () => {
         await expect(select.locator('option:checked')).toHaveText('Jev');
 
         await settings.locator('#decision_models_add').click();
-        const popup = page.locator('dialog[open]').filter({ has: page.locator('.decision_models_add_form') });
-        await expect(popup.locator('[name="url"]')).toBeHidden();
-        await expect(popup.locator('[name="model"]')).toHaveValue('gpt-6-luna');
-        await popup.locator('[name="service"]').selectOption('Other server');
-        await popup.locator('[name="model"]').fill('local-model');
+        const popup = page.locator('dialog[open]').filter({ has: page.locator('.decision_models_editor') });
+        await expect(popup.getByLabel('Address')).toBeHidden();
+        await expect(popup.getByRole('combobox', { name: 'Model', exact: true })).toHaveValue('gpt-6-luna');
+        // Jev can list its models, but only with a key
+        await popup.getByLabel('Service').selectOption('Jev');
+        await expect(popup.getByRole('combobox', { name: 'Model', exact: true })).toHaveValue('jev-latest');
+        await expect(popup.getByRole('status')).toContainText('Save your API key');
+        await popup.getByLabel('Service').selectOption('Other server (System One)');
+        await popup.getByLabel('Model Name').fill('local-model');
         await popup.locator('.popup-button-ok').click();
         // Without an address, it stays open with what was typed
-        await expect(popup.locator('[name="model"]')).toHaveValue('local-model');
-        await popup.locator('[name="url"]').fill('http://127.0.0.1:9999/v1/systemone');
+        await expect(popup.getByRole('alert')).toContainText('address');
+        await expect(popup.getByLabel('Model Name')).toHaveValue('local-model');
+        await popup.getByLabel('Address').fill('http://127.0.0.1:9999/v1/systemone');
+        await popup.getByLabel('Address').blur();
+        // This server has a list. What was typed stays selected.
+        await expect(popup.getByRole('combobox', { name: 'Model', exact: true })).toHaveValue('local-model');
+        await expect(popup.getByRole('combobox', { name: 'Model', exact: true }).locator('option')).toHaveText(['local-model', 'small (Fast)', 'large', 'Other model…']);
         await popup.locator('.popup-button-ok').click();
         await expect(popup).toHaveCount(0);
         await expect(select.locator('option:checked')).toHaveText('127.0.0.1:9999 local-model');
 
+        await expect(settings.locator('#decision_models_details')).toHaveText('local-model from 127.0.0.1:9999. No API key saved.');
+
+        await settings.locator('#decision_models_edit').click();
+        await expect(popup.getByLabel('Address')).toHaveValue('http://127.0.0.1:9999/v1/systemone');
+        await popup.getByRole('combobox', { name: 'Model', exact: true }).selectOption('large');
+        await popup.getByLabel('Name', { exact: true }).fill('At home');
+        await popup.locator('.popup-button-ok').click();
+        await expect(select.locator('option:checked')).toHaveText('At home');
+        expect(JSON.parse(await run(page, '/decision-model-list At home'))).toEqual(['small', 'large']);
+        expect(await page.evaluate(async () => await SillyTavern.getContext().decisions.listModels())).toEqual([{ id: 'small', description: 'Fast' }, { id: 'large' }]);
+
+        // llama.cpp lists chat models too, and marks those that decide
+        await page.route('**/api/provider-request/send', route => route.request().postDataJSON().url === 'http://127.0.0.1:9999/v1/models'
+            ? route.fulfill({ headers: { 'X-Provider-Status': '200' }, json: { data: [{ id: 'writer', architecture: { output_modalities: ['text'] } }, { id: 'kev', architecture: { output_modalities: ['decisions'] } }] } })
+            : route.fallback());
+        expect(await run(page, '/decision-model-list')).toBe('["kev"]');
+
         await settings.locator('#decision_models_test').click();
         await expect(settings.locator('#decision_models_status')).toContainText('jev-test');
-        expect(requests.map(x => [x.url, x.body.model, x.body.state])).toEqual([['http://127.0.0.1:9999/v1/systemone', 'local-model', 'Rain is falling on the roof.']]);
+        expect(requests.map(x => [x.url, x.body.model, x.body.state])).toEqual([['http://127.0.0.1:9999/v1/systemone', 'large', 'Rain is falling on the roof.']]);
 
         await settings.locator('#decision_models_delete').click();
         await page.locator('dialog[open] .popup-button-ok').click();

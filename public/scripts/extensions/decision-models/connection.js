@@ -6,10 +6,11 @@ import { getDecisionSettings, setDefaultDecisionProfile } from './settings.js';
 
 /**
  * Services with a known address, by the name used in scripts. Any other System One server is given by its address.
- * @type {Readonly<Record<string, {label: string, protocol: string, url: string, model: string}>>}
+ * `models` is only there if the service cannot tell which of its models answer decisions (https://developers.openai.com/api/docs/guides/decisions).
+ * @type {Readonly<Record<string, {label: string, protocol: string, url: string, model: string, models?: string[]}>>}
  */
 export const DECISION_SERVICES = Object.freeze({
-    openai: { label: 'OpenAI', protocol: DECISION_PROTOCOLS.OPENAI, url: 'https://api.openai.com/v1/decisions', model: 'gpt-6-luna' },
+    openai: { label: 'OpenAI', protocol: DECISION_PROTOCOLS.OPENAI, url: 'https://api.openai.com/v1/decisions', model: 'gpt-6-luna', models: ['gpt-6-luna'] },
     jev: { label: 'Jev', protocol: DECISION_PROTOCOLS.SYSTEM_ONE, url: 'https://api.typesafe.ai/v1/systemone', model: 'jev-latest' },
 });
 
@@ -18,6 +19,31 @@ export const DECISION_SERVICES = Object.freeze({
  * @returns {boolean} Whether it only answers decisions
  */
 const isDecisionConnection = profile => !!profile && getProfileKind(profile) === PROFILE_KINDS.DECISION;
+
+/**
+ * @param {string} url Address of a decision server
+ * @returns {string} Name of the service, or the host of the server
+ */
+export function getServiceLabel(url) {
+    return Object.values(DECISION_SERVICES).find(x => x.url === url)?.label ?? (URL.canParse(url) ? new URL(url).host : '');
+}
+
+/**
+ * @param {{url: string, model: string}} connection Connection without a name
+ * @param {string} [ownId] Id of the profile that is named, if it is saved already
+ * @returns {string} Name that no other profile has
+ */
+export function getDecisionConnectionName({ url, model }, ownId) {
+    return getUniqueName(`${getServiceLabel(url)} ${model}`.trim(), name => getProfiles().some(x => x.name === name && x.id !== ownId)) ?? '';
+}
+
+/**
+ * @param {string} key Limit of a decision server
+ * @returns {string} Name of it
+ */
+export function getLimitLabel(key) {
+    return { requestTokens: t`Tokens per request`, questionTokens: t`Tokens per question`, questions: t`Questions per request`, concurrent: t`Requests at the same time` }[key] ?? key;
+}
 
 /**
  * Sets the API and the model that answer decisions. A saved connection with both is used again.
@@ -47,8 +73,6 @@ export async function selectDecisionModel({ api = '', model = '' }) {
         return;
     }
 
-    const label = Object.values(DECISION_SERVICES).find(x => x.url === url)?.label ?? (URL.canParse(url) ? new URL(url).host : '');
-    const name = getUniqueName(`${label} ${wanted.model}`.trim(), value => getProfiles().some(x => x.name === value));
-    const created = await saveProfile({ kind: PROFILE_KINDS.DECISION, name, ...wanted, ...(secretId ? { 'secret-id': secretId } : {}) });
+    const created = await saveProfile({ kind: PROFILE_KINDS.DECISION, name: getDecisionConnectionName(wanted), ...wanted, ...(secretId ? { 'secret-id': secretId } : {}) });
     await setDefaultDecisionProfile(created.id);
 }

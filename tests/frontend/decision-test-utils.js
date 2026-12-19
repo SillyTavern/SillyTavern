@@ -32,6 +32,8 @@ export async function setupDecisions({ page }) {
         context.extensionSettings.connectionManager.selectedProfile = null;
         delete context.extensionSettings.decisionModels;
     });
+    // Other tests may have left another name behind
+    await page.evaluate(async () => (await import('./script.js')).setUserName('User', { toastPersonaNameChange: false }));
     expect(await run(page, `/profile-save kind=decision url=${DECISION_URL} model=jev-test description="Fast decisions" Jev | /decision-profile Jev`)).toBe('Jev');
 }
 
@@ -45,6 +47,9 @@ export async function mockDecisionServer(page, answer) {
     const requests = [];
     await page.route('**/api/provider-request/send', async route => {
         const request = route.request().postDataJSON();
+        if (request.method === 'GET') {
+            return await route.fulfill({ headers: { 'X-Provider-Status': '200' }, json: { models: [{ name: 'jev-test' }] } });
+        }
         requests.push(request);
         const answers = Object.fromEntries(Object.entries(request.body.questions).map(([name, question]) => [name, answer(question, name, request.body)]));
         await route.fulfill({ status: 200, headers: { 'X-Provider-Status': '200', 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'jev-test', answers, usage: { input_tokens: 50, output_tokens: 3 } }) });

@@ -1,7 +1,7 @@
 import { saveSettingsDebounced } from '../../../script.js';
 import { DECISION_PROTOCOLS, getProfileKind, PROFILE_KINDS } from '../../connection-profiles/model.js';
 import { initProfileCommands, quietArgument, readJson, readNumber, readProfile, runCommand as runProfileCommand, suggestProfiles } from '../../connection-profiles/commands.js';
-import { deleteProfile, findProfile, getProfileById, saveProfile } from '../../connection-profiles/store.js';
+import { findProfile, getProfileById, saveProfile } from '../../connection-profiles/store.js';
 import { t } from '../../i18n.js';
 import { getProviderKeyName } from '../../provider-requests.js';
 import { openKeyManagerDialog } from '../../secrets.js';
@@ -14,6 +14,7 @@ import { slashCommandReturnHelper } from '../../slash-commands/SlashCommandRetur
 import { isTrueBoolean } from '../../utils.js';
 import { QUESTION_TYPES } from './contract.js';
 import { DECISION_SERVICES, selectDecisionModel } from './connection.js';
+import { listModelsOfProfile } from './models.js';
 import { getActiveRoute, getPinnedProfileId, pinNextReply, ROUTE_OFF, ROUTE_SCOPES, setRoute, testRoute } from './routing.js';
 import { selectConnectionProfile } from './selection.js';
 import { evaluateDecisions, getDecisionCapabilities, getDecisionDiagnostics, listDecisionProfiles } from './service.js';
@@ -234,6 +235,17 @@ export function initDecisionSlashCommands() {
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'decision-model-list',
+        callback: async (args, value) => await runCommand(args, async signal => JSON.stringify((await listModelsOfProfile(readProfile(value), signal)).map(x => x.id))),
+        returns: t`a list of model names`,
+        namedArgumentList: [quietArgument()],
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({ description: t`name of the profile. Default: the selected decision model`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: profilesOfKind(PROFILE_KINDS.DECISION) }),
+        ],
+        helpString: `<div>${t`Asks the service of a decision model which models it has. Use one of them with /decision-model.`}</div>`,
+    }));
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'profile-save',
         callback: profileSaveCallback,
         returns: t`the name of the profile`,
@@ -259,22 +271,6 @@ export function initDecisionSlashCommands() {
                     <li><pre><code class="language-stscript">/profile-save kind=adaptive data={"candidates":["Fast","Quality"],"fallbackProfileId":"Fast"} My Route</code></pre></li>
                 </ul>
             </div>`,
-    }));
-
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'profile-delete',
-        callback: async (args, value) => await runCommand(args, async () => {
-            const profile = getProfileById(readProfile(value) ?? '');
-            if (!profile) return '';
-            await deleteProfile(profile.id);
-            return profile.name;
-        }),
-        returns: t`the name of the deleted profile`,
-        namedArgumentList: [quietArgument()],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({ description: t`name of the profile`, typeList: [ARGUMENT_TYPE.STRING], isRequired: true, enumProvider: profilesOfKind(PROFILE_KINDS.DECISION, PROFILE_KINDS.ADAPTIVE) }),
-        ],
-        helpString: `<div>${t`Deletes a decision profile or an adaptive profile. Other profiles are deleted in the Connection Manager.`}</div>`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({

@@ -103,6 +103,8 @@ export async function readLiveSetup() {
         if (key === 'custom-connection' && source !== 'custom') continue;
         if (key === 'openrouter-providers' && source !== 'openrouter') continue;
         if (key === 'decision-profile' && !isDecisionModelsEnabled()) continue;
+        // While the page loads, some extensions have not added their commands yet
+        if (key !== 'custom-connection' && !SlashCommandParser.commands[key]) continue;
         try {
             values[key] = key === 'custom-connection' ? captureCurrentCustomConnection() : await runSettingCommand(key, '', key === 'decision-profile' ? { return: 'id' } : {});
         } catch (error) {
@@ -130,8 +132,8 @@ export async function readLiveSetup() {
  */
 function findPreset(name) {
     const manager = name ? getPresetManager() : null;
-    // Asking for a preset that does not exist logs an error
-    return manager?.getAllPresets().includes(name) ? manager.getCompletionPresetByName(name) : undefined;
+    // Asking for a preset that does not exist logs an error. The settings of the KoboldAI window are listed, but never saved.
+    return manager?.getAllPresets().includes(name) && manager.findPreset(name) !== 'gui' ? manager.getCompletionPresetByName(name) : undefined;
 }
 
 /**

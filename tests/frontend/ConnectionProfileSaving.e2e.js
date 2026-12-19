@@ -54,7 +54,7 @@ test.beforeAll(async ({ browser }) => {
     await page.route('**/api/settings/get', async route => {
         const response = await route.fetch();
         const data = await response.json();
-        await route.fulfill({ response, json: { ...data, settings: JSON.stringify({ ...JSON.parse(data.settings), firstRun: false }) } });
+        await route.fulfill({ response, json: { ...data, settings: JSON.stringify({ ...JSON.parse(data.settings), firstRun: false, main_api: 'openai' }) } });
     });
     await testSetup.awaitST({ page });
     original = await getSaved();
