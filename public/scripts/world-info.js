@@ -7,6 +7,7 @@ import { NOTE_MODULE_NAME, metadata_keys, shouldWIAddPrompt } from './authors-no
 import { isMobile } from './RossAscends-mods.js';
 import { FILTER_TYPES, FilterHelper } from './filters.js';
 import { getTokenCountAsync } from './tokenizers.js';
+import { selectedConnection } from './openai.js';
 import { power_user } from './power-user.js';
 import { getTagKeyForEntity } from './tags.js';
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS } from './constants.js';
@@ -957,12 +958,13 @@ export const worldInfoCache = new StructuredCloneMap({ cloneOnGet: true, cloneOn
  * @param {WIGlobalScanData} globalScanData Chat independent context to be scanned
  * @param {object} [options] Options
  * @param {AbortSignal} [options.signal] Signal to stop checking conditions
+ * @param {import('./openai.js').GenerationConnection} [options.connection] Connection the entries are for, defaults to the selected one
  * @returns {Promise<WIPromptResult>} The world info string and depth.
  */
-export async function getWorldInfoPrompt(chat, maxContext, isDryRun, globalScanData, { signal } = {}) {
+export async function getWorldInfoPrompt(chat, maxContext, isDryRun, globalScanData, { signal, connection } = {}) {
     let worldInfoString = '', worldInfoBefore = '', worldInfoAfter = '';
 
-    const activatedWorldInfo = await checkWorldInfo(chat, maxContext, isDryRun, globalScanData, { signal });
+    const activatedWorldInfo = await checkWorldInfo(chat, maxContext, isDryRun, globalScanData, { signal, connection });
     worldInfoBefore = activatedWorldInfo.worldInfoBefore;
     worldInfoAfter = activatedWorldInfo.worldInfoAfter;
     worldInfoString = worldInfoBefore + worldInfoAfter;
@@ -5170,10 +5172,11 @@ function parseDecorators(content) {
  * @param {WIGlobalScanData} globalScanData Chat independent context to be scanned
  * @param {object} [options] Options
  * @param {AbortSignal} [options.signal] Signal to stop checking conditions
+ * @param {import('./openai.js').GenerationConnection} [options.connection] Connection the entries are for, defaults to the selected one
  * @returns {Promise<WIActivated>} The world info activated.
  */
 //MARK: checkWorldInfo
-export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData = defaultGlobalScanData, { signal } = {}) {
+export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData = defaultGlobalScanData, { signal, connection = selectedConnection } = {}) {
     const context = getContext();
     const buffer = new WorldInfoBuffer(chat, globalScanData);
 
@@ -5511,7 +5514,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
 
 
         let newContent = '';
-        const textToScanTokens = await getTokenCountAsync(allActivatedText);
+        const textToScanTokens = await connection.countTokens(allActivatedText);
 
         filterByInclusionGroups(newEntries, allActivatedEntries, buffer, scanState, timedEffects);
 
@@ -5562,7 +5565,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
             entry.content = substituteParams(entry.content);
             newContent += `${entry.content}\n`;
 
-            if (!entry.ignoreBudget && (textToScanTokens + (await getTokenCountAsync(newContent))) >= budget) {
+            if (!entry.ignoreBudget && (textToScanTokens + (await connection.countTokens(newContent))) >= budget) {
                 if (!token_budget_overflowed) {
                     console.debug('[WI] --- BUDGET OVERFLOW CHECK ---');
                     if (world_info_overflow_alert) {
@@ -5712,7 +5715,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
     // TODO (kingbri): Change to use WI Anchor positioning instead of separate top/bottom arrays
     [...allActivatedEntries.values()].sort(sortFn).forEach((entry) => {
         const regexDepth = entry.position === world_info_position.atDepth ? (entry.depth ?? DEFAULT_DEPTH) : null;
-        const content = getRegexedString(entry.content, regex_placement.WORLD_INFO, { depth: regexDepth, isMarkdown: false, isPrompt: true });
+        const content = getRegexedString(entry.content, regex_placement.WORLD_INFO, { depth: regexDepth, isMarkdown: false, isPrompt: true, connection });
 
         if (!content) {
             console.debug(`[WI] Entry ${entry.uid}`, 'skipped adding to prompt due to empty content', entry);

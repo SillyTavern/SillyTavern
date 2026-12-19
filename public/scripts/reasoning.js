@@ -5,7 +5,7 @@ import { chat, closeMessageEditor, event_types, eventSource, main_api, messageFo
 import { getRegexedString, regex_placement } from './extensions/regex/engine.js';
 import { getCurrentLocale, t, translate } from './i18n.js';
 import { macros, MacroCategory } from './macros/macro-system.js';
-import { chat_completion_sources, getChatCompletionModel, oai_settings } from './openai.js';
+import { chat_completion_sources, getChatCompletionModel, oai_settings, selectedConnection } from './openai.js';
 import { Popup } from './popup.js';
 import { performFuzzySearch, power_user } from './power-user.js';
 import { getPresetManager } from './preset-manager.js';
@@ -114,6 +114,7 @@ export function extractReasoningFromData(data, {
     ignoreShowThoughts = false,
     textGenType = null,
     chatCompletionSource = null,
+    showThoughts = null,
 } = {}) {
     switch (mainApi ?? main_api) {
         case 'textgenerationwebui':
@@ -126,7 +127,7 @@ export function extractReasoningFromData(data, {
             break;
 
         case 'openai':
-            if (!ignoreShowThoughts && !oai_settings.show_thoughts) break;
+            if (!ignoreShowThoughts && !(showThoughts ?? oai_settings.show_thoughts)) break;
 
             switch (chatCompletionSource ?? oai_settings.chat_completion_source) {
                 case chat_completion_sources.DEEPSEEK:
@@ -217,10 +218,11 @@ export function extractReasoningSignatureFromData(data, {
 
 /**
  * Check if the model supports reasoning, but does not send back the reasoning
+ * @param {import('./openai.js').GenerationConnection} [connection] Connection with the model, defaults to the selected one
  * @returns {boolean} True if the model supports reasoning
  */
-export function isHiddenReasoningModel() {
-    if (main_api !== 'openai') {
+export function isHiddenReasoningModel(connection = selectedConnection) {
+    if (connection.api !== 'openai') {
         return false;
     }
 
@@ -240,7 +242,7 @@ export function isHiddenReasoningModel() {
         { name: 'gemini-2.0-pro-exp', func: FUNCS.startsWith },
     ];
 
-    const model = getChatCompletionModel() || '';
+    const model = getChatCompletionModel(connection.settings) || '';
 
     const isHidden = hiddenReasoningModels.some(({ name, func }) => func(model, name));
     return isHidden;
@@ -281,11 +283,15 @@ export class ReasoningHandler {
     #isParsingReasoning = false;
     /** @type {number?} When reasoning is being parsed manually, and the reasoning has ended, this will be the index at which the actual messages starts */
     #parsingReasoningMesStartIndex = null;
+    /** @type {import('./openai.js').GenerationConnection} Connection that writes the message */
+    #connection;
 
     /**
      * @param {Date?} [timeStarted=null] - When the generation started
+     * @param {import('./openai.js').GenerationConnection} [connection] Connection that writes the message, defaults to the selected one
      */
-    constructor(timeStarted = null) {
+    constructor(timeStarted = null, connection = selectedConnection) {
+        this.#connection = connection;
         /** @type {ReasoningState} The current state of the reasoning process */
         this.state = ReasoningState.None;
         /** @type {ReasoningType?} The type of the reasoning (where it came from) */
@@ -302,7 +308,7 @@ export class ReasoningHandler {
         /** @type {Date} Initial starting time of the generation */
         this.initialTime = timeStarted ?? new Date();
 
-        this.#isHiddenReasoningModel = isHiddenReasoningModel();
+        this.#isHiddenReasoningModel = isHiddenReasoningModel(connection);
 
         // Cached DOM elements for reasoning
         /** @type {HTMLElement} Main message DOM element `.mes` */
@@ -427,7 +433,7 @@ export class ReasoningHandler {
         const extra = chat[messageId].extra;
 
         const reasoningChanged = extra.reasoning !== reasoning;
-        this.reasoning = getRegexedString(reasoning ?? '', regex_placement.REASONING);
+        this.reasoning = getRegexedString(reasoning ?? '', regex_placement.REASONING, { connection: this.#connection });
 
         this.type = (this.#isParsingReasoning || this.#parsingReasoningMesStartIndex) ? ReasoningType.Parsed : ReasoningType.Model;
 
@@ -479,9 +485,10 @@ export class ReasoningHandler {
      * @returns {boolean} Whether the message has changed after reasoning parsing
      */
     #autoParseReasoningFromMessage(messageId, mesChanged, promptReasoning) {
-        if (!power_user.reasoning.auto_parse)
+        const reasoningSettings = this.#connection.powerUser.reasoning;
+        if (!reasoningSettings.auto_parse)
             return;
-        if (!power_user.reasoning.prefix || !power_user.reasoning.suffix)
+        if (!reasoningSettings.prefix || !reasoningSettings.suffix)
             return mesChanged;
 
         /** @type {ChatMessage} */
@@ -491,8 +498,8 @@ export class ReasoningHandler {
         const parseTarget = promptReasoning?.prefixIncomplete ? (promptReasoning.prefixReasoningFormatted + message.mes) : message.mes;
 
         // Tags are matched case-insensitively, the same way parseReasoningFromString() does it
-        const prefix = power_user.reasoning.prefix;
-        const suffix = power_user.reasoning.suffix;
+        const prefix = reasoningSettings.prefix;
+        const suffix = reasoningSettings.suffix;
 
         // If we are done with reasoning parse, we just split the message correctly so the reasoning doesn't show up inside of it.
         if (this.#parsingReasoningMesStartIndex) {
@@ -703,6 +710,14 @@ export class PromptReasoning {
     }
 
     /**
+     * Returns the reasoning settings of the latest prompt, which can belong to another connection than the selected one.
+     * @returns {typeof power_user.reasoning} Reasoning settings
+     */
+    static getLatestSettings() {
+        return PromptReasoning.#LATEST?.settings ?? power_user.reasoning;
+    }
+
+    /**
      * Free the latest reasoning instance.
      * To be called when the generation has ended or stopped.
      */
@@ -710,8 +725,14 @@ export class PromptReasoning {
         PromptReasoning.#LATEST = null;
     }
 
-    constructor() {
+    /**
+     * @param {typeof power_user.reasoning} [settings] Reasoning settings, defaults to the current ones
+     */
+    constructor(settings = power_user.reasoning) {
         PromptReasoning.#LATEST = this;
+
+        /** @type {typeof power_user.reasoning} */
+        this.settings = settings;
 
         /** @type {number} */
         this.counter = 0;
@@ -732,11 +753,11 @@ export class PromptReasoning {
      * @returns {boolean} True if the limit of reasoning additions has been reached, false otherwise.
      */
     isLimitReached() {
-        if (!power_user.reasoning.add_to_prompts) {
+        if (!this.settings.add_to_prompts) {
             return true;
         }
 
-        return this.counter >= power_user.reasoning.max_additions;
+        return this.counter >= this.settings.max_additions;
     }
 
     /**
@@ -749,7 +770,7 @@ export class PromptReasoning {
      */
     addToMessage(content, reasoning, isPrefix, duration) {
         // Disabled or reached limit of additions
-        if (!isPrefix && (!power_user.reasoning.add_to_prompts || this.counter >= power_user.reasoning.max_additions)) {
+        if (!isPrefix && (!this.settings.add_to_prompts || this.counter >= this.settings.max_additions)) {
             return content;
         }
 
@@ -762,9 +783,9 @@ export class PromptReasoning {
         this.counter++;
 
         // Substitute macros in variable parts
-        const prefix = substituteParams(power_user.reasoning.prefix || '');
-        const separator = substituteParams(power_user.reasoning.separator || '');
-        const suffix = substituteParams(power_user.reasoning.suffix || '');
+        const prefix = substituteParams(this.settings.prefix || '');
+        const separator = substituteParams(this.settings.separator || '');
+        const suffix = substituteParams(this.settings.suffix || '');
 
         // Combine parts with reasoning only
         if (isPrefix && !content) {
@@ -1430,14 +1451,15 @@ function setReasoningEventHandlers() {
 /**
  * Removes reasoning from a string if auto-parsing is enabled.
  * @param {string} str Input string
+ * @param {typeof power_user.reasoning} [settings] Reasoning settings, defaults to the current ones
  * @returns {string} Output string
  */
-export function removeReasoningFromString(str) {
-    if (!power_user.reasoning.auto_parse) {
+export function removeReasoningFromString(str, settings = power_user.reasoning) {
+    if (!settings.auto_parse) {
         return str;
     }
 
-    const parsedReasoning = parseReasoningFromString(str);
+    const parsedReasoning = parseReasoningFromString(str, {}, settings);
     return parsedReasoning?.content ?? str;
 }
 
@@ -1530,14 +1552,16 @@ export function formatReasoning(reasoning, content, template = null) {
  * @param {string[]} swipes Array of swipe strings
  * @param {{extra: Partial<ReasoningMessageExtra>}[]} swipeInfoArray Array of swipe info objects
  * @param {number?} duration Duration of the reasoning
+ * @param {import('./openai.js').GenerationConnection} [connection] Connection that wrote the swipes, defaults to the selected one
  * @typedef {object} ReasoningMessageExtra Extra reasoning data
  * @property {string} reasoning Reasoning block
  * @property {number} reasoning_duration Duration of the reasoning block
  * @property {string} reasoning_type Type of reasoning block
  * @property {string?} reasoning_signature Encrypted signature of the reasoning text
  */
-export function parseReasoningInSwipes(swipes, swipeInfoArray, duration) {
-    if (!power_user.reasoning.auto_parse) {
+export function parseReasoningInSwipes(swipes, swipeInfoArray, duration, connection = selectedConnection) {
+    const settings = connection.powerUser.reasoning;
+    if (!settings.auto_parse) {
         return;
     }
 
@@ -1547,9 +1571,9 @@ export function parseReasoningInSwipes(swipes, swipeInfoArray, duration) {
     }
 
     for (let index = 0; index < swipes.length; index++) {
-        const parsedReasoning = parseReasoningFromString(swipes[index]);
+        const parsedReasoning = parseReasoningFromString(swipes[index], {}, settings);
         if (parsedReasoning) {
-            swipes[index] = getRegexedString(parsedReasoning.content, regex_placement.REASONING);
+            swipes[index] = getRegexedString(parsedReasoning.content, regex_placement.REASONING, { connection });
             swipeInfoArray[index].extra.reasoning = parsedReasoning.reasoning;
             swipeInfoArray[index].extra.reasoning_duration = duration;
             swipeInfoArray[index].extra.reasoning_type = ReasoningType.Parsed;
@@ -1582,7 +1606,9 @@ function registerReasoningAppEvents() {
             return null;
         }
 
-        const parsedReasoning = parseReasoningFromString(prefix + message.mes);
+        // Only a message that was just received belongs to the latest prompt
+        const settings = type === event_types.MESSAGE_RECEIVED ? PromptReasoning.getLatestSettings() : power_user.reasoning;
+        const parsedReasoning = parseReasoningFromString(prefix + message.mes, {}, settings);
 
         // No reasoning block found
         if (!parsedReasoning) {
@@ -1647,7 +1673,7 @@ function registerReasoningAppEvents() {
             return;
         }
 
-        sendTextArea.value = removeReasoningFromString(sendTextArea.value);
+        sendTextArea.value = removeReasoningFromString(sendTextArea.value, PromptReasoning.getLatestSettings());
         sendTextArea.dispatchEvent(new Event('input', { bubbles: true }));
     });
 }

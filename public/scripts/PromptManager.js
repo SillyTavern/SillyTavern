@@ -40,34 +40,43 @@ export const INJECTION_POSITION = {
 };
 
 /**
+ * Moves the main, NSFW and jailbreak prompts of an old preset into its list of prompts.
+ * @param {object} settings Settings or preset to change
+ * @returns {boolean} Whether something was changed
+ */
+export function migrateLegacyPrompts(settings) {
+    if (!settings.main_prompt && !settings.nsfw_prompt && !settings.jailbreak_prompt) return false;
+
+    console.log('Running prompt manager configuration migration');
+    if (settings.prompts === undefined || settings.prompts.length === 0) settings.prompts = structuredClone(chatCompletionDefaultPrompts.prompts);
+
+    const findPrompt = (identifier) => settings.prompts.find(prompt => identifier === prompt.identifier);
+    if (settings.main_prompt) {
+        findPrompt('main').content = settings.main_prompt;
+        delete settings.main_prompt;
+    }
+
+    if (settings.nsfw_prompt) {
+        findPrompt('nsfw').content = settings.nsfw_prompt;
+        delete settings.nsfw_prompt;
+    }
+
+    if (settings.jailbreak_prompt) {
+        findPrompt('jailbreak').content = settings.jailbreak_prompt;
+        delete settings.jailbreak_prompt;
+    }
+
+    return true;
+}
+
+/**
  * Register migrations for the prompt manager when settings are loaded or an Open AI preset is loaded.
  */
 const registerPromptManagerMigration = () => {
     const migrate = (settings, savePreset = null, presetName = null) => {
         if ('Default' === presetName) return;
 
-        if (settings.main_prompt || settings.nsfw_prompt || settings.jailbreak_prompt) {
-            console.log('Running prompt manager configuration migration');
-            if (settings.prompts === undefined || settings.prompts.length === 0) settings.prompts = structuredClone(chatCompletionDefaultPrompts.prompts);
-
-            const findPrompt = (identifier) => settings.prompts.find(prompt => identifier === prompt.identifier);
-            if (settings.main_prompt) {
-                findPrompt('main').content = settings.main_prompt;
-                delete settings.main_prompt;
-            }
-
-            if (settings.nsfw_prompt) {
-                findPrompt('nsfw').content = settings.nsfw_prompt;
-                delete settings.nsfw_prompt;
-            }
-
-            if (settings.jailbreak_prompt) {
-                findPrompt('jailbreak').content = settings.jailbreak_prompt;
-                delete settings.jailbreak_prompt;
-            }
-
-            if (savePreset && presetName) savePreset(presetName, settings, false);
-        }
+        if (migrateLegacyPrompts(settings) && savePreset && presetName) savePreset(presetName, settings, false);
     };
 
     eventSource.on(event_types.SETTINGS_LOADED_BEFORE, settings => migrate(settings));

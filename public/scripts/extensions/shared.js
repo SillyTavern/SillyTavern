@@ -403,7 +403,7 @@ export async function getWebLlmContextSize() {
  * @param {object} profile Connection profile
  * @returns {{additional_parameters?: object}} Field to spread into the request data
  */
-function getProfileAdditionalParameters(profile) {
+export function getProfileAdditionalParameters(profile) {
     const saved = profile?.['additional-parameters'];
     if (typeof saved !== 'string') return {};
     if (!saved.trim()) return { additional_parameters: {} };

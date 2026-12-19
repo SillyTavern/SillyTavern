@@ -3099,18 +3099,19 @@ export function generatedTextFiltered(text) {
 /**
  * Gets the custom stopping strings from the power user settings.
  * @param {number | undefined} limit Number of strings to return. If 0 or undefined, returns all strings.
+ * @param {Pick<typeof power_user, 'custom_stopping_strings'|'custom_stopping_strings_macro'>} [settings] Settings with the strings, defaults to the current ones
  * @returns {string[]} An array of custom stopping strings
  */
-export function getCustomStoppingStrings(limit = undefined) {
+export function getCustomStoppingStrings(limit = undefined, settings = power_user) {
     function getPermanent() {
         try {
             // If there's no custom stopping strings, return an empty array
-            if (!power_user.custom_stopping_strings) {
+            if (!settings.custom_stopping_strings) {
                 return [];
             }
 
             // Parse the JSON string
-            let strings = JSON.parse(power_user.custom_stopping_strings);
+            let strings = JSON.parse(settings.custom_stopping_strings);
 
             // Make sure it's an array
             if (!Array.isArray(strings)) {
@@ -3121,7 +3122,7 @@ export function getCustomStoppingStrings(limit = undefined) {
             strings = strings.filter(s => typeof s === 'string' && s.length > 0);
 
             // Substitute params if necessary
-            if (power_user.custom_stopping_strings_macro) {
+            if (settings.custom_stopping_strings_macro) {
                 strings = strings.map(x => substituteParams(x));
             }
 

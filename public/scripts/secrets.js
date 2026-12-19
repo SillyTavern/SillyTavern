@@ -198,12 +198,32 @@ const INPUT_MAP = {
 const getLabel = () => moment().format('L LT');
 
 /**
+ * Gets the name of the secret that a Chat Completion source uses.
+ * @param {ChatCompletionSettings} settings Chat Completion settings
+ * @returns {string|null} Secret key, or null if there is none for the source
+ */
+export function getChatCompletionSecretKey(settings) {
+    const source = settings.chat_completion_source;
+    if (source === chat_completion_sources.CUSTOM && settings.custom_provider_state?.active?.credential?.mode === 'reference') return settings.custom_provider_state.active.credential.key;
+    if (source === chat_completion_sources.VERTEXAI) {
+        switch (settings.vertexai_auth_mode) {
+            case 'express':
+                return SECRET_KEYS.VERTEXAI;
+            case 'full':
+                return SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT;
+        }
+    }
+
+    const [key] = Object.entries(chat_completion_sources).find(([, value]) => value === source) ?? [null];
+    return SECRET_KEYS[key] ?? null;
+}
+
+/**
  * Resolves the secret key based on the selected API, chat completion source, and text completion type.
  * @returns {string|null} The secret key corresponding to the selected API, or null if no key is found.
  */
 export function resolveSecretKey() {
     const { mainApi, chatCompletionSettings, textCompletionSettings } = SillyTavern.getContext();
-    const chatCompletionSource = chatCompletionSettings.chat_completion_source;
     const textCompletionType = textCompletionSettings.type;
 
     if (mainApi === 'koboldhorde') {
@@ -222,20 +242,7 @@ export function resolveSecretKey() {
     }
 
     if (mainApi === 'openai') {
-        if (chatCompletionSource === chat_completion_sources.CUSTOM && chatCompletionSettings.custom_provider_state?.active?.credential?.mode === 'reference') return chatCompletionSettings.custom_provider_state.active.credential.key;
-        if (chatCompletionSource === chat_completion_sources.VERTEXAI) {
-            switch (chatCompletionSettings.vertexai_auth_mode) {
-                case 'express':
-                    return SECRET_KEYS.VERTEXAI;
-                case 'full':
-                    return SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT;
-            }
-        }
-
-        const [key] = Object.entries(chat_completion_sources).find(([, value]) => value === chatCompletionSource) ?? [null];
-        if (key && SECRET_KEYS[key]) {
-            return SECRET_KEYS[key];
-        }
+        return getChatCompletionSecretKey(chatCompletionSettings);
     }
 
     return null;
