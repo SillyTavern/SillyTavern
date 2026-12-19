@@ -227,6 +227,17 @@ test.describe('Skills', () => {
         await page.locator('.last_mes .tool_call_file').click();
         expect((await download).suggestedFilename()).toBe('tide table.csv');
         expect(fs.readFileSync(await (await download).path(), 'utf8')).toBe('noon;high');
+
+        // A branch has the metadata of its chat and another integrity id
+        const folders = await page.evaluate(async () => {
+            const { getWorkspace } = await import('./scripts/skills.js');
+            const inChat = [getWorkspace(), getWorkspace()];
+            SillyTavern.getContext().chatMetadata.integrity = 'branch';
+            return [...inChat, getWorkspace(), getWorkspace()];
+        });
+        expect(folders[1]).toBe(folders[0]);
+        expect(folders[2]).not.toBe(folders[0]);
+        expect(folders[3]).toBe(folders[2]);
     });
 
     test('show the user everything that would run', async ({ page }) => {
@@ -239,14 +250,18 @@ test.describe('Skills', () => {
             { content: 'Done.' },
         ]);
         await addSkill(page);
+        await page.evaluate(() => {
+            const files = ['old', 'new'].map(id => ({ name: 'water.txt', url: `/user/files/${id}.txt` }));
+            SillyTavern.getContext().chat.push({ name: 'User', is_user: true, is_system: false, mes: 'Look.', extra: { files: [...files, { name: 'far.txt', url: 'https://example.com/far.txt' }] } });
+        });
         await send(page, 'Do it.');
         const question = page.locator('.tool_ask');
         // Names of files cannot look like something else
-        await expect(question.locator('.tool_ask_detail_title')).toHaveText(['Script', 'File that is written first: run.js', 'File that is written first: script', 'File that is written first: args']);
-        await expect(question.locator('.tool_ask_details')).toHaveText(['run.js', 'console.log("first")', 'harmless.js', 'nothing']);
+        await expect(question.locator('.tool_ask_detail_title')).toHaveText(['Script', 'File that is written first: run.js', 'File that is written first: script', 'File that is written first: args', 'Files of the chat it can read']);
+        await expect(question.locator('.tool_ask_details')).toHaveText(['run.js', 'console.log("first")', 'harmless.js', 'nothing', 'water (2).txt\nwater.txt']);
         await question.getByRole('button', { name: 'Run once' }).click();
         // Code from before is shown again
-        await expect(question.locator('.tool_ask_details')).toHaveText(['run.js', 'console.log("first")']);
+        await expect(question.locator('.tool_ask_details')).toHaveText(['run.js', 'console.log("first")', 'water (2).txt\nwater.txt']);
         await question.getByRole('button', { name: 'Run once' }).click();
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('Done.');
         expect(getPrompt(requests[3]).at(-1)).toContain('first');

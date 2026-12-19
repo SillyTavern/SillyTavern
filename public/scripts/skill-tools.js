@@ -7,6 +7,9 @@ import { humanFileSize } from './utils.js';
 
 /** @typedef {import('./skills.js').Skill} Skill */
 
+// eslint-disable-next-line no-control-regex
+const FORBIDDEN_IN_FILE_NAMES = /[/\\?<>:*|"\x00-\x1f\x80-\x9f]/g;
+
 /**
  * Finds a skill for a tool call.
  * @param {any} name Name that the model gave
@@ -22,14 +25,24 @@ function findSkill(name) {
 }
 
 /**
- * Gets the files of the chat, for scripts that work with them.
- * @returns {{name: string, url: string}[]} Files
+ * Gets the files in the chat that a script can read.
+ * @returns {{name: string, url: string}[]} Files with different names. If some had the same, the newest keeps it.
  */
 function getChatFiles() {
     const getList = value => Array.isArray(value) ? value : [];
-    return chat.flatMap(({ extra }) => [...getList(extra?.files), ...getList(extra?.media)])
-        .filter(file => typeof file?.url === 'string')
-        .map(file => ({ name: file.name || file.url.split('/').pop(), url: file.url }));
+    const urls = chat.flatMap(({ extra }) => [...getList(extra?.files), ...getList(extra?.media)])
+        .filter(file => typeof file?.url === 'string' && new URL(file.url, window.location.origin).origin === window.location.origin)
+        .map(file => /** @type {const} */ ([file.url, file.name || file.url.split('/').pop()]));
+    const names = new Set();
+    return [...new Map(urls)].reverse().map(([url, name]) => {
+        // What file systems do not allow in a name is removed here already, so that the user sees the name that the script gets
+        const [, base, extension] = /^(.*?)(\.[^.]*)?$/s.exec(String(name).replace(FORBIDDEN_IN_FILE_NAMES, '')) ?? [];
+        const getName = number => `${base}${number > 1 ? ` (${number})` : ''}${extension ?? ''}`;
+        let number = 1;
+        while (names.has(getName(number).toLowerCase())) number++;
+        names.add(getName(number).toLowerCase());
+        return { name: getName(number), url };
+    }).reverse();
 }
 
 async function runLoadTool({ skill: name }) {
