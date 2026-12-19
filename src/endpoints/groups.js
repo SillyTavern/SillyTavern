@@ -173,6 +173,9 @@ router.post('/create', (request, response) => {
         chat_id: request.body.chat_id ?? id,
         chats: request.body.chats ?? [id],
         auto_mode_delay: request.body.auto_mode_delay ?? 5,
+        decision_profile: request.body.decision_profile ?? '',
+        decision_max_replies: request.body.decision_max_replies ?? 1,
+        decision_fallback: request.body.decision_fallback ?? 0,
         generation_mode_join_prefix: request.body.generation_mode_join_prefix ?? '',
         generation_mode_join_suffix: request.body.generation_mode_join_suffix ?? '',
     };

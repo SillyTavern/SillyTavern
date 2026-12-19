@@ -6377,6 +6377,26 @@
                                                     <option value="0" data-i18n="Natural order">Natural order</option>
                                                     <option value="1" data-i18n="List order">List order</option>
                                                     <option value="3" data-i18n="Pooled order">Pooled order</option>
+                                                    <option value="4" data-i18n="Decision Model">Decision Model</option>
+                                                </select>
+                                            </div>
+                                            <div id="rm_group_decision_controls" class="flex1 flexGap5">
+                                                <label for="rm_group_decision_profile" class="flexnowrap width100p whitespacenowrap">
+                                                    <span data-i18n="Decision Profile">Decision Profile</span>
+                                                    <div class="fa-solid fa-circle-info opacity50p" data-i18n="[title]The latest messages and a short description of each member are sent to this connection. It chooses who replies next." title="The latest messages and a short description of each member are sent to this connection. It chooses who replies next."></div>
+                                                </label>
+                                                <select id="rm_group_decision_profile"></select>
+                                                <label for="rm_group_decision_max_replies" title="After each reply, the decision model chooses the next member, or gives the turn back to you." data-i18n="[title]After each reply, the decision model chooses the next member, or gives the turn back to you.">
+                                                    <span data-i18n="Most replies in a row">Most replies in a row</span>
+                                                </label>
+                                                <input id="rm_group_decision_max_replies" class="text_pole textarea_compact" type="number" min="1" max="10" step="1" value="1" />
+                                                <label for="rm_group_decision_fallback">
+                                                    <span data-i18n="Order without a decision">Order without a decision</span>
+                                                </label>
+                                                <select id="rm_group_decision_fallback">
+                                                    <option value="0" data-i18n="Natural order">Natural order</option>
+                                                    <option value="1" data-i18n="List order">List order</option>
+                                                    <option value="3" data-i18n="Pooled order">Pooled order</option>
                                                 </select>
                                             </div>
                                             <div class="flex1 flexGap5">
