@@ -120,7 +120,7 @@ test.describe('Tools of an MCP server', () => {
         }, [id, `${url}/other`]);
         await question(page).getByText('Run once').click();
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('It did not work.');
-        expect(getPrompt(requests[1]).at(-1)).toContain('leads to another server now');
+        expect(getPrompt(requests[1]).at(-1)).toContain('now uses a different server');
         expect(server.mcp.seen).not.toContain('tools/call files.read');
     });
 

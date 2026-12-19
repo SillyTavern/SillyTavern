@@ -48,9 +48,9 @@ test.describe('Tools drawer', () => {
         await addConnection(page, KEY);
 
         await expect(entry(page, name)).toContainText('6 tools');
-        await entry(page, name).getByLabel('How slow may run').selectOption('Blocked');
+        await entry(page, name).getByLabel('Permission for slow').selectOption('Blocked');
         await expect(entry(page, name)).toContainText('5 tools');
-        await expect(page.locator('.tools_totals')).toHaveText(/^Every message carries 6 tools, about \d+ tokens\.$/);
+        await expect(page.locator('.tools_totals')).toHaveText(/^6 tools sent with each request, about \d+ tokens\.$/);
 
         await page.locator('#tools-settings-button .drawer-toggle').click();
         await send(page, 'Good morning.');
@@ -62,7 +62,7 @@ test.describe('Tools drawer', () => {
         await setupToolCallChat(page, true, []);
         await openDrawer(page);
         await addConnection(page, 'wrong');
-        await expect(entry(page, name)).toContainText('Login not accepted');
+        await expect(entry(page, name)).toContainText('Login failed');
 
         await entry(page, name).getByRole('button', { name: 'Edit' }).click();
         await expect(page.locator('#tools_drawer').getByLabel('Key', { exact: true })).toHaveValue('');
@@ -87,9 +87,9 @@ test.describe('Tools drawer', () => {
         await expect(entry(page, name)).toContainText('6 tools');
         expect(server.sessions.size).toBe(1);
 
-        await page.getByLabel(`When ${name} is active`).selectOption('Off');
-        await expect(entry(page, name)).toContainText('Turn it on to see its tools.');
-        await expect(page.locator('.tools_totals')).toContainText('1 tool,');
+        await page.getByLabel(`State of ${name}`).selectOption('Off');
+        await expect(entry(page, name)).toContainText('Turn on to load the tools.');
+        await expect(page.locator('.tools_totals')).toContainText('1 tool sent');
         await expect.poll(() => server.sessions.size).toBe(0);
 
         await entry(page, name).getByRole('button', { name: 'Remove' }).click();
@@ -106,7 +106,7 @@ test.describe('Tools drawer', () => {
         const weather = entry(page, WEATHER_TOOL);
         await openDrawer(page);
         await weather.locator('.tools_toggle').click();
-        await weather.getByLabel(`How ${WEATHER_TOOL} may run`).selectOption('Asks first');
+        await weather.getByLabel(`Permission for ${WEATHER_TOOL}`).selectOption('Ask first');
         await page.locator('#tools-settings-button .drawer-toggle').click();
 
         await send(page, 'How is the weather?');
@@ -130,9 +130,9 @@ test.describe('Tools drawer', () => {
         ]);
         await openDrawer(page);
         await addConnection(page, KEY);
-        await entry(page, name).getByLabel('How echo may run').selectOption('Runs freely');
-        await page.getByLabel(`When ${name} is active`).selectOption('On demand');
-        await expect(page.locator('.tools_totals')).toHaveText(/^Every message carries 2 tools, .* The model can look up 6 more\.$/);
+        await entry(page, name).getByLabel('Permission for echo').selectOption('Always allow');
+        await page.getByLabel(`State of ${name}`).selectOption('On demand');
+        await expect(page.locator('.tools_totals')).toHaveText(/^2 tools sent with each request, .* 6 more on demand\.$/);
         await expect(page.locator('.tools_name')).not.toContainText(['Find tools']);
         await page.locator('#tools-settings-button .drawer-toggle').click();
 
@@ -188,6 +188,6 @@ test.describe('Tools drawer', () => {
         await page.locator('#tools_drawer').getByLabel('Search tools').fill('files.read');
         await expect(page.locator('.tools_entry')).toHaveCount(1);
         await page.locator('#tools_drawer').getByLabel('Search tools').fill('nothing like this');
-        await expect(page.locator('#tools_drawer')).toContainText('Nothing matches "nothing like this".');
+        await expect(page.locator('#tools_drawer')).toContainText('No results for "nothing like this".');
     });
 });
