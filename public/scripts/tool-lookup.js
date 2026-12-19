@@ -2,6 +2,7 @@ import { event_types, eventSource } from '../script.js';
 import { t } from './i18n.js';
 import { FIND_TOOLS, TOOL_RULE, TOOL_STATE } from './tool-access.js';
 import { ToolManager } from './tool-calling.js';
+import { searchItems } from './tool-search.js';
 
 /** The model gets at most this many tools from one search. */
 const MAX_RESULTS = 10;
@@ -37,23 +38,23 @@ export async function getToolsToLookUp() {
 }
 
 /**
- * Finds the tools that fit best. A word in the name counts more than one in the description.
+ * @param {import('./tool-calling.js').ToolDefinition} tool A tool
+ * @returns {string} What its parameters are, as text to search
+ */
+function getParameterText(tool) {
+    const { properties } = tool.toFunctionOpenAI().function.parameters ?? {};
+    return Object.entries(properties ?? {}).flatMap(([name, value]) => [name, value?.description, value?.enum]).flat().join(' ');
+}
+
+/**
+ * Finds the tools that fit best.
  * @param {import('./tool-calling.js').ToolDefinition[]} tools Tools to search
  * @param {string} query What the model is looking for
- * @returns {import('./tool-calling.js').ToolDefinition[]} Tools that contain a word of the query, best first
+ * @returns {import('./tool-calling.js').ToolDefinition[]} Tools that fit, best first
  */
 function searchTools(tools, query) {
-    const words = query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 1);
-    return tools
-        .map(tool => {
-            const names = [tool.name, tool.displayName, tool.connection?.name].join(' ').toLowerCase();
-            const description = tool.description.toLowerCase();
-            return { tool, score: words.reduce((sum, word) => sum + (names.includes(word) ? 3 : 0) + (description.includes(word) ? 1 : 0), 0) };
-        })
-        .filter(({ score }) => score > 0)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, MAX_RESULTS)
-        .map(({ tool }) => tool);
+    const items = tools.map(tool => ({ tool, names: [tool.name, tool.displayName, tool.connection?.name].join(' '), description: tool.description, details: getParameterText(tool) }));
+    return searchItems(items, query, MAX_RESULTS).map(({ tool }) => tool);
 }
 
 /** Registers the tool that lets the model look up the tools that are on demand. */
