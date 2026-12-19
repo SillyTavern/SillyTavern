@@ -231,7 +231,7 @@ test.describe('World Info editor', () => {
             await entry.locator('select[name="entryStateSelector"]').selectOption('decision');
             await expect(block).toBeVisible();
             await expect(block.locator('select')).toHaveValue('decision');
-            await expect(block.locator('.wi_decision_output')).toHaveText('Without a condition, the decision model judges by the content.');
+            await expect(block.locator('.wi_decision_output')).toHaveText('Without a condition, the content is checked.');
             // The settings tell what happens without a condition, and how
             const prompt = page.locator('#world_info_decision_fallback_prompt');
             await page.locator('#world_info_decision_fallback').selectOption('none', { force: true });

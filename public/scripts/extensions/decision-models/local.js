@@ -39,7 +39,7 @@ async function manage(route) {
     const response = await sendLocalRequest(route);
     if (response.status === 403) throw new Error(t`Only admins can manage the local model.`);
     const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(data?.error ?? t`The local model is not available.`);
+    if (!response.ok) throw new Error(data?.error ?? t`Could not load the state of the local model.`);
     return data;
 }
 
@@ -70,7 +70,7 @@ export const deleteLocalModel = async () => await manage('remove');
  * @returns {string} Warning for a device with little memory, or an empty text
  */
 export const getMemoryWarning = status => status.lowMemory
-    ? t`The server has ${humanFileSize(status.memory, true, 0)} of memory. The local model requires about ${REQUIRED_MEMORY} and can make it slow or unstable.`
+    ? t`The local model requires about ${REQUIRED_MEMORY} of memory. The server has ${humanFileSize(status.memory, true, 0)} in total and may become slow or unstable.`
     : '';
 
 /**
@@ -91,7 +91,7 @@ export function initLocalModelPanel(container, isSelected) {
         container.style.display = isSelected() || progress || diskSize ? '' : 'none';
         text.textContent = progress ? t`Downloading local model: ${Math.floor(100 * progress.done / progress.total)}%`
             : installed ? t`Local model: ${humanFileSize(diskSize, true, 0)} on disk. Requires about ${REQUIRED_MEMORY} of memory.`
-                : !supported ? t`The local model does not support this system.`
+                : !supported ? t`The local model is not supported on this system.`
                     : t`Local model not downloaded. Requires about ${REQUIRED_MEMORY} of memory.`;
         warning.textContent = supported ? getMemoryWarning(status) : '';
         part('size').textContent = humanFileSize(status.downloadSize, true, 0);
@@ -137,7 +137,7 @@ export function initLocalModelPanel(container, isSelected) {
     });
     cancel.addEventListener('click', () => run(deleteLocalModel));
     remove.addEventListener('click', async () => {
-        if (await Popup.show.confirm(t`Delete the local model?`, t`It has to be downloaded again before it can be used.`) !== POPUP_RESULT.AFFIRMATIVE) return;
+        if (await Popup.show.confirm(t`Delete the local model?`, t`Using it again requires a new download.`) !== POPUP_RESULT.AFFIRMATIVE) return;
         await run(deleteLocalModel);
     });
     for (const event of [event_types.DECISION_PROFILE_CHANGED, event_types.CONNECTION_PROFILE_UPDATED, event_types.CONNECTION_PROFILE_DELETED]) {

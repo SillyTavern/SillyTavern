@@ -199,14 +199,14 @@ test('a decision model is edited and deleted, after showing what uses it', async
     await expect(page.getByRole('button', { name: 'Use profile' })).toHaveCount(0);
     await page.getByRole('button', { name: 'New decision model' }).click();
     await expect(dialog().getByLabel('Service')).toBeFocused();
-    await dialog().getByLabel('Service').selectOption('Other server (System One)');
+    await dialog().getByLabel('Service').selectOption('Custom (System One)');
     await dialog().getByLabel('Name', { exact: true }).fill('Second');
-    await dialog().getByLabel('Address').fill('not an address');
+    await dialog().getByLabel('API URL').fill('not an address');
     await dialog().getByRole('button', { name: 'Save' }).click();
     await expect(dialog().getByRole('alert').locator('div')).toHaveCount(2);
-    await dialog().getByLabel('Address').fill('https://decisions.example/v1/systemone');
+    await dialog().getByLabel('API URL').fill('https://decisions.example/v1/systemone');
     await dialog().getByLabel('Model Name').fill('jev-2');
-    await dialog().getByText('Limits of this server').click();
+    await dialog().getByText('Server Limits').click();
     await dialog().getByLabel('Questions per request').fill('4');
     await dialog().getByRole('button', { name: 'Save' }).click();
     await expect(page.locator('.cpm-name')).toHaveText('Second');

@@ -119,7 +119,7 @@ export function initProfileCommands() {
         name: 'profile-duplicate',
         callback: async (args, value) => await runCommand(args, async () => {
             const id = readProfile(value);
-            if (!id) throw new Error(t`Enter the name of a profile.`);
+            if (!id) throw new Error(t`No profile name given.`);
             return (await duplicateProfile(id, String(args.name ?? '').trim() || undefined)).name;
         }),
         returns: t`the name of the copy`,
@@ -137,16 +137,16 @@ export function initProfileCommands() {
         name: 'profile-delete',
         callback: async (args, value) => await runCommand(args, async () => {
             const profile = getProfileById(readProfile(value) ?? '');
-            if (!profile) throw new Error(t`Enter the name of a profile.`);
+            if (!profile) throw new Error(t`No profile name given.`);
             await (isCompletionProfile(profile) ? deleteUnselectedProfile : deleteProfile)(profile.id);
             return profile.name;
         }),
-        returns: t`the name of the deleted profile`,
+        returns: t`name of the deleted profile`,
         namedArgumentList: [quietArgument()],
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({ description: t`name of the profile`, typeList: [ARGUMENT_TYPE.STRING], isRequired: true, enumProvider: suggestProfiles() }),
         ],
-        helpString: `<div>${t`Deletes a connection profile of any kind, without asking. The profile in use cannot be deleted, select another one first.`}</div>`,
+        helpString: `<div>${t`Deletes a connection profile without confirmation. The selected profile cannot be deleted.`}</div>`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -155,7 +155,7 @@ export function initProfileCommands() {
             const text = String(value ?? '').trim();
             const names = text.startsWith('[') ? readJson(text, 'names') : [text];
             const ids = names.map(readProfile).filter(Boolean);
-            if (!ids.length) throw new Error(t`Enter the name of a profile.`);
+            if (!ids.length) throw new Error(t`No profile name given.`);
             return JSON.stringify(exportProfilesById(ids));
         }),
         returns: t`the profiles as JSON, in the format of an export file`,

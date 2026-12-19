@@ -240,12 +240,12 @@ export function initDecisionSlashCommands() {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'decision-model-list',
         callback: async (args, value) => await runCommand(args, async signal => JSON.stringify((await listModelsOfProfile(readProfile(value), signal)).map(x => x.id))),
-        returns: t`a list of model names`,
+        returns: t`JSON array of model names`,
         namedArgumentList: [quietArgument()],
         unnamedArgumentList: [
-            SlashCommandArgument.fromProps({ description: t`name of the profile. Default: the selected decision model`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: profilesOfKind(PROFILE_KINDS.DECISION) }),
+            SlashCommandArgument.fromProps({ description: t`name of a decision profile. Default: the default decision profile`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: profilesOfKind(PROFILE_KINDS.DECISION) }),
         ],
-        helpString: `<div>${t`Asks the service of a decision model which models it has. Use one of them with /decision-model.`}</div>`,
+        helpString: `<div>${t`Returns the models available for a decision profile.`}</div>`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -261,9 +261,9 @@ export function initDecisionSlashCommands() {
         returns: 'downloaded | downloading | missing | unsupported',
         namedArgumentList: [quietArgument()],
         unnamedArgumentList: [
-            SlashCommandArgument.fromProps({ description: t`what to do. Returns the current state if not given`, typeList: [ARGUMENT_TYPE.STRING], enumList: Object.keys(LOCAL_ACTIONS), forceEnum: true }),
+            SlashCommandArgument.fromProps({ description: t`action to run. Default: return the state`, typeList: [ARGUMENT_TYPE.STRING], enumList: Object.keys(LOCAL_ACTIONS), forceEnum: true }),
         ],
-        helpString: `<div>${t`Downloads or deletes the local decision model, and returns its state. Select the model with <code>/decision-model api=local</code>.`}</div>`,
+        helpString: `<div>${t`Downloads or deletes the local decision model and returns its state. Requires about 2 GB of memory. Select it with <code>/decision-model api=local</code>.`}</div>`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -273,7 +273,7 @@ export function initDecisionSlashCommands() {
         namedArgumentList: [
             SlashCommandNamedArgument.fromProps({ name: 'kind', description: t`kind of a new profile`, typeList: [ARGUMENT_TYPE.STRING], enumList: [PROFILE_KINDS.DECISION, PROFILE_KINDS.ADAPTIVE], forceEnum: true }),
             SlashCommandNamedArgument.fromProps({ name: 'protocol', description: t`decision profile: API protocol. Default: systemone`, typeList: [ARGUMENT_TYPE.STRING], enumList: Object.values(DECISION_PROTOCOLS), forceEnum: true }),
-            SlashCommandNamedArgument.fromProps({ name: 'url', description: t`decision profile: server URL. Not needed for openai`, typeList: [ARGUMENT_TYPE.STRING] }),
+            SlashCommandNamedArgument.fromProps({ name: 'url', description: t`decision profile: server URL. Not needed for openai and local`, typeList: [ARGUMENT_TYPE.STRING] }),
             SlashCommandNamedArgument.fromProps({ name: 'model', description: t`decision profile: model name`, typeList: [ARGUMENT_TYPE.STRING] }),
             SlashCommandNamedArgument.fromProps({ name: 'description', description: t`when to use this profile`, typeList: [ARGUMENT_TYPE.STRING] }),
             SlashCommandNamedArgument.fromProps({ name: 'data', description: t`all other fields as a JSON object`, typeList: [ARGUMENT_TYPE.DICTIONARY] }),

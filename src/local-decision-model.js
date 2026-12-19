@@ -92,7 +92,7 @@ async function download(file, target, signal, onProgress) {
         },
     });
     await pipeline(response.body, check, fs.createWriteStream(target), { signal });
-    if (hash.digest('hex') !== file.sha256) throw new LocalModelError('Download failed: The checksum of the file is wrong.');
+    if (hash.digest('hex') !== file.sha256) throw new LocalModelError('Download failed: wrong checksum.');
 }
 
 /**
@@ -106,7 +106,7 @@ async function unpack(archive, directory, signal) {
     await new Promise((resolve, reject) => {
         const child = spawn(tar, ['-xf', archive, '-C', directory], { windowsHide: true, stdio: 'ignore', signal });
         child.once('error', reject);
-        child.once('close', code => code === 0 ? resolve() : reject(new LocalModelError('The downloaded archive could not be unpacked.')));
+        child.once('close', code => code === 0 ? resolve() : reject(new LocalModelError('Could not unpack llama.cpp.')));
     });
 }
 
@@ -239,7 +239,7 @@ export class LocalDecisionModel {
      * @returns {Promise<void>} Resolves when it has ended. A failure is in the status.
      */
     async install() {
-        if (!this.#build) throw new LocalModelError('The local model does not support this system.', 400);
+        if (!this.#build) throw new LocalModelError('The local model is not supported on this system.', 400);
         if (this.#removing) throw new LocalModelError('The local model is being deleted.', 409);
         if (this.#installation) return await this.#installation.promise;
         if (this.#getProgram()) return;
@@ -272,7 +272,7 @@ export class LocalDecisionModel {
         await unpack(archive, programs, signal);
         await fs.promises.rm(archive);
         const program = (await listFiles(programs)).find(x => /^llama-server(\.exe)?$/.test(path.basename(x)));
-        if (!program) throw new LocalModelError('The downloaded archive is incomplete.');
+        if (!program) throw new LocalModelError('The llama.cpp archive is incomplete.');
         await download(this.#model, this.#modelPath, signal, onProgress);
 
         signal.throwIfAborted();
@@ -371,7 +371,7 @@ export class LocalDecisionModel {
             if (this.#server === server || signal.reason !== error) console.error('The local decision model could not be started:', error, log);
             server.child?.kill();
             if (this.#server === server) this.#server = null;
-            throw new LocalModelError('The local model could not be started. Check the server console for details.');
+            throw new LocalModelError('Could not start the local model. Check the server console for details.');
         } finally {
             clearTimeout(timer);
         }

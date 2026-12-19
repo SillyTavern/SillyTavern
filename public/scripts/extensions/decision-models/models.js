@@ -26,7 +26,7 @@ export async function listDecisionModels({ url, 'secret-id': secretId }, signal)
         return service.models.map(id => ({ id }));
     }
     if (service && !hasProviderKey(url)) {
-        throw new Error(t`Save your API key to see all models.`);
+        throw new Error(t`Save an API key to load the model list.`);
     }
 
     // A sibling of the decision route, as documented for System One and the API of OpenAI
@@ -38,7 +38,7 @@ export async function listDecisionModels({ url, 'secret-id': secretId }, signal)
         signal,
     });
     if ([401, 403].includes(response.status)) {
-        throw new Error(t`The service did not accept the API key.`);
+        throw new Error(t`The API key was rejected.`);
     }
     const data = response.ok ? await response.json().catch(() => null) : null;
     // llama.cpp has chat models too, and marks those that decide. Other servers mark nothing.
@@ -48,7 +48,7 @@ export async function listDecisionModels({ url, 'secret-id': secretId }, signal)
         .map(x => ({ id: x?.name ?? x?.id, ...(typeof x?.description === 'string' ? { description: x.description } : {}) }))
         .filter(x => typeof x.id === 'string' && x.id);
     if (!models.length) {
-        throw new Error(t`This server does not list its models. Enter the name yourself.`);
+        throw new Error(t`Could not load the model list. Enter a model name.`);
     }
     return models;
 }
@@ -61,10 +61,10 @@ export async function listDecisionModels({ url, 'secret-id': secretId }, signal)
  * @throws {Error} If the service does not tell, or if this is not a decision profile
  */
 export async function listModelsOfProfile(profileId, signal) {
-    if (!isDecisionModelsEnabled()) throw new Error(t`Decision Models is switched off`);
+    if (!isDecisionModelsEnabled()) throw new Error(t`Decision Models is disabled.`);
     const profile = getProfileById(profileId || getDecisionSettings().profileId);
     if (!profile || getProfileKind(profile) !== PROFILE_KINDS.DECISION) {
-        throw new Error(t`Choose a decision model. Chat connections list their models under API Connections.`);
+        throw new Error(t`Not a decision profile. Name a decision profile or set a default one.`);
     }
     return await listDecisionModels(profile, signal);
 }

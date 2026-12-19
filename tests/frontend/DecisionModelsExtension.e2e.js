@@ -100,7 +100,7 @@ test.describe('Decision model', () => {
         await run(page, '/api openai');
         await run(page, '/profile-create First || /decision-model api=openai || /profile-create Second || /profile-delete Jev');
         expect(await run(page, '/profile await=true timeout=0 First')).toBe('First');
-        await expect(page.locator('.toast-warning').last()).toContainText('There is no connection profile');
+        await expect(page.locator('.toast-warning').last()).toContainText('Connection profile not found');
         expect(await run(page, '/decision-profile')).toBe('OpenAI gpt-6-luna');
     });
 
@@ -117,20 +117,20 @@ test.describe('Decision model', () => {
 
         await settings.locator('#decision_models_add').click();
         const popup = page.locator('dialog[open]').filter({ has: page.locator('.decision_models_editor') });
-        await expect(popup.getByLabel('Address')).toBeHidden();
+        await expect(popup.getByLabel('API URL')).toBeHidden();
         await expect(popup.getByRole('combobox', { name: 'Model', exact: true })).toHaveValue('gpt-6-luna');
         // Jev can list its models, but only with a key
         await popup.getByLabel('Service').selectOption('Jev');
         await expect(popup.getByRole('combobox', { name: 'Model', exact: true })).toHaveValue('jev-latest');
-        await expect(popup.getByRole('status')).toContainText('Save your API key');
-        await popup.getByLabel('Service').selectOption('Other server (System One)');
+        await expect(popup.getByRole('status')).toContainText('Save an API key');
+        await popup.getByLabel('Service').selectOption('Custom (System One)');
         await popup.getByLabel('Model Name').fill('local-model');
         await popup.locator('.popup-button-ok').click();
         // Without an address, it stays open with what was typed
         await expect(popup.getByRole('alert')).toContainText('address');
         await expect(popup.getByLabel('Model Name')).toHaveValue('local-model');
-        await popup.getByLabel('Address').fill('http://127.0.0.1:9999/v1/systemone');
-        await popup.getByLabel('Address').blur();
+        await popup.getByLabel('API URL').fill('http://127.0.0.1:9999/v1/systemone');
+        await popup.getByLabel('API URL').blur();
         // This server has a list. What was typed stays selected.
         await expect(popup.getByRole('combobox', { name: 'Model', exact: true })).toHaveValue('local-model');
         await expect(popup.getByRole('combobox', { name: 'Model', exact: true }).locator('option')).toHaveText(['local-model', 'small (Fast)', 'large', 'Other model…']);
@@ -138,10 +138,10 @@ test.describe('Decision model', () => {
         await expect(popup).toHaveCount(0);
         await expect(select.locator('option:checked')).toHaveText('127.0.0.1:9999 local-model');
 
-        await expect(settings.locator('#decision_models_details')).toHaveText('local-model from 127.0.0.1:9999. No API key saved.');
+        await expect(settings.locator('#decision_models_details')).toHaveText('127.0.0.1:9999: local-model. No API key saved.');
 
         await settings.locator('#decision_models_edit').click();
-        await expect(popup.getByLabel('Address')).toHaveValue('http://127.0.0.1:9999/v1/systemone');
+        await expect(popup.getByLabel('API URL')).toHaveValue('http://127.0.0.1:9999/v1/systemone');
         await popup.getByRole('combobox', { name: 'Model', exact: true }).selectOption('large');
         await popup.getByLabel('Name', { exact: true }).fill('At home');
         await popup.locator('.popup-button-ok').click();

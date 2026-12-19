@@ -31,13 +31,13 @@ function getSelectedDecisionProfile() {
 /** @returns {string} What is selected, in one line */
 function describeSelected() {
     const profile = getProfileById(getDecisionSettings().profileId);
-    if (!profile) return t`Nothing can be decided until you select or add one.`;
+    if (!profile) return t`No decision model selected.`;
     if (getProfileKind(profile) !== PROFILE_KINDS.DECISION) {
-        return t`This chat connection answers the questions. You can change it under API Connections.`;
+        return t`Chat connection. Edit it in API Connections.`;
     }
     if (isLocalProfile(profile)) return '';
     const service = getServiceLabel(profile.url);
-    return hasProviderKey(profile.url) ? t`${profile.model} from ${service}. API key saved.` : t`${profile.model} from ${service}. No API key saved.`;
+    return hasProviderKey(profile.url) ? t`${service}: ${profile.model}. API key saved.` : t`${service}: ${profile.model}. No API key saved.`;
 }
 
 function showSelected() {

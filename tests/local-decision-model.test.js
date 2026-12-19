@@ -116,7 +116,7 @@ describe('LocalDecisionModel', () => {
         files.model = response => response.end('other');
         const model = create();
         await model.install();
-        expect(await model.getStatus()).toMatchObject({ installed: false, diskSize: 0, error: 'Download failed: The checksum of the file is wrong.' });
+        expect(await model.getStatus()).toMatchObject({ installed: false, diskSize: 0, error: 'Download failed: wrong checksum.' });
 
         files.model = response => response.end('model');
         await model.install();
@@ -190,7 +190,7 @@ describe('LocalDecisionModel', () => {
         const model = create({ model: { id: 'broken', ...describeFile('model', data) } });
         await model.install();
         for (let i = 0; i < 2; i++) {
-            await expect(ask(model)).rejects.toThrow('The local model could not be started.');
+            await expect(ask(model)).rejects.toThrow('Could not start the local model.');
         }
         expect((await model.getStatus()).running).toBe(false);
     });

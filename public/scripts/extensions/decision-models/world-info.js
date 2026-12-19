@@ -37,9 +37,9 @@ export function createConditionChecks({ isDryRun = false, signal } = {}) {
  */
 export function describeConditionFallback(entry) {
     const { keywords, content } = getFallbackParts(entry, getDecisionSettings().worldInfo.fallback);
-    if (keywords && content) return t`Without a condition, the decision model judges by the keywords and the content.`;
-    if (keywords) return t`Without a condition, the decision model judges by the meaning of the keywords.`;
-    return content ? t`Without a condition, the decision model judges by the content.` : '';
+    if (keywords && content) return t`Without a condition, the keywords and content are checked.`;
+    if (keywords) return t`Without a condition, the meaning of the keywords is checked.`;
+    return content ? t`Without a condition, the content is checked.` : '';
 }
 
 /**

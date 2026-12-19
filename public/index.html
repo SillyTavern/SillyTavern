@@ -4972,21 +4972,21 @@
                                                 </label>
                                             </div>
                                             <label class="flex-container flexFlowColumn flexNoGap" for="world_info_decision_fallback">
-                                                <small data-i18n="Entries Without a Condition Are Judged By">Entries Without a Condition Are Judged By</small>
+                                                <small data-i18n="Entries Without a Condition">Entries Without a Condition</small>
                                                 <select id="world_info_decision_fallback" class="text_pole margin0">
-                                                    <option value="keywords" data-i18n="The meaning of their keywords (content, if there are none)">The meaning of their keywords (content, if there are none)</option>
-                                                    <option value="content" data-i18n="Their content">Their content</option>
-                                                    <option value="both" data-i18n="Their keywords and content">Their keywords and content</option>
-                                                    <option value="none" data-i18n="Nothing, they do not activate">Nothing, they do not activate</option>
+                                                    <option value="keywords" data-i18n="Check keywords (content if empty)">Check keywords (content if empty)</option>
+                                                    <option value="content" data-i18n="Check content">Check content</option>
+                                                    <option value="both" data-i18n="Check keywords and content">Check keywords and content</option>
+                                                    <option value="none" data-i18n="Do not check">Do not check</option>
                                                 </select>
                                             </label>
                                             <div id="world_info_decision_fallback_prompt_block">
                                                 <div class="flex-container alignitemscenter">
-                                                    <label class="flex1" for="world_info_decision_fallback_prompt"><small data-i18n="How to Judge Them">How to Judge Them</small></label>
-                                                    <div id="world_info_decision_fallback_restore" class="menu_button fa-solid fa-undo margin0" title="Restore the default text" data-i18n="[title]Restore the default text"></div>
+                                                    <label class="flex1" for="world_info_decision_fallback_prompt"><small data-i18n="Default Condition">Default Condition</small></label>
+                                                    <div id="world_info_decision_fallback_restore" class="menu_button fa-solid fa-undo margin0" title="Restore default condition" data-i18n="[title]Restore default condition"></div>
                                                 </div>
                                                 <textarea id="world_info_decision_fallback_prompt" class="text_pole textarea_compact margin0" rows="5"></textarea>
-                                                <small data-i18n="wi_decision_fallback_hint">{{entry}} is replaced by the keywords or the content of the entry. Content makes requests larger, and only its start is sent.</small>
+                                                <small data-i18n="wi_decision_fallback_hint">{{entry}} = keywords or content of the entry. Content increases the request size. Long content is truncated.</small>
                                             </div>
                                             <small id="world_info_decision_threshold_hint" style="display: none;" data-i18n="The selected profile does not report probabilities.">The selected profile does not report probabilities.</small>
                                             <small id="world_info_decision_report"></small>
@@ -6443,7 +6443,7 @@
                                                     <div class="fa-solid fa-circle-info opacity50p" data-i18n="[title]Chooses who replies next. Sends the latest messages and a short description of each member." title="Chooses who replies next. Sends the latest messages and a short description of each member."></div>
                                                 </label>
                                                 <select id="rm_group_decision_profile"></select>
-                                                <small id="rm_group_decision_local" data-i18n="The local model usually ends the turn after one reply.">The local model usually ends the turn after one reply.</small>
+                                                <small id="rm_group_decision_local" data-i18n="The local model usually stops after one reply.">The local model usually stops after one reply.</small>
                                                 <label for="rm_group_decision_max_replies" title="Maximum replies in a row before the user's turn" data-i18n="[title]Maximum replies in a row before the user's turn">
                                                     <span data-i18n="Max replies in a row">Max replies in a row</span>
                                                 </label>

@@ -5,9 +5,9 @@
         <select data-field="service" class="text_pole"></select>
     </label>
     <label data-for="url">
-        <span data-i18n="Address">Address</span>
+        <span data-i18n="API URL">API URL</span>
         <input data-field="url" type="url" class="text_pole">
-        <small data-i18n="decision_models_url_hint">The full address that answers the questions, not only the host.</small>
+        <small data-i18n="decision_models_url_hint">Full URL of the decision endpoint, including the path.</small>
     </label>
     <div data-field="key"></div>
     <div class="decision_models_editor_model" data-for="models">
@@ -26,8 +26,8 @@
         <input data-field="name" type="text" class="text_pole">
     </label>
     <details>
-        <summary data-i18n="Limits of this server">Limits of this server</summary>
-        <small data-i18n="Leave a field empty to use the usual limit.">Leave a field empty to use the usual limit.</small>
+        <summary data-i18n="Server Limits">Server Limits</summary>
+        <small data-i18n="Empty = default limit">Empty = default limit</small>
         <div data-field="limits"></div>
     </details>
     <div data-field="problems" role="alert"></div>

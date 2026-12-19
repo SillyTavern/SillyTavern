@@ -88,9 +88,9 @@ test.describe('Local decision model', () => {
         await setupDecisions({ page });
         expect(await run(page, '/decision-model api=local')).toBe('kev-0.8b');
         await openPanel(page);
-        await expect(panel(page).locator('.warning')).toContainText('The server has 4 GB of memory.');
+        await expect(panel(page).locator('.warning')).toContainText('The server has 4 GB in total');
         await panel(page).getByText('Download', { exact: true }).click();
-        await expect(page.locator('dialog[open]')).toContainText('can make it slow or unstable');
+        await expect(page.locator('dialog[open]')).toContainText('may become slow or unstable');
         await page.locator('dialog[open] .popup-button-cancel').click();
         expect(server.calls).not.toContain('install');
     });
@@ -111,7 +111,7 @@ test.describe('Local decision model', () => {
         await setupDecisions({ page });
         await run(page, '/decision-model api=local');
         await openPanel(page);
-        await expect(panel(page)).toContainText('The local model does not support this system.');
+        await expect(panel(page)).toContainText('The local model is not supported on this system.');
         await expect(panel(page).locator('.menu_button:visible')).toHaveCount(0);
 
         Object.assign(server.status, { supported: true, canManage: false });

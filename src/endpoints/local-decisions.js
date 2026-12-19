@@ -35,7 +35,7 @@ router.post('/status', route(async (request, response) => response.json(await ge
 // Answers at once. The status tells how far the download is.
 router.post('/install', requireAdminMiddleware, route(async (request, response) => {
     const { supported } = await getLocalModel().getStatus();
-    if (!supported) throw new LocalModelError('The local model does not support this system.', 400);
+    if (!supported) throw new LocalModelError('The local model is not supported on this system.', 400);
     getLocalModel().install().catch(error => console.error('Local decision model:', error));
     return response.json(await getStatus(request));
 }));

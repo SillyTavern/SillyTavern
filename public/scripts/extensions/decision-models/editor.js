@@ -24,10 +24,10 @@ const OTHER_SERVERS = Object.freeze({
  */
 function getOtherServerLabel(protocol) {
     switch (protocol) {
-        case DECISION_PROTOCOLS.SYSTEM_ONE: return t`Other server (System One)`;
-        case DECISION_PROTOCOLS.OPENAI: return t`Other server (OpenAI Decisions)`;
+        case DECISION_PROTOCOLS.SYSTEM_ONE: return t`Custom (System One)`;
+        case DECISION_PROTOCOLS.OPENAI: return t`Custom (OpenAI Decisions)`;
         // Of a newer version. It stays as it is.
-        default: return t`Other server (${protocol})`;
+        default: return t`Custom (${protocol})`;
     }
 }
 
