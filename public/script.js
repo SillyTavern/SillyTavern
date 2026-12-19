@@ -266,6 +266,7 @@ import { initSystemPrompts } from './scripts/sysprompt.js';
 import { registerExtensionSlashCommands as initExtensionSlashCommands } from './scripts/extensions-slashcommands.js';
 import { ToolManager } from './scripts/tool-calling.js';
 import { initMcp } from './scripts/mcp.js';
+import { initToolsDrawer } from './scripts/tools-drawer.js';
 import { createThoughtLine, createToolCallLines } from './scripts/tool-call-display.js';
 import { addShowdownPatch } from './scripts/util/showdown-patch.js';
 import { applyBrowserFixes } from './scripts/browser-fixes.js';
@@ -812,6 +813,7 @@ async function firstLoadInit() {
     initItemizedPrompts();
     initAccessibility();
     initSwipePicker();
+    initToolsDrawer();
     initMcp();
     addDebugFunctions();
     doDailyExtensionUpdatesCheck();
@@ -5692,6 +5694,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
      * @returns {Promise<any>} Result of the next generation, or undefined if there is none
      */
     async function performToolCalls(data, reasoningText, isEmptyMessage) {
+        const { offeredTools } = ToolManager;
         // Stealth tools leave nothing in the chat, so their empty message goes away before they run
         const hasStealthCalls = ToolManager.hasStealthToolCalls(data);
         if (isEmptyMessage && hasStealthCalls) {
@@ -5714,6 +5717,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         const { invocations, errors, stealthCalls } = await ToolManager.invokeFunctionTools(data, {
             reasoningText,
             signal: stopSignal,
+            offeredTools,
             onProgress: message && (calls => {
                 renderSwipeToolCalls(message, getElement(), calls);
                 scrollChatToBottom({ waitForFrame: true });

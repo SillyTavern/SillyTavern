@@ -84,11 +84,10 @@ const formatValue = value => isObject(value) ? JSON.stringify(value, null, 2) : 
 
 /**
  * Creates the mark that tells which extension a tool is from, like the one for slash commands and macros.
- * @param {string} toolName Name of the tool
+ * @param {import('./utils.js').ExtensionSource?} extension Extension that registered the tool
  * @returns {HTMLElement?} The mark, or null if no loaded extension registered the tool
  */
-function createSourceMark(toolName) {
-    const extension = ToolManager.getToolExtension(toolName);
+export function createSourceMark(extension) {
     if (!extension) {
         return null;
     }
@@ -133,7 +132,7 @@ function createCallLine(invocation) {
             await copyText(JSON.stringify({ parameters, result: parseValue(invocation.result) }, null, 2));
             toastr.info(t`Copied!`, '', { timeOut: 2000 });
         });
-        body.append(result, createBlock('tool_call_footer', createSourceMark(name) ?? '', copy));
+        body.append(result, createBlock('tool_call_footer', createSourceMark(ToolManager.getToolExtension(name)) ?? '', copy));
     }
 
     const label = displayName || name;
