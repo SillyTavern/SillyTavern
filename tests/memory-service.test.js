@@ -14,7 +14,7 @@ process.env.SILLYTAVERN_BACKUPS_CHAT_CHECKINTEGRITY = 'true';
 // Set this to the address of a disposable Hindsight server to run the same tests with a real one.
 // Its language model has to turn every line into a fact, or the texts that the tests look for are not there.
 const REAL_URL = process.env.HINDSIGHT_TEST_URL;
-const URL = REAL_URL ?? 'http://hindsight.test';
+const URL = REAL_URL || 'http://hindsight.test';
 const WAIT_TIME = REAL_URL ? 60000 : 4000;
 const onlyFake = REAL_URL ? test.skip : test;
 
@@ -478,6 +478,29 @@ describe('trouble with the server', () => {
         server.isDown = false;
         await finish(service);
         expect(await recall(service, sera('one'))).toContain('cello');
+    });
+
+    onlyFake('nothing is learned again while everything is being deleted', async () => {
+        const service = await start();
+        const chat = sera('one');
+        const first = exchange('I play the cello.', 'How nice.');
+        save(chat, first);
+        await service.open(chat);
+        await finish(service);
+        const { bank } = service.state;
+        service.createClient = /** @type {any} */ ((...args) => {
+            const client = server.createClient(...args);
+            return { ...client, deleteBank: async () => {
+                await client.deleteBank();
+                // The chat goes on at this moment.
+                save(chat, [...first, ...exchange('And the harp.', 'Even nicer.')]);
+                await service.open(chat);
+                await new Promise(resolve => setTimeout(resolve, 50));
+            } };
+        });
+        await service.clear();
+        await service.stop();
+        expect(server.banks.has(`${URL} ${bank}`)).toBe(false);
     });
 
     onlyFake('memories are not sent to another server without a question', async () => {

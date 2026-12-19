@@ -10,6 +10,10 @@
     border-color: var(--fullred);
 }
 
+.long_term_memory_label {
+    display: block;
+}
+
 .long_term_memory_panel {
     text-align: left;
     gap: 15px;

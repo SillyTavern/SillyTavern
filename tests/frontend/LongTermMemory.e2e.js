@@ -16,11 +16,12 @@ async function setup(page, replies) {
         const settings = JSON.parse(data.settings);
         settings.firstRun = false;
         settings.main_api = 'kobold';
-        settings.kai_settings = { ...settings.kai_settings, streaming_kobold: false };
+        settings.kai_settings = { ...settings.kai_settings, streaming_kobold: false, api_server: 'http://127.0.0.1:1/api' };
         data.settings = JSON.stringify(settings);
         await route.fulfill({ response, json: data });
     });
     await page.route('**/api/settings/save', route => route.fulfill({ json: { result: 'ok' } }));
+    await page.route('**/api/backends/kobold/status', route => route.fulfill({ json: { model: 'Test', koboldUnitedVersion: '1.2.5', koboldCppVersion: '1.0' } }));
     const prompts = [];
     await page.route('**/api/backends/kobold/generate', route => {
         prompts.push(route.request().postDataJSON().prompt);
@@ -31,6 +32,8 @@ async function setup(page, replies) {
         const { eventSource, eventTypes } = window.SillyTavern.getContext();
         return eventSource.autoFireLastArgs.has(eventTypes.APP_READY);
     });
+    await page.evaluate(() => $('#api_button').trigger('click'));
+    await page.waitForFunction(() => window.SillyTavern.getContext().onlineStatus === 'Test');
     return prompts;
 }
 
@@ -58,8 +61,6 @@ const openCharacter = (page, name) => page.evaluate(async name => {
 }, name);
 
 async function say(page, text) {
-    // The check of the connection finds no API behind the replies of this test.
-    await page.evaluate(async () => (await import('/script.js')).setOnlineStatus('Test'));
     const count = await page.locator('#chat .mes').count();
     await page.locator('#send_textarea').fill(text);
     await page.locator('#send_textarea').press('Enter');
@@ -68,7 +69,7 @@ async function say(page, text) {
 }
 
 async function closePanel(page) {
-    await page.locator('dialog[open] .popup-button-close').click();
+    await page.keyboard.press('Escape');
     await expect(page.locator('dialog[open]')).toHaveCount(0);
 }
 
@@ -95,7 +96,11 @@ test('characters remember other chats, but not a swipe that is gone or a deleted
     await page.locator('#long_term_memory_url').fill(HINDSIGHT_URL);
     await page.locator('#long_term_memory_connect').click();
     await expect(page.locator('#long_term_memory_status')).toHaveText(/^Off/);
+    await page.evaluate(() => $('#vectors_enabled_chats').prop('checked', true).trigger('input'));
     await page.locator('label[for="long_term_memory_enabled"]').click();
+    // Both would bring back the same messages.
+    await page.locator('dialog[open] .popup-button-ok').click();
+    await expect(page.locator('#vectors_enabled_chats')).not.toBeChecked();
     await expect(page.locator('#long_term_memory_status')).toHaveText('0 learned');
     await page.locator('#extensions-settings-button .drawer-toggle').click();
 
@@ -117,6 +122,7 @@ test('characters remember other chats, but not a swipe that is gone or a deleted
     const panel = page.locator('.long_term_memory_panel');
     await expect(panel.locator('[data-part="recalled"]')).toContainText('lighthouse');
     await expect(panel.locator('[data-part="recalled"]')).toContainText(firstChat);
+    await expect(panel.locator('[data-part="learned"]')).toContainText('as soon as the chat goes on');
     await panel.locator('[data-part="note"]').fill('Sera is afraid of storms.');
     await panel.locator('[data-action="add-note"]').click();
     await expect(panel.locator('[data-part="notes"]')).toContainText('Sera is afraid of storms.');

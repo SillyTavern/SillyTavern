@@ -81,6 +81,7 @@ export class MemoryService {
     /** @type {Promise<void>|null} */
     #running = null;
     #again = false;
+    #isStopped = false;
     #timer = null;
     #failures = 0;
     /** @type {Promise<any>} */
@@ -120,6 +121,7 @@ export class MemoryService {
 
     /** Stops the work in the background. */
     async stop() {
+        this.#isStopped = true;
         clearTimeout(this.#timer);
         this.#again = false;
         await this.#running;
@@ -421,7 +423,7 @@ export class MemoryService {
     /** Compares the chats with Hindsight now, and goes on in the background until both agree. */
     wake() {
         clearTimeout(this.#timer);
-        if (!this.isActive) {
+        if (!this.isActive || this.#isStopped) {
             return;
         }
         if (this.#running) {
@@ -429,6 +431,20 @@ export class MemoryService {
             return;
         }
         this.#running = this.#work().finally(() => { this.#running = null; });
+    }
+
+    /**
+     * Changes something while nothing happens in the background.
+     * @param {() => Promise<void>} change The change
+     */
+    async #changeStopped(change) {
+        await this.stop();
+        try {
+            await change();
+        } finally {
+            this.#isStopped = false;
+            this.wake();
+        }
     }
 
     async #work() {
@@ -771,7 +787,7 @@ export class MemoryService {
         }
         return units.map(({ key }) => ({
             ...this.#describeSource(key, wanted.get(key), id),
-            state: documents.get(key)?.state ?? 'waiting',
+            state: documents.get(key)?.state ?? (this.#getSettledAt(wanted.get(key)) > Date.now() ? 'resting' : 'waiting'),
             error: documents.get(key)?.error ?? '',
             facts: documents.get(key)?.state === 'ready' ? facts.get(key) ?? [] : [],
         }));
@@ -829,18 +845,18 @@ export class MemoryService {
         if (isOtherServer && Object.keys(this.state.documents).length && !sendAgain) {
             return false;
         }
-        await this.stop();
-        if (isOtherServer) {
-            this.state.bank = createBankId();
-            this.state.documents = {};
-        }
-        Object.assign(this.state.settings, settings);
-        this.problem = '';
-        this.#failures = 0;
-        this.#prepared = '';
-        this.#views.clear();
-        this.store.save();
-        this.wake();
+        await this.#changeStopped(async () => {
+            if (isOtherServer) {
+                this.state.bank = createBankId();
+                this.state.documents = {};
+            }
+            Object.assign(this.state.settings, settings);
+            this.problem = '';
+            this.#failures = 0;
+            this.#prepared = '';
+            this.#views.clear();
+            this.store.save();
+        });
         return true;
     }
 
@@ -906,16 +922,16 @@ export class MemoryService {
 
     /** Deletes all memories and notes. Chats are not touched, and only what comes next is learned. */
     async clear() {
-        await this.stop();
-        await this.#readChats();
-        if (this.state.settings.url) {
-            await this.#getClient().deleteBank();
-        }
-        for (const [id, chat] of Object.entries(this.state.chats)) {
-            chat.since = this.#getEnd(this.#views.get(id).units);
-        }
-        Object.assign(this.state, { bank: createBankId(), documents: {}, notes: {}, forgotten: [], unconsolidated: 0 });
-        this.store.save();
-        this.wake();
+        await this.#changeStopped(async () => {
+            if (this.state.settings.url) {
+                await this.#getClient().deleteBank();
+            }
+            await this.#readChats();
+            for (const [id, chat] of Object.entries(this.state.chats)) {
+                chat.since = this.#getEnd(this.#views.get(id).units);
+            }
+            Object.assign(this.state, { bank: createBankId(), documents: {}, notes: {}, forgotten: [], unconsolidated: 0 });
+            this.store.save();
+        });
     }
 }

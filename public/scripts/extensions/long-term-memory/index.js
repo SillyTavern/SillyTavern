@@ -331,7 +331,7 @@ async function showLearned() {
     if (!panel) {
         return;
     }
-    const states = { waiting: t`Waiting`, retaining: t`Being learned`, failed: t`Failed, tries again`, ready: t`Nothing worth remembering` };
+    const states = { resting: t`Learned as soon as the chat goes on, so you can still swipe`, waiting: t`Waiting`, retaining: t`Being learned`, failed: t`Failed, tries again`, ready: t`Nothing worth remembering` };
     showItems('learned', exchanges.map(x => createItem(x.facts.length ? x.facts : [states[x.state]], [describeSource(x)], x.id)), t`Nothing yet.`);
 }
 
