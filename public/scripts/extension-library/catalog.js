@@ -43,7 +43,10 @@
  * @property {string} docs Address of the documentation
  */
 
-/** @typedef {Listing & {key: string, url: string, folder: string, owner: string}} ListEntry */
+/**
+ * @typedef {Listing & {key: string, formerKeys: string[], url: string, folder: string, owner: string}} ListEntry
+ * `formerKeys` are the repository keys from before it was moved or renamed.
+ */
 
 /**
  * @typedef {object} ExtensionList
@@ -175,12 +178,21 @@ export function readListing(raw, baseUrl) {
 }
 
 /**
+ * Joins tags, where later ones win. Extensions can name any tag, also one like `constructor`,
+ * so the result has no properties besides its tags.
+ * @param {...Record<string, LibraryTag>} tags
+ * @returns {Record<string, LibraryTag>}
+ */
+export function joinTags(...tags) {
+    return Object.assign(Object.create(null), ...tags);
+}
+
+/**
  * @param {any} raw Tags by key
  * @returns {Record<string, LibraryTag>}
  */
 function readTags(raw) {
-    /** @type {Record<string, LibraryTag>} */
-    const tags = {};
+    const tags = joinTags();
     for (const [key, value] of Object.entries(isObject(raw) ? raw : {})) {
         const name = text(value?.name, 50);
         if (!name) continue;
@@ -233,7 +245,8 @@ export function readList(json, url) {
         // The older format only knows this one thing about what an extension does
         if (raw.tool === true && !listing.tags.includes('function-tools')) listing.tags.push('function-tools');
         const folder = getRepositoryFolder(repository);
-        entries.set(key, { ...listing, name: listing.name || folder, key, url: repository, folder, owner: new URL(repository).pathname.split('/')[1] });
+        const formerKeys = texts(raw.former_urls, 10, 2000).map(getRepositoryKey).filter(Boolean);
+        entries.set(key, { ...listing, name: listing.name || folder, key, formerKeys, url: repository, folder, owner: new URL(repository).pathname.split('/')[1] });
     }
 
     return {

@@ -23,7 +23,7 @@ import { getRepositoryKey } from './catalog.js';
  * }} LibraryItem
  * An extension in the library.
  * `origin` always comes from this server or the repository address, never from what a list says.
- * `conflict` is another extension that already uses the folder this one would be installed into.
+ * `conflict` is an extension from another address that already uses the folder this one would be installed into.
  */
 
 /** @typedef {'all'|'core'|'official'|'third'|'installed'|'saved'} Scope */
@@ -31,6 +31,7 @@ import { getRepositoryKey } from './catalog.js';
 
 const byName = (a, b) => a.name.localeCompare(b.name);
 const thirdPartyPrefix = 'third-party/';
+const usesFolderOf = (entry, state) => state.name.slice(thirdPartyPrefix.length).toLowerCase() === entry.folder.toLowerCase();
 
 /**
  * @param {ExtensionState} state
@@ -55,6 +56,41 @@ function fill(listing, other) {
 }
 
 /**
+ * Finds out which extensions of a list are installed. The same address counts first, then one from before
+ * the repository moved. A copy that does not know where it came from is recognized by its folder.
+ * @param {import('./catalog.js').ListEntry[]} entries
+ * @param {ExtensionState[]} external
+ * @returns {Map<import('./catalog.js').ListEntry, ExtensionState>}
+ */
+function matchInstalled(entries, external) {
+    /** @type {((entry: import('./catalog.js').ListEntry, state: ExtensionState) => boolean)[]} */
+    const rules = [
+        (entry, { url }) => getRepositoryKey(url) === entry.key,
+        (entry, { url }) => entry.formerKeys.includes(getRepositoryKey(url)),
+        (entry, state) => !state.url && usesFolderOf(entry, state),
+    ];
+    const matches = new Map();
+    const free = new Set(external);
+    for (const fits of rules) {
+        for (const entry of entries) {
+            const state = matches.has(entry) ? null : [...free].find(x => fits(entry, x));
+            if (!state) continue;
+            matches.set(entry, state);
+            free.delete(state);
+        }
+    }
+    return matches;
+}
+
+/**
+ * @param {Listing|undefined} listing What an extension says about itself
+ * @returns {Listing|undefined} The answers in there can only be from its author
+ */
+function withAuthor(listing) {
+    return listing?.touches ? { ...listing, touches: { ...listing.touches, statedBy: 'author' } } : listing;
+}
+
+/**
  * @param {object} data
  * @param {ExtensionState[]} data.states Extensions on this server
  * @param {Record<string, Listing>} data.listings Their own listings, by internal name
@@ -66,28 +102,33 @@ function fill(listing, other) {
 export function buildInventory({ states, listings, entries, signals, isOfficial }) {
     const empty = { tags: [], keywords: [], steps: [], notes: [], commands: [], images: [], icon: '', cover: '', coverContain: false, about: '', docs: '', touches: null, description: '' };
     const external = states.filter(x => x.type !== 'system');
-    const matched = new Set();
+    const matches = matchInstalled(entries, external);
+    const matched = new Set(matches.values());
 
     const listed = entries.map(entry => {
-        const sameFolder = external.find(x => x.name.slice(thirdPartyPrefix.length).toLowerCase() === entry.folder.toLowerCase());
-        const other = sameFolder && sameFolder.url && getRepositoryKey(sameFolder.url) !== entry.key ? sameFolder : null;
-        const installed = sameFolder && !other ? sameFolder : null;
-        if (installed) matched.add(installed.name);
-        const own = installed ? listings[installed.name] : null;
+        const installed = matches.get(entry) ?? null;
+        const own = installed ? withAuthor(listings[installed.name]) : null;
+        // A list may claim any former address, so an installed copy is judged by the one it really has
+        const key = getRepositoryKey(installed?.url) || entry.key;
+        const url = key === entry.key ? entry.url : `https://${key}`;
         return {
             ...empty, ...(own ? fill(entry, own) : entry),
+            // Nobody knows this better than the author of the version that is installed
+            touches: own?.touches ?? entry.touches,
             id: entry.key,
-            origin: isOfficial(entry.url) ? 'official' : 'third',
-            listed: true, installed, conflict: other,
+            origin: isOfficial(url) ? 'official' : 'third',
+            url, owner: key === entry.key ? entry.owner : key.split('/')[1],
+            listed: true, installed,
+            conflict: installed ? null : external.find(x => usesFolderOf(entry, x)) ?? null,
             signals: signals[entry.key] ?? {},
         };
     });
 
-    const local = states.filter(x => !matched.has(x.name)).map(state => {
+    const local = states.filter(x => !matched.has(x)).map(state => {
         const isCore = state.type === 'system';
         const key = getRepositoryKey(state.url);
         return {
-            ...empty, ...fill(listings[state.name] ?? {}, fromManifest(state)),
+            ...empty, ...fill(withAuthor(listings[state.name]) ?? {}, fromManifest(state)),
             id: state.name,
             origin: isCore ? 'core' : isOfficial(state.url) ? 'official' : 'third',
             url: key ? `https://${key}` : '',
