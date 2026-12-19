@@ -19,14 +19,18 @@ setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.ur
 /** Answers of websites by their address. Anything else is not there. */
 const web = new Map();
 const requested = [];
+/** How the agents of the requests are picked */
+const agents = [];
 jest.unstable_mockModule('node-fetch', () => ({
-    default: async url => {
+    default: async (url, { agent }) => {
         requested.push(String(url));
+        agents.push(agent);
         const body = web.get(String(url));
         return new Response(body ?? 'Not found', { status: body ? 200 : 404 });
     },
 }));
 const { router } = await import('../src/endpoints/skills.js');
+const { getUntrustedRequestAgent } = await import('../src/private-request-filter.js');
 
 const getSkill = (name, text = 'Do it well.', more = '') => `---\nname: ${name}\ndescription: Helps with ${name}.\n${more}---\n\n${text}\n`;
 const GITHUB = 'https://api.github.com/repos/harbour/skills/commits/';
@@ -96,7 +100,7 @@ beforeEach(() => {
     Object.values(getDirectories()).forEach(folder => fs.mkdirSync(folder, { recursive: true }));
     admin = true;
     web.clear();
-    requested.length = 0;
+    requested.length = agents.length = 0;
 });
 
 afterAll(async () => {
@@ -151,8 +155,17 @@ describe('Skills in the folder of the user', () => {
         write(root, { 'skills/tides/SKILL.md': getSkill('tides') });
         const [{ revision }] = await getSkills();
         expect((await getSkills())[0].revision).toBe(revision);
-        write(root, { 'skills/tides/more.md': 'More' });
-        expect((await getSkills())[0].revision).not.toBe(revision);
+        // The same content again is no change, for example after an update that only touched another skill
+        fs.rmSync(path.join(root, 'skills/tides/SKILL.md'));
+        write(root, { 'skills/tides/SKILL.md': getSkill('tides') });
+        expect((await getSkills())[0].revision).toBe(revision);
+
+        write(root, { 'skills/tides/node_modules/boat/index.js': 'one' });
+        const [{ revision: withModule, files }] = await getSkills();
+        expect(withModule).not.toBe(revision);
+        expect(files).toHaveLength(1);
+        write(root, { 'skills/tides/SKILL.md': getSkill('tides', 'Do it bad!') });
+        expect((await getSkills())[0].revision).not.toBe(withModule);
     });
 });
 
@@ -213,6 +226,14 @@ describe('Skills from the web', () => {
         const { skills, note } = await ask('find', { address: 'https://harbour.example' });
         expect(skills.map(skill => [skill.name, skill.files])).toEqual([['maps', 2], ['tides', 1]]);
         expect(note).toMatch(/fake: .*not the one/);
+    });
+
+    test('cannot make SillyTavern load from the private network', async () => {
+        web.set('https://harbour.example/.well-known/agent-skills/index.json', JSON.stringify({ skills: [{ name: 'tides', files: ['SKILL.md'] }] }));
+        await ask('find', { address: 'https://harbour.example/' });
+        expect(agents).not.toEqual([]);
+        expect(agents.map(select => select(new URL('http://192.168.1.1/')))).toEqual(agents.map(() => getUntrustedRequestAgent()));
+        expect(getUntrustedRequestAgent()).toBeDefined();
     });
 
     test('say that files can be missing when the address is only a SKILL.md', async () => {

@@ -13,7 +13,7 @@ import { SkillError } from './skill-file.js';
  */
 
 const MAX_FILES = 5000;
-const MAX_UNPACKED_SIZE = 200 * 1024 * 1024;
+export const MAX_UNPACKED_SIZE = 200 * 1024 * 1024;
 const IGNORED = /(^|\/)(__MACOSX|\.git|\.DS_Store)(\/|$)/;
 const LINK_TYPE = 0o120000;
 const FILE_TYPE_MASK = 0o170000;

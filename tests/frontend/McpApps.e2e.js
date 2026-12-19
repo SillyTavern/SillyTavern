@@ -147,14 +147,25 @@ test.describe('Pages of an MCP server', () => {
         await page.locator('#tools-settings-button .drawer-toggle').click();
         await page.locator('.tools_toggle').filter({ hasText: name }).click();
         const setting = page.getByLabel(`Whether the pages of ${name} may load from other websites`);
-        await expect(setting).toHaveValue('blocked');
-        await setting.selectOption('ask');
+        await expect(setting).toHaveValue('ask');
+        const answers = page.locator('.tools_tool').filter({ hasText: 'Your answers for these websites' });
+        await expect(answers).toContainText(`Not allowed: ${host}`);
+        await answers.getByRole('button', { name: 'Ask again' }).click();
+        await expect(answers).toHaveCount(0);
         await page.locator('#tools-settings-button .drawer-toggle').click();
         await reopen();
         await app.getByText('Allow', { exact: true }).click();
         await expect.poll(isLogoLoaded).toBe(true);
         await reopen();
         await expect.poll(isLogoLoaded).toBe(true);
+
+        // Another website is a question of its own
+        server.mcp.app.meta.csp.connectDomains = ['https://api.example.com'];
+        await reopen();
+        await expect(app.locator('.tool_app_websites')).toHaveText('api.example.com');
+        await app.getByText('Open without them').click();
+        await expect.poll(isLogoLoaded).toBe(true);
+        expect(await app.locator('iframe').getAttribute('src')).not.toContain('api.example.com');
         website.closeAllConnections();
         await new Promise(resolve => website.close(resolve));
     });
@@ -221,6 +232,28 @@ test.describe('Pages of an MCP server', () => {
         await inside.locator('#link').click();
         await expect(inside.locator('#answer')).toContainText('Only web pages can be opened.');
         await expect(page.locator('.tool_ask')).toHaveCount(0);
+    });
+
+    test('close when their connection leads to another server', async ({ page }) => {
+        const { app, inside } = await openBoard(page, undefined, { board: 'free', move: 'free' });
+        await expect(inside.locator('#state')).toContainText('Game one');
+        const save = changes => page.evaluate(async ([name, changes]) => {
+            const { getMcpConnections, saveMcpConnection } = await import('./scripts/mcp.js');
+            const { id, type, url, auth } = getMcpConnections().find(x => x.name === name);
+            await saveMcpConnection({ id, name, type, url, auth, ...changes });
+        }, [name, changes]);
+        await save({ url: `${url}/other` });
+        await expect(app.locator('iframe')).toHaveCount(0);
+        await expect(app).toContainText('was changed or removed');
+        server.mcp.seen.length = 0;
+        await app.getByText('Try again').click();
+        await expect(app).toContainText('leads to another server now');
+        expect(server.mcp.seen).not.toContain('resources/read');
+
+        // The page is there again with the server that it is from
+        await save({ url });
+        await app.getByText('Try again').click();
+        await expect(inside.locator('#state')).toContainText('Game one');
     });
 
     test('stay closed in an old chat until the user opens them', async ({ page }) => {

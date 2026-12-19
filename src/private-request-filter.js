@@ -38,6 +38,16 @@ const privateIpRanges = [
     ipMatch.getMatch('fe80::/10'),
 ];
 
+/** Names that only exist in a private network. Nobody on the internet can decide where they lead. */
+const PRIVATE_NAME = /^[^.]+$|\.(localhost|local|lan|home|internal|home\.arpa)$/i;
+
+/**
+ * Check if the given address is a private IP address.
+ * @param {string} address The IP address to check.
+ * @returns {boolean} Whether the given address is a private IP address.
+ */
+const isPrivateIp = address => privateIpRanges.some(range => range.matches(address));
+
 /**
  * Gets the address that a connection to the given IP address ends up at.
  * An IPv6 address can carry an IPv4 address (IPv4-mapped addresses, NAT64), which is then the one to check.
@@ -122,18 +132,9 @@ class PrivateRequestAgent extends Agent {
     isAddressAllowed(address) {
         // The checks look at where the connection ends up, the connection itself uses the address as given
         const effectiveAddress = getEffectiveAddress(address);
-        return !this.#isPrivateIp(effectiveAddress)
+        return !isPrivateIp(effectiveAddress)
             || this.#isAllowedPrivateAddress(effectiveAddress)
             || this.#isAllowedPrivateAddress(address);
-    }
-
-    /**
-     * Check if the given address is a private IP address.
-     * @param {string} address The IP address to check.
-     * @returns {boolean} Whether the given address is a private IP address.
-     */
-    #isPrivateIp(address) {
-        return privateIpRanges.some(range => range.matches(address));
     }
 
     /**
@@ -187,7 +188,7 @@ class PrivateRequestAgent extends Agent {
          */
         const validateIpAddress = (ip) => {
             // Not a private IP address, allow the request
-            if (!this.#isPrivateIp(getEffectiveAddress(ip))) {
+            if (!isPrivateIp(getEffectiveAddress(ip))) {
                 return connect(ip);
             }
 
@@ -328,6 +329,20 @@ export function getUntrustedRequestAgent() {
         strictAgent = new PrivateRequestAgent({ privateAddressWhitelist: [], logBlocked: true, logAllowed: false, allowUnresolvedHosts: false, enableKeepAlive: false });
     }
     return strictAgent;
+}
+
+/**
+ * Get how to pick the agents for requests that start at an address the user entered, which may well be private.
+ * Where a server on the internet redirects to, or what else it names, is not the choice of the user. It must not
+ * lead into the private network. A server in the private network may name others there, like its login server.
+ * @param {string|URL} address Address that the user entered.
+ * @returns {(url: URL) => PrivateRequestAgent|undefined} Gets the agent for an address. node-fetch also calls it for every redirect.
+ */
+export function createAgentSelector(address) {
+    const { origin, hostname } = new URL(address);
+    const host = hostname.replace(/^\[(.*)\]$/, '$1');
+    const isPrivate = net.isIP(host) ? isPrivateIp(getEffectiveAddress(host)) : PRIVATE_NAME.test(host);
+    return url => isPrivate || url.origin === origin ? undefined : getUntrustedRequestAgent();
 }
 
 /**
