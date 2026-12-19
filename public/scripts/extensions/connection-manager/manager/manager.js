@@ -10,7 +10,7 @@ import { redraw } from './dom.js';
 import { renderDetail } from './detail.js';
 import { renderLibrary } from './library.js';
 import { renderLive } from './live-panel.js';
-import { getLoadedSetup, readLiveSetup, revertToProfile, setGenerationValue } from './live.js';
+import { getLoadedSetup, readLiveSetup, restoreLoadedSetup, revertToProfile, setGenerationValue } from './live.js';
 import { readAssistAnswer } from './assist.js';
 import { findDependents } from './dependents.js';
 import { chooseConnection, chooseForStack } from './dialogs.js';
@@ -22,8 +22,8 @@ import { confirmLiveTest } from './special.js';
 const FAVORITES_KEY = 'ConnectionProfiles_favorites';
 const DISMISSED_KEY = 'ConnectionProfiles_dismissedSuggestions';
 
-/** Everything that can change what the manager shows */
-const REFRESH_EVENTS = [
+/** Everything that can change what the manager and the drawer show */
+export const REFRESH_EVENTS = [
     event_types.CONNECTION_PROFILE_LOADED,
     event_types.CONNECTION_PROFILE_CREATED,
     event_types.CONNECTION_PROFILE_UPDATED,
@@ -36,6 +36,11 @@ const REFRESH_EVENTS = [
     event_types.ONLINE_STATUS_CHANGED,
     event_types.SETTINGS_UPDATED,
 ];
+
+/** @returns {Set<string>} Ids of the favorite profiles */
+export function readFavorites() {
+    return new Set(readList(FAVORITES_KEY));
+}
 
 /**
  * The window to look at, compare and use connection profiles.
@@ -102,7 +107,7 @@ export class ConnectionProfileManager {
             paneButton.addEventListener('click', () => this.showPane(paneButton.dataset.paneButton));
         });
 
-        this.favorites = new Set(readList(FAVORITES_KEY));
+        this.favorites = readFavorites();
         this.isOrganizing = false;
         this.viewedId = this.operations.getSelectedId() ?? this.operations.list()[0]?.id ?? null;
         this.live = null;
@@ -248,6 +253,11 @@ export class ConnectionProfileManager {
         if (await this.run(() => this.operations.use(id))) {
             this.#announce(t`"${name}" is in use.`);
         }
+    }
+
+    /** Sets everything back to what the selected profile has saved. */
+    async restore() {
+        await this.run(() => restoreLoadedSetup(this.operations));
     }
 
     /** @param {string} key Field to set back to the value that was loaded */

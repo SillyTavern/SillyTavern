@@ -205,6 +205,18 @@ export function setGenerationValue(key, value) {
 }
 
 /**
+ * Takes back all manual changes. Loading the profile again is not enough: a settings preset that is already selected is not loaded a second time.
+ * @param {import('./operations.js').ProfileOperations} operations What can be done with profiles
+ */
+export async function restoreLoadedSetup(operations) {
+    await operations.use(operations.getSelectedId());
+    const live = await readLiveSetup();
+    for (const [key, { value }] of Object.entries(getExpectedGeneration(getLoadedSetup(operations), live))) {
+        if (!isSameValue(key, value, live.values[key])) setGenerationValue(key, value);
+    }
+}
+
+/**
  * The limits and choices of a generation setting, taken from its existing control.
  * @param {string} key Field key
  * @returns {{type: 'toggle'|'number'|'choice', slider?: boolean, min?: string, max?: string, step?: string, choices?: {value: string, label: string}[]}|null} Control description

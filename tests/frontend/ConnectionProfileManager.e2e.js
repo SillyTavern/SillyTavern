@@ -66,6 +66,14 @@ test.afterEach(async () => {
     await expect(page.locator('.cpm-popup')).toHaveCount(0);
 });
 
+test('the connection badge has its whole border', async () => {
+    const colors = await page.locator('.cpm-connection .cpm-chip').evaluate(chip => {
+        const { borderTopColor, borderBottomColor } = getComputedStyle(chip);
+        return [borderTopColor, borderBottomColor];
+    });
+    expect(colors[0]).toBe(colors[1]);
+});
+
 test('looking at profiles changes nothing and asks nobody', async () => {
     const state = () => page.evaluate(() => JSON.stringify([window.cpm.manager, window.cpm.oai_settings, window.cpm.power_user]));
     await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 1500)));
@@ -93,7 +101,7 @@ test('a name is shown as text, never as markup', async () => {
 });
 
 test('a profile without an API is a partial one, and search filters the library', async () => {
-    const titles = page.locator('.cpm-group-title');
+    const titles = page.locator('.cpm-library .cpm-group-title');
     await expect(titles).toHaveText([/Profiles\s*3/, /Partial profiles\s*1/]);
     await page.getByRole('searchbox', { name: 'Search profiles' }).fill('gpt');
     await expect(page.locator('.cpm-library .cpm-row-name')).toHaveText(['Cloud <b>narrative</b>']);
