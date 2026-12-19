@@ -172,7 +172,7 @@ function readLocalConnection(input) {
     }
     const cwd = readText(input.cwd, 'The folder', { required: false });
     if (cwd && !path.isAbsolute(cwd)) {
-        throw new McpInputError('The folder must be a full path.');
+        throw new McpInputError('The working directory must be a full path.');
     }
     return { type: 'stdio', command: readText(input.command, 'The program'), args, cwd };
 }

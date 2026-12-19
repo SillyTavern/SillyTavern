@@ -46,10 +46,10 @@ export function findToolsProfile(value) {
 function checkName(name, current) {
     const text = name.trim();
     if (!text) {
-        throw new Error(t`The tools profile needs a name.`);
+        throw new Error(t`No name entered.`);
     }
     if (text === NONE || power_user.tools.profiles.some(profile => profile !== current && equalsIgnoreCaseAndAccents(profile.name, text))) {
-        throw new Error(t`There already is a tools profile with the name "${text}".`);
+        throw new Error(t`A tools profile named "${text}" already exists.`);
     }
     return text;
 }
@@ -135,10 +135,10 @@ export function registerToolsProfileCommand() {
     });
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'tools-profile',
-        returns: t`ID of the selected tools profile, or nothing if none is selected`,
+        returns: t`ID of the selected tools profile, empty if none is selected`,
         namedArgumentList: [
-            createFlag('await', t`wait until all MCP connections that were turned on have answered`, 'true'),
-            createFlag('quiet', t`show no message if the profile does not exist`, 'false'),
+            createFlag('await', t`wait until all enabled MCP connections have responded`, 'true'),
+            createFlag('quiet', t`suppress the warning if the profile does not exist`, 'false'),
         ],
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({
@@ -148,7 +148,7 @@ export function registerToolsProfileCommand() {
             }),
         ],
         helpString: `
-            <div>${t`Selects a tools profile, which decides what tools and MCP connections are on. Gets the selected one if no name is given.`}</div>
+            <div>${t`Selects a tools profile. Returns the selected one if no name is given.`}</div>
             <div>
                 <strong>${t`Example:`}</strong>
                 <ul><li><pre><code class="language-stscript">/tools-profile Research</code></pre></li></ul>
@@ -158,7 +158,7 @@ export function registerToolsProfileCommand() {
             const name = String(value ?? '').trim();
             const profile = findToolsProfile(name);
             if (name && !profile && name !== NONE) {
-                !isTrueBoolean(String(args.quiet)) && toastr.warning(t`There is no tools profile with the name "${name}".`);
+                !isTrueBoolean(String(args.quiet)) && toastr.warning(t`Tools profile "${name}" not found.`);
                 return '';
             }
             if (name) {

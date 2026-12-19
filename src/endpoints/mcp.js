@@ -26,7 +26,7 @@ function canUseLocalPrograms(request) {
  */
 function checkAllowed(request, connection) {
     if (connection.type === 'stdio' && !canUseLocalPrograms(request)) {
-        throw new McpInputError('Local programs are turned off. An admin can allow them with mcp.allowLocalPrograms in config.yaml.');
+        throw new McpInputError('Local programs are disabled. They require an admin account and mcp.allowLocalPrograms in config.yaml.');
     }
 }
 
@@ -55,7 +55,7 @@ function handle(action) {
                 return response.status(502).json({ error: error.message, needsLogin: error.needsLogin });
             }
             console.error('MCP request failed:', error);
-            return response.status(500).json({ error: 'Something went wrong. The server console has the details.' });
+            return response.status(500).json({ error: 'Something went wrong. See the server console for details.' });
         }
     };
 }
