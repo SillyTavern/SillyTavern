@@ -142,6 +142,19 @@ test.describe('Tools of an MCP server', () => {
         expect(requests[1].messages.at(-1)).toMatchObject({ role: 'user', content: [{ type: 'text' }, { type: 'image_url', image_url: { url: expect.stringMatching(/^data:image\/png;base64,/) } }] });
     });
 
+    test('give the model their structured results, but not twice', async ({ page }) => {
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'files_read'), { ...toolCall('call_2', 'files_read', { repeated: true }), index: 1 }] },
+            { content: 'Two lines.' },
+        ]);
+        await connect(page, { 'files.read': 'free' });
+        await send(page, 'What is in the file?');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Two lines.');
+        const results = requests[1].messages.filter(message => message.role === 'tool').map(message => message.content);
+        expect(results[0]).toBe('file\n\n{"name":"tides.txt","lines":2}');
+        expect(JSON.parse(results[1])).toEqual({ name: 'tides.txt', lines: 2 });
+    });
+
     test('are cancelled when the user stops the reply', async ({ page }) => {
         const requests = await setupToolCallChat(page, true, [{ tool_calls: [toolCall('call_1', 'slow')] }, { content: 'Went on anyway.' }]);
         await connect(page, { slow: 'free' });
@@ -171,8 +184,11 @@ test.describe('Tools of an MCP server', () => {
         const setState = state => page.evaluate(({ state, name }) => SillyTavern.getContext().executeSlashCommandsWithOptions(`/tools-state state=${state} ${name}`).then(x => x.pipe), { state, name: `Test harbour ${url}` });
 
         expect(await getTools()).toContain('echo');
+        // What took over a name in the meantime belongs to somebody else
+        await page.evaluate(() => SillyTavern.getContext().registerFunctionTool({ name: 'fail', description: 'Other.', parameters: { type: 'object', properties: {} }, action: () => 'ok' }));
         expect(await setState('off')).toBe('off');
         expect(await getTools()).not.toContain('echo');
+        expect(await getTools()).toContain('fail');
         expect(await setState('always')).toBe('always');
         expect(await getTools()).toContain('echo');
 
