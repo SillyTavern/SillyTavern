@@ -22,6 +22,7 @@ import { formatReasoning } from '/scripts/reasoning.js';
 import { beginCustomConnectionTransition, captureCurrentCustomConnection, commitCustomConnection, connectChatCompletion, oai_settings, restoreCustomConnection, refreshCustomConnection, settingsToUpdate } from '../../openai.js';
 import { CUSTOM_CONNECTION_FIELDS, getCustomProvider, getProfileCustomConnection, resolveLegacyCustomConnection } from '../../custom-providers.js';
 import { getPresetManager } from '../../preset-manager.js';
+import { findToolsProfile } from '../../tools-profiles.js';
 
 const CUSTOM_CONNECTION_COMMANDS = ['api', 'api-url', 'model', 'prompt-post-processing', 'additional-parameters', 'secret-id'];
 
@@ -59,6 +60,7 @@ const CC_COMMANDS = [
     'additional-parameters',
     'secret-id',
     'regex-preset',
+    'tools-profile',
 ];
 
 const TC_COMMANDS = [
@@ -100,6 +102,7 @@ const FANCY_NAMES = {
     'additional-parameters': 'Additional Parameters',
     'secret-id': 'Secret',
     'regex-preset': 'Regex Preset',
+    'tools-profile': 'Tools Profile',
 };
 
 /**
@@ -171,6 +174,7 @@ const profilesProvider = () => [
  * @property {string} [api-url] Server URL
  * @property {string} [secret-id] Secret ID
  * @property {string} [regex-preset] Regex Preset ID
+ * @property {string} [tools-profile] Tools profile ID
  * @property {string[]} [exclude] Commands to exclude
  * @property {import('../../custom-providers.js').CustomConnectionSnapshot | {version: 1, excluded: true}} [custom-connection] Atomic resolved Custom connection
  */
@@ -403,6 +407,11 @@ function makeFancyProfile(profile) {
             }
         }
 
+        if (key === 'tools-profile') {
+            acc[value] = findToolsProfile(profile[key])?.name ?? t`Deleted`;
+            return acc;
+        }
+
         acc[value] = profile[key];
         return acc;
     }, {});
@@ -472,6 +481,8 @@ async function applyConnectionProfile(profile, isCurrent, qualifyConnection) {
                 const args = getNamedArguments({ ...(allowEmpty ? { force: 'true' } : {}), ...(transactional ? { connect: 'false', quiet: 'true' } : {}) });
                 // Applying a regex preset reloads the chat. A chat change handler that selects a profile would wait for this one forever.
                 if (command === 'regex-preset') args.await = 'false';
+                // An MCP server that does not answer must not hold up the profile.
+                if (command === 'tools-profile') args.await = 'false';
                 await SlashCommandParser.commands[command].callback(args, argument);
             } catch (error) { throw new Error(`Could not apply profile setting ${command}.`, { cause: error }); }
         }

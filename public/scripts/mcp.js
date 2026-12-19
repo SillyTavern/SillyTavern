@@ -1,6 +1,6 @@
 import { getRequestHeaders } from '../script.js';
 import { t } from './i18n.js';
-import { checkPermissions, forgetToolAccess, getToolAccess, setToolState, TOOL_STATE } from './tool-access.js';
+import { checkPermissions, forgetToolAccess, getToolAccess, setToolState, toolEvents, TOOL_STATE } from './tool-access.js';
 import { ToolManager, ToolResult } from './tool-calling.js';
 import { saveBase64AsFile } from './utils.js';
 
@@ -45,9 +45,6 @@ let canUseLocalPrograms = false;
 
 /** @type {Map<string, McpStatus>} */
 const statuses = new Map();
-
-/** Sends a "change" event when a connection or what is known about its server changed. */
-export const mcpEvents = new EventTarget();
 
 /**
  * Names under which the tools of the connections are registered.
@@ -102,7 +99,7 @@ export function getMcpStatus(id) {
  */
 function updateStatus(id, changes) {
     statuses.set(id, { ...getMcpStatus(id), ...changes });
-    mcpEvents.dispatchEvent(new Event('change'));
+    toolEvents.dispatchEvent(new Event('change'));
 }
 
 /**
@@ -135,9 +132,8 @@ export async function deleteMcpConnection(id) {
     await request('delete', { id });
     unregisterTools(id);
     connections = connections.filter(x => x.id !== id);
-    forgetToolAccess(id);
     statuses.delete(id);
-    mcpEvents.dispatchEvent(new Event('change'));
+    forgetToolAccess(id);
 }
 
 /**
@@ -159,7 +155,7 @@ export async function refreshMcpTools(id) {
     if (!connection || !isOn(id)) {
         const wasUsed = statuses.delete(id);
         unregisterTools(id);
-        mcpEvents.dispatchEvent(new Event('change'));
+        toolEvents.dispatchEvent(new Event('change'));
         wasUsed && await request('disconnect', { id });
         return;
     }
@@ -300,7 +296,7 @@ export async function initMcp() {
         const result = await request('list');
         canUseLocalPrograms = result.localPrograms;
         setConnections(result.connections);
-        mcpEvents.dispatchEvent(new Event('change'));
+        toolEvents.dispatchEvent(new Event('change'));
     } catch (error) {
         console.error('[MCP] Could not load the connections:', error);
         return;
