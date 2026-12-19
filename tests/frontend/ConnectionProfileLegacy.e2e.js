@@ -6,7 +6,7 @@ import { testSetup } from './frontent-test-utils.js';
  * These tests describe the old behavior. If one fails, the new version broke something that people use.
  */
 
-test.describe.configure({ timeout: 60000 });
+test.describe.configure({ mode: 'default', timeout: 60000 });
 
 /** Records as an older version saved them, one with a field that no version knows */
 const LEGACY_PROFILES = [
@@ -19,10 +19,17 @@ const LEGACY_PROFILES = [
 let page;
 
 test.beforeAll(async ({ browser }) => {
+    test.setTimeout(120000);
     page = await browser.newPage();
     // The tests are about profiles. No provider is asked for anything, and nothing is written to the account.
     await page.route('**/api/backends/**', route => route.fulfill({ json: { data: [] } }));
     await page.route('**/api/settings/save', route => route.fulfill({ json: { result: 'ok' } }));
+    // A fresh account would wait behind the welcome dialog, with the app only partly started
+    await page.route('**/api/settings/get', async route => {
+        const response = await route.fetch();
+        const data = await response.json();
+        await route.fulfill({ response, json: { ...data, settings: JSON.stringify({ ...JSON.parse(data.settings), firstRun: false }) } });
+    });
     await testSetup.awaitST({ page });
     await page.evaluate(async () => {
         const { extension_settings } = await import('./scripts/extensions.js');
