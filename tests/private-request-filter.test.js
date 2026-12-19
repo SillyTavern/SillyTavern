@@ -4,9 +4,10 @@ import { describe, test, expect, jest, beforeAll, beforeEach, afterAll } from '@
 const mockNetConnect = jest.fn(() => ({ type: 'net-socket' }));
 const mockTlsConnect = jest.fn(() => ({ type: 'tls-socket' }));
 const mockLookup = jest.fn();
+const { isIP } = await import('node:net');
 
 jest.unstable_mockModule('node:net', () => ({
-    default: { connect: mockNetConnect },
+    default: { connect: mockNetConnect, isIP },
 }));
 
 jest.unstable_mockModule('node:tls', () => ({
@@ -34,6 +35,8 @@ jest.unstable_mockModule('../src/express-common.js', () => ({
 let initPrivateRequestFilter;
 /** @type {import('../src/private-request-filter.js').getUntrustedRequestAgent} */
 let getUntrustedRequestAgent;
+/** @type {import('../src/private-request-filter.js').createAgentSelector} */
+let createAgentSelector;
 /** @type {import('../src/private-request-filter.js').resolvePrivateRequestFilterState} */
 let resolvePrivateRequestFilterState;
 /** @type {import('../src/private-request-filter.js').checkPrivateRequestUrl} */
@@ -48,7 +51,7 @@ let originalHttpGlobalAgent;
 let originalHttpsGlobalAgent;
 
 beforeAll(async () => {
-    ({ default: initPrivateRequestFilter, getUntrustedRequestAgent, resolvePrivateRequestFilterState, checkPrivateRequestUrl, isPrivateRequestFilterEnabled } = await import('../src/private-request-filter.js'));
+    ({ default: initPrivateRequestFilter, createAgentSelector, getUntrustedRequestAgent, resolvePrivateRequestFilterState, checkPrivateRequestUrl, isPrivateRequestFilterEnabled } = await import('../src/private-request-filter.js'));
     ({ default: http } = await import('node:http'));
     ({ default: https } = await import('node:https'));
     originalHttpGlobalAgent = http.globalAgent;
@@ -303,6 +306,25 @@ describe('untrusted request agent', () => {
 
         await agent.connect({}, { host: 'example.com', secureEndpoint: true });
         expect(mockTlsConnect).toHaveBeenCalledWith(expect.objectContaining({ host: '93.184.216.34' }));
+    });
+});
+
+describe('agents for an address that the user entered', () => {
+    beforeEach(() => initAgent({ enabled: false }));
+
+    test('let only the entered server itself be private when it is on the internet', () => {
+        const select = createAgentSelector('https://mcp.example.com/mcp');
+        expect(select(new URL('https://mcp.example.com/other'))).toBeUndefined();
+        expect(select(new URL('http://mcp.example.com/mcp'))).toBe(getUntrustedRequestAgent());
+        expect(select(new URL('http://192.168.1.1/'))).toBe(getUntrustedRequestAgent());
+    });
+
+    test.each(['http://localhost:3000', 'http://nas/mcp', 'http://tools.home.arpa', 'http://192.168.1.8', 'http://[::1]:3000', 'http://[::ffff:10.0.0.1]'])('let %s lead to others in the private network', address => {
+        expect(createAgentSelector(address)(new URL('http://192.168.1.1/'))).toBeUndefined();
+    });
+
+    test.each(['http://93.184.216.34', 'https://local.example.com', 'https://nas.example'])('do not let %s lead there', address => {
+        expect(createAgentSelector(address)(new URL('http://192.168.1.1/'))).toBe(getUntrustedRequestAgent());
     });
 });
 
