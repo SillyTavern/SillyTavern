@@ -206,7 +206,9 @@ test.describe('Pages of an MCP server', () => {
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('Your move.');
         await inside.locator('#tell').click();
         await expect(inside.locator('#answer')).toHaveText('{}');
-        await page.locator('#send_textarea').fill('My draft');
+        // Like a user. In Firefox, fill() does nothing while the page in the message has the focus.
+        await page.locator('#send_textarea').click();
+        await page.keyboard.type('My draft');
 
         await inside.locator('#say').click();
         await expect(page.locator('.tool_ask')).toContainText('I move to e4.');

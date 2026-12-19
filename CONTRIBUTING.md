@@ -40,7 +40,7 @@ You can still send a pull request for `release` in the following scenarios:
 Project maintainers will test and can change your code before merging. To keep our workflow smooth, please ensure the following:
 
 - The "Allow edits from maintainers" option is checked.
-- Avoid force-pushing your branch once the PR is out of draft state.
+- Don't force-push a branch that others can already see, drafts included. Add new commits, and merge `staging` into your branch instead of rebasing it. Pull requests are squashed when they are merged, so extra commits don't matter.
 
 ### Make contributions small and testable
 
