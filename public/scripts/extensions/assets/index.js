@@ -247,7 +247,7 @@ function populateAssetsMenu(json, url) {
     $('#assets_filters').toggle(assetTypes.length > 0);
     $('#assets_menu').show();
     $('#assets_ui .assets-library-hint').toggleClass('warning', Boolean(libraryListUrl)).find('> span')
-        .text(libraryListUrl ? t`This list also has extensions. You find them in the extension library.` : t`Extensions are in the extension library now.`);
+        .text(libraryListUrl ? t`This list contains extensions. Open the extension library to install them.` : t`Extensions are available in the extension library.`);
 }
 
 /**
