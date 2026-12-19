@@ -70,8 +70,9 @@ describe('reading a list', () => {
     });
 
     test('never turns a missing number into 0', () => {
-        const { repositories } = readSignals({ repositories: { 'github.com/A/b': { stars: 3, trend: null, changed: 'soon', release: { tag: 'v1' } } } });
-        expect(repositories['github.com/a/b']).toEqual({ stars: 3, trend: undefined, changed: undefined, release: undefined, archived: false });
+        const { repositories } = readSignals({ repositories: { 'github.com/A/b': { stars: 3, trend: null, changed: 'soon', version: 2, release: { tag: 'v1' } } } });
+        expect(repositories['github.com/a/b']).toEqual({ stars: 3, trend: undefined, changed: undefined, version: undefined, release: undefined, archived: false });
+        expect(readSignals({ repositories: { 'github.com/a/b': { version: '1.2.0' } } }).repositories['github.com/a/b'].version).toBe('1.2.0');
         expect(() => readSignals([])).toThrow();
     });
 
