@@ -30,10 +30,10 @@ export function createMcpServer() {
     const cancelled = [];
     const answers = new Map();
     const callTool = {
-        ask: (_args, send) => new Promise(resolve => {
+        ask: ({ message = mcp.question.message, delay = 0 }, send) => new Promise(resolve => {
             const id = `question-${randomUUID()}`;
             answers.set(id, result => resolve(text(JSON.stringify(result))));
-            send({ jsonrpc: '2.0', id, method: 'elicitation/create', params: mcp.question });
+            setTimeout(() => send({ jsonrpc: '2.0', id, method: 'elicitation/create', params: { ...mcp.question, message } }), delay);
         }),
         echo: args => text(args.text),
         fail: () => ({ ...text('The harbour is closed.'), isError: true }),

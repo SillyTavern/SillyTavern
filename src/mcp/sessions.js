@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Client, SdkError, SdkErrorCode, SdkHttpError, StreamableHTTPClientTransport, UrlElicitationRequiredError } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { getVersion } from '../util.js';
@@ -22,6 +23,13 @@ const CLOSE_TIMEOUT = 5 * 1000;
 // Where the key goes in the address. A URL turns the brackets in its path into codes.
 const KEY_PLACEHOLDER = /\{key\}|%7Bkey%7D/i;
 const PROGRAM_OUTPUT_LIMIT = 4 * 1024;
+
+/**
+ * What asks the user for the call whose answer is being read. A question of a server does not say which call it belongs to,
+ * but over HTTP it comes with the answer to this call.
+ * @type {AsyncLocalStorage<(question: object) => Promise<object>>}
+ */
+const currentAsker = new AsyncLocalStorage();
 
 /**
  * Open sessions, by user and connection.
@@ -81,9 +89,13 @@ async function openSession(store, connection, credentials, onClose) {
         versionNegotiation: { mode: 'auto' },
         capabilities: { elicitation: { form: {}, url: {} } },
     });
-    // The question does not say which call it belongs to, so it goes to the one that started last
     const askers = [];
-    client.setRequestHandler('elicitation/create', async ({ params }) => /** @type {any} */ (await askers.at(-1)?.(params)) ?? { action: 'cancel' });
+    client.setRequestHandler('elicitation/create', async ({ params }) => {
+        const asker = currentAsker.getStore();
+        // Local programs send everything over one line. There, the question goes to the call that started last.
+        const ask = asker ? askers.find(x => x === asker) : askers.at(-1);
+        return /** @type {any} */ (await ask?.(params)) ?? { action: 'cancel' };
+    });
 
     const close = async () => {
         if (transport instanceof StreamableHTTPClientTransport && transport.sessionId) {
@@ -179,7 +191,7 @@ export class McpSessions {
         const askUser = question => timer.pauseWhile(ask(question));
         const call = client => client.callTool({ name, arguments: args }, { signal: timer.signal, timeout: NO_TIMEOUT });
         try {
-            return await this.#use(id, async ({ client, askers }) => {
+            return await this.#use(id, ({ client, askers }) => currentAsker.run(askUser, async () => {
                 askers.push(askUser);
                 try {
                     return await call(client);
@@ -198,7 +210,7 @@ export class McpSessions {
                 } finally {
                     askers.splice(askers.indexOf(askUser), 1);
                 }
-            });
+            }));
         } finally {
             timer.stop();
         }
