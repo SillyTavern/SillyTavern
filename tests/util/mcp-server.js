@@ -18,6 +18,8 @@ const PAGES = [
 // A red image with a single pixel.
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
 
+const FILE = { name: 'tides.txt', lines: 2 };
+
 const text = value => ({ content: [{ type: 'text', text: String(value) }] });
 
 /**
@@ -32,7 +34,7 @@ export function createMcpServer() {
         fail: () => ({ ...text('The harbour is closed.'), isError: true }),
         slow: () => new Promise(() => { }),
         environment: () => text(JSON.stringify({ token: process.env.TEST_TOKEN ?? null, other: process.env.ST_TEST_UNRELATED ?? null, args: process.argv.slice(2), cwd: process.cwd() })),
-        'files.read': () => text('file'),
+        'files.read': ({ repeated }) => ({ ...text(repeated ? JSON.stringify(FILE, null, 2) : 'file'), structuredContent: FILE }),
         map: () => ({ content: [{ type: 'image', mimeType: 'image/png', data: PIXEL }, { type: 'text', text: 'The harbour is north.' }] }),
     };
     const methods = {
