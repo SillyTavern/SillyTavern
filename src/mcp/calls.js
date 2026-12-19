@@ -55,7 +55,7 @@ export class McpCall {
     static get(user, id) {
         const call = waitingCalls.get(id);
         if (!call || call.user !== user) {
-            throw new McpInputError('This question is not open anymore.');
+            throw new McpInputError('This question is no longer open.');
         }
         return call;
     }
