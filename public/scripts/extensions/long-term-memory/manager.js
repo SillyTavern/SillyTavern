@@ -9,7 +9,7 @@ import { executeSlashCommandsWithOptions } from '../../slash-commands.js';
 import { getTokenCountAsync } from '../../tokenizers.js';
 import { debounce, timestampToMoment } from '../../utils.js';
 import { debounce_timeout } from '../../constants.js';
-import { add, attempt, edit, forget, getLastRecall, getOpenChat, getPersona, request, restore, SCOPES, setChat, setChatLearned, status } from './memories.js';
+import { add, attempt, cancelLearning, describeUsage, edit, forget, getLastRecall, getOpenChat, getPersona, request, restore, SCOPES, setChat, setChatLearned, status } from './memories.js';
 
 /** The window in which the user sees, corrects, pins and forgets memories. */
 
@@ -480,9 +480,14 @@ async function goTo({ avatar, group, file, first, isOpenChat }) {
 
 /** @param {boolean} learn Whether to learn or to forget the whole chat */
 async function learnOrForgetChat(learn) {
-    const total = status?.chat?.total ?? 0;
+    const { learns = false, unlearned = 0, unlearnedTokens: tokens = 0 } = status?.chat ?? {};
+    if (learn && !unlearned) {
+        toastr.info(learns ? t`No exchanges to learn.` : t`Learning is disabled for this chat.`, t`Long-term Memory`);
+        return;
+    }
+    const target = tokens ? t`Sends ${unlearned} exchanges to Hindsight and its language model.` : t`Sends ${unlearned} exchanges to Hindsight.`;
     const isConfirmed = learn
-        ? await Popup.show.confirm(t`Learn whole chat?`, t`Sends ${total} exchanges to Hindsight and its language model. This may incur usage charges.`)
+        ? await Popup.show.confirm(t`Learn whole chat?`, `${target} ${describeUsage(tokens)}`)
         : await Popup.show.confirm(t`Delete all memories of this chat?`, null);
     if (isConfirmed) {
         await setChatLearned(learn);
@@ -494,6 +499,10 @@ async function learnOrForgetChat(learn) {
 const actions = {
     'learn-chat': () => learnOrForgetChat(true),
     'forget-chat': () => learnOrForgetChat(false),
+    'cancel-learning': async () => {
+        await cancelLearning();
+        await load();
+    },
     'only-pinned': () => {
         Object.assign(manager, { onlyPinned: !manager.onlyPinned, limit: PAGE_SIZE });
         return load();
@@ -550,6 +559,7 @@ export function refreshManager() {
         mode === 'off' ? t`Disabled` : state && !state.learns ? t`Learning disabled` : '',
         state ? t`${state.ready} of ${state.total} exchanges learned` : t`Nothing learned yet`,
     ];
+    manager.content.find('[data-action="cancel-learning"]').toggle(!!status.requested);
     getPart('count').text(texts.filter(Boolean).join(' · '));
 
     if (manager.isLoaded && manager.signature !== getSignature() && !isBusy()) {

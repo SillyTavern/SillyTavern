@@ -6,7 +6,7 @@ import { SlashCommandEnumValue } from '../../slash-commands/SlashCommandEnumValu
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { slashCommandReturnHelper } from '../../slash-commands/SlashCommandReturnHelper.js';
 import { isFalseBoolean, isTrueBoolean } from '../../utils.js';
-import { add, CHAT_MODES, edit, forget, getChat, getLastRecall, getState, list, loadStatus, SCOPES, search, setChat, setChatLearned, setRelearned } from './memories.js';
+import { add, cancelLearning, CHAT_MODES, edit, forget, getChat, getLastRecall, getState, list, loadStatus, SCOPES, search, setChat, setChatLearned, setRelearned } from './memories.js';
 
 /**
  * @param {string} value Value from a command
@@ -285,6 +285,13 @@ export function registerCommands({ setEnabled, openMemories }) {
         returns: t`number of exchanges`,
         help: t`Relearns exchanges whose memories are missing in Hindsight or outdated. Their messages are sent to the language model. This may incur usage charges.`,
         callback: async () => String(await setRelearned()),
+    });
+
+    addCommand({
+        name: 'memory-cancel-learning',
+        returns: t`number of canceled exchanges`,
+        help: t`Cancels learning that was started with /memory-learn-chat or /memory-relearn.`,
+        callback: async () => String(await cancelLearning()),
     });
 
     addCommand({

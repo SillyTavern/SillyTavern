@@ -51,7 +51,7 @@ const DEFAULT_SETTINGS = { enabled: false, local: true, url: '', model: null, le
  * @property {string} tag Scope that it has in Hindsight
  * @property {string} [operation] Id of the operation while it is learned
  * @property {number} [version] LEARNING_VERSION with which it was learned, 1 if it is missing
- * @property {boolean} [isRelearning] Whether the user wants to learn it again. Until it is its turn, the old version is used
+ * @property {boolean} [isRequested] Whether the user wants to learn it, maybe again. Until it is its turn, the old version is used if there is one
  * @property {string} [error] Why the last attempt failed
  * @property {number} [tries] Number of failed attempts
  * @property {number} [retryAt] When to try again
@@ -91,6 +91,7 @@ const DEFAULT_SETTINGS = { enabled: false, local: true, url: '', model: null, le
  * Empty if the unit was forgotten
  * @property {string[]} skipped Like `skipped` of a chat, from chats that were deleted. They may be imported again
  * @property {number} unconsolidated Changes since the last consolidation
+ * @property {number} [requested] How many documents were requested since none was left the last time, see `isRequested`
  * @property {boolean} [isRestored] Whether a part of it was lost, and it was not compared with Hindsight since
  */
 
@@ -105,7 +106,7 @@ export function createBankId() {
  * @param {MemoryState} state State
  * @returns {string} Everything that nobody else knows. What was learned is not in it, because Hindsight can tell that
  */
-function getDecisions({ revision, documents, unconsolidated, isRestored, ...decisions }) {
+function getDecisions({ revision, documents, unconsolidated, requested, isRestored, ...decisions }) {
     return JSON.stringify(decisions);
 }
 

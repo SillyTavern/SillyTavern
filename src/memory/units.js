@@ -22,6 +22,12 @@ const MAX_UNIT_LENGTH = 8000;
 const CONTEXT_EXCHANGES = 2;
 const MAX_CONTEXT_LENGTH = 2000;
 
+// Measured with Hindsight 1.3: 842 requests had 4049 tokens on average, and the answers 493. Most of it is its own instructions.
+const TOKENS_PER_REQUEST = 4100;
+/** Hindsight sends longer texts in several requests. */
+const CHARACTERS_PER_REQUEST = 3000;
+const CHARACTERS_PER_TOKEN = 4;
+
 /** How a chat takes part in memory. */
 export const CHAT_MODE = Object.freeze({
     /** Shares its memories with the other chats of the same character and persona. */
@@ -178,6 +184,15 @@ export function getChatUnits(messages, { includeHidden = false, isAllowed = () =
         previous.push({ persona, exchange, unit });
     }
     return units;
+}
+
+/**
+ * @param {MemoryUnit} unit Unit
+ * @returns {number} About how many tokens a language model needs to learn it, without summaries
+ */
+export function estimateTokens({ text, context }) {
+    const requests = Math.max(Math.ceil(text.length / CHARACTERS_PER_REQUEST), 1);
+    return Math.round(requests * (TOKENS_PER_REQUEST + context.length / CHARACTERS_PER_TOKEN) + text.length / CHARACTERS_PER_TOKEN);
 }
 
 /**

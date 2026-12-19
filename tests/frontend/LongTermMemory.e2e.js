@@ -575,6 +575,7 @@ test('on another server, the user decides whether the chats are learned again', 
 
     await relearn.click();
     await expect(page.locator('dialog[open]')).toContainText('Relearn 1 exchanges?');
+    await expect(page.locator('dialog[open]')).toContainText(/Estimated usage: ~\d\.\dK tokens/);
     await page.locator('dialog[open] .popup-button-cancel').click();
     await expect(status).toHaveText('0 learned · 1 missing');
     await relearn.click();
@@ -584,6 +585,55 @@ test('on another server, the user decides whether the chats are learned again', 
     await expect(relearn).toBeHidden();
     expect(await run(page, '/memory-search cello')).toContain('Kyoto');
     expect(await run(page, '/memory-relearn')).toBe('0');
+    await reset(page);
+});
+
+test('an old chat is learned as a whole, with an estimate, progress and a way to cancel', async ({ page }) => {
+    // eslint-disable-next-line playwright/no-skipped-test
+    test.skip(!HINDSIGHT_URL, 'Needs HINDSIGHT_TEST_URL');
+    test.setTimeout(120000);
+    await setup(page, []);
+    await reset(page);
+    await call(page, '/api/memory/settings', { local: false, url: HINDSIGHT_URL });
+    await run(page, '/memory on');
+    await openCharacter(page, `Ida ${Date.now()}`);
+    await page.evaluate(async () => {
+        const { chat, saveChat, reloadCurrentChat, name1, name2 } = window.SillyTavern.getContext();
+        for (let i = 0; i < 60; i++) {
+            const isUser = i % 2 === 0;
+            chat.push({ name: isUser ? name1 : name2, is_user: isUser, is_system: false, send_date: new Date(Date.parse('2025-01-01') + i * 60000).toISOString(), mes: `Lantern number ${i} is lit.`, extra: {} });
+        }
+        chat[0].send_date = new Date(Date.parse('2025-01-01') - 60000).toISOString();
+        await saveChat();
+        await reloadCurrentChat();
+    });
+    // It is older than the memory, so nothing of it is learned without asking.
+    const getChat = async () => (await page.evaluate(() => fetch('/api/memory/status', {
+        method: 'POST', headers: window.SillyTavern.getContext().getRequestHeaders(),
+        body: JSON.stringify({ chat: { avatar: window.SillyTavern.getContext().characters[window.SillyTavern.getContext().characterId].avatar, file: window.SillyTavern.getContext().getCurrentChatId() } }),
+    }).then(x => x.json())));
+    await expect(async () => expect((await getChat()).chat).toMatchObject({ total: 30, unlearned: 30 })).toPass({ timeout: 20000 });
+    expect((await getChat()).waiting).toBe(0);
+
+    const { manager } = await openManager(page);
+    const status = manager.locator('.long_term_memory_status');
+    const cancel = manager.locator('[data-action="cancel-learning"]');
+    await manager.locator('[data-part="chat"] .inline-drawer-toggle').click();
+    await expect(cancel).toBeHidden();
+    await manager.locator('[data-action="learn-chat"]').click();
+    const popup = page.locator('dialog[open]').last();
+    await expect(popup).toContainText('Sends 30 exchanges to Hindsight and its language model.');
+    await expect(popup).toContainText(/Estimated usage: ~\d+K tokens\. This may incur usage charges\./);
+    await popup.locator('.popup-button-ok').click();
+    await expect(status).toContainText(/Learning: [1-9]\d* \/ 30/, { timeout: 20000 });
+    await cancel.click();
+    await expect(cancel).toBeHidden();
+    await expect(status).toHaveText(/^\d+ learned · \d+ missing$/, { timeout: 20000 });
+    const { ready, lost } = await getChat();
+    expect(ready + lost).toBe(30);
+    expect(lost).toBeGreaterThan(0);
+    await closeManager(page);
+    expect(await run(page, '/memory-cancel-learning')).toBe('0');
     await reset(page);
 });
 

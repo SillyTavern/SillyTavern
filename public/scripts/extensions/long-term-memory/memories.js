@@ -1,3 +1,4 @@
+import { moment } from '../../../lib.js';
 import { chat_metadata, characters, getCurrentChatId, getRequestHeaders, name1, saveMetadata, this_chid } from '../../../script.js';
 import { selected_group } from '../../group-chats.js';
 import { t } from '../../i18n.js';
@@ -195,6 +196,15 @@ export async function restore(id) {
 }
 
 /**
+ * @param {number} tokens About how many tokens the language model needs, 0 if none is used
+ * @returns {string} What to tell the user before something is learned
+ */
+export function describeUsage(tokens) {
+    const amount = new Intl.NumberFormat(moment.locale(), { notation: 'compact', maximumSignificantDigits: 2 }).format(tokens);
+    return tokens ? t`Estimated usage: ~${amount} tokens. This may incur usage charges.` : '';
+}
+
+/**
  * Learns again what is missing in Hindsight, or was learned by an older version of SillyTavern.
  * @returns {Promise<number>} Number of exchanges
  */
@@ -203,6 +213,19 @@ export async function setRelearned() {
         return 0;
     }
     const { count } = await request('relearn');
+    await loadStatus();
+    return count;
+}
+
+/**
+ * Cancels what is still waiting after the user wanted to learn the whole chat, or to relearn something.
+ * @returns {Promise<number>} Number of exchanges
+ */
+export async function cancelLearning() {
+    if (!status?.settings.enabled) {
+        return 0;
+    }
+    const { count } = await request('cancel-learning');
     await loadStatus();
     return count;
 }
@@ -237,7 +260,7 @@ export async function setChat(changes) {
  * @returns {Promise<boolean>} False if that was not possible
  */
 export async function setChatLearned(learn) {
-    if (!isInUse()) {
+    if (!isInUse() || (learn && !getChat()?.learn)) {
         return false;
     }
     await request('learn-chat', { chat: getOpenChat(), learn });

@@ -615,7 +615,7 @@ describe('what is learned', () => {
         await finish(service);
         expect(await recall(service, chat)).toContain('amulet');
         expect(await recall(service, chat)).not.toMatch(/cello|harbor/);
-        expect((await service.getStatus(chat)).chat).toEqual({ mode: 'shared', learns: true, total: 3, wanted: 1, ready: 1 });
+        expect((await service.getStatus(chat)).chat).toMatchObject({ mode: 'shared', learns: true, total: 3, wanted: 1, ready: 1, unlearned: 2 });
 
         await service.setChatLearned(chat, true);
         await finish(service);
@@ -938,6 +938,22 @@ describe('settings', () => {
         await service.updateSettings({ learn: true });
         await finish(service);
         expect(await recall(service, chat)).toContain('amulet');
+    });
+
+    test('a whole chat can be learned while new messages are not', async () => {
+        const service = await start();
+        await service.updateSettings({ learn: false });
+        const chat = sera('one');
+        const first = exchange('I play the cello.', 'How nice.');
+        save(chat, first);
+        await service.open(chat);
+        await service.setChatLearned(chat, true);
+        await finish(service);
+        expect(await recall(service, chat)).toContain('cello');
+        save(chat, [...first, ...exchange('I lost my amulet.', 'Oh.')]);
+        service.wake();
+        await until(async () => (await service.getStatus(chat)).waiting === 1);
+        expect((await service.getStatus(chat)).requested).toBeNull();
     });
 
     onlyFake('without a language model messages are kept as they are, and nothing is summarized', async () => {
@@ -1575,6 +1591,94 @@ describe('a better way to learn', () => {
         service.setModel(/** @type {any} */ ({ name: 'Another one' }));
         await finish(service);
         expect(await service.getStatus(chat)).toMatchObject({ ready: 20, outdated: 0, error: '' });
+    });
+
+    onlyFake('a whole chat is learned in the background, after new messages, and can be canceled', async () => {
+        const chat = sera('one');
+        const all = Array.from({ length: 12 }, (_, i) => exchange(`Number ${i} is a lantern.`, 'Oh.'));
+        save(chat, all.flat());
+        const service = await start();
+        await service.open(chat);
+        await finish(service);
+        const before = await service.getStatus(chat);
+        expect(before).toMatchObject({ requested: null, relearnTokens: 0, chat: { total: 12, unlearned: 12 } });
+        // Two thirds of a page, and the instructions each time. Twice as much with summaries
+        expect(before.chat.unlearnedTokens).toBeGreaterThan(12 * 2 * 4000);
+        expect(before.chat.unlearnedTokens).toBeLessThan(12 * 2 * 4300);
+
+        server.isLearningHeld = true;
+        await service.setChatLearned(chat, true);
+        await until(() => server.learned.length === 4);
+        expect(await service.getStatus(chat)).toMatchObject({ requested: { done: 0, total: 12 }, waiting: 12, lost: 0, chat: { unlearned: 0, unlearnedTokens: 0 } });
+        save(sera('two'), exchange('I play the cello.', 'How nice.').map(x => ({ ...x, send_date: new Date().toISOString() })));
+        await service.open(sera('two'));
+        server.isLearningHeld = false;
+        server.release();
+        server.isLearningHeld = true;
+        await until(() => server.learned.length === 8);
+        expect(server.learned[4]).toContain('cello');
+        expect((await service.getStatus(chat)).requested).toEqual({ done: 4, total: 12 });
+
+        // It goes on after a restart, and can still be canceled.
+        await service.stop();
+        const restarted = await start({ enable: false });
+        await restarted.open(chat);
+        expect((await restarted.getStatus(chat)).requested).toEqual({ done: 4, total: 12 });
+        expect(restarted.cancelRequested()).toBe(5);
+        expect(restarted.cancelRequested()).toBe(0);
+        server.release();
+        await finish(restarted);
+        expect(server.learned).toHaveLength(8);
+        expect(await restarted.getStatus(chat)).toMatchObject({ requested: null, ready: 8, waiting: 0, lost: 5, chat: { ready: 7, unlearned: 5 } });
+
+        // The rest can be learned later.
+        expect(await restarted.relearn()).toBe(5);
+        await finish(restarted);
+        expect(await restarted.getStatus(chat)).toMatchObject({ requested: null, ready: 13, lost: 0 });
+        expect(server.learned).toHaveLength(13);
+    });
+
+    onlyFake('canceling keeps the old versions, and stops what fails', async () => {
+        const chat = sera('one');
+        save(chat, Array.from({ length: 8 }, (_, i) => exchange(`Number ${i} is a lantern.`, 'Oh.')).flat());
+        const old = await start({ learningVersion: 1 });
+        await old.open(chat);
+        await old.setChatLearned(chat, true);
+        await finish(old);
+        await old.stop();
+        const service = await start({ learningVersion: 2, enable: false });
+        service.createClient = /** @type {any} */ ((...args) => ({ ...server.createClient(...args), getOperation: async () => ({ status: 'failed', error: 'No credits' }) }));
+        await service.open(chat);
+        expect((await service.getStatus(chat)).relearnTokens).toBeGreaterThan(0);
+        await service.relearn();
+        await until(async () => !!(await service.getStatus(chat)).error);
+        service.cancelRequested();
+        await until(() => !Object.values(service.state.documents).some(x => x.state === 'retaining'));
+        const count = server.learned.length;
+        const { ready, lost, requested } = await service.getStatus(chat);
+        expect(requested).toBeNull();
+        expect(ready).toBeGreaterThanOrEqual(4);
+        expect(ready + lost).toBe(8);
+        await new Promise(resolve => setTimeout(resolve, 60));
+        expect(server.learned).toHaveLength(count);
+        // Without a language model, it costs nothing.
+        await service.updateSettings({ extract: false });
+        expect((await service.getStatus(chat)).relearnTokens).toBe(0);
+    });
+
+    onlyFake('nothing that was requested is sent to another server', async () => {
+        const chat = sera('one');
+        save(chat, Array.from({ length: 6 }, (_, i) => exchange(`Number ${i} is a lantern.`, 'Oh.')).flat());
+        const service = await start();
+        server.isLearningHeld = true;
+        await service.open(chat);
+        await service.setChatLearned(chat, true);
+        await until(() => server.learned.length === 4);
+        await service.updateSettings({ url: 'http://elsewhere.test' }, { canSwitch: true });
+        server.release();
+        await until(async () => (await service.getStatus(chat)).lost === 6);
+        expect(await service.getStatus(chat)).toMatchObject({ requested: null, waiting: 0 });
+        expect(server.learned).toHaveLength(4);
     });
 
     onlyFake('nothing of a private chat is learned again', async () => {

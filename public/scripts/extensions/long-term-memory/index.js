@@ -18,7 +18,7 @@ import { ConnectionManagerRequestService } from '../shared.js';
 import { registerCommands } from './commands.js';
 import { openManager, refreshManager } from './manager.js';
 import {
-    add, attempt, edit, forget, getChat, getLastRecall, getOpenChat, getPersona, getState, isInUse, KEY, list, loadStatus, needsSetup, request, search,
+    add, attempt, cancelLearning, describeUsage, edit, forget, getChat, getLastRecall, getOpenChat, getPersona, getState, isInUse, KEY, list, loadStatus, needsSetup, request, search,
     setChat, setRelearned, startRecall, status,
 } from './memories.js';
 
@@ -190,11 +190,14 @@ function describeStatus() {
         return { text: t`Hindsight is starting. The first start can take a few minutes.`, isProblem: false };
     }
     const parts = [t`${status.ready} learned`];
-    if (!status.settings.learn) {
+    const { done = 0, total = 0 } = status.requested ?? {};
+    if (total) {
+        parts.push(t`Learning: ${done} / ${total}`);
+    } else if (!status.settings.learn) {
         parts.push(t`Learning disabled`);
     }
-    if (status.waiting) {
-        parts.push(t`${status.waiting} queued`);
+    if (status.waiting > total - done) {
+        parts.push(t`${status.waiting - total + done} queued`);
     }
     if (status.deleting) {
         parts.push(t`Deleting ${status.deleting}`);
@@ -271,6 +274,7 @@ function showServerSettings() {
     $('#long_term_memory_deleted_chats').prop('disabled', !status).not(':focus').val(status?.settings.deletedChats ?? 'forget');
 
     $('#long_term_memory_relearn').toggle(!!status?.settings.enabled && status.lost + status.outdated > 0);
+    $('#long_term_memory_cancel_learning').toggle(!!status?.settings.enabled && !!status.requested);
 
     const { state, canInstall, canRemove } = status?.installation ?? {};
     $('#long_term_memory_install').toggle(!!canInstall && ['missing', 'outdated'].includes(state))
@@ -409,10 +413,10 @@ async function clearAll() {
 }
 
 async function relearn() {
-    const { lost, outdated } = status;
+    const { lost, outdated, relearnTokens } = status;
     const isConfirmed = await Popup.show.confirm(
         t`Relearn ${lost + outdated} exchanges?`,
-        `${t`Sends them to Hindsight and its language model. This may incur usage charges.`} ${outdated ? t`Replaces their current memories.` : ''}`,
+        `${relearnTokens ? t`Sends them to Hindsight and its language model.` : t`Sends them to Hindsight.`} ${describeUsage(relearnTokens)} ${outdated ? t`Replaces their current memories.` : ''}`,
     );
     if (isConfirmed) {
         await setRelearned();
@@ -490,6 +494,10 @@ export async function init() {
     $('#long_term_memory_server').on('change', event => attempt(() => saveServerSettings({ local: $(event.currentTarget).trigger('blur').val() === 'local' })));
     $('#long_term_memory_new_chats').on('change', event => attempt(() => saveServerSettings({ newChats: String($(event.currentTarget).trigger('blur').val()) })));
     $('#long_term_memory_relearn').on('click', () => attempt(relearn));
+    $('#long_term_memory_cancel_learning').on('click', () => attempt(async () => {
+        await cancelLearning();
+        await refreshStatus();
+    }));
     $('#long_term_memory_clear').on('click', () => attempt(clearAll));
     $('#long_term_memory_open, #long_term_memory_wand').on('click', () => attempt(openMemories));
     $('.long_term_memory_settings .inline-drawer-toggle').on('click', () => void refreshStatus());

@@ -202,6 +202,8 @@ addRoute('/learn-chat', (service, { chat, learn }) => {
 
 addRoute('/relearn', async service => ({ count: await service.relearn() }));
 
+addRoute('/cancel-learning', service => ({ count: service.cancelRequested() }));
+
 addRoute('/decide-deleted', (service, { ids, keep }) => {
     if (!Array.isArray(ids) || ids.length > MAX_DECISIONS || !ids.every(x => typeof x === 'string') || typeof keep !== 'boolean') {
         throw new BadRequest('Invalid decision');
