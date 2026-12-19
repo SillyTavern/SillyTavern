@@ -116,7 +116,8 @@ test.describe('Tools drawer', () => {
         expect(await page.evaluate(tool => SillyTavern.getContext().executeSlashCommandsWithOptions(`/tools-state state=off ${tool}`).then(x => x.pipe), WEATHER_TOOL)).toBe('off');
         await send(page, 'And now?');
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('Still no weather.');
-        expect(requests.map(offeredTools)).toEqual([[WEATHER_TOOL], [WEATHER_TOOL], []]);
+        // Only this tool: tests that run at the same time can add others
+        expect(requests.map(request => offeredTools(request).includes(WEATHER_TOOL))).toEqual([true, true, false]);
     });
 
     test('shows which extension a tool is from', async ({ page }) => {
