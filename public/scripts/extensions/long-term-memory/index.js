@@ -103,8 +103,8 @@ async function recall(messages, _contextSize, _abort, type) {
             withPinned: true,
         });
         result.problem = problem;
-        // The user may have opened another chat in the meantime.
-        if (getCurrentChatId() !== chatId || !memories.length) {
+        // The user may have opened another chat or started another reply in the meantime.
+        if (getCurrentChatId() !== chatId || getLastRecall() !== result || !memories.length) {
             return;
         }
         result.memories = memories;

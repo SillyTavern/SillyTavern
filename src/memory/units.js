@@ -96,9 +96,10 @@ function isStoryMessage(message, includeHidden) {
  * @param {object[]} messages Messages of the chat, without the header
  * @param {object} [options]
  * @param {boolean} [options.includeHidden] Whether messages hidden from the prompt are remembered
+ * @param {(unit: MemoryUnit) => boolean} [options.isAllowed] Whether something may be the context of what follows
  * @returns {MemoryUnit[]} Units in the order of the chat
  */
-export function getChatUnits(messages, { includeHidden = false } = {}) {
+export function getChatUnits(messages, { includeHidden = false, isAllowed = () => true } = {}) {
     /** @type {{ message: object, index: number }[][]} */
     const exchanges = [];
     let current = [];
@@ -139,7 +140,7 @@ export function getChatUnits(messages, { includeHidden = false } = {}) {
     /** @type {string|null} */
     let persona = null;
     const units = [];
-    /** @type {{ persona: string|null, exchange: { message: object, index: number }[] }[]} */
+    /** @type {{ persona: string|null, exchange: { message: object, index: number }[], unit: MemoryUnit }[]} */
     let previous = [];
     const toText = list => list.map(({ message }) => `${message.name}: ${message.mes.trim()}`).join('\n');
     const firstUserIndex = messages.findIndex(x => x.is_user && isStoryMessage(x, includeHidden));
@@ -153,24 +154,28 @@ export function getChatUnits(messages, { includeHidden = false } = {}) {
         persona = userMessage ? getMessagePersona(userMessage) : persona;
         // Never what another persona said, because a name from it may get into the memories of this one.
         previous = previous.filter(x => x.persona === persona).slice(-CONTEXT_EXCHANGES);
-        const before = [...previous.flatMap(x => x.exchange), ...exchange.filter(x => x.index < firstUserIndex)];
-        const getNames = isUser => [...new Set([...before, ...story].filter(x => !!x.message.is_user === isUser).map(x => String(x.message.name)))];
+        const greeting = exchange.filter(x => x.index < firstUserIndex);
+        const before = [...previous.flatMap(x => x.exchange), ...greeting];
+        // The key does not depend on this, because nothing has to be learned again if it changes.
+        const context = [...previous.filter(x => isAllowed(x.unit)).flatMap(x => x.exchange), ...greeting];
+        const getNames = isUser => [...new Set([...context, ...story].filter(x => !!x.message.is_user === isUser).map(x => String(x.message.name)))];
         const last = exchange[exchange.length - 1];
         const time = Date.parse(String(last.message.send_date ?? ''));
         const toContent = list => list.map(({ message }) => [message.is_user ? 'user' : 'character', String(message.send_date ?? ''), message.mes]);
-        units.push({
+        const unit = {
             key: shortHash(JSON.stringify([KEY_VERSION, toContent(before), toContent(story)])),
             source: shortHash(JSON.stringify(toContent(story))),
             text: toText(story),
-            context: toText(before).slice(-MAX_CONTEXT_LENGTH),
+            context: toText(context).slice(-MAX_CONTEXT_LENGTH),
             people: { users: getNames(true), characters: getNames(false) },
             persona,
             date: String(exchange[0].message.send_date ?? ''),
             time: Number.isFinite(time) ? time : 0,
             firstIndex: exchange[0].index,
             lastIndex: last.index,
-        });
-        previous.push({ persona, exchange });
+        };
+        units.push(unit);
+        previous.push({ persona, exchange, unit });
     }
     return units;
 }

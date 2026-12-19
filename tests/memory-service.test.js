@@ -127,6 +127,25 @@ async function list(service, chat, from = 'chat', persona = 'avatar:wolf.png') {
 
 const findId = async (service, chat, text, from = 'chat') => (await list(service, chat, from)).find(x => x.text.includes(text)).id;
 
+/**
+ * Lets something happen after Hindsight has answered, but before the memory service gets to know the answer.
+ * @param {import('../src/memory/service.js').MemoryService} service Memory service
+ * @param {string} name Method of the client. Only its next call counts
+ * @param {() => any} action What happens
+ */
+function duringNext(service, name, action) {
+    const { createClient } = service;
+    service.createClient = (...args) => {
+        const client = createClient(...args);
+        return Object.assign(Object.create(client), { [name]: async (...request) => {
+            service.createClient = createClient;
+            const answer = await client[name](...request);
+            await action();
+            return answer;
+        } });
+    };
+}
+
 describe('messages that change', () => {
     test('a removed swipe is not recalled, and comes back when it is selected again', async () => {
         const service = await start();
@@ -240,6 +259,93 @@ describe('observations', () => {
         await finish(service);
         expect(await recall(service, chat)).not.toContain('cello');
         expect(await recall(service, chat)).toContain('harbor');
+    });
+
+    test('a swipe that is selected again after everything was summarized', async () => {
+        const service = await start();
+        const chat = sera('one');
+        const question = says('Wolf', 'Where do we meet?', 'wolf.png');
+        const harbor = says('Sera', 'At the harbor.');
+        const lighthouse = { ...harbor, mes: 'At the lighthouse.' };
+        const rest = exchange('I bring my cello.', 'Fine.');
+        for (const [answer, right, wrong] of [[harbor, 'harbor', 'lighthouse'], [lighthouse, 'lighthouse', 'harbor'], [harbor, 'harbor', 'lighthouse']]) {
+            save(chat, [question, answer, ...rest]);
+            await service.open(chat);
+            await service.setChatLearned(chat, true);
+            await finish(service);
+            const text = await recall(service, chat);
+            expect(text).toContain(right);
+            expect(text).toContain('cello');
+            expect(text).not.toContain(wrong);
+        }
+        expect(Object.keys(service.state.documents)).toHaveLength(2);
+    });
+
+    onlyFake('a swipe that is selected again at once is not learned twice', async () => {
+        const service = await start();
+        const chat = sera('one');
+        const first = exchange('Where do we meet?', 'At the harbor.');
+        const rest = exchange('I bring my cello.', 'Fine.');
+        save(chat, [...first, ...rest]);
+        await service.open(chat);
+        await service.setChatLearned(chat, true);
+        server.isConsolidationHeld = true;
+        await until(() => server.calls.includes('consolidate'));
+        save(chat, [first[0], { ...first[1], mes: 'At the lighthouse.' }, ...rest]);
+        service.wake();
+        // The exchange after it too, because it is learned with what was said before.
+        await until(() => server.learned.length === 4);
+        save(chat, [...first, ...rest]);
+        service.wake();
+        await service.getStatus(chat);
+        server.release();
+        await finish(service);
+        expect(await recall(service, chat)).toMatch(/^(?=[^]*harbor)(?![^]*lighthouse)/);
+        expect(server.learned).toHaveLength(4);
+    });
+
+    test('what two chats say stays if one of them is deleted, but not what only that one said', async () => {
+        const service = await start();
+        save(sera('one'), [...exchange('I play the cello.', 'How nice.'), ...exchange('I lost my amulet.', 'Oh.')]);
+        save(sera('two'), [...exchange('I play the cello.', 'You told me.'), ...exchange('The harbor is closed.', 'What a pity.')]);
+        for (const chat of [sera('one'), sera('two')]) {
+            await service.open(chat);
+            await service.setChatLearned(chat, true);
+        }
+        await finish(service);
+        fs.rmSync(getPath(sera('one')));
+        save(sera('new'), [says('Sera', 'Hello!')]);
+        const isRight = /^(?=[^]*cello)(?=[^]*harbor)(?![^]*amulet)/;
+        // At once, and after the summaries were written again
+        expect(await recall(service, sera('new'))).toMatch(isRight);
+        await finish(service);
+        expect(await recall(service, sera('new'))).toMatch(isRight);
+        fs.rmSync(getPath(sera('two')));
+        expect(await recall(service, sera('new'))).toBe('');
+        await finish(service);
+        expect(await recall(service, sera('new'))).toBe('');
+    });
+
+    onlyFake('a chat that is deleted while SillyTavern is closed and Hindsight writes summaries', async () => {
+        const first = await start();
+        server.isConsolidationHeld = true;
+        save(sera('one'), exchange('I play the cello.', 'How nice.'));
+        save(sera('two'), exchange('The harbor is closed.', 'What a pity.'));
+        await first.open(sera('one'));
+        await first.open(sera('two'));
+        await until(() => server.calls.includes('consolidate'));
+        await first.stop();
+        fs.rmSync(getPath(sera('one')));
+        server.calls = [];
+        const second = await start({ enable: false });
+        second.wake();
+        await until(() => server.calls.filter(x => x === 'isConsolidating').length > 3);
+        expect(server.calls).not.toContain('deleteDocument');
+        server.release();
+        expect(await recall(second, sera('two'))).toMatch(/^(?=[^]*harbor)(?![^]*cello)/);
+        await finish(second);
+        expect(await recall(second, sera('two'))).toMatch(/^(?=[^]*harbor)(?![^]*cello)/);
+        expect(JSON.stringify([...server.banks.values()].map(x => [...x.documents, ...x.observations]))).not.toContain('cello');
     });
 
     test('an observation is withheld if one of its sources belongs to another timeline', async () => {
@@ -373,6 +479,39 @@ describe('who knows what', () => {
         await service.setChatLearned(sera('one'), true);
         await finish(service);
         expect(await recall(service, sera('other'))).toContain('harbor');
+    });
+
+    onlyFake('what is private or forgotten is not sent as context of what follows', async () => {
+        const service = await start();
+        const chat = sera('one');
+        const withLearn = learn => ({ long_term_memory: { mode: 'shared', chat: 'id-Sera.png-one', learn } });
+        const messages = [];
+        const goOn = async (learn, ...exchanges) => {
+            for (const next of exchanges) {
+                messages.push(...next);
+                save(chat, messages, withLearn(learn));
+                await service.open(chat);
+                await finish(service);
+            }
+        };
+        const getContext = text => server.documents.find(x => x.text.includes(text)).context;
+        await goOn(true, exchange('I play the cello.', 'How nice.'));
+        await goOn(false, [says('Wolf', 'The harbor is my secret.', 'wolf.png'), says('Nyx', 'I heard that.')]);
+        save(chat, messages, withLearn(true));
+        await service.open(chat);
+        await goOn(true, exchange('I bought an amulet.', 'Show me.'));
+        expect(server.documents.find(x => x.text.includes('bought'))).toMatchObject({ context: expect.stringContaining('cello'), people: { characters: ['Sera'] } });
+        expect(getContext('bought')).not.toContain('harbor');
+
+        await service.forget((await findId(service, chat, 'bought')).split('-')[0]);
+        await goOn(true, exchange('Let us go.', 'Yes.'));
+        expect(getContext('Let us go')).toBe('');
+        // Everything is forgotten, but the chat goes on.
+        await service.setChatLearned(chat, false);
+        await goOn(true, exchange('Good night.', 'Sleep well.'));
+        expect(getContext('Good night')).toBe('');
+        await goOn(true, exchange('Good morning.', 'You are up.'));
+        expect(getContext('Good morning')).toBe('Wolf: Good night.\nSera: Sleep well.');
     });
 
     test('what is private stays private when a message before it is edited', async () => {
@@ -1164,6 +1303,84 @@ describe('a memory file that is lost or old', () => {
         await service.open(sera('imported'));
         await finish(service);
         expect(await recall(service, sera('imported'))).not.toMatch(/amulet|secret/);
+    });
+});
+
+describe('changes while Hindsight is answering', () => {
+    const chat = sera('one');
+    const cello = () => exchange('I play the cello.', 'How nice.');
+    const harbor = () => exchange('The harbor is closed.', 'What a pity.');
+
+    async function startWith(messages) {
+        const service = await start();
+        save(chat, messages);
+        await service.open(chat);
+        await service.setChatLearned(chat, true);
+        await finish(service);
+        return service;
+    }
+
+    test.each(/** @type {const} */ (['recall', 'list']))('%s: what is deleted, forgotten or made private in the meantime is not returned', async name => {
+        const messages = [...cello(), ...harbor()];
+        const service = await startWith(messages);
+        const forgotten = (await findId(service, chat, 'harbor')).split('-')[0];
+        await service.stop();
+        const getAnswer = async () => {
+            // Nothing that was loaded before
+            save(chat, messages);
+            const fresh = await start({ enable: false });
+            return {
+                service: fresh,
+                get: () => name === 'recall' ? recall(fresh, chat) : list(fresh, chat).then(x => x.map(({ text }) => text).join('\n')),
+            };
+        };
+        const changes = [
+            () => save(chat, messages.slice(0, 2)),
+            fresh => fresh.forget(forgotten),
+            () => save(chat, messages, withMode('off')),
+        ];
+        const results = [];
+        for (const change of changes) {
+            const { service: fresh, get } = await getAnswer();
+            duringNext(fresh, name === 'recall' ? 'recall' : 'listFacts', () => change(fresh));
+            results.push(await get());
+        }
+        expect(results[0]).toMatch(/^(?=[^]*cello)(?![^]*harbor)/);
+        expect(results[1]).toMatch(/^(?=[^]*cello)(?![^]*harbor)/);
+        expect(results[2]).toBe('');
+    });
+
+    test('a list that gets longer has nothing twice and misses nothing', async () => {
+        const all = Array.from({ length: 6 }, (_, i) => exchange(`Number ${i}.`, `Yes, ${i}.`));
+        const service = await startWith(all.flat());
+        const getPage = async limit => (await service.list({ chat, persona: '', from: 'chat', limit })).entries.map(x => x.facts[0].text);
+        const shown = numbers => numbers.map(x => `Wolf: Number ${x}.`);
+        expect(await getPage(2)).toEqual(shown([5, 4]));
+        // Something on the first page and something on the next one
+        for (const text of ['Number 4', 'Number 2']) {
+            await service.forget((await findId(service, chat, text)).split('-')[0]);
+        }
+        expect(await getPage(4)).toEqual(shown([5, 3, 1, 0]));
+        const found = await service.list({ chat, persona: '', from: 'chat', search: 'number' });
+        expect(found).toMatchObject({ count: 4, hasMore: false });
+    });
+
+    onlyFake('a chat that is deleted while it is learned and SillyTavern is closed', async () => {
+        const first = await start();
+        server.isLearningHeld = true;
+        save(chat, cello());
+        await first.open(chat);
+        await until(() => server.learned.length === 1);
+        await first.stop();
+        fs.rmSync(getPath(chat));
+        const second = await start({ enable: false });
+        second.wake();
+        await until(() => server.calls.filter(x => x === 'getOperation').length > 3);
+        server.release();
+        await finish(second);
+        expect([...server.banks.values()][0].documents.size).toBe(0);
+        expect(server.learned).toHaveLength(1);
+        expect(second.state.documents).toEqual({});
     });
 });
 

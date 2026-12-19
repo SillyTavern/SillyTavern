@@ -256,6 +256,28 @@ test('the user can correct, pin, share and forget memories, and go to their mess
     expect(prompts.at(-1)).not.toContain('Kyoto');
     expect(prompts.at(-1)).not.toContain('bridge');
 
+    // A search that is slower than the next one does not replace its result.
+    let finishNewer;
+    const isNewerDone = new Promise(resolve => { finishNewer = resolve; });
+    await page.route('**/api/memory/recall', async route => {
+        if (!route.request().postData().includes('slow question')) {
+            return route.continue();
+        }
+        await isNewerDone;
+        await route.fulfill({ json: { memories: [{ id: '', text: 'Too late.', sources: [] }] } });
+    });
+    const startSearch = text => page.evaluate(mes => window.longTermMemory_recall([{ mes, is_user: true }], 0, null, 'normal'), text);
+    const olderRequest = page.waitForRequest('**/api/memory/recall');
+    const older = startSearch('slow question');
+    await olderRequest;
+    await startSearch('quick question');
+    finishNewer();
+    await older;
+    const { value } = await page.evaluate(() => window.SillyTavern.getContext().extensionPrompts.long_term_memory);
+    expect(value).toContain('Osaka');
+    expect(value).not.toContain('Too late');
+    await page.unroute('**/api/memory/recall');
+
     // It leads to the messages, also in another chat.
     await openManager(page);
     await open('known');

@@ -929,6 +929,16 @@ export class MemoryService {
     }
 
     /**
+     * @param {string} id Id of the chat
+     * @param {{ source: string, time: number }} unit Exchange of this chat
+     * @returns {boolean} False if it was private, or the chat is only learned from a later point
+     */
+    #mayLearn(id, { source, time }) {
+        const { since, skipped = [] } = this.state.chats[id];
+        return !skipped.includes(source) && !this.state.skipped.includes(source) && (since === 0 || time > since);
+    }
+
+    /**
      * @param {HindsightClient} client Client
      * @param {string} id Document id
      * @param {WantedMemory} memory Memory
@@ -936,7 +946,9 @@ export class MemoryService {
     async #learn(client, id, { tag, holders, fact, note }) {
         const holder = holders.find(x => this.#views.get(x.id).learns);
         const written = note ?? (fact && { text: fact.text, date: holders[0].unit.date });
-        const source = written ?? (holder && getChatUnits(this.#readChat(this.state.chats[holder.id]).messages, this.#unitOptions).find(x => x.key === id));
+        // What may not be learned is not sent as context either. After a correction, the messages say something that is not true any more.
+        const isAllowed = unit => this.#mayLearn(holder.id, unit) && !this.state.corrections[unit.source];
+        const source = written ?? (holder && getChatUnits(this.#readChat(this.state.chats[holder.id]).messages, { ...this.#unitOptions, isAllowed }).find(x => x.key === id));
         const old = this.state.documents[id];
         if (!source) {
             // The chat has just changed. The next step sees that.
@@ -1204,29 +1216,35 @@ export class MemoryService {
      * @returns {Promise<MemoryList>} Exchanges and notes, the newest first
      */
     async list({ chat: ref, persona, from, limit = Infinity, isQuick = false, search = '', owner = '', onlyPinned = false, names = {}, locale }) {
-        await this.#readChats();
-        const id = ref ? this.#findChat(ref) : null;
-        /** @type {Map<string, WantedMemory>} */
-        let wanted = new Map();
-        if (from === 'all') {
-            wanted = this.#getWanted();
-        } else if (id && from === 'known') {
-            wanted = this.#getVisible(id, persona);
-        } else if (id) {
-            wanted = new Map([...this.#getWanted()].filter(([, { note, holders }]) => note ? note.chat === id : holders.some(x => x.id === id)));
-        }
+        const collect = async () => {
+            await this.#readChats();
+            const id = ref ? this.#findChat(ref) : null;
+            /** @type {Map<string, WantedMemory>} */
+            let wanted = new Map();
+            if (from === 'all') {
+                wanted = this.#getWanted();
+            } else if (id && from === 'known') {
+                wanted = this.#getVisible(id, persona);
+            } else if (id) {
+                wanted = new Map([...this.#getWanted()].filter(([, { note, holders }]) => note ? note.chat === id : holders.some(x => x.id === id)));
+            }
 
-        /** @type {Map<string, { source: any, time: number, memories: { documentId: string, memory: WantedMemory }[] }>} */
-        const groups = new Map();
-        for (const [documentId, memory] of wanted) {
-            const source = this.#describeSource(memory, id);
-            const group = groups.get(source.id) ?? { source, time: memory.note ? Date.parse(memory.note.date) || 0 : memory.holders[0].unit.time, memories: [] };
-            group.memories.push({ documentId, memory });
-            groups.set(source.id, group);
-        }
-        const sources = [...groups.values()].map(x => x.source);
-        const sorted = [...groups.values()].filter(x => !owner || getOwnerKey(x.source) === owner)
-            .sort((a, b) => b.time - a.time || (b.source.first ?? 0) - (a.source.first ?? 0));
+            /** @type {Map<string, { source: any, time: number, memories: { documentId: string, memory: WantedMemory }[] }>} */
+            const groups = new Map();
+            for (const [documentId, memory] of wanted) {
+                const source = this.#describeSource(memory, id);
+                const group = groups.get(source.id) ?? { source, time: memory.note ? Date.parse(memory.note.date) || 0 : memory.holders[0].unit.time, memories: [] };
+                group.memories.push({ documentId, memory });
+                groups.set(source.id, group);
+            }
+            return {
+                wanted,
+                sources: [...groups.values()].map(x => x.source),
+                sorted: [...groups.values()].filter(x => !owner || getOwnerKey(x.source) === owner)
+                    .sort((a, b) => b.time - a.time || (b.source.first ?? 0) - (a.source.first ?? 0)),
+            };
+        };
+        let { wanted, sources, sorted } = await collect();
 
         // Hindsight only has to be asked for what the user did not decide about, and nothing of that is pinned.
         const { documents } = this.state;
@@ -1265,16 +1283,21 @@ export class MemoryService {
             const open = this.isActive && !onlyPinned ? getLearnedIds(sorted).filter(x => !this.#texts.has(documents[x])) : [];
             if (isQuick && !isFiltering && open.length > MAX_SINGLE_DOCUMENTS) {
                 isComplete = false;
-                for (let i = 0; i < sorted.length && entries.length < limit; i += MAX_SINGLE_DOCUMENTS) {
-                    const part = sorted.slice(i, i + MAX_SINGLE_DOCUMENTS);
+                let end = 0;
+                for (let count = 0; end < sorted.length && count < limit; end += MAX_SINGLE_DOCUMENTS) {
+                    const part = sorted.slice(end, end + MAX_SINGLE_DOCUMENTS);
                     await this.#loadTexts(getLearnedIds(part));
-                    entries.push(...part.map(createEntry).filter(isShown));
+                    count += part.map(createEntry).filter(isShown).length;
                 }
+                ({ wanted, sources, sorted } = await collect());
+                entries = sorted.slice(0, end).map(createEntry).filter(isShown);
             } else if (open.length) {
                 // One after the other, because the next one may need the same.
                 const loading = this.#loadingTexts.then(() => this.#loadTexts(getLearnedIds(sorted)));
                 this.#loadingTexts = loading.catch(() => { });
                 await loading;
+                // That took a while. What counts is what the chats say now.
+                ({ wanted, sources, sorted } = await collect());
             }
         } catch (error) {
             problem = error.message;
