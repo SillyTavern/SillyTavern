@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { expect, test } from '@playwright/test';
 import { createCharacters, deleteTestData, mockDecisionServer, mockWriter, run, setupDecisions } from './decision-test-utils.js';
 
@@ -237,6 +238,56 @@ test.describe('Adaptive writer', () => {
         expect(written).toHaveLength(0);
         expect(await getTexts(page)).toEqual(['Welcome.']);
         await expect(page.locator('#send_textarea')).toHaveValue('Hello.');
+    });
+
+    test('stopping a streamed reply keeps its text and its writer, and ends the request', async ({ page }) => {
+        // A real server that writes one word at a time and never finishes
+        const requests = [];
+        const server = createServer((request, response) => {
+            const entry = { closed: false };
+            requests.push(entry);
+            response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+            const timer = setInterval(() => response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'word ' } }] })}\n\n`), 50);
+            response.on('close', () => { clearInterval(timer); entry.closed = true; });
+        });
+        await new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+        try {
+            await openCharacter(page);
+            await mockWriter(page, () => '');
+            await page.unroute('**/api/backends/chat-completions/generate');
+            await createProfiles(page);
+            await mockDecisionServer(page, () => choose('Fast'));
+            const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
+            await page.evaluate(url => {
+                const profile = SillyTavern.getContext().extensionSettings.connectionManager.profiles.find(x => x.id === 'fast-id');
+                Object.assign(profile, { api: 'custom', model: 'slow-model', 'api-url': url });
+                delete profile['secret-id'];
+            }, `http://127.0.0.1:${port}/v1`);
+            const stop = async count => {
+                await expect(page.locator('#chat .last_mes .mes_text')).toContainText('word word');
+                await page.locator('#mes_stop').click();
+                await isIdle(page);
+                await expect.poll(() => requests.map(x => x.closed)).toEqual(Array(count).fill(true));
+            };
+            // Saving the chat takes longer than the next click
+            await page.route('**/api/chats/save', async route => {
+                await new Promise(resolve => setTimeout(resolve, 350));
+                await route.continue();
+            });
+            await send(page, 'Hello.');
+            await stop(1);
+            expect(await getLast(page)).toMatchObject({ mes: expect.stringContaining('word word'), extra: { model: 'slow-model', route: { profileId: 'fast-id' } } });
+
+            await page.evaluate(() => { SillyTavern.getContext().swipe.right(); });
+            await expect.poll(() => requests.length).toBe(2);
+            await stop(2);
+            const last = await getLast(page);
+            expect(last.swipes).toHaveLength(2);
+            expect(last.swipe_info.map(x => x.extra.route.reason)).toEqual(['decision', 'kept']);
+        } finally {
+            server.closeAllConnections();
+            server.close();
+        }
     });
 
     test('fixed rules exclude connections before the model is asked', async ({ page }) => {
