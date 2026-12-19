@@ -312,6 +312,12 @@
     text-wrap: pretty;
 }
 
+/* Is not the text of a result, although the question is between the tool calls. */
+.tool_calls .tool_ask .tool_call_text {
+    padding: 0;
+    color: inherit;
+}
+
 .tool_ask .tool_call_text > :not(:last-child) {
     margin-bottom: 8px;
 }
