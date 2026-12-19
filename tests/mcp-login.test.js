@@ -172,7 +172,7 @@ describe('Signing in to an MCP server with the browser', () => {
         login.declined = '<img src=x onerror=alert(1)>';
         const { status, text } = await signIn(id);
         expect(status).toBe(400);
-        expect(text).toContain('You were not signed in: &lt;img');
+        expect(text).toContain('Sign-in failed: &lt;img');
         expect(text).not.toContain('<img');
     });
 

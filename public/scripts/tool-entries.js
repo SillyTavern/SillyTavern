@@ -54,7 +54,7 @@ export function getToolEntries() {
             tools: getMcpStatus(connection.id).tools.map(tool => ({
                 tool: tool.name,
                 title: tool.title || tool.name,
-                about: [isForModel(tool) ? '' : t`Only for the pages of this server.`, tool.description].filter(Boolean).join(' '),
+                about: [isForModel(tool) ? '' : t`Used by the pages of this server.`, tool.description].filter(Boolean).join(' '),
                 rule: getAccess(tool.name).rule,
             })),
             connection,
@@ -90,11 +90,11 @@ export function registerToolStateCommand() {
     const states = Object.values(TOOL_STATE);
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'tools-state',
-        returns: t`the state: always, demand or off`,
+        returns: t`state: always, demand or off`,
         namedArgumentList: [
             SlashCommandNamedArgument.fromProps({
                 name: 'state',
-                description: t`when the model gets the tools`,
+                description: t`new state`,
                 typeList: [ARGUMENT_TYPE.STRING],
                 enumList: states,
                 forceEnum: true,
@@ -110,7 +110,7 @@ export function registerToolStateCommand() {
             }),
         ],
         helpString: `
-            <div>${t`Gets or sets when the model gets a tool, a skill, or all tools of an MCP connection. With "demand", it has to look them up first, which keeps the prompt short.`}</div>
+            <div>${t`Sets the state of a tool, a skill or an MCP connection. Returns the current one if no state is given. With "demand", the model has to look it up first.`}</div>
             <div>
                 <strong>${t`Example:`}</strong>
                 <ul><li><pre><code class="language-stscript">/tools-state state=off Story notes</code></pre></li></ul>
@@ -120,7 +120,7 @@ export function registerToolStateCommand() {
             const name = String(value).trim().toLowerCase();
             const entry = getToolEntries().find(x => x.title.toLowerCase() === name || (!x.connection && !x.skill && x.tools[0].tool.toLowerCase() === name));
             if (!entry) {
-                toastr.warning(t`There is no connection, skill or tool with the name "${value}".`);
+                toastr.warning(t`Connection, skill or tool "${value}" not found.`);
                 return '';
             }
             if (args.state === undefined) {

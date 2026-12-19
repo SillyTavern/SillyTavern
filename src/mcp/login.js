@@ -315,7 +315,7 @@ export async function startSignIn(store, id, user, origin) {
     } catch (error) {
         const server = login.discoveryState()?.authorizationServerMetadata;
         if (server && !server.registration_endpoint && !connection.auth.clientId) {
-            throw new McpServerError(`This server only accepts apps it knows. Use a key from its website, or create an OAuth app there with the redirect address ${redirectUrl} and enter its client ID and secret in this connection.`, { needsLogin: true });
+            throw new McpServerError(`This server does not register apps automatically. Use a key, or create an OAuth app on its website with the redirect address ${redirectUrl} and enter its client ID and secret.`, { needsLogin: true });
         }
         throw toServerError(error, connection, store.getCredentials(id));
     }
@@ -348,7 +348,7 @@ export async function finishSignIn(user, result) {
     const code = result.get('code');
     if (!code) {
         const reason = result.get('error_description') || result.get('error') || 'the server gave no reason';
-        throw new McpServerError(`You were not signed in: ${reason.slice(0, 200)}`);
+        throw new McpServerError(`Sign-in failed: ${reason.slice(0, 200)}`);
     }
     startNewLogin(login.key);
     login.number = getLoginNumber(login.key);
