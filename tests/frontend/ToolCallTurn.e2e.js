@@ -350,6 +350,17 @@ test.describe('Assistant reply with tool calls', () => {
         await expect(lastMessage(page).locator('.tool_call_source').last()).toHaveText('Harbour');
     });
 
+    test('does not start a tool when the user stops the reply while the chat is saved', async ({ page }) => {
+        await setupToolCallChat(page, true, []);
+        const { invocations } = await page.evaluate(async call => {
+            const { ToolManager } = await import('./scripts/tool-calling.js');
+            const stop = new AbortController();
+            return await ToolManager.invokeFunctionTools([[call]], { signal: stop.signal, onProgress: async () => stop.abort() });
+        }, toolCall('call_1'));
+        expect(await page.evaluate(() => window.toolRuns)).toBe(0);
+        expect(invocations).toEqual([expect.objectContaining({ id: 'call_1', stopped: true, result: expect.stringContaining('was not run') })]);
+    });
+
     test('is shown again from a saved chat without running its tools', async ({ page }) => {
         await setupToolCallChat(page, false, [{ content: '', tool_calls: [toolCall('first'), toolCall('second'), toolCall('third', 'missing')] }, { content: 'Sunny.' }]);
         await send(page, 'What is the weather?');
