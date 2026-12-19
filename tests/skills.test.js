@@ -32,6 +32,7 @@ jest.unstable_mockModule('node-fetch', () => ({
     },
 }));
 const { router } = await import('../src/endpoints/skills.js');
+const { SkillStore } = await import('../src/skills/store.js');
 const { getUntrustedRequestAgent } = await import('../src/private-request-filter.js');
 
 const getSkill = (name, text = 'Do it well.', more = '') => `---\nname: ${name}\ndescription: Helps with ${name}.\n${more}---\n\n${text}\n`;
@@ -231,6 +232,16 @@ describe('Skills from the web', () => {
         expect(note).toMatch(/fake: .*not the one/);
     });
 
+    test.each(['..\\..\\outside.txt', '../../outside.txt', 'C:outside.txt', '/outside.txt', '\\outside.txt', 'scripts/../../outside.txt'])('of an index are left out if a file is named %s', async file => {
+        web.set('https://harbour.example/.well-known/agent-skills/index.json', JSON.stringify({ skills: [{ name: 'tides', files: ['SKILL.md'] }, { name: 'maps', files: ['SKILL.md', file] }] }));
+        web.set('https://harbour.example/.well-known/agent-skills/tides/SKILL.md', getSkill('tides'));
+        web.set('https://harbour.example/.well-known/agent-skills/maps/SKILL.md', getSkill('maps'));
+        const { skills, note } = await ask('find', { address: 'https://harbour.example' });
+        expect(skills.map(skill => skill.name)).toEqual(['tides']);
+        expect(note).toMatch(/^maps: .*not allowed/);
+        expect(requested.filter(url => url.includes('outside'))).toEqual([]);
+    });
+
     test('cannot make SillyTavern load from the private network', async () => {
         web.set('https://harbour.example/.well-known/agent-skills/index.json', JSON.stringify({ skills: [{ name: 'tides', files: ['SKILL.md'] }] }));
         await ask('find', { address: 'https://harbour.example/' });
@@ -265,6 +276,13 @@ describe('Skills from the web', () => {
 });
 
 describe('Packages', () => {
+    test('are never saved outside of their folder', async () => {
+        const files = new Map(Object.entries({ 'SKILL.md': getSkill('tides'), '../../../outside.txt': 'x' }).map(([name, text]) => [name, Buffer.from(text)]));
+        expect(() => new SkillStore(getDirectories()).install(files, [''], { url: '', version: '' })).toThrow(/not allowed/);
+        expect(fs.existsSync(path.join(root, 'outside.txt'))).toBe(false);
+        expect(await getSkills()).toEqual([]);
+    });
+
     test('can be uploaded', async () => {
         const body = new FormData();
         body.append('avatar', new Blob([await zip({ 'tides/SKILL.md': getSkill('tides') })]), 'tides.skill');

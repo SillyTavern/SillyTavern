@@ -92,6 +92,7 @@ test.describe('Tools of an MCP server', () => {
     });
 
     test('ask again after the connection leads to another server', async ({ page }) => {
+        await setupToolCallChat(page, true, []);
         const id = await connect(page, { 'files.read': 'free', echo: 'blocked' });
         const getRules = () => page.evaluate(async id => {
             const { getToolAccess } = await import('./scripts/tool-access.js');
