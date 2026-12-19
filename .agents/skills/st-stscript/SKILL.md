@@ -65,6 +65,7 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
 - Offer a getter and a setter in one command: without a value it returns the current one.
 - If a command can output in several ways, use `slashCommandReturnHelper` instead of inventing it again.
 - Prefer a new optional argument to a new command. Search for a similar command first.
+- **Help and argument descriptions are visible text.** Read [st-ui-text](../st-ui-text/SKILL.md) before you write them.
 
 ## Keep scripts working
 
