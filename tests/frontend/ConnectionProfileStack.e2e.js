@@ -31,7 +31,7 @@ test.beforeAll(async ({ browser }) => {
 
         const local = (id, name, more) => ({ id, name, mode: 'tc', api: 'koboldcpp', 'api-url': 'http://localhost:5001', model: 'qwen-14b', preset: 'Default', exclude: [], ...more });
         const profiles = [local('a', 'Campaign'), local('b', 'Slow burn', { preset: 'Slow' }), local('c', 'Other key', { 'secret-id': 'other' }), { id: 'd', name: 'Shared style', mode: 'cc', 'start-reply-with': 'So', exclude: [] }];
-        const entry = (path, kind, name, more) => ({ path, kind, name, status: 'active', active: 1, total: 1, values: {}, children: [], ...more });
+        const entry = (path, kind, name, more) => ({ path, kind, name, status: 'active', active: 1, total: 1, values: {}, issues: [], children: [], ...more });
         const createState = () => ({
             calls: [], fail: false, answer: { 'question-1': 'separate', 'question-2': 'recommend' },
             switches: [
@@ -59,7 +59,7 @@ test.beforeAll(async ({ browser }) => {
                         children: [
                             entry('a/b', 'include', 'Slow burn', { profileId: 'b', values: { preset: 'Slow' }, children: [style('a/b/d')] }),
                             style('a/d'),
-                            entry('a/x', 'include', 'Deleted profile', { profileId: 'x', status: 'missing', active: 0, reason: 'This profile was deleted.' }),
+                            entry('a/x', 'include', 'Deleted profile', { profileId: 'x', status: 'missing', active: 0, issues: [{ code: 'profile_missing', message: 'This profile was deleted.' }] }),
                             ...double.state.switches,
                         ],
                     }),
