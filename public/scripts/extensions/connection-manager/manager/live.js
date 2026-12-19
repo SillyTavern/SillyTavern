@@ -1,0 +1,197 @@
+import { amount_gen, main_api, online_status } from '../../../../script.js';
+import { kai_settings } from '../../../kai-settings.js';
+import { nai_settings } from '../../../nai-settings.js';
+import { captureCurrentCustomConnection, oai_settings } from '../../../openai.js';
+import { getPresetManager } from '../../../preset-manager.js';
+import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
+import { textgenerationwebui_settings as textgen_settings } from '../../../textgen-settings.js';
+import { getLiveChanges, getProfileFields, isSameValue, SETUP_FIELDS } from './fields.js';
+
+/**
+ * The setup that is in use right now. Everything is read from and written to the controls and commands
+ * that already exist, so there is no second copy of the current settings.
+ */
+
+/**
+ * @typedef {object} GenerationControl
+ * @property {string} selector The existing control of the setting
+ * @property {() => any} get Reads the current value
+ * @property {string} [preset] Key of the value in a settings preset, if presets save it
+ * @property {string} [event] Event the control listens to
+ */
+
+/** @type {Record<string, Record<string, GenerationControl>>} Controls by main API and field key */
+const GENERATION_CONTROLS = {
+    openai: {
+        'temperature': { selector: '#temp_openai', preset: 'temperature', get: () => oai_settings.temp_openai },
+        'reasoning-effort': { selector: '#openai_reasoning_effort', preset: 'reasoning_effort', get: () => oai_settings.reasoning_effort },
+        'response-length': { selector: '#openai_max_tokens', preset: 'openai_max_tokens', get: () => oai_settings.openai_max_tokens },
+        'streaming': { selector: '#stream_toggle', preset: 'stream_openai', get: () => oai_settings.stream_openai, event: 'change' },
+        'function-calling': { selector: '#openai_function_calling', preset: 'function_calling', get: () => oai_settings.function_calling },
+        'web-search': { selector: '#openai_enable_web_search', preset: 'enable_web_search', get: () => oai_settings.enable_web_search },
+    },
+    textgenerationwebui: {
+        'temperature': { selector: '#temp_textgenerationwebui', preset: 'temp', get: () => textgen_settings.temp },
+        'response-length': { selector: '#amount_gen', preset: 'genamt', get: () => amount_gen },
+        'streaming': { selector: '#streaming_textgenerationwebui', get: () => textgen_settings.streaming },
+    },
+    novel: {
+        'temperature': { selector: '#temp_novel', preset: 'temperature', get: () => nai_settings.temperature },
+        'response-length': { selector: '#amount_gen', get: () => amount_gen },
+    },
+    kobold: {
+        'temperature': { selector: '#temp', preset: 'temp', get: () => kai_settings.temp },
+        'response-length': { selector: '#amount_gen', preset: 'genamt', get: () => amount_gen },
+    },
+};
+
+/**
+ * @returns {Record<string, GenerationControl>} Generation controls of the current API
+ */
+function getGenerationControls() {
+    return GENERATION_CONTROLS[main_api === 'koboldhorde' ? 'kobold' : main_api] ?? {};
+}
+
+/**
+ * Whether the current provider shows this control. Providers hide the settings they do not support.
+ * @param {GenerationControl} control Generation control
+ * @returns {boolean} Whether the setting has an effect now
+ */
+function isControlAvailable(control) {
+    const element = document.querySelector(control.selector);
+    const block = element?.closest('[data-source], [data-tg-type], [data-tg-samplers]');
+    return Boolean(element) && !(block instanceof HTMLElement && block.style.display === 'none');
+}
+
+/**
+ * Runs one of the commands that profiles are made of.
+ * @param {string} command Command name
+ * @param {string} [value] New value, or nothing to read the current one
+ * @param {object} [args] Named arguments
+ * @returns {Promise<any>} Result of the command
+ */
+async function runSettingCommand(command, value = '', args = {}) {
+    return SlashCommandParser.commands[command].callback({ quiet: 'true', ...args }, value);
+}
+
+/**
+ * @typedef {object} LiveSetup
+ * @property {'cc'|'tc'} mode Profile mode that fits the current API
+ * @property {string} mainApi The current main API
+ * @property {string} status Online status: a model name, or 'no_connection'
+ * @property {Record<string, any>} values Current values by field key. Settings that do not apply are missing.
+ * @property {Record<string, any>} presetValues Values the selected settings preset was saved with, by field key
+ */
+
+/**
+ * Reads the setup in use. Changes nothing.
+ * @returns {Promise<LiveSetup>} Current setup
+ */
+export async function readLiveSetup() {
+    const mode = main_api === 'openai' ? 'cc' : 'tc';
+    const source = mode === 'cc' ? oai_settings.chat_completion_source : '';
+    /** @type {Record<string, any>} */
+    const values = {};
+
+    for (const { key, modes, generation } of SETUP_FIELDS) {
+        if (generation || !modes.includes(mode)) continue;
+        if (key === 'custom-connection' && source !== 'custom') continue;
+        if (key === 'openrouter-providers' && source !== 'openrouter') continue;
+        try {
+            values[key] = key === 'custom-connection' ? captureCurrentCustomConnection() : await runSettingCommand(key);
+        } catch (error) {
+            console.warn(`Could not read the current value of ${key}`, error);
+        }
+    }
+
+    /** @type {Record<string, any>} */
+    const presetValues = {};
+    const preset = findPreset(values.preset);
+    for (const [key, control] of Object.entries(getGenerationControls())) {
+        if (!isControlAvailable(control)) continue;
+        values[key] = control.get();
+        if (control.preset && preset?.[control.preset] !== undefined) {
+            presetValues[key] = preset[control.preset];
+        }
+    }
+
+    return { mode, mainApi: main_api, status: online_status, values, presetValues };
+}
+
+/**
+ * @param {string} name Preset name
+ * @returns {Record<string, any>|undefined} Saved settings preset of the current API
+ */
+function findPreset(name) {
+    const manager = name ? getPresetManager() : null;
+    // Asking for a preset that does not exist logs an error
+    return manager?.getAllPresets().includes(name) ? manager.getCompletionPresetByName(name) : undefined;
+}
+
+/**
+ * Where the current generation settings differ from the selected settings preset.
+ * @param {LiveSetup} live Current setup
+ * @returns {{key: string, saved: any, live: any}[]} Changed settings in display order
+ */
+export function getPresetChanges(live) {
+    return SETUP_FIELDS
+        .filter(({ key }) => live.presetValues[key] !== undefined && !isSameValue(key, live.presetValues[key], live.values[key]))
+        .map(({ key }) => ({ key, saved: live.presetValues[key], live: live.values[key] }));
+}
+
+/**
+ * @param {Record<string, any>} profile Selected profile
+ * @param {LiveSetup} live Current setup
+ * @returns {number} Number of settings changed since loading, in the profile and in its settings preset
+ */
+export function countChanges(profile, live) {
+    return getLiveChanges(profile, live.values).length + getPresetChanges(live).length;
+}
+
+/**
+ * Changes a generation setting through its existing control.
+ * @param {string} key Field key
+ * @param {any} value New value
+ */
+export function setGenerationValue(key, value) {
+    const control = getGenerationControls()[key];
+    if (!control) {
+        throw new Error(`Unknown generation setting: ${key}`);
+    }
+    const element = $(control.selector);
+    if (element.is(':checkbox')) {
+        element.prop('checked', Boolean(value));
+    } else {
+        element.val(value);
+    }
+    element.trigger(control.event ?? 'input');
+}
+
+/**
+ * The limits and choices of a generation setting, taken from its existing control.
+ * @param {string} key Field key
+ * @returns {{type: 'toggle'|'number'|'choice', slider?: boolean, min?: string, max?: string, step?: string, choices?: {value: string, label: string}[]}|null} Control description
+ */
+export function describeGenerationControl(key) {
+    const element = document.querySelector(getGenerationControls()[key]?.selector ?? 'none');
+    if (element instanceof HTMLSelectElement) {
+        return { type: 'choice', choices: Array.from(element.options, option => ({ value: option.value, label: option.text })) };
+    }
+    if (!(element instanceof HTMLInputElement)) {
+        return null;
+    }
+    return element.type === 'checkbox' ? { type: 'toggle' } : { type: 'number', slider: element.type === 'range', min: element.min, max: element.max, step: element.step };
+}
+
+/**
+ * Sets a setting back to the value a profile was saved with, the same way loading the profile does.
+ * @param {Record<string, any>} profile Connection profile
+ * @param {string} key Field key
+ */
+export async function revertToProfile(profile, key) {
+    if (key === 'custom-connection' || !getProfileFields(profile).some(field => field.key === key)) {
+        throw new Error(`This setting cannot be changed on its own: ${key}`);
+    }
+    const value = key === 'prompt-post-processing' && profile[key] === 'none' ? '' : profile[key];
+    await runSettingCommand(key, value, value === '' ? { force: 'true' } : {});
+}
