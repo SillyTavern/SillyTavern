@@ -1,7 +1,7 @@
 /* eslint-disable playwright/no-standalone-expect -- Jest test.each is not recognized by the shared Playwright rule. */
 import { describe, expect, test } from '@jest/globals';
 import { DecisionError, finalizeAnswer, getResultStatus, normalizeQuestion, normalizeQuestions, normalizeState } from '../public/scripts/decisions/contract.js';
-import { buildDecisionMessages, buildDecisionSchema, buildSystemOneRequest, createHttpError, extractJsonObject, parseDecisionCompletion, parseSystemOneResponse } from '../public/scripts/decisions/protocols.js';
+import { buildDecisionMessages, buildDecisionSchema, buildOpenAIRequest, buildSystemOneRequest, createHttpError, extractJsonObject, parseDecisionCompletion, parseOpenAIResponse, parseSystemOneResponse } from '../public/scripts/decisions/protocols.js';
 
 const choice = (extra = {}) => normalizeQuestion('mood', { type: 'choice', instruction: 'Which mood?', options: ['happy', { id: 'sad.png', label: 'sad', description: 'Tears' }], ...extra });
 const boolean = (extra = {}) => normalizeQuestion('moved', { type: 'boolean', instruction: 'Did the scene change?', ...extra });
@@ -94,6 +94,65 @@ describe('answer checks', () => {
         expect(getResultStatus([{ type: 'boolean', status: 'ok' }, { type: 'boolean', status: 'error' }])).toBe('partial');
         expect(getResultStatus([{ type: 'boolean', status: 'unknown' }])).toBe('complete');
         expect(getResultStatus([{ type: 'boolean', status: 'cancelled' }])).toBe('cancelled');
+    });
+});
+
+describe('OpenAI protocol', () => {
+    test('builds the documented request without the ids of the caller', () => {
+        const questions = [boolean({ criteria: { true: 'A new place' } }), choice(), score()];
+        expect(buildOpenAIRequest('gpt-6-luna', { last: 'hi' }, questions)).toEqual({
+            model: 'gpt-6-luna',
+            input: '{"last":"hi"}',
+            questions: [
+                { type: 'predicate', name: 'q0', instructions: 'Did the scene change?\nIt is true if: A new place' },
+                { type: 'choice', name: 'q1', instructions: 'Which mood?', choices: [{ value: 'happy' }, { value: 'sad', description: 'Tears' }] },
+                { type: 'score', name: 'q2', instructions: 'How tense?', levels: [{ label: 'calm' }, { label: 'uneasy' }, { label: 'crisis' }] },
+            ],
+        });
+    });
+
+    test('reads a real response, in any order', () => {
+        const questions = [boolean(), choice(), score()];
+        const { answers, model, usage } = parseOpenAIResponse({
+            model: 'gpt-6-luna',
+            answers: [
+                { type: 'score', name: 'q2', score: 1.58, probabilities: [{ value: 0, label: 'calm', probability: 0 }, { value: 1, label: 'uneasy', probability: 0.42 }, { value: 2, label: 'crisis', probability: 0.58 }], confidence: 0.37 },
+                { type: 'choice', name: 'q1', choice: 'sad', probabilities: [{ value: 'happy', probability: 0.1 }, { value: 'sad', probability: 0.9 }], confidence: 0.8 },
+                { type: 'predicate', name: 'q0', probability: 0.88 },
+            ],
+            usage: { input_tokens: 380, output_tokens: 0 },
+        }, questions);
+        const final = questions.map((question, index) => finalizeAnswer(question, answers[index]));
+        expect(final.map(x => x.value)).toEqual([true, 'sad.png', 1.58]);
+        expect(final[2]).toMatchObject({ level: 2, label: 'crisis', probabilities: { 0: 0, 1: 0.42, 2: 0.58 }, confidence: 0.37 });
+        expect({ model, usage }).toEqual({ model: 'gpt-6-luna', usage: { inputTokens: 380, outputTokens: 0 } });
+    });
+
+    test('a refusal is an error for its question, never a no', () => {
+        const questions = [boolean(), boolean()];
+        const { answers } = parseOpenAIResponse({ answers: [{ type: 'refusal', name: 'q0' }, { type: 'predicate', name: 'q1', probability: 0.1 }] }, questions);
+        expect(finalizeAnswer(questions[0], answers[0])).toMatchObject({ status: 'error', error: { code: 'refused' } });
+        expect(finalizeAnswer(questions[1], answers[1])).toMatchObject({ status: 'ok', value: false });
+    });
+
+    test('an answer of the wrong type, without its value or with an unknown option is not used', () => {
+        const parse = (question, answer) => finalizeAnswer(question, parseOpenAIResponse({ answers: [{ name: 'q0', ...answer }] }, [question]).answers[0]).status;
+        expect(parse(boolean(), { type: 'choice', choice: 'yes' })).toBe('error');
+        expect(parse(boolean(), { type: 'predicate' })).toBe('error');
+        expect(parse(choice(), { type: 'choice', choice: 'furious' })).toBe('error');
+        expect(finalizeAnswer(boolean(), parseOpenAIResponse({ answers: [] }, [boolean()]).answers[0]).status).toBe('error');
+        expect(() => parseOpenAIResponse({ error: 'no' }, [boolean()])).toThrow(DecisionError);
+    });
+
+    test('a choice with one option is answered without asking, and keeps the names of the others', () => {
+        const questions = [choice({ options: ['rain'] }), boolean()];
+        expect(buildOpenAIRequest('m', 'x', questions).questions.map(x => x.name)).toEqual(['q1']);
+        const { answers } = parseOpenAIResponse({ answers: [{ type: 'predicate', name: 'q1', probability: 1 }] }, questions);
+        expect(questions.map((question, index) => finalizeAnswer(question, answers[index]).value)).toEqual(['rain', true]);
+    });
+
+    test('an empty account is not a rate limit that is worth waiting for', () => {
+        expect(createHttpError(429, '{"error":{"code":"insufficient_quota"}}')).toMatchObject({ code: 'provider', message: expect.stringMatching(/credit/) });
     });
 });
 

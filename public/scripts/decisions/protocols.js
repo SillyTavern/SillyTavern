@@ -1,3 +1,4 @@
+import { DECISION_PROTOCOLS } from '../connection-profiles/model.js';
 import { DecisionError, QUESTION_TYPES } from './contract.js';
 
 /**
@@ -9,7 +10,7 @@ import { DecisionError, QUESTION_TYPES } from './contract.js';
 
 /**
  * @typedef {object} DecisionCapabilities What a connection can do
- * @property {string} protocol 'systemone', or 'completion' for a chat or text completion connection
+ * @property {string} protocol 'systemone' or 'openai' for a decision model, or 'completion' for a chat or text completion connection
  * @property {import('./contract.js').DecisionQuestionType[]} types Supported kinds of questions
  * @property {boolean} probabilities Whether likelihoods and confidence are reported
  * @property {boolean} independentQuestions Whether questions of one request are judged on their own. If not, they can influence each other.
@@ -38,6 +39,8 @@ const SAFETY_MARGIN = 0.75;
 
 /** Documented for System One (https://docs.typesafe.ai/models). A profile can set other limits for its server. */
 export const SYSTEM_ONE_LIMITS = Object.freeze({ requestTokens: 64000 * SAFETY_MARGIN, questionTokens: 32000 * SAFETY_MARGIN, questions: null, concurrent: 4 });
+/** At most 400 questions are documented. The context is far larger than this, but long requests cost more per token. */
+export const OPENAI_LIMITS = Object.freeze({ requestTokens: 256000 * SAFETY_MARGIN, questionTokens: null, questions: 400, concurrent: 4 });
 /** Generated answers get slower and less reliable with many questions at once, and they can influence each other. */
 export const COMPLETION_LIMITS = Object.freeze({ requestTokens: 24000, questionTokens: null, questions: 20, concurrent: 1 });
 
@@ -47,6 +50,14 @@ export const COMPLETION_LIMITS = Object.freeze({ requestTokens: 24000, questionT
  */
 export function getSystemOneCapabilities(limits = {}) {
     return { protocol: 'systemone', types: Object.values(QUESTION_TYPES), probabilities: true, independentQuestions: true, unknown: false, output: 'native', limits: { ...SYSTEM_ONE_LIMITS, ...limits } };
+}
+
+/**
+ * @param {Partial<DecisionRequestLimits>} [limits] Limits set by the profile
+ * @returns {DecisionCapabilities} Capabilities of the Decisions API of OpenAI
+ */
+export function getOpenAICapabilities(limits = {}) {
+    return { ...getSystemOneCapabilities(), protocol: 'openai', limits: { ...OPENAI_LIMITS, ...limits } };
 }
 
 /**
@@ -154,6 +165,9 @@ export function createHttpError(status, body, retryAfter = null) {
     if (status === 413 || (status === 400 && /max_tokens_exceeded|context.?length/i.test(body))) {
         return new DecisionError('too_large', 'The request is larger than the decision server allows.', { status });
     }
+    if (status === 429 && /insufficient_quota/i.test(body)) {
+        return new DecisionError('provider', 'The account at the decision server has no credit left.', { status });
+    }
     switch (status) {
         case 400:
         case 422:
@@ -174,6 +188,101 @@ export function createHttpError(status, body, retryAfter = null) {
 }
 
 // #endregion
+
+// #region OpenAI
+
+const OPENAI_TYPES = Object.freeze({ [QUESTION_TYPES.BOOLEAN]: 'predicate', [QUESTION_TYPES.CHOICE]: 'choice', [QUESTION_TYPES.SCORE]: 'score' });
+
+/**
+ * OpenAI rejects a whole request if one of its questions has only one option. There is nothing to decide, so it is not sent.
+ * @param {NormalizedQuestion} question Question
+ * @returns {boolean} Whether there is only one possible answer
+ */
+const hasOneOption = question => question.type === QUESTION_TYPES.CHOICE && question.options.length === 1;
+
+/**
+ * @param {NormalizedQuestion} question Question
+ * @param {number} index Position in the request
+ * @returns {object} Question in the format of OpenAI
+ */
+function toOpenAIQuestion(question, index) {
+    const base = { type: OPENAI_TYPES[question.type], name: questionName(index), instructions: question.instruction };
+    switch (question.type) {
+        case QUESTION_TYPES.CHOICE:
+            return { ...base, choices: question.options.map(x => ({ value: x.name, ...(x.description ? { description: x.description } : {}) })) };
+        case QUESTION_TYPES.SCORE:
+            return { ...base, levels: question.levels.map(label => ({ label })) };
+        default: {
+            // There is no field for what counts as yes and as no
+            const { true: yes, false: no } = question.criteria ?? {};
+            return { ...base, instructions: [question.instruction, yes && `It is true if: ${yes}`, no && `It is false if: ${no}`].filter(Boolean).join('\n') };
+        }
+    }
+}
+
+/**
+ * @param {string} model Model name
+ * @param {string|object} state State
+ * @param {NormalizedQuestion[]} questions Questions
+ * @returns {{model: string, input: string, questions: object[]}} Request body. Without questions, nothing has to be sent.
+ */
+export function buildOpenAIRequest(model, state, questions) {
+    return {
+        model,
+        input: typeof state === 'string' ? state : JSON.stringify(state),
+        questions: questions.map((question, index) => hasOneOption(question) ? null : toOpenAIQuestion(question, index)).filter(Boolean),
+    };
+}
+
+/**
+ * @param {any} response Parsed answer of the server
+ * @param {NormalizedQuestion[]} questions Questions that were asked
+ * @returns {ProtocolResponse} Answers, not checked against the questions yet
+ */
+export function parseOpenAIResponse(response, questions) {
+    if (!Array.isArray(response?.answers)) {
+        throw new DecisionError('invalid_response', 'The answer of the decision server has an unknown form.');
+    }
+    const answers = new Map(response.answers.map(x => [x?.name, x]));
+    /** @param {any} list @returns {Record<string, number>|undefined} */
+    const readList = list => Array.isArray(list) ? Object.fromEntries(list.map(x => [String(x?.value), x?.probability])) : undefined;
+    return {
+        answers: questions.map((question, index) => {
+            if (hasOneOption(question)) {
+                const { name } = question.options[0];
+                return { value: name, probabilities: { [name]: 1 }, confidence: 1 };
+            }
+            const answer = answers.get(questionName(index));
+            if (answer?.type === 'refusal') {
+                return { refused: true };
+            }
+            const type = OPENAI_TYPES[question.type];
+            if (answer?.type !== type) {
+                return undefined;
+            }
+            return question.type === QUESTION_TYPES.BOOLEAN
+                ? { probability: answer.probability }
+                : { value: answer[type], probabilities: readList(answer.probabilities), confidence: answer.confidence };
+        }),
+        model: typeof response.model === 'string' ? response.model : undefined,
+        usage: { inputTokens: readCount(response.usage?.input_tokens), outputTokens: readCount(response.usage?.output_tokens) },
+    };
+}
+
+// #endregion
+
+/**
+ * @typedef {object} ServerProtocol How to talk to a server for decisions
+ * @property {(limits?: Partial<DecisionRequestLimits>) => DecisionCapabilities} getCapabilities What it can do
+ * @property {(model: string, state: string|object, questions: NormalizedQuestion[]) => any} buildRequest Request body
+ * @property {(response: any, questions: NormalizedQuestion[]) => ProtocolResponse} parseResponse Reads the answer
+ */
+
+/** @type {Readonly<Record<string, ServerProtocol>>} By the protocol of a decision profile */
+export const SERVER_PROTOCOLS = Object.freeze({
+    [DECISION_PROTOCOLS.SYSTEM_ONE]: { getCapabilities: getSystemOneCapabilities, buildRequest: buildSystemOneRequest, parseResponse: parseSystemOneResponse },
+    [DECISION_PROTOCOLS.OPENAI]: { getCapabilities: getOpenAICapabilities, buildRequest: buildOpenAIRequest, parseResponse: parseOpenAIResponse },
+});
 
 // #region Chat and text completion
 

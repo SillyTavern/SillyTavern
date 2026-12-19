@@ -58,7 +58,7 @@ export const DEFAULT_BOOLEAN_THRESHOLD = 0.5;
  * @typedef {'choice'|'boolean'|'score'} DecisionQuestionType
  * @typedef {'ok'|'unknown'|'error'|'unsupported'|'cancelled'} DecisionAnswerStatus
  * @typedef {'complete'|'partial'|'failed'|'cancelled'} DecisionResultStatus
- * @typedef {'invalid_request'|'no_profile'|'profile_not_found'|'unsupported_profile'|'auth'|'rate_limited'|'overloaded'|'too_large'|'timeout'|'cancelled'|'network'|'provider'|'invalid_response'} DecisionErrorCode
+ * @typedef {'invalid_request'|'no_profile'|'profile_not_found'|'unsupported_profile'|'auth'|'rate_limited'|'overloaded'|'too_large'|'timeout'|'cancelled'|'network'|'provider'|'invalid_response'|'refused'} DecisionErrorCode
  */
 
 /**
@@ -339,6 +339,7 @@ export function normalizeQuestions(questions) {
  * What an adapter read from the provider for one question, before it is checked against the question.
  * @typedef {object} RawAnswer
  * @property {boolean} [unknown] The connection said that it does not know
+ * @property {boolean} [refused] The model declined to answer
  * @property {any} [value] choice: option name. boolean: true or false. score: number, or the name of a level.
  * @property {any} [probability] boolean: likelihood of "yes"
  * @property {any} [probabilities] choice: by option name. score: by level index.
@@ -387,6 +388,9 @@ export function finalizeAnswer(question, raw) {
 
     if (!raw || typeof raw !== 'object') {
         return invalid('The connection did not answer this question.');
+    }
+    if (raw.refused === true) {
+        return createErrorAnswer(type, { code: 'refused', message: 'The model refused to answer this question.' });
     }
     if (raw.unknown === true) {
         return question.allowUnknown

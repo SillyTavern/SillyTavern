@@ -1,5 +1,5 @@
 import { saveSettingsDebounced } from '../../script.js';
-import { getProfileKind, PROFILE_KINDS } from '../connection-profiles/model.js';
+import { DECISION_PROTOCOLS, getProfileKind, PROFILE_KINDS } from '../connection-profiles/model.js';
 import { deleteProfile, findProfile, getProfileById, getProfiles, listProfileMetadata, saveProfile, setProfileDescription } from '../connection-profiles/store.js';
 import { t } from '../i18n.js';
 import { getProviderKeyName } from '../provider-requests.js';
@@ -154,7 +154,7 @@ async function profileSaveCallback(args, value) {
         const data = readJson(args.data, 'data') ?? {};
         const name = String(value ?? '').trim() || data.name;
         const existing = findProfile(name);
-        for (const key of ['kind', 'url', 'model', 'description']) {
+        for (const key of ['kind', 'protocol', 'url', 'model', 'description']) {
             if (args[key] !== undefined) data[key] = String(args[key]);
         }
         const toId = reference => typeof reference === 'string' ? findProfile(reference)?.id ?? reference : reference;
@@ -269,7 +269,8 @@ export function initDecisionSlashCommands() {
         returns: t`the name of the profile`,
         namedArgumentList: [
             SlashCommandNamedArgument.fromProps({ name: 'kind', description: t`kind of a new profile`, typeList: [ARGUMENT_TYPE.STRING], enumList: [PROFILE_KINDS.DECISION, PROFILE_KINDS.ADAPTIVE], forceEnum: true }),
-            SlashCommandNamedArgument.fromProps({ name: 'url', description: t`decision: full address of the server`, typeList: [ARGUMENT_TYPE.STRING] }),
+            SlashCommandNamedArgument.fromProps({ name: 'protocol', description: t`decision: what the server speaks. Default for a new profile: systemone`, typeList: [ARGUMENT_TYPE.STRING], enumList: Object.values(DECISION_PROTOCOLS), forceEnum: true }),
+            SlashCommandNamedArgument.fromProps({ name: 'url', description: t`decision: full address of the server. Not needed for openai`, typeList: [ARGUMENT_TYPE.STRING] }),
             SlashCommandNamedArgument.fromProps({ name: 'model', description: t`decision: model name`, typeList: [ARGUMENT_TYPE.STRING] }),
             SlashCommandNamedArgument.fromProps({ name: 'description', description: t`when to use this connection`, typeList: [ARGUMENT_TYPE.STRING] }),
             SlashCommandNamedArgument.fromProps({ name: 'data', description: t`all other fields as a JSON object`, typeList: [ARGUMENT_TYPE.DICTIONARY] }),
@@ -284,6 +285,7 @@ export function initDecisionSlashCommands() {
                 <strong>${t`Examples:`}</strong>
                 <ul>
                     <li><pre><code class="language-stscript">/profile-save kind=decision url=https://api.typesafe.ai/v1/systemone model=jev-latest Jev</code></pre></li>
+                    <li><pre><code class="language-stscript">/profile-save kind=decision protocol=openai model=gpt-6-luna Luna</code></pre></li>
                     <li><pre><code class="language-stscript">/profile-save kind=adaptive data={"candidates":["Fast","Quality"],"fallbackProfileId":"Fast"} My Route</code></pre></li>
                 </ul>
             </div>`,

@@ -17,7 +17,12 @@ export const PROFILE_KINDS = Object.freeze({
 export const DECISION_PROTOCOLS = Object.freeze({
     /** POST of a state and named questions, as documented for System One */
     SYSTEM_ONE: 'systemone',
+    /** Decisions API of OpenAI (https://developers.openai.com/api/docs/guides/decisions) */
+    OPENAI: 'openai',
 });
+
+/** Address for protocols that belong to one provider. A profile can set another one. */
+const DEFAULT_DECISION_URLS = Object.freeze({ [DECISION_PROTOCOLS.OPENAI]: 'https://api.openai.com/v1/decisions' });
 
 /**
  * @typedef {'completion'|'decision'|'adaptive'} ProfileKind
@@ -35,8 +40,9 @@ export const DECISION_PROTOCOLS = Object.freeze({
  * @typedef {object} DecisionProfileFields
  * @property {'decision'} kind Kind
  * @property {string} protocol One of `DECISION_PROTOCOLS`
- * @property {string} url Full address of the decision route. The key is the one saved for its host.
+ * @property {string} url Full address of the decision route. It decides which saved key is used.
  * @property {string} model Model name
+ * @property {string} [secret-id] Id of one of the saved keys. Default: the active one. The key itself is never in a profile.
  * @property {{requestTokens?: number, questionTokens?: number, questions?: number, concurrent?: number}} [limits] Limits of this server, where they differ from the protocol's
  * @typedef {ProfileBase & DecisionProfileFields} DecisionProfile
  */
@@ -158,8 +164,10 @@ export function normalizeProfile(profile) {
     switch (getProfileKind(profile)) {
         case PROFILE_KINDS.DECISION: {
             result.protocol = readText(profile.protocol) || DECISION_PROTOCOLS.SYSTEM_ONE;
-            result.url = readText(profile.url);
+            result.url = readText(profile.url) || DEFAULT_DECISION_URLS[result.protocol] || '';
             result.model = readText(profile.model);
+            if (readText(profile['secret-id'])) result['secret-id'] = readText(profile['secret-id']);
+            else delete result['secret-id'];
             const limits = Object.entries(profile.limits ?? {}).filter(([key, value]) => ['requestTokens', 'questionTokens', 'questions', 'concurrent'].includes(key) && Number.isInteger(value) && value > 0);
             if (limits.length) result.limits = Object.fromEntries(limits);
             else delete result.limits;

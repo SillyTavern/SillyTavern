@@ -8,13 +8,14 @@ import { createCharacters, deleteTestData, run, setupDecisions } from './decisio
  *   ST_LIVE_PROXY      OpenAI compatible address that is allowed to spend, such as a proxy with a spend limit
  *   ST_LIVE_PASSWORD   Password for it. Use a throwaway one, never a provider key.
  *   ST_LIVE_MODEL      Model that writes, and that decides if there is no decision server
- *   ST_LIVE_DECISIONS  Address of a System One server, to decide with it instead. It gets the same password.
+ *   ST_LIVE_DECISIONS  Address of a decision server, to decide with it instead. It gets the same password.
+ *   ST_LIVE_PROTOCOL   What the decision server speaks: systemone (default) or openai
  *   ST_LIVE_DECIDER    Model of the decision server
  *   ST_LIVE_LOG        File for what was asked, answered and how long it took
  *
  * Scenes are made up, and clear enough that a wrong answer is a finding.
  */
-const { ST_LIVE_PROXY: proxy, ST_LIVE_PASSWORD: password, ST_LIVE_MODEL: model, ST_LIVE_DECISIONS: decisionUrl, ST_LIVE_DECIDER: decisionModel, ST_LIVE_LOG: logFile } = process.env;
+const { ST_LIVE_PROXY: proxy, ST_LIVE_PASSWORD: password, ST_LIVE_MODEL: model, ST_LIVE_DECISIONS: decisionUrl, ST_LIVE_DECIDER: decisionModel, ST_LIVE_PROTOCOL: protocol = 'systemone', ST_LIVE_LOG: logFile } = process.env;
 
 test.skip(!proxy || !password || !model, 'No live connection is set');
 test.describe.configure({ timeout: 120000 });
@@ -79,7 +80,7 @@ test.beforeEach(async ({ page }) => {
             const { writeSecret } = await import('./scripts/secrets.js');
             await writeSecret(getProviderKeyName(url), password, 'Live test');
         }, { url: decisionUrl, password });
-        await run(page, `/profile-save kind=decision url=${decisionUrl} model=${decisionModel} Server | /decision-profile Server`);
+        await run(page, `/profile-save kind=decision protocol=${protocol} url=${decisionUrl} model=${decisionModel} Server | /decision-profile Server`);
     } else {
         await run(page, '/decision-profile Decider');
     }

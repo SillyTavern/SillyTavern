@@ -1,7 +1,7 @@
 import { pipeline } from 'node:stream/promises';
 import express from 'express';
 import fetch from 'node-fetch';
-import { getHostSecretKey, readSecret } from './secrets.js';
+import { SECRET_KEYS, getHostSecretKey, readSecret } from './secrets.js';
 
 export const router = express.Router();
 
@@ -12,6 +12,9 @@ const HEADER_VALUE = /^[\x20-\x7e]{0,2048}$/;
 const AUTH_PREFIX = /^[\x20-\x7e]{0,32}$/;
 // Headers that carry credentials or belong to the connection. They cannot be set by the caller.
 const RESERVED_HEADERS = ['authorization', 'proxy-authorization', 'cookie', 'set-cookie', 'x-api-key', 'api-key', 'host', 'content-length', 'connection', 'transfer-encoding'];
+// Routes that use the key of a built-in connection, so that it is not saved twice. Only these exact addresses,
+// so that other requests to the same host still need a key that was saved for it.
+const BUILT_IN_ROUTE_KEYS = Object.freeze({ 'https://api.openai.com/v1/decisions': SECRET_KEYS.OPENAI });
 const ERROR_BODY_LIMIT = 16 * 1024;
 const REQUEST_TIMEOUT = 5 * 60 * 1000;
 
@@ -85,7 +88,7 @@ function normalizeHeaders(headers, authHeader) {
  * Turns the body of a provider request into what is sent to the provider.
  * Checks everything that does not need the stored key.
  * @param {any} input Request body sent by the browser
- * @returns {{url: URL, secretKey: string, method: string, headers: Record<string, string>, body: string|undefined, auth: {mode: string, name: string, prefix: string, optional: boolean}}} Request description
+ * @returns {{url: URL, secretKey: string, secretId: string|null, method: string, headers: Record<string, string>, body: string|undefined, auth: {mode: string, name: string, prefix: string, optional: boolean}}} Request description
  */
 export function parseProviderRequest(input) {
     if (!input || typeof input !== 'object') {
@@ -131,7 +134,12 @@ export function parseProviderRequest(input) {
         }
     }
 
-    return { url, secretKey: getHostSecretKey(url.host), method, headers, body, auth };
+    if (input.secretId !== undefined && input.secretId !== null && (typeof input.secretId !== 'string' || !input.secretId)) {
+        throw new ProviderRequestError('secretId must be the id of a saved key.');
+    }
+
+    const secretKey = BUILT_IN_ROUTE_KEYS[url.origin + url.pathname] ?? getHostSecretKey(url.host);
+    return { url, secretKey, secretId: input.secretId ?? null, method, headers, body, auth };
 }
 
 /**
@@ -156,13 +164,13 @@ router.post('/send', async (request, response) => {
     let key = '';
 
     try {
-        const { url, secretKey, method, headers, body, auth } = parseProviderRequest(request.body);
+        const { url, secretKey, secretId, method, headers, body, auth } = parseProviderRequest(request.body);
 
-        key = readSecret(request.user.directories, secretKey) ?? '';
+        key = readSecret(request.user.directories, secretKey, secretId) ?? '';
         // A local server often has no key. Without one, only a JSON request can be sent, as to a Custom connection.
         const isJsonRequest = method === 'POST' && typeof request.body.body === 'object' && request.body.body !== null;
-        if (!key && !(auth.optional && isJsonRequest)) {
-            throw new ProviderRequestError(`No key is saved for ${url.host}.`);
+        if (!key && (secretId || !(auth.optional && isJsonRequest))) {
+            throw new ProviderRequestError(secretId ? `The selected key for ${url.host} is not saved anymore.` : `No key is saved for ${url.host}.`);
         }
 
         console.debug(`Provider request: ${method} ${url.origin}${url.pathname}`);
