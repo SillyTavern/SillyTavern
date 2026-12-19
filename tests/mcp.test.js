@@ -15,6 +15,7 @@ process.env.ST_TEST_UNRELATED = 'belongs to SillyTavern';
 jest.unstable_mockModule('../src/users.js', () => ({ getCookieSecret: () => 'synthetic-cookie' }));
 const { router } = await import('../src/endpoints/mcp.js');
 const { closeAllMcpSessions } = await import('../src/mcp/sessions.js');
+const { createAppPolicy } = await import('../src/mcp/app-frame.js');
 
 // Every test opens several connections, which takes longer on a busy computer
 jest.setTimeout(20 * 1000);
@@ -257,6 +258,11 @@ describe('Pages of an MCP server', () => {
         });
         expect(policy['connect-src']).toEqual(['\'none\'']);
         expect(policy['sandbox']).not.toContain('allow-same-origin');
+    });
+
+    test('cannot declare SillyTavern with a wildcard either', () => {
+        const connectDomains = ['https://st.example.com', 'https://*.example.com', 'wss://*.COM', 'https://*.other.example.com', 'https://*.ample.com'];
+        expect(createAppPolicy({ connectDomains }, { hostname: 'ST.example.com', port: '8000' })).toContain('connect-src https://*.other.example.com https://*.ample.com;');
     });
 });
 
