@@ -14,6 +14,7 @@ import { saveBase64AsFile } from './utils.js';
  * @typedef {object} McpConnection
  * @property {string} id Unique id
  * @property {string} name Name shown to the user
+ * @property {string} target Identifies the server it leads to
  * @property {'http'|'stdio'} type Server with a web address, or program on the computer that runs SillyTavern
  */
 
@@ -195,7 +196,7 @@ function registerTool(connection, tool) {
             if (!await isAllowedToRun(connection, tool, args, signal)) {
                 return new ToolResult('The user did not allow this tool to run. It was not run.', { isError: true });
             }
-            const result = await request('call', { id: connection.id, name: tool.name, args: args ?? {} }, signal);
+            const result = await request('call', { id: connection.id, target: connection.target, name: tool.name, args: args ?? {} }, signal);
             return createToolResult(result, tool);
         },
     });
