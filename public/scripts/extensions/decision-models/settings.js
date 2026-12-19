@@ -1,4 +1,8 @@
-import { power_user } from '../power-user.js';
+import { event_types, eventSource, saveSettingsDebounced } from '../../../script.js';
+import { extension_settings } from '../../extensions.js';
+
+/** Folder of this extension, which is also its id in the list of extensions that are switched off */
+export const MODULE_NAME = 'decision-models';
 
 /**
  * Settings of everything that uses decisions. Nothing is asked until the user switches a feature on.
@@ -41,7 +45,7 @@ const DEFAULT_SETTINGS = Object.freeze({
  * @returns {DecisionSettings} Settings object
  */
 export function getDecisionSettings() {
-    const settings = power_user.decisions ??= /** @type {any} */ ({});
+    const settings = extension_settings.decisionModels ??= /** @type {any} */ ({});
     for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
         if (value && typeof value === 'object') {
             settings[key] = Object.assign(structuredClone(value), settings[key]);
@@ -50,4 +54,25 @@ export function getDecisionSettings() {
         }
     }
     return settings;
+}
+
+/**
+ * Tells whether the user has this extension switched on. Everything outside of it that can use decisions asks this first, and works without them if not.
+ * @returns {boolean} True if decisions can be asked
+ */
+export function isDecisionModelsEnabled() {
+    return !extension_settings.disabledExtensions.includes(MODULE_NAME);
+}
+
+/**
+ * Selects the connection that answers decisions, for every feature that has none of its own.
+ * @param {string} profileId Profile id, or empty for none
+ * @returns {Promise<void>}
+ */
+export async function setDefaultDecisionProfile(profileId) {
+    const settings = getDecisionSettings();
+    if (settings.profileId === profileId) return;
+    settings.profileId = profileId;
+    saveSettingsDebounced();
+    await eventSource.emit(event_types.DECISION_PROFILE_CHANGED, profileId);
 }

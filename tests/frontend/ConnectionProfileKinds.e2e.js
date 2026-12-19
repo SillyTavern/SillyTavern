@@ -49,8 +49,8 @@ test.beforeEach(async () => {
         const jev = list.find(x => x.name === 'Jev');
         list.splice(0, list.length, jev, ...structuredClone(profiles));
         context.extensionSettings.connectionManager.selectedProfile = null;
-        Object.assign(context.powerUserSettings.decisions, { profileId: jev.id });
-        Object.assign(context.powerUserSettings.decisions.routing, { profileId: '', characters: {}, groups: {} });
+        Object.assign(context.extensionSettings.decisionModels, { profileId: jev.id });
+        Object.assign(context.extensionSettings.decisionModels.routing, { profileId: '', characters: {}, groups: {} });
         window.toastr.clear();
     }, PROFILES);
     await page.evaluate(() => document.querySelector('[data-key="manage"]').click());
@@ -60,6 +60,44 @@ test.beforeEach(async () => {
 test.afterEach(async () => {
     while (await page.locator('dialog.popup[open]:not(.cpm-popup)').count()) await page.keyboard.press('Escape');
     if (await page.locator('.cpm-popup').count()) await closeManager();
+});
+
+test('a profile shows the decision model it selects, also while Decision Models is off', async () => {
+    const jev = await saved('Jev');
+    await page.evaluate(async (id) => {
+        const { profiles } = SillyTavern.getContext().extensionSettings.connectionManager;
+        Object.assign(profiles.find(x => x.id === 'fast'), { 'decision-profile': id });
+        const settings = await import('./scripts/extensions/decision-models/settings.js');
+        await settings.setDefaultDecisionProfile('');
+    }, jev.id);
+    await row('Fast').click();
+    await page.getByRole('tab', { name: 'Settings' }).click();
+    await expect(page.locator('.cpm-detail .cpm-value', { hasText: 'Decision Model' })).toContainText('Jev');
+    await row('Jev').click();
+    await page.getByRole('tab', { name: 'Usage' }).click();
+    await expect(page.locator('.cpm-detail')).toContainText('Selects it as decision model');
+
+    const read = () => page.evaluate(async () => {
+        const { readLiveSetup } = await import('./scripts/extensions/connection-manager/manager/live.js');
+        const { getLiveChanges } = await import('./scripts/extensions/connection-manager/manager/fields.js');
+        const profile = SillyTavern.getContext().extensionSettings.connectionManager.profiles.find(x => x.id === 'fast');
+        const { values } = await readLiveSetup();
+        return { value: values['decision-profile'], isChanged: getLiveChanges(profile, values).some(x => x.key === 'decision-profile') };
+    });
+    expect(await read()).toEqual({ value: '', isChanged: true });
+    const disabledExtensions = await page.evaluate(() => structuredClone(SillyTavern.getContext().extensionSettings.disabledExtensions));
+    try {
+        await page.evaluate(() => SillyTavern.getContext().extensionSettings.disabledExtensions.push('decision-models'));
+        expect(await read()).toEqual({ value: undefined, isChanged: false });
+        await page.locator('.cpm-library input[type="search"]').fill('Jev');
+        await row('Jev').click();
+        await expect(page.locator('.cpm-library [data-key="create-decision"], .cpm-library [data-key="create-adaptive"]')).toHaveCount(0);
+        await page.getByRole('tab', { name: 'Connection' }).click();
+        await expect(page.locator('.cpm-detail .cpm-problem')).toContainText('switched off');
+    } finally {
+        await page.evaluate((list) => { SillyTavern.getContext().extensionSettings.disabledExtensions = list; }, disabledExtensions);
+        await page.locator('.cpm-library input[type="search"]').fill('');
+    }
 });
 
 test('a profile with a stack shows its parts, and every setting names where it comes from', async () => {
@@ -167,12 +205,12 @@ test('a decision model is edited and deleted, after showing what uses it', async
     expect(await saved('Second')).toMatchObject({ kind: 'decision', protocol: 'systemone', model: 'jev-2', limits: { questions: 4 } });
 
     const id = (await saved('Second')).id;
-    await page.evaluate(id => { SillyTavern.getContext().powerUserSettings.decisions.worldInfo.profileId = id; }, id);
+    await page.evaluate(id => { SillyTavern.getContext().extensionSettings.decisionModels.worldInfo.profileId = id; }, id);
     await page.getByRole('button', { name: 'Delete this profile' }).click();
     await expect(dialog()).toContainText('World Info conditions');
     await dialog().getByRole('button', { name: 'Delete' }).click();
     await expect(row('Second')).toHaveCount(0);
-    await page.evaluate(() => { SillyTavern.getContext().powerUserSettings.decisions.worldInfo.profileId = ''; });
+    await page.evaluate(() => { SillyTavern.getContext().extensionSettings.decisionModels.worldInfo.profileId = ''; });
 });
 
 test('a decision model of OpenAI needs no address, and an older one keeps its type', async () => {
@@ -273,7 +311,7 @@ test.describe('swipes', () => {
         await expect(page.locator('.toast-error')).toContainText('key');
         expect(written).toHaveLength(count);
         expect(await page.evaluate(() => JSON.stringify(SillyTavern.getContext().chat.at(-1)))).toBe(message);
-        expect(await page.evaluate(async () => (await import('./scripts/decisions/routing.js')).getPinnedProfileId())).toBe('');
+        expect(await page.evaluate(async () => (await import('./scripts/extensions/decision-models/routing.js')).getPinnedProfileId())).toBe('');
     });
 
     test('a profile chosen for the next reply is shown with a way back', async () => {

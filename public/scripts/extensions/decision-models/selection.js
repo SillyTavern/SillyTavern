@@ -1,5 +1,5 @@
-import { getProfiles } from '../connection-profiles/store.js';
-import { ConnectionManagerRequestService } from '../extensions/shared.js';
+import { getProfiles } from '../../connection-profiles/store.js';
+import { ConnectionManagerRequestService } from '../shared.js';
 import { buildSelectionOptions, DEFAULT_SELECTION_INSTRUCTION, resolveCandidates } from './candidates.js';
 import { DecisionError, normalizeState } from './contract.js';
 import { evaluateDecisions } from './service.js';
@@ -8,7 +8,7 @@ import { evaluateDecisions } from './service.js';
  * @typedef {object} ProfileSelectionRequest
  * @property {string|object} state What the choice depends on, such as recent messages
  * @property {(string|import('./candidates.js').CandidateInput)[]} candidates Profiles to choose from, by id or exact name. Only these can be returned.
- * @property {import('../connection-profiles/model.js').RouteClass[]} [classes] Choose a class instead. The first usable profile of the class is returned.
+ * @property {import('../../connection-profiles/model.js').RouteClass[]} [classes] Choose a class instead. The first usable profile of the class is returned.
  * @property {string} [instruction] What to decide
  * @property {string} [decisionProfileId] Connection that decides. Default: the default decision profile.
  * @property {(profile: any) => string|null|undefined} [getExclusion] Your own requirements. Return why a profile cannot be used, or nothing if it can.

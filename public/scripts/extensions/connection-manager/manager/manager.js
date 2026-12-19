@@ -29,6 +29,7 @@ const REFRESH_EVENTS = [
     event_types.CONNECTION_PROFILE_UPDATED,
     event_types.CONNECTION_PROFILE_DELETED,
     event_types.MAIN_API_CHANGED,
+    event_types.DECISION_PROFILE_CHANGED,
     event_types.CHATCOMPLETION_SOURCE_CHANGED,
     event_types.CHATCOMPLETION_MODEL_CHANGED,
     event_types.PRESET_CHANGED,
@@ -69,7 +70,7 @@ export class ConnectionProfileManager {
     /** @type {{message: string, undo: () => Promise<void>}|null} The last change made from a suggestion */
     undoOrganize = null;
 
-    /** @type {import('../../../decisions/routing.js').RouteTest|null} Result of the last check of an adaptive profile */
+    /** @type {import('../../decision-models/routing.js').RouteTest|null} Result of the last check of an adaptive profile */
     routeTest = null;
     /** @type {string} Chosen place to use an adaptive profile in */
     routeScope = 'global';

@@ -1,4 +1,4 @@
-import { buildSelectionOptions, resolveCandidates } from '../decisions/candidates.js';
+import { buildSelectionOptions, resolveCandidates } from '../extensions/decision-models/candidates.js';
 import { getProfileKind, isCompletionProfile, normalizeProfile, PROFILE_KINDS } from './model.js';
 
 /**
@@ -76,7 +76,7 @@ export const DEFAULT_STACK_INSTRUCTION = 'Choose the settings that fit the next 
  * @property {'attempt'|'live'|'fallback'} chosenBy Whether it was chosen for one reply, by the user, or by nobody
  * @property {string} instruction What to decide
  * @property {string} decisionProfileId Profile that decides. Empty: the default decision profile.
- * @property {import('../decisions/candidates.js').SelectionOption[]} offered What a decision model can choose from. Without a fallback, none of them is an option too.
+ * @property {import('../extensions/decision-models/candidates.js').SelectionOption[]} offered What a decision model can choose from. Without a fallback, none of them is an option too.
  * @property {boolean} isOpen Whether a decision has to be made before a reply. With fewer than two options to offer, the fallback is used.
  */
 
@@ -122,6 +122,7 @@ export const PROFILE_SETTINGS = Object.freeze({
     'stop-strings': { modes: ['cc', 'tc'], canClear: true },
     'start-reply-with': { modes: ['cc', 'tc'], canClear: true },
     'regex-preset': { modes: ['cc', 'tc'] },
+    'decision-profile': { modes: ['cc', 'tc'] },
 });
 
 /** A Custom connection saves these as one unit, so they are not separate settings of its profile */
@@ -593,7 +594,7 @@ export function findCycle(profiles, parentId, childId, purpose) {
  * @param {any[]} input.profiles All saved profiles
  * @param {string|null} [input.profileId] Profile that writes the reply. Null: only what is on top for now.
  * @param {TemporaryLayers} [input.live] What is in use on top of the saved profile
- * @returns {{path: string, name: string, instruction: string, decisionProfileId: string, options: import('../decisions/candidates.js').SelectionOption[]}[]} One question for each of them
+ * @returns {{path: string, name: string, instruction: string, decisionProfileId: string, options: import('../extensions/decision-models/candidates.js').SelectionOption[]}[]} One question for each of them
  */
 export function getStackDecisions({ profiles, profileId = null, live = {} }) {
     /** @type {(entries: CompositionEntry[]) => CompositionEntry[]} */

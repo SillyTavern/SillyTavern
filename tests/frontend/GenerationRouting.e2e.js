@@ -49,9 +49,14 @@ const getTexts = page => page.evaluate(() => SillyTavern.getContext().chat.filte
 const getLast = page => page.evaluate(() => structuredClone(SillyTavern.getContext().chat.at(-1)));
 const isIdle = page => page.waitForFunction(() => document.body.dataset.generating !== 'true' && SillyTavern.getContext().swipe.isAllowed());
 const getLiveSettings = page => page.evaluate(async () => JSON.stringify([(await import('./scripts/openai.js')).oai_settings, (await import('./scripts/power-user.js')).power_user.custom_stopping_strings, SillyTavern.getContext().mainApi, SillyTavern.getContext().extensionSettings.connectionManager.selectedProfile]));
+/** Sends a message. The button does nothing while the app still finishes the last reply, and nothing on the page tells when that is. */
 const send = async (page, text) => {
-    await page.locator('#send_textarea').fill(text);
-    await page.locator('#send_but').click();
+    const input = page.locator('#send_textarea');
+    await input.fill(text);
+    await expect(async () => {
+        if (await input.inputValue()) await page.locator('#send_but').click();
+        await expect(input).toHaveValue('', { timeout: 500 });
+    }).toPass({ timeout: 15000 });
 };
 /** Waits until the new swipe is written */
 const swipe = async page => {
@@ -476,7 +481,7 @@ test.describe('Adaptive writer in groups', () => {
         await createProfiles(page);
         const asked = await mockDecisionServer(page, () => choose('Fast'));
         await page.evaluate(async avatar => {
-            const { getDecisionSettings } = await import('./scripts/decisions/settings.js');
+            const { getDecisionSettings } = await import('./scripts/extensions/decision-models/settings.js');
             getDecisionSettings().routing.characters[avatar] = 'off';
             SillyTavern.getContext().chat.splice(0);
         }, avatars[1]);

@@ -1,4 +1,4 @@
-import { name1 } from '../../script.js';
+import { name1 } from '../../../script.js';
 import { getRecentMessages } from './chat-state.js';
 import { evaluateDecisions } from './service.js';
 import { shorten } from './state.js';

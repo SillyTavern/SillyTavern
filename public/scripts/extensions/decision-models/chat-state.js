@@ -1,5 +1,5 @@
-import { chat, name1 } from '../../script.js';
-import { getRegexedString, regex_placement } from '../extensions/regex/engine.js';
+import { chat, name1 } from '../../../script.js';
+import { getRegexedString, regex_placement } from '../regex/engine.js';
 import { fitMessages } from './state.js';
 
 /** Characters of chat text in one decision. A decision needs the current scene, not the whole story. */

@@ -1,6 +1,7 @@
 import { eventSource, event_types, getCurrentChatId, name2, substituteParams } from '../../../../script.js';
-import { getMessagesForGeneration, getRecentMessages } from '../../../decisions/chat-state.js';
-import { evaluateDecisions } from '../../../decisions/service.js';
+import { getMessagesForGeneration, getRecentMessages } from '../../decision-models/chat-state.js';
+import { evaluateDecisions } from '../../decision-models/service.js';
+import { isDecisionModelsEnabled } from '../../decision-models/settings.js';
 import { t } from '../../../i18n.js';
 import { warn } from '../index.js';
 import { QuickReply } from './QuickReply.js';
@@ -35,12 +36,17 @@ export class AutoExecuteHandler {
      * Leaves out the quick replies whose condition is not met. All conditions of one event are checked together, before the first one runs.
      * Without a condition, nothing is asked.
      * @param {QuickReply[]} qrList Quick replies of one event
-     * @param {() => import('../../../decisions/chat-state.js').StateMessage[]} getMessages Gets the messages to check
+     * @param {() => import('../../decision-models/chat-state.js').StateMessage[]} getMessages Gets the messages to check
      * @returns {Promise<QuickReply[]>} Quick replies to execute
      */
     async filterByCondition(qrList, getMessages) {
         const conditional = qrList.filter(qr => qr.condition?.trim());
         if (conditional.length === 0) return qrList;
+        if (!isDecisionModelsEnabled()) {
+            // Running them without the check could do more than the user wants.
+            warn('Decision Models is switched off. Quick replies with a condition are not executed.');
+            return qrList.filter(qr => !conditional.includes(qr));
+        }
 
         const chatId = getCurrentChatId();
         const messages = getMessages();

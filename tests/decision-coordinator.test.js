@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
-import { DecisionError, normalizeQuestions } from '../public/scripts/decisions/contract.js';
-import { DecisionCoordinator, packQuestions } from '../public/scripts/decisions/coordinator.js';
-import { getCompletionCapabilities, getSystemOneCapabilities } from '../public/scripts/decisions/protocols.js';
+import { DecisionError, normalizeQuestions } from '../public/scripts/extensions/decision-models/contract.js';
+import { DecisionCoordinator, packQuestions } from '../public/scripts/extensions/decision-models/coordinator.js';
+import { getCompletionCapabilities, getSystemOneCapabilities } from '../public/scripts/extensions/decision-models/protocols.js';
 
 const ask = count => normalizeQuestions(Object.fromEntries(Array.from({ length: count }, (_, i) => [`entry ${i}`, { type: 'boolean', instruction: `Condition ${i}` }])));
 const numberOf = text => Number(text.split(' ')[1]);

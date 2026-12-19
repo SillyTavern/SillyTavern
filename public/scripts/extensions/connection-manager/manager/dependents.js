@@ -1,4 +1,4 @@
-import { getDecisionSettings } from '../../../decisions/settings.js';
+import { getDecisionSettings } from '../../decision-models/settings.js';
 import { extension_settings } from '../../../extensions.js';
 import { groups } from '../../../group-chats.js';
 import { t } from '../../../i18n.js';
@@ -40,6 +40,7 @@ export function findDependents(operations, id) {
         const roles = [
             profile.candidates?.some(candidate => candidate?.profileId === id) && t`Can choose it`,
             profile.fallbackProfileId === id && t`Uses it without a decision`,
+            profile['decision-profile'] === id && t`Selects it as decision model`,
             profile.decisionProfileId === id && t`Lets it decide`,
         ].filter(Boolean);
         if (roles.length) found.push({ icon: 'fa-wand-magic-sparkles', name: profile.name, profileId: profile.id, role: roles.join('. ') });

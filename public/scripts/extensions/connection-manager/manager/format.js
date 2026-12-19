@@ -37,6 +37,8 @@ export function formatValue(key, value) {
             return getSecretLabelById(value) || t`Key is missing`;
         case 'regex-preset':
             return extension_settings.regex_presets?.find(preset => preset.id === value)?.name ?? t`Preset is missing`;
+        case 'decision-profile':
+            return extension_settings.connectionManager.profiles.find(profile => profile.id === value)?.name ?? t`Missing profile`;
         case 'custom-connection':
             return formatCustomConnection(value);
         case 'stop-strings':

@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { fitMessages, shorten } from '../public/scripts/decisions/state.js';
+import { fitMessages, shorten } from '../public/scripts/extensions/decision-models/state.js';
 
 const message = (text, speaker = 'A') => ({ speaker, text });
 

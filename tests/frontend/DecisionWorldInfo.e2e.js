@@ -16,7 +16,7 @@ async function scan(page, entries, { chat = ['Alice: newest', 'Bob: older'], dry
     return await page.evaluate(async ({ entries, chat, dryRun, settings, decisions }) => {
         const { eventSource, event_types } = await import('./scripts/events.js');
         const { checkWorldInfo, newWorldInfoEntryTemplate, updateWorldInfoSettings } = await import('./scripts/world-info.js');
-        const { getDecisionSettings } = await import('./scripts/decisions/settings.js');
+        const { getDecisionSettings } = await import('./scripts/extensions/decision-models/settings.js');
         updateWorldInfoSettings({ world_info_depth: 2, world_info_recursive: false, world_info_min_activations: 0, world_info_use_group_scoring: false, ...settings });
         Object.assign(getDecisionSettings().worldInfo, decisions);
         eventSource.once(event_types.WORLDINFO_ENTRIES_LOADED, ({ globalLore }) => {
@@ -155,7 +155,7 @@ test.describe('World Info conditions', () => {
             const prompts = await page.evaluate(async ({ avatar, entries }) => {
                 const context = SillyTavern.getContext();
                 const { newWorldInfoEntryTemplate } = await import('./scripts/world-info.js');
-                const { getDecisionSettings } = await import('./scripts/decisions/settings.js');
+                const { getDecisionSettings } = await import('./scripts/extensions/decision-models/settings.js');
                 await context.selectCharacterById(context.characters.findIndex(x => x.avatar === avatar));
                 context.eventSource.on(context.eventTypes.WORLDINFO_ENTRIES_LOADED, ({ globalLore }) => {
                     globalLore.push(...entries.map((x, uid) => ({ ...structuredClone(newWorldInfoEntryTemplate), world: 'Book', uid, ...x })));

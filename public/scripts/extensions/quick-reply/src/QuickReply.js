@@ -12,6 +12,7 @@ import { SlashCommandParserError } from '../../../slash-commands/SlashCommandPar
 import { SlashCommandScope } from '../../../slash-commands/SlashCommandScope.js';
 import { accountStorage } from '../../../util/AccountStorage.js';
 import { debounce, delay, escapeHtml, getSortableDelay, showFontAwesomePicker } from '../../../utils.js';
+import { isDecisionModelsEnabled } from '../../decision-models/settings.js';
 import { log, quickReplyApi, warn } from '../index.js';
 import { QuickReplyContextLink } from './QuickReplyContextLink.js';
 import { QuickReplySet } from './QuickReplySet.js';
@@ -1082,6 +1083,8 @@ export class QuickReply {
             /**@type {HTMLInputElement}*/
             const condition = dom.querySelector('#qr--condition');
             condition.value = this.condition;
+            // A saved condition stays visible, because it keeps the quick reply from running while decisions are switched off.
+            $(condition.parentElement).toggle(isDecisionModelsEnabled() || !!this.condition);
             condition.addEventListener('input', () => {
                 this.condition = condition.value;
                 this.updateContext();

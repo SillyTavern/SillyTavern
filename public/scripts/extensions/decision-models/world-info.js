@@ -1,7 +1,7 @@
-import { eventSource, event_types, saveSettingsDebounced, substituteParams } from '../../script.js';
-import { t } from '../i18n.js';
+import { eventSource, event_types, saveSettingsDebounced, substituteParams } from '../../../script.js';
+import { t } from '../../i18n.js';
 import { ConditionChecks } from './conditions.js';
-import { initDecisionProfileSelect } from './profile-select.js';
+import { initDecisionProfileSelect, toggleDecisionElement } from './profile-select.js';
 import { evaluateDecisions, getDecisionCapabilities } from './service.js';
 import { getDecisionSettings } from './settings.js';
 
@@ -74,6 +74,9 @@ function showLastReport() {
 
 /** Connects the controls in the World Info settings. */
 export function initWorldInfoDecisionSettings() {
+    toggleDecisionElement(document.querySelector('#world_info_decision_settings'));
+    toggleDecisionElement(document.querySelector('#entry_edit_template select[name="entryStateSelector"] option[value="decision"]'));
+
     const settings = () => getDecisionSettings().worldInfo;
     const save = values => {
         Object.assign(settings(), values);

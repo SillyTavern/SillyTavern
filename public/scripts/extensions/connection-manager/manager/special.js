@@ -1,14 +1,14 @@
 import { normalizeProfile, resolveProfileDescription, validateProfile } from '../../../connection-profiles/model.js';
 import { DEFAULT_STACK_INSTRUCTION } from '../../../connection-profiles/composition.js';
-import { DEFAULT_SELECTION_INSTRUCTION } from '../../../decisions/candidates.js';
-import { ROUTE_OFF, ROUTE_SCOPES } from '../../../decisions/routing.js';
-import { getDecisionSettings } from '../../../decisions/settings.js';
+import { DEFAULT_SELECTION_INSTRUCTION } from '../../decision-models/candidates.js';
+import { ROUTE_OFF, ROUTE_SCOPES } from '../../decision-models/routing.js';
+import { getDecisionSettings, isDecisionModelsEnabled } from '../../decision-models/settings.js';
 import { t, translate } from '../../../i18n.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../popup.js';
 import { createProviderKeyButton } from '../../../provider-requests.js';
 import { button, create, dropdown, icon } from './dom.js';
 import { getSavedValues } from './fields.js';
-import { summarizeValues } from './format.js';
+import { formatValue, summarizeValues } from './format.js';
 import { getPresentation } from './library.js';
 import { renderStackActions } from './stack.js';
 
@@ -62,9 +62,11 @@ function renderRow(label, content) {
  * @returns {Node[]} What has to be repaired before the profile can be used
  */
 export function renderProblems(profile, profiles) {
-    return validateProfile(normalizeProfile(profile), profiles).map(({ message }) => create('p', { class: 'cpm-problem', role: 'note' }, [
-        icon('fa-triangle-exclamation'), create('span', { text: translate(message) }),
-    ]));
+    const messages = [
+        !isDecisionModelsEnabled() && t`The extension "Decision Models" is switched off, so this profile has no effect.`,
+        ...validateProfile(normalizeProfile(profile), profiles).map(({ message }) => translate(message)),
+    ].filter(Boolean);
+    return messages.map(text => create('p', { class: 'cpm-problem', role: 'note' }, [icon('fa-triangle-exclamation'), create('span', { text })]));
 }
 
 /**
@@ -80,6 +82,7 @@ export function renderDecision(manager, profile) {
         create('dl', { class: 'cpm-values' }, [
             renderRow(t`Address`, [create('span', { class: 'cpm-value-text', text: profile.url })]),
             renderRow(t`Model`, [create('span', { class: 'cpm-value-text', text: profile.model })]),
+            renderRow(t`Secret`, [create('span', { class: 'cpm-value-text', text: profile['secret-id'] ? formatValue('secret-id', profile['secret-id']) : t`The key that is active` })]),
             limits.length > 0 && renderRow(t`Limits`, [create('span', { class: 'cpm-value-text', text: limits.join(' · ') })]),
         ]),
         !problems.length && createProviderKeyButton(profile.url),
@@ -160,7 +163,7 @@ export function renderRoute(manager, saved) {
 }
 
 /**
- * @param {import('../../../decisions/routing.js').RouteTest} test Result of a test
+ * @param {import('../../decision-models/routing.js').RouteTest} test Result of a test
  * @param {(id: string) => string} getName Finds the name of a profile
  * @returns {string} What the decision model chose
  */

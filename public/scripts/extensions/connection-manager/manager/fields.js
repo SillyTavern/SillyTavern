@@ -34,6 +34,7 @@ export const SETUP_FIELDS = [
     { key: 'streaming', label: 'Streaming', icon: 'fa-water', group: 'generation' },
     { key: 'function-calling', label: 'Enable function calling', icon: 'fa-wrench', group: 'generation' },
     { key: 'web-search', label: 'Enable web search', icon: 'fa-globe', group: 'generation' },
+    { key: 'decision-profile', label: 'Decision Model', icon: 'fa-scale-balanced', group: 'generation' },
     { key: 'sysprompt-state', label: 'Use System Prompt', icon: 'fa-toggle-on', group: 'formatting' },
     { key: 'sysprompt', label: 'System Prompt Name', icon: 'fa-scroll', group: 'formatting' },
     { key: 'instruct-state', label: 'Instruct Mode', icon: 'fa-toggle-on', group: 'formatting' },
@@ -129,6 +130,8 @@ export function isSameValue(key, first, second) {
  */
 export function getLiveChanges(profile, live) {
     return getProfileFields(profile)
+        // The current decision model is unknown while Decision Models is switched off
+        .filter(({ key }) => key !== 'decision-profile' || live[key] !== undefined)
         .filter(({ key }) => getFieldEffect(profile, key) !== 'keep' && !isSameValue(key, profile[key], live[key]))
         .map(({ key }) => ({ key, saved: profile[key], live: live[key] }));
 }

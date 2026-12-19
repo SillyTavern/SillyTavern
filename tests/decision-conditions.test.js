@@ -1,5 +1,5 @@
 import { describe, expect, jest, test } from '@jest/globals';
-import { ConditionChecks, DECISION_MODES, getDecisionMode } from '../public/scripts/decisions/conditions.js';
+import { ConditionChecks, DECISION_MODES, getDecisionMode } from '../public/scripts/extensions/decision-models/conditions.js';
 
 const entry = (uid, decisionCondition = `condition ${uid}`, other = {}) => ({ world: 'Book', uid, decisionMode: DECISION_MODES.DECISION, decisionCondition, ...other });
 

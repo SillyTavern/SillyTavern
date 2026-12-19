@@ -2,8 +2,8 @@ import { characters, getCurrentChatId, this_chid } from '../../../../script.js';
 import { resolveComposition } from '../../../connection-profiles/composition.js';
 import { isCompletionProfile } from '../../../connection-profiles/model.js';
 import { deleteProfile, duplicateProfile, exportProfilesById, importProfilesFromData, saveProfile, setProfileDescription } from '../../../connection-profiles/store.js';
-import { getActiveRoute, getPinnedProfileId, pinNextReply, ROUTE_SCOPES, setRoute, testRoute } from '../../../decisions/routing.js';
-import { listDecisionProfiles } from '../../../decisions/service.js';
+import { getActiveRoute, getPinnedProfileId, pinNextReply, ROUTE_SCOPES, setRoute, testRoute } from '../../decision-models/routing.js';
+import { listDecisionProfiles } from '../../decision-models/service.js';
 import { extension_settings } from '../../../extensions.js';
 import { selected_group } from '../../../group-chats.js';
 import { t } from '../../../i18n.js';
@@ -71,7 +71,7 @@ import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.j
  * @property {(profileId: string, scope: string) => void} set Uses an adaptive profile in a scope, or none with an empty id
  * @property {() => string} getPinned Profile that writes the next reply
  * @property {(profileId: string) => void} pin Lets a profile write the next reply. Empty removes the choice.
- * @property {(options: {routeId: string, live?: boolean}) => Promise<import('../../../decisions/routing.js').RouteTest>} test Checks the connections of an adaptive profile. Only a live test sends something.
+ * @property {(options: {routeId: string, live?: boolean}) => Promise<import('../../decision-models/routing.js').RouteTest>} test Checks the connections of an adaptive profile. Only a live test sends something.
  */
 
 /**

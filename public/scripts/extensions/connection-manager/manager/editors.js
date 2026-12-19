@@ -1,6 +1,7 @@
 import { DEFAULT_STACK_INSTRUCTION, getProfileMode, PROFILE_SETTINGS } from '../../../connection-profiles/composition.js';
 import { DECISION_PROTOCOLS, getProfileDescription, normalizeProfile, PROFILE_KINDS, validateProfile } from '../../../connection-profiles/model.js';
-import { DEFAULT_SELECTION_INSTRUCTION } from '../../../decisions/candidates.js';
+import { DEFAULT_SELECTION_INSTRUCTION } from '../../decision-models/candidates.js';
+import { DECISION_SERVICES } from '../../decision-models/connection.js';
 import { t, translate } from '../../../i18n.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../popup.js';
 import { uuidv4 } from '../../../utils.js';
@@ -76,7 +77,7 @@ export async function editDecision(profiles, profile) {
 
     const protocols = {
         [DECISION_PROTOCOLS.SYSTEM_ONE]: { label: t`System One, such as Jev`, url: 'https://example.com/v1/systemone' },
-        [DECISION_PROTOCOLS.OPENAI]: { label: t`OpenAI Decisions`, url: t`Empty: the address of OpenAI`, model: 'gpt-6-luna' },
+        [DECISION_PROTOCOLS.OPENAI]: { label: t`OpenAI Decisions`, url: t`Empty: ${DECISION_SERVICES.openai.url}`, model: 'gpt-6-luna' },
     };
     const protocol = draft.protocol || DECISION_PROTOCOLS.SYSTEM_ONE;
     const url = textField({ key: 'url', label: t`Address`, target: draft, property: 'url', type: 'url' });

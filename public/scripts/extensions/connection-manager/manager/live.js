@@ -5,6 +5,7 @@ import { captureCurrentCustomConnection, oai_settings } from '../../../openai.js
 import { getPresetManager } from '../../../preset-manager.js';
 import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
 import { textgenerationwebui_settings as textgen_settings } from '../../../textgen-settings.js';
+import { isDecisionModelsEnabled } from '../../decision-models/settings.js';
 import { getField, getLiveChanges, getProfileFields, isSameValue, SETUP_FIELDS } from './fields.js';
 
 /**
@@ -101,8 +102,9 @@ export async function readLiveSetup() {
         if (generation || !modes.includes(mode)) continue;
         if (key === 'custom-connection' && source !== 'custom') continue;
         if (key === 'openrouter-providers' && source !== 'openrouter') continue;
+        if (key === 'decision-profile' && !isDecisionModelsEnabled()) continue;
         try {
-            values[key] = key === 'custom-connection' ? captureCurrentCustomConnection() : await runSettingCommand(key);
+            values[key] = key === 'custom-connection' ? captureCurrentCustomConnection() : await runSettingCommand(key, '', key === 'decision-profile' ? { return: 'id' } : {});
         } catch (error) {
             console.warn(`Could not read the current value of ${key}`, error);
         }
