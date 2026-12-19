@@ -2,7 +2,7 @@ import { chat_metadata, event_types, eventSource, extension_prompt_types, getReq
 import { extension_settings, saveMetadataDebounced } from './extensions.js';
 import { t } from './i18n.js';
 import { getSkillTools } from './skill-tools.js';
-import { forgetToolAccess, getSkillAccess, SKILL_TOOLS, setToolState, toolEvents, TOOL_STATE } from './tool-access.js';
+import { checkPermissions, forgetToolAccess, getSkillAccess, SKILL_TOOLS, setToolState, toolEvents, TOOL_STATE } from './tool-access.js';
 import { ToolManager } from './tool-calling.js';
 import { isToolFound } from './tool-lookup.js';
 import { hideMacros } from './utils.js';
@@ -25,6 +25,7 @@ import { hideMacros } from './utils.js';
  * @property {string[]} problems What is wrong with its description
  * @property {string} [error] Why it cannot be used
  * @property {{path: string, size: number}[]} files Its files
+ * @property {string} revision Identifies the current content of its files
  */
 
 /** @typedef {{root: string, name: string, description: string, files: number, problems: string[], error?: string}} FoundSkill A skill that can be added */
@@ -85,7 +86,8 @@ function addModelNames(list) {
 export async function refreshSkills() {
     const result = await requestSkills('list');
     skills = addModelNames(result.skills);
-    canUseFolders = result.canUseFolders;
+    // What the user allowed counts only as long as the files are the same
+    skills.filter(skill => !skill.error).forEach(skill => checkPermissions(getSkillAccess(skill).entry, skill.revision));
     onChanged();
 }
 

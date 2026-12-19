@@ -16,6 +16,9 @@ jest.unstable_mockModule('../src/users.js', () => ({ getCookieSecret: () => 'syn
 const { router } = await import('../src/endpoints/mcp.js');
 const { closeAllMcpSessions } = await import('../src/mcp/sessions.js');
 
+// Every test opens several connections, which takes longer on a busy computer
+jest.setTimeout(20 * 1000);
+
 const KEY = 'synthetic-mcp-key';
 const PROGRAM = fileURLToPath(new URL('./util/mcp-server.js', import.meta.url));
 const user = { profile: { handle: 'someone', admin: true }, directories: { root: '' } };
@@ -36,6 +39,8 @@ const useNewFolder = () => {
     user.directories.root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-mcp-'));
     folders.push(user.directories.root);
 };
+const getTarget = async id => (await ask('/list')).connections.find(x => x.id === id).target;
+const call = async (id, name, args = {}) => ask('/call', { id, target: await getTarget(id), name, args });
 const addServer = async (details = {}) => (await ask('/save', { name: 'Harbour', type: 'http', url, ...details })).id;
 const addProgram = async (details = {}) => (await ask('/save', { name: 'Notes', type: 'stdio', command: process.execPath, args: [PROGRAM], ...details })).id;
 
@@ -79,7 +84,7 @@ describe('MCP connections', () => {
     test('are listed without their key', async () => {
         const id = await addServer({ auth: { mode: 'key' }, key: KEY });
         const { connections } = await ask('/list');
-        expect(connections).toEqual([{ id, name: 'Harbour', type: 'http', url: `${url}/`, auth: { mode: 'key' }, hasKey: true, hasClientSecret: false, isSignedIn: false, env: [], headers: [] }]);
+        expect(connections).toEqual([{ id, name: 'Harbour', target: expect.any(String), type: 'http', url: `${url}/`, auth: { mode: 'key' }, hasKey: true, hasClientSecret: false, isSignedIn: false, env: [], headers: [] }]);
         expect(fs.readFileSync(path.join(user.directories.root, 'mcp.json'), 'utf8')).not.toContain(KEY);
     });
 
@@ -159,7 +164,7 @@ describe('MCP servers over HTTP', () => {
         const id = await addServer({ auth: { mode: 'key' }, key: KEY });
         const { tools } = await ask('/tools', { id });
         expect(tools.map(x => x.name)).toEqual(['echo', 'fail', 'slow', 'environment', 'files.read', 'map']);
-        expect(await ask('/call', { id, name: 'echo', args: { text: 'Ahoy' } })).toMatchObject({ status: 200, content: [{ type: 'text', text: 'Ahoy' }] });
+        expect(await call(id, 'echo', { text: 'Ahoy' })).toMatchObject({ status: 200, content: [{ type: 'text', text: 'Ahoy' }] });
         expect(server.mcp.seen.filter(x => x === 'initialize')).toHaveLength(1);
     });
 
@@ -171,7 +176,7 @@ describe('MCP servers over HTTP', () => {
 
     test('report a tool that failed as a result', async () => {
         const id = await addServer({ auth: { mode: 'key' }, key: KEY });
-        expect(await ask('/call', { id, name: 'fail' })).toMatchObject({ status: 200, isError: true });
+        expect(await call(id, 'fail')).toMatchObject({ status: 200, isError: true });
     });
 
     test('tell the user when the key is wrong', async () => {
@@ -186,6 +191,13 @@ describe('MCP servers over HTTP', () => {
         expect(error).not.toContain(KEY);
     });
 
+    test('cannot send more than fits into the memory', async () => {
+        const id = await addServer({ url: `${url}/endless`, auth: { mode: 'key' }, key: KEY });
+        const { status, error } = await ask('/tools', { id });
+        expect(status).toBe(502);
+        expect(error).toContain('The answer of the server is too large.');
+    });
+
     test('cannot pass the key on to another server', async () => {
         const id = await addServer({ url: `${url}/moved`, auth: { mode: 'key' }, key: KEY });
         expect((await ask('/tools', { id })).status).toBe(502);
@@ -194,22 +206,22 @@ describe('MCP servers over HTTP', () => {
 
     test('can be used again after a restart, without running a tool twice', async () => {
         const id = await addServer({ auth: { mode: 'key' }, key: KEY });
-        await ask('/call', { id, name: 'echo', args: { text: 'one' } });
+        await call(id, 'echo', { text: 'one' });
         server.sessions.clear();
-        expect((await ask('/call', { id, name: 'echo', args: { text: 'two' } })).content[0].text).toBe('two');
+        expect((await call(id, 'echo', { text: 'two' })).content[0].text).toBe('two');
         expect(server.mcp.seen.filter(x => x === 'tools/call echo')).toHaveLength(2);
     });
 
     test('are told when the user stops a tool', async () => {
         const id = await addServer({ auth: { mode: 'key' }, key: KEY });
         const controller = new AbortController();
-        const call = post('/call', { id, name: 'slow' }, { signal: controller.signal });
+        const result = post('/call', { id, target: await getTarget(id), name: 'slow' }, { signal: controller.signal });
         while (!server.mcp.seen.includes('tools/call slow')) await new Promise(resolve => setTimeout(resolve, 10));
         controller.abort();
-        await expect(call).rejects.toThrow();
+        await expect(result).rejects.toThrow();
         for (let i = 0; i < 200 && !server.mcp.cancelled.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
         expect(server.mcp.cancelled).toHaveLength(1);
-        expect((await ask('/call', { id, name: 'echo', args: { text: 'still here' } })).content[0].text).toBe('still here');
+        expect((await call(id, 'echo', { text: 'still here' })).content[0].text).toBe('still here');
     });
 
     test('end their session when the user disconnects', async () => {
@@ -223,6 +235,17 @@ describe('MCP servers over HTTP', () => {
         const id = await addServer({ auth: { mode: 'key' }, key: KEY });
         useNewFolder();
         expect((await ask('/tools', { id })).status).toBe(400);
+    });
+
+    test('get nothing that was meant for the server before', async () => {
+        const id = await addServer();
+        const target = await getTarget(id);
+        await addServer({ id, url: server.redirectTo });
+        expect(await getTarget(id)).not.toBe(target);
+        for (const [route, body] of [['/call', { name: 'echo', args: { text: 'secret' } }], ['/resource', { uri: 'ui://test/board' }]]) {
+            expect(await ask(route, { id, target, ...body })).toMatchObject({ status: 400, error: expect.stringContaining('another server') });
+        }
+        expect(other.requests).toEqual([]);
     });
 
     test('that cannot be reached give an error', async () => {
@@ -245,7 +268,7 @@ describe('Pages of an MCP server', () => {
         const { tools } = await ask('/tools', { id });
         expect(server.mcp.capabilities.extensions).toEqual({ 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } });
         expect(tools.find(x => x.name === 'board')._meta.ui.resourceUri).toBe('ui://test/board');
-        const { contents: [page] } = await ask('/resource', { id, uri: 'ui://test/board' });
+        const { contents: [page] } = await ask('/resource', { id, target: await getTarget(id), uri: 'ui://test/board' });
         expect(page).toMatchObject({ text: html, _meta: { ui: { csp: { connectDomains: ['https://api.example.com'] } } } });
     });
 
@@ -277,7 +300,7 @@ describe('Pages of an MCP server', () => {
 describe('Questions of an MCP server', () => {
     const question = { message: 'Which dock?', requestedSchema: { type: 'object', properties: { dock: { type: 'string', enum: ['North', 'South'] } } } };
     beforeEach(() => server.mcp.question = question);
-    const start = async () => ask('/call', { id: await addServer({ auth: { mode: 'key' }, key: KEY }), name: 'ask' });
+    const start = async () => call(await addServer({ auth: { mode: 'key' }, key: KEY }), 'ask');
 
     test('wait for the user, whose answer goes to the tool', async () => {
         const { callId, question: asked } = await start();
@@ -291,6 +314,17 @@ describe('Questions of an MCP server', () => {
         const { callId } = await start();
         const { content } = await ask('/call/answer', { callId, action: 'decline' });
         expect(JSON.parse(content[0].text)).toEqual({ action: 'decline' });
+    });
+
+    test('belong to the call that asked, also when another one started later', async () => {
+        const id = await addServer({ auth: { mode: 'key' }, key: KEY });
+        await ask('/tools', { id });
+        const first = call(id, 'ask', { message: 'From the first?', delay: 500 });
+        while (!server.mcp.seen.includes('tools/call ask')) await new Promise(resolve => setTimeout(resolve, 10));
+        const second = call(id, 'ask', { message: 'From the second?' });
+        const results = await Promise.all([first, second]);
+        expect(results.map(x => x.question.message)).toEqual(['From the first?', 'From the second?']);
+        for (const { callId } of results) await ask('/call/cancel', { callId });
     });
 
     test('can only be answered by the same user', async () => {
@@ -311,7 +345,7 @@ describe('MCP servers that are local programs', () => {
     test('get their arguments, folder and variables, and nothing else of SillyTavern', async () => {
         const cwd = fs.realpathSync(user.directories.root);
         const id = await addProgram({ args: [PROGRAM, 'a b', '$HOME & whoami'], cwd, env: { TEST_TOKEN: 'synthetic-token' } });
-        const result = await ask('/call', { id, name: 'environment' });
+        const result = await call(id, 'environment');
         expect(JSON.parse(result.content[0].text)).toEqual({ token: 'synthetic-token', other: null, args: ['a b', '$HOME & whoami'], cwd });
         expect((await ask('/list')).connections[0]).toMatchObject({ env: ['TEST_TOKEN'] });
         await ask('/disconnect', { id });

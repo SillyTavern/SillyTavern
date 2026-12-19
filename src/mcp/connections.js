@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
@@ -100,6 +101,17 @@ const createCredentials = () => ({ key: '', env: {}, headers: {}, login: {} });
  * @returns {string} What the stored values of the connection belong to
  */
 const getServer = connection => connection.type === 'http' ? new URL(connection.url).origin : 'local';
+
+/**
+ * Gets what identifies the server a connection leads to. A page or a permission for one server does not count for another one.
+ * The chat keeps it, so it does not tell the address.
+ * @param {McpConnection} connection The connection
+ * @returns {string} The same text as long as the connection leads to the same server
+ */
+export function getTarget(connection) {
+    const target = connection.type === 'http' ? connection.url : [connection.command, connection.args, connection.cwd];
+    return createHash('sha256').update(JSON.stringify(target)).digest('hex').slice(0, 16);
+}
 
 /**
  * @param {McpConnection} a A connection
@@ -251,6 +263,20 @@ export class McpConnectionStore {
     }
 
     /**
+     * Gets a connection, if it still leads to the server that the browser means.
+     * @param {string} id Id of the connection
+     * @param {string} target What identifies the server, see getTarget()
+     * @returns {McpConnection} The connection
+     */
+    getForTarget(id, target) {
+        const connection = this.get(id);
+        if (getTarget(connection) !== target) {
+            throw new McpInputError('This connection leads to another server now, so nothing was sent.');
+        }
+        return connection;
+    }
+
+    /**
      * Gets the stored secret values of a connection.
      * @param {string} id Id of the connection
      * @returns {McpCredentials} Credentials, must not be sent to the browser
@@ -266,12 +292,13 @@ export class McpConnectionStore {
     /**
      * Describes a connection for the browser, without its stored values.
      * @param {McpConnection} connection The connection
-     * @returns {McpConnection & {hasKey: boolean, hasClientSecret: boolean, isSignedIn: boolean, env: string[], headers: string[]}} Description
+     * @returns {McpConnection & {target: string, hasKey: boolean, hasClientSecret: boolean, isSignedIn: boolean, env: string[], headers: string[]}} Description
      */
     describe(connection) {
         const { key, env, headers, login } = this.getCredentials(connection.id);
         return {
             ...connection,
+            target: getTarget(connection),
             hasKey: !!key,
             hasClientSecret: !!login.clientSecret,
             isSignedIn: connection.type === 'http' && connection.auth.mode === 'auto' && !!login.tokens,

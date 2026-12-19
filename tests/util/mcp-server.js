@@ -37,10 +37,10 @@ export function createMcpServer() {
     const cancelled = [];
     const answers = new Map();
     const callTool = {
-        ask: (_args, send) => new Promise(resolve => {
+        ask: ({ message = mcp.question.message, delay = 0 }, send) => new Promise(resolve => {
             const id = `question-${randomUUID()}`;
             answers.set(id, result => resolve(text(JSON.stringify(result))));
-            send({ jsonrpc: '2.0', id, method: 'elicitation/create', params: mcp.question });
+            setTimeout(() => send({ jsonrpc: '2.0', id, method: 'elicitation/create', params: { ...mcp.question, message } }), delay);
         }),
         echo: args => text(args.text),
         fail: () => ({ ...text('The harbour is closed.'), isError: true }),
@@ -108,6 +108,11 @@ export function createMcpHttpServer({ key = '', login = null } = {}) {
             const scopes = login.accessTokens.get((request.headers.authorization ?? '').slice('Bearer '.length));
             if (!scopes) return ask(401, '');
             if (server.neededScope && !scopes.includes(server.neededScope)) return ask(403, `, error="insufficient_scope", scope="${server.neededScope}"`);
+        }
+        if (request.url === '/endless') {
+            response.writeHead(200, { 'Content-Type': 'application/json' });
+            const send = error => error || response.write(Buffer.alloc(1024 * 1024, ' '), send);
+            return send();
         }
         if (request.url === '/leaky') return answer(500, `cannot handle ${request.headers.authorization}`);
         if (request.method === 'GET') return answer(405);

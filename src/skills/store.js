@@ -31,6 +31,9 @@ const INDEX_FILE = 'skills.json';
 const PREVIOUS_FOLDER = '.previous';
 const STAGING_FOLDER = '.new';
 const MAX_LISTED_FILES = 5000;
+/** Files up to this size, and all of them together, count with their content for the revision of a skill. */
+const MAX_HASHED_FILE = 1024 * 1024;
+const MAX_HASHED_SIZE = 20 * 1024 * 1024;
 const IGNORED_FOLDERS = ['.git', 'node_modules', '__pycache__', '.venv'];
 
 /**
@@ -68,6 +71,35 @@ export function listFiles(folder) {
     };
     read('');
     return files.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/**
+ * Gets what identifies the current files of a skill. The user allows its scripts only for this state.
+ * Very large files, and folders that are not listed, count with their sizes and times instead of their content.
+ * @param {string} folder Absolute path of the skill
+ * @returns {string} The same text as long as nothing changed
+ */
+export function getRevision(folder) {
+    const hash = createHash('sha256');
+    let hashedSize = 0;
+    const read = (relative, isListed) => {
+        const entries = fs.readdirSync(path.join(folder, relative), { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : 1);
+        for (const entry of entries) {
+            const name = `${relative}/${entry.name}`;
+            if (entry.isDirectory()) {
+                entry.name !== '.git' && read(name, isListed && !IGNORED_FOLDERS.includes(entry.name));
+                continue;
+            }
+            // Of a link, what it leads to counts
+            const file = path.join(folder, name);
+            const { size = 0, mtimeMs = 0 } = fs.statSync(file, { throwIfNoEntry: false }) ?? {};
+            const isHashed = entry.isFile() && isListed && size <= MAX_HASHED_FILE && hashedSize + size <= MAX_HASHED_SIZE;
+            hashedSize += isHashed ? size : 0;
+            hash.update(JSON.stringify([name, size, isHashed ? createHash('sha256').update(fs.readFileSync(file)).digest('hex') : mtimeMs]));
+        }
+    };
+    read('', true);
+    return hash.digest('hex').slice(0, 32);
 }
 
 /**
@@ -176,8 +208,7 @@ export class SkillStore {
         try {
             const files = listFiles(folder);
             const { description } = parseSkillFile(fs.readFileSync(path.join(folder, SKILL_FILE), 'utf8'), path.basename(folder));
-            const revision = createHash('sha256').update(JSON.stringify(files)).digest('hex').slice(0, 16);
-            return { ...base, ...description, revision, files: files.map(({ path, size }) => ({ path, size })) };
+            return { ...base, ...description, revision: getRevision(folder), files: files.map(({ path, size }) => ({ path, size })) };
         } catch (error) {
             const message = error.code === 'ENOENT' ? 'The folder of this skill is not there.' : error.message;
             return { ...base, name: path.basename(folder), description: '', problems: [], files: [], revision: '', error: message };

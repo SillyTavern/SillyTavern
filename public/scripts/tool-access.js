@@ -142,19 +142,61 @@ export function setToolRule(entry, tool, rule) {
 /**
  * Gets whether the pages of a connection may load from other websites.
  * @param {string} connection Id of the connection
- * @returns {string} One of TOOL_RULE. The user is asked only once, the answer replaces "ask".
+ * @returns {string} One of TOOL_RULE. With "ask", the user is asked once for every website, see getWebsiteAnswers().
  */
 export function getPageRule(connection) {
     return power_user.tools.pageRules?.[connection] ?? TOOL_RULE.ASK;
 }
 
 /**
- * Changes whether the pages of a connection may load from other websites.
+ * Changes whether the pages of a connection may load from other websites, and forgets the answers of the user.
  * @param {string} connection Id of the connection
  * @param {string} rule One of TOOL_RULE
  */
 export function setPageRule(connection, rule) {
     power_user.tools.pageRules = { ...power_user.tools.pageRules, [connection]: rule };
+    delete power_user.tools.websites?.[connection];
+    onAccessChanged();
+}
+
+/**
+ * Gets what the user answered for the websites that the pages of a connection want to load from.
+ * @param {string} connection Id of the connection
+ * @returns {Record<string, boolean>} Whether a website is allowed
+ */
+export function getWebsiteAnswers(connection) {
+    return { ...power_user.tools.websites?.[connection] };
+}
+
+/**
+ * Remembers what the user answered for websites.
+ * @param {string} connection Id of the connection
+ * @param {string[]} websites The websites
+ * @param {boolean} isAllowed Whether the pages may load from them
+ */
+export function setWebsiteAnswers(connection, websites, isAllowed) {
+    const answers = { ...getWebsiteAnswers(connection), ...Object.fromEntries(websites.map(website => [website, isAllowed])) };
+    power_user.tools.websites = { ...power_user.tools.websites, [connection]: answers };
+    onAccessChanged();
+}
+
+/**
+ * Takes back what the user allowed for an entry if it is not the same anymore, for example because a connection
+ * leads to another server or the files of a skill changed. What is blocked stays blocked.
+ * @param {string} entry Id of the entry
+ * @param {string} version What identifies the current state of the entry
+ */
+export function checkPermissions(entry, version) {
+    const { rules, pageRules, websites, versions } = power_user.tools;
+    if (versions?.[entry] === version) {
+        return;
+    }
+    power_user.tools.versions = { ...versions, [entry]: version };
+    rules[entry] = Object.fromEntries(Object.entries(rules[entry] ?? {}).filter(([, rule]) => rule !== TOOL_RULE.FREE));
+    if (pageRules?.[entry] === TOOL_RULE.FREE) {
+        delete pageRules[entry];
+    }
+    delete websites?.[entry];
     onAccessChanged();
 }
 
@@ -166,6 +208,8 @@ export function forgetToolAccess(entry) {
     delete power_user.tools.states[entry];
     delete power_user.tools.rules[entry];
     delete power_user.tools.pageRules?.[entry];
+    delete power_user.tools.websites?.[entry];
+    delete power_user.tools.versions?.[entry];
     power_user.tools.profiles.forEach(profile => delete profile.states[entry]);
     onAccessChanged();
 }
