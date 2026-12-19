@@ -151,7 +151,7 @@ export function initDecisionSlashCommands() {
                     <li><pre><code class="language-stscript">/decide instruction="Has the scene moved to a new location?" {{lastMessage}} | /if left={{pipe}} rule=eq right=true {: /echo New place :}</code></pre></li>
                     <li><pre><code class="language-stscript">/decide options=["combat","travel","dialogue"] instruction="What is happening?" {{lastMessage}}</code></pre></li>
                     <li><pre><code class="language-stscript">/decide levels=["calm","uneasy","tense","crisis"] instruction="How tense is the scene?" {{lastMessage}}</code></pre></li>
-                    <li><pre><code class="language-stscript">/decide questions={"rain":{"type":"boolean","instruction":"Is it raining?"},"mood":{"type":"choice","instruction":"Which mood?","options":["happy","sad"]}} {{lastMessage}}</code></pre></li>
+                    <li><pre><code class="language-stscript">/let key=q {"rain":{"type":"boolean","instruction":"Is it raining?"},"mood":{"type":"choice","instruction":"Which mood?","options":["happy","sad"]}} | /decide questions={{var::q}} {{lastMessage}}</code></pre></li>
                 </ul>
             </div>`,
     }));

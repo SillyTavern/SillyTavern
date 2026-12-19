@@ -62,7 +62,11 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test.afterAll(async () => {
-    await setProfiles(original);
+    // Does not open the manager again: without any profile from before, it has no rows to wait for
+    await page.evaluate(async profiles => {
+        Object.assign(SillyTavern.getContext().extensionSettings.connectionManager, { profiles, selectedProfile: null });
+        await (await import('./script.js')).saveSettings();
+    }, original);
     await page.close();
 });
 

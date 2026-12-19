@@ -41,7 +41,7 @@ export function readJson(value, name) {
     try {
         return JSON.parse(text);
     } catch {
-        throw new Error(t`The argument "${name}" must be JSON.`);
+        throw new Error(t`The argument "${name}" must be JSON. If it has spaces, put it in a variable first.`);
     }
 }
 
