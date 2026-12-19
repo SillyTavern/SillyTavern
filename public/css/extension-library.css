@@ -728,11 +728,20 @@
     gap: 4px 20px;
 }
 
-.extlib figure img {
-    max-width: 100%;
-    max-height: 340px;
+.extlib figure > :is(img, .extlib-cover) {
+    --height: 340px;
     border-radius: 6px;
     border: 1px solid var(--extlib-line);
+}
+
+.extlib figure > img {
+    max-width: 100%;
+    max-height: var(--height);
+}
+
+/* The picture inside fills its frame, so the frame is what has to stay small enough */
+.extlib figure > .extlib-cover {
+    max-width: calc(var(--height) * 16 / 9);
 }
 
 .extlib .extlib-steps {
