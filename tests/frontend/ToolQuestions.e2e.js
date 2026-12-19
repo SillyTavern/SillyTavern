@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { createMcpHttpServer } from '../util/mcp-server.js';
-import { getPrompt, send, setupToolCallChat, toolCall } from './tool-call-test-utils.js';
+import { getPrompt, send, setupToolCallChat, toolCall, WEATHER_TOOL } from './tool-call-test-utils.js';
 
 const OPTIONS = [{ label: 'Left', description: 'Dark, with a cold draft' }, { label: 'Right' }];
 
@@ -131,6 +131,20 @@ test.describe('Questions of tools', () => {
         await page.locator('#mes_stop').click();
         await expect(card(page)).toHaveCount(0);
         expect(requests).toHaveLength(1);
+    });
+
+    test('leave the tool alone when the user stops the reply instead of allowing it', async ({ page }) => {
+        const requests = await setupToolCallChat(page, true, [{ tool_calls: [toolCall('call_1')] }, { content: 'All right.' }]);
+        await page.evaluate(async tool => (await import('./scripts/tool-access.js')).setToolRule(`tool:${tool}`, tool, 'ask'), WEATHER_TOOL);
+        await send(page, 'How is the weather?');
+        await expect(card(page)).toBeVisible();
+        await page.locator('#mes_stop').click();
+        await expect(card(page)).toHaveCount(0);
+
+        await send(page, 'Never mind.');
+        await expect(lastText(page)).toContainText('All right.');
+        expect(getPrompt(requests[1]).find(x => x.startsWith('result'))).toBe('result call_1: The user stopped the reply, so this tool was not run.');
+        expect(await page.evaluate(() => window['toolRuns'])).toBe(0);
     });
 
     test('can be asked by tools of extensions', async ({ page }) => {
