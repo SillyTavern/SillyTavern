@@ -748,6 +748,7 @@ async function openRecentChatsSettingsPopup() {
  * @property {string} chat_name Name of the chat (without extension)
  * @property {string} file_size Size of the chat file
  * @property {number} chat_items Number of items in the chat
+ * @property {boolean} is_empty Whether the chat has no messages
  * @property {string} mes Last message content
  * @property {string} last_mes Timestamp of the last message
  * @property {string} avatar Avatar URL
