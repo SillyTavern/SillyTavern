@@ -54,6 +54,27 @@ function wait(ms, signal) {
     });
 }
 
+/**
+ * @template T
+ * @param {Promise<T>} promise Work
+ * @param {AbortSignal} signal Signal to stop waiting for it
+ * @returns {Promise<T>} Its result. Rejects as soon as the signal aborts, even if the work goes on.
+ */
+async function untilAborted(promise, signal) {
+    let onAbort;
+    const aborted = new Promise((_, reject) => {
+        onAbort = () => reject(signal.reason);
+        signal.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+        const result = await Promise.race([promise, aborted]);
+        signal.throwIfAborted();
+        return result;
+    } finally {
+        signal.removeEventListener('abort', onAbort);
+    }
+}
+
 /** Limits how many requests one connection gets at the same time. */
 class RequestSlots {
     /** @type {Map<string, {active: number, waiting: (() => void)[]}>} */
@@ -215,9 +236,8 @@ export class DecisionCoordinator {
                     stats.queueTime = Math.max(stats.queueTime, performance.now() - queuedAt);
                     if (fatal) return fail(batch, fatal);
                     stats.requests++;
-                    const response = await adapter.send(state, batch, controller.signal);
-                    // A connection that ignores the signal must not deliver after the end.
-                    controller.signal.throwIfAborted();
+                    // Not every step of a connection listens to the signal, such as a question to the user. The time is up anyway.
+                    const response = await untilAborted(adapter.send(state, batch, controller.signal), controller.signal);
                     stats.model = response.model ?? stats.model;
                     for (const field of /** @type {const} */ (['inputTokens', 'outputTokens'])) {
                         const value = response.usage?.[field];
