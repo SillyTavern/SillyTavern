@@ -15,6 +15,25 @@
                 <div id="decision_models_delete" class="menu_button fa-solid fa-trash-can margin0" title="Delete the selected decision model" data-i18n="[title]Delete the selected decision model"></div>
             </div>
             <small id="decision_models_details"></small>
+            <div id="decision_models_local" style="display: none;">
+                <small data-field="text" role="status"></small>
+                <small data-field="warning" class="warning"></small>
+                <div class="flex-container">
+                    <div data-field="download" class="menu_button menu_button_icon" title="Download llama.cpp and the model Kev 0.8B to the SillyTavern server" data-i18n="[title]Download llama.cpp and the model Kev 0.8B to the SillyTavern server">
+                        <i class="fa-solid fa-download"></i>
+                        <span data-i18n="Download">Download</span>
+                        <span data-field="size"></span>
+                    </div>
+                    <div data-field="cancel" class="menu_button menu_button_icon">
+                        <i class="fa-solid fa-xmark"></i>
+                        <span data-i18n="Cancel">Cancel</span>
+                    </div>
+                    <div data-field="delete" class="menu_button menu_button_icon">
+                        <i class="fa-solid fa-trash-can"></i>
+                        <span data-i18n="Delete Local Model">Delete Local Model</span>
+                    </div>
+                </div>
+            </div>
             <div class="flex-container alignitemscenter">
                 <div id="decision_models_key"></div>
                 <div id="decision_models_test" class="menu_button menu_button_icon" title="Ask one short question. Nothing from your chat is sent." data-i18n="[title]Ask one short question. Nothing from your chat is sent.">

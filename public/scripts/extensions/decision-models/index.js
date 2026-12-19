@@ -9,6 +9,7 @@ import { escapeHtml } from '../../utils.js';
 import { initDecisionSlashCommands } from './commands.js';
 import { getServiceLabel } from './connection.js';
 import { editDecisionModel } from './editor.js';
+import { initLocalModelPanel, isLocalProfile } from './local.js';
 import { initDecisionProfileSelect } from './profile-select.js';
 import { evaluateDecisions } from './service.js';
 import { getDecisionSettings, MODULE_NAME, setDefaultDecisionProfile } from './settings.js';
@@ -34,13 +35,14 @@ function describeSelected() {
     if (getProfileKind(profile) !== PROFILE_KINDS.DECISION) {
         return t`This chat connection answers the questions. You can change it under API Connections.`;
     }
+    if (isLocalProfile(profile)) return '';
     const service = getServiceLabel(profile.url);
     return hasProviderKey(profile.url) ? t`${profile.model} from ${service}. API key saved.` : t`${profile.model} from ${service}. No API key saved.`;
 }
 
 function showSelected() {
     const profile = getSelectedDecisionProfile();
-    document.querySelector('#decision_models_key').replaceChildren(...(profile ? [createProviderKeyButton(profile.url)] : []));
+    document.querySelector('#decision_models_key').replaceChildren(...(profile && !isLocalProfile(profile) ? [createProviderKeyButton(profile.url)] : []));
     $('#decision_models_edit, #decision_models_delete').toggle(!!profile);
     $('#decision_models_test').toggle(!!getProfileById(getDecisionSettings().profileId));
     $('#decision_models_profile_hint').toggle(isConnectionManagerEnabled());
@@ -96,6 +98,7 @@ export async function init() {
     $('#decision_models_edit').on('click', () => editProfile(getSelectedDecisionProfile()));
     $('#decision_models_delete').on('click', onDeleteClick);
     $('#decision_models_test').on('click', onTestClick);
+    initLocalModelPanel(document.querySelector('#decision_models_local'), () => isLocalProfile(getSelectedDecisionProfile()));
     for (const event of [event_types.DECISION_PROFILE_CHANGED, event_types.CONNECTION_PROFILE_UPDATED, event_types.CONNECTION_PROFILE_DELETED, event_types.SECRET_WRITTEN, event_types.SECRET_DELETED, event_types.SECRET_ROTATED]) {
         eventSource.on(event, showSelected);
     }

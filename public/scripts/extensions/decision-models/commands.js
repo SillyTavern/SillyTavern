@@ -14,6 +14,7 @@ import { slashCommandReturnHelper } from '../../slash-commands/SlashCommandRetur
 import { isTrueBoolean } from '../../utils.js';
 import { QUESTION_TYPES } from './contract.js';
 import { DECISION_SERVICES, selectDecisionModel } from './connection.js';
+import { deleteLocalModel, downloadLocalModel, getLocalModelStatus, getMemoryWarning, isLocalProfile } from './local.js';
 import { listModelsOfProfile } from './models.js';
 import { getActiveRoute, getPinnedProfileId, pinNextReply, ROUTE_OFF, ROUTE_SCOPES, setRoute, testRoute } from './routing.js';
 import { selectConnectionProfile } from './selection.js';
@@ -23,6 +24,8 @@ import { getWorldInfoDecisionReport } from './world-info.js';
 
 /** Scripts write this to remove a selection, like in the Connection Manager. */
 const NONE = '<None>';
+
+const LOCAL_ACTIONS = Object.freeze({ download: () => downloadLocalModel(), delete: () => deleteLocalModel() });
 
 const decisionProfiles = () => listDecisionProfiles().map(x => new SlashCommandEnumValue(x.name, null, enumTypes.name, enumIcons.server));
 const profilesOfKind = (...kinds) => suggestProfiles(x => kinds.includes(getProfileKind(x)));
@@ -246,6 +249,24 @@ export function initDecisionSlashCommands() {
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'decision-model-local',
+        callback: async (args, value) => await runCommand(args, async () => {
+            const action = String(value ?? '').trim().toLowerCase();
+            if (action && !Object.hasOwn(LOCAL_ACTIONS, action)) throw new Error(t`Unknown action. Use ${Object.keys(LOCAL_ACTIONS).join(', ')}.`);
+            const status = await (LOCAL_ACTIONS[action] ?? getLocalModelStatus)();
+            const warning = action === 'download' ? getMemoryWarning(status) : '';
+            if (warning && !isTrueBoolean(String(args.quiet ?? ''))) toastr.warning(warning, t`Decision`);
+            return status.progress ? 'downloading' : status.installed ? 'downloaded' : status.supported ? 'missing' : 'unsupported';
+        }),
+        returns: 'downloaded | downloading | missing | unsupported',
+        namedArgumentList: [quietArgument()],
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({ description: t`what to do. Returns the current state if not given`, typeList: [ARGUMENT_TYPE.STRING], enumList: Object.keys(LOCAL_ACTIONS), forceEnum: true }),
+        ],
+        helpString: `<div>${t`Downloads or deletes the local decision model, and returns its state. Select the model with <code>/decision-model api=local</code>.`}</div>`,
+    }));
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'profile-save',
         callback: profileSaveCallback,
         returns: t`the name of the profile`,
@@ -297,7 +318,7 @@ export function initDecisionSlashCommands() {
         name: 'decision-key',
         callback: async (args, value) => await runCommand(args, async () => {
             const profile = getProfileById(readProfile(value) ?? getDecisionSettings().profileId);
-            if (!profile || getProfileKind(profile) !== PROFILE_KINDS.DECISION) throw new Error(t`Choose a decision profile. Other profiles use the key of their connection.`);
+            if (!profile || getProfileKind(profile) !== PROFILE_KINDS.DECISION || isLocalProfile(profile)) throw new Error(t`Choose a decision profile. Other profiles use the key of their connection.`);
             await openKeyManagerDialog(getProviderKeyName(profile.url));
             return '';
         }),

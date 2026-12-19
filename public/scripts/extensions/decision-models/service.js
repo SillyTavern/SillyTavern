@@ -7,6 +7,7 @@ import { getProviderKeyName, sendProviderRequest } from '../../provider-requests
 import { isHostSecretKey, secret_state } from '../../secrets.js';
 import { textgen_types } from '../../textgen-settings.js';
 import { uuidv4 } from '../../utils.js';
+import { isLocalProfile, sendLocalRequest } from './local.js';
 import { createErrorAnswer, DecisionError, getResultStatus, normalizeQuestions, normalizeState } from './contract.js';
 import { DecisionCoordinator } from './coordinator.js';
 import { buildDecisionMessages, buildDecisionSchema, createHttpError, getCompletionCapabilities, parseDecisionCompletion, SERVER_PROTOCOLS } from './protocols.js';
@@ -137,6 +138,26 @@ function readCompletionUsage(usage) {
 }
 
 /**
+ * @param {any} profile Copy of a decision profile for the local model
+ * @param {import('./protocols.js').ServerProtocol} protocol Protocol of the profile
+ * @returns {import('./coordinator.js').DecisionAdapter} Adapter
+ */
+function createLocalAdapter({ id, model, limits }, protocol) {
+    return {
+        key: JSON.stringify([id, 'local', model]),
+        capabilities: protocol.getCapabilities(limits),
+        send: async (state, questions, signal) => {
+            const response = await sendLocalRequest('ask', protocol.buildRequest(model, state, questions), signal);
+            const text = await response.text();
+            if (response.ok) return protocol.parseResponse(JSON.parse(text), questions);
+            if (response.status === 409) throw new DecisionError('unsupported_profile', t`The local model is not downloaded.`);
+            if (response.status === 500) throw new DecisionError('network', t`The local model failed. Check the server console for details.`);
+            throw createHttpError(response.status, text.slice(0, ERROR_TEXT_LIMIT));
+        },
+    };
+}
+
+/**
  * @param {any} profile Copy of a completion profile
  * @returns {import('./coordinator.js').DecisionAdapter} Adapter
  */
@@ -194,7 +215,7 @@ function resolveConnection(profileId) {
             if (!Object.hasOwn(SERVER_PROTOCOLS, profile.protocol)) {
                 throw new DecisionError('unsupported_profile', t`The protocol of the profile "${profile.name}" is not known.`);
             }
-            return { profile, adapter: createServerAdapter(profile, SERVER_PROTOCOLS[profile.protocol]) };
+            return { profile, adapter: (isLocalProfile(profile) ? createLocalAdapter : createServerAdapter)(profile, SERVER_PROTOCOLS[profile.protocol]) };
         case PROFILE_KINDS.COMPLETION:
             if (!ConnectionManagerRequestService.isProfileSupported(profile)) {
                 throw new DecisionError('unsupported_profile', t`The connection "${profile.name}" cannot be used in the background.`);

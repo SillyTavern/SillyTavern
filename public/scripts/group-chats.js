@@ -94,6 +94,7 @@ import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { compressRequest } from './request-compression.js';
+import { isLocalProfile } from './extensions/decision-models/local.js';
 import { initDecisionProfileSelect, toggleDecisionElement } from './extensions/decision-models/profile-select.js';
 import { hasGenerationRoute } from './extensions/decision-models/routing.js';
 import { isDecisionModelsEnabled } from './extensions/decision-models/settings.js';
@@ -2713,6 +2714,7 @@ jQuery(() => {
     refreshDecisionProfileSelect = initDecisionProfileSelect(document.querySelector('#rm_group_decision_profile'), {
         getValue: () => groups.find(x => x.id == openGroupId)?.decision_profile,
         setValue: value => saveDecisionSetting('decision_profile', value),
+        onShow: profile => $('#rm_group_decision_local').toggle(isLocalProfile(profile)),
     });
     $('#rm_group_decision_max_replies').on('input', function () {
         saveDecisionSetting('decision_max_replies', getMaxDecisionReplies(/** @type {any} */ ({ decision_max_replies: $(this).val() })));

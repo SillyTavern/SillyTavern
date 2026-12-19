@@ -1,4 +1,4 @@
-import { normalizeProfile, resolveProfileDescription, validateProfile } from '../../../connection-profiles/model.js';
+import { DECISION_PROTOCOLS, normalizeProfile, resolveProfileDescription, validateProfile } from '../../../connection-profiles/model.js';
 import { DEFAULT_STACK_INSTRUCTION } from '../../../connection-profiles/composition.js';
 import { DEFAULT_SELECTION_INSTRUCTION } from '../../decision-models/candidates.js';
 import { getLimitLabel } from '../../decision-models/connection.js';
@@ -77,17 +77,18 @@ export function renderProblems(profile, profiles) {
  */
 export function renderDecision(manager, profile) {
     const problems = renderProblems(profile, manager.operations.list());
+    const isLocal = profile.protocol === DECISION_PROTOCOLS.LOCAL;
     const limits = Object.entries(profile.limits ?? {}).map(([key, value]) => `${getLimitLabel(key)}: ${value}`);
     return [
         ...problems,
         create('dl', { class: 'cpm-values' }, [
-            renderRow(t`Address`, [create('span', { class: 'cpm-value-text', text: profile.url })]),
+            !isLocal && renderRow(t`Address`, [create('span', { class: 'cpm-value-text', text: profile.url })]),
             renderRow(t`Model`, [create('span', { class: 'cpm-value-text', text: profile.model })]),
-            renderRow(t`Secret`, [create('span', { class: 'cpm-value-text', text: profile['secret-id'] ? formatValue('secret-id', profile['secret-id']) : t`The key that is active` })]),
+            !isLocal && renderRow(t`Secret`, [create('span', { class: 'cpm-value-text', text: profile['secret-id'] ? formatValue('secret-id', profile['secret-id']) : t`The key that is active` })]),
             limits.length > 0 && renderRow(t`Limits`, [create('span', { class: 'cpm-value-text', text: limits.join(' · ') })]),
         ]),
-        !problems.length && createProviderKeyButton(profile.url),
-        create('p', { class: 'cpm-hint', text: t`Features that use decisions send recent messages and their questions to this address. It answers questions and never writes a reply. Nothing is sent until you switch such a feature on.` }),
+        !isLocal && !problems.length && createProviderKeyButton(profile.url),
+        !isLocal && create('p', { class: 'cpm-hint', text: t`Features that use decisions send recent messages and their questions to this address. It answers questions and never writes a reply. Nothing is sent until you switch such a feature on.` }),
     ].filter(Boolean);
 }
 

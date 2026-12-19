@@ -131,6 +131,8 @@ export async function editDecisionModel(profile) {
     const showService = (current) => {
         const known = getService();
         toggle('url', !known);
+        // There is only one
+        toggle('models', known?.protocol !== DECISION_PROTOCOLS.LOCAL);
         url.placeholder = OTHER_SERVERS[service.value.replace('other:', '')]?.placeholder ?? '';
         showModels(known ? [{ id: known.model }] : [], current ?? known?.model ?? '');
         showAddress();

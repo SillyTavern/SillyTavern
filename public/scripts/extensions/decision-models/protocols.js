@@ -10,7 +10,7 @@ import { DecisionError, QUESTION_TYPES } from './contract.js';
 
 /**
  * @typedef {object} DecisionCapabilities What a connection can do
- * @property {string} protocol 'systemone' or 'openai' for a decision model, or 'completion' for a chat or text completion connection
+ * @property {string} protocol 'systemone', 'openai' or 'local' for a decision model, or 'completion' for a chat or text completion connection
  * @property {import('./contract.js').DecisionQuestionType[]} types Supported kinds of questions
  * @property {boolean} probabilities Whether likelihoods and confidence are reported
  * @property {boolean} independentQuestions Whether questions of one request are judged on their own. If not, they can influence each other.
@@ -41,6 +41,8 @@ const SAFETY_MARGIN = 0.75;
 export const SYSTEM_ONE_LIMITS = Object.freeze({ requestTokens: 64000 * SAFETY_MARGIN, questionTokens: 32000 * SAFETY_MARGIN, questions: null, concurrent: 4 });
 /** At most 400 questions are documented. The context is far larger than this, but long requests cost more per token. */
 export const OPENAI_LIMITS = Object.freeze({ requestTokens: 256000 * SAFETY_MARGIN, questionTokens: null, questions: 400, concurrent: 4 });
+/** The local server takes 8192 tokens for the state and one question, see `CONTEXT_SIZE` on the server. With few questions per request, answers arrive before the time runs out. */
+export const LOCAL_LIMITS = Object.freeze({ requestTokens: null, questionTokens: 8192 * SAFETY_MARGIN, questions: 5, concurrent: 1 });
 /** Generated answers get slower and less reliable with many questions at once, and they can influence each other. */
 export const COMPLETION_LIMITS = Object.freeze({ requestTokens: 24000, questionTokens: null, questions: 20, concurrent: 1 });
 
@@ -58,6 +60,14 @@ export function getSystemOneCapabilities(limits = {}) {
  */
 export function getOpenAICapabilities(limits = {}) {
     return { ...getSystemOneCapabilities(), protocol: 'openai', limits: { ...OPENAI_LIMITS, ...limits } };
+}
+
+/**
+ * @param {Partial<DecisionRequestLimits>} [limits] Limits set by the profile
+ * @returns {DecisionCapabilities} Capabilities of the local model
+ */
+export function getLocalCapabilities(limits = {}) {
+    return { ...getSystemOneCapabilities(), protocol: 'local', limits: { ...LOCAL_LIMITS, ...limits } };
 }
 
 /**
@@ -162,7 +172,7 @@ export function parseSystemOneResponse(response, questions) {
 export function createHttpError(status, body, retryAfter = null) {
     const seconds = Number(retryAfter);
     const wait = retryAfter && Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : undefined;
-    if (status === 413 || (status === 400 && /max_tokens_exceeded|context.?length/i.test(body))) {
+    if (status === 413 || (status === 400 && /max_tokens_exceeded|context.?(length|size)/i.test(body))) {
         return new DecisionError('too_large', 'The request is larger than the decision server allows.', { status });
     }
     if (status === 429 && /insufficient_quota/i.test(body)) {
@@ -281,6 +291,7 @@ export function parseOpenAIResponse(response, questions) {
 /** @type {Readonly<Record<string, ServerProtocol>>} By the protocol of a decision profile */
 export const SERVER_PROTOCOLS = Object.freeze({
     [DECISION_PROTOCOLS.SYSTEM_ONE]: { getCapabilities: getSystemOneCapabilities, buildRequest: buildSystemOneRequest, parseResponse: parseSystemOneResponse },
+    [DECISION_PROTOCOLS.LOCAL]: { getCapabilities: getLocalCapabilities, buildRequest: buildSystemOneRequest, parseResponse: parseSystemOneResponse },
     [DECISION_PROTOCOLS.OPENAI]: { getCapabilities: getOpenAICapabilities, buildRequest: buildOpenAIRequest, parseResponse: parseOpenAIResponse },
 });
 

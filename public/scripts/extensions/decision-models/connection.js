@@ -11,6 +11,7 @@ import { getDecisionSettings, setDefaultDecisionProfile } from './settings.js';
  */
 export const DECISION_SERVICES = Object.freeze({
     openai: { label: 'OpenAI', protocol: DECISION_PROTOCOLS.OPENAI, url: 'https://api.openai.com/v1/decisions', model: 'gpt-6-luna', models: ['gpt-6-luna'] },
+    local: { label: 'Local', protocol: DECISION_PROTOCOLS.LOCAL, url: '', model: 'kev-0.8b', models: ['kev-0.8b'] },
     jev: { label: 'Jev', protocol: DECISION_PROTOCOLS.SYSTEM_ONE, url: 'https://api.typesafe.ai/v1/systemone', model: 'jev-latest' },
 });
 

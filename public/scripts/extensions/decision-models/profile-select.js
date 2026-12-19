@@ -1,8 +1,9 @@
 import { eventSource, event_types } from '../../../script.js';
 import { PROFILE_KINDS } from '../../connection-profiles/model.js';
+import { getProfileById } from '../../connection-profiles/store.js';
 import { t } from '../../i18n.js';
 import { listDecisionProfiles } from './service.js';
-import { isDecisionModelsEnabled } from './settings.js';
+import { getDecisionSettings, isDecisionModelsEnabled } from './settings.js';
 
 /**
  * Shows a way to choose decisions only while the extension is switched on.
@@ -19,12 +20,15 @@ export function toggleDecisionElement(element) {
  * @param {() => string|undefined} options.getValue Gets the saved profile id. Empty: the default decision profile.
  * @param {(profileId: string) => void} options.setValue Saves the selected profile id
  * @param {string} [options.emptyLabel] What it means to select nothing
+ * @param {(profile: any) => void} [options.onShow] Gets the profile that answers now, when it is shown or changed. Nothing if there is none.
  * @returns {() => void} Shows the saved value again, for when it was changed elsewhere
  */
-export function initDecisionProfileSelect(select, { getValue, setValue, emptyLabel = t`Default decision profile` }) {
+export function initDecisionProfileSelect(select, { getValue, setValue, emptyLabel = t`Default decision profile`, onShow = () => { } }) {
     if (!select) return () => { };
+    const show = () => onShow(isDecisionModelsEnabled() ? getProfileById(getValue() || getDecisionSettings().profileId) : null);
     const refresh = () => {
         const value = getValue() || '';
+        show();
         select.disabled = !isDecisionModelsEnabled();
         if (select.disabled) {
             select.replaceChildren(new Option(t`Decision Models is switched off`, value));
@@ -45,7 +49,10 @@ export function initDecisionProfileSelect(select, { getValue, setValue, emptyLab
         select.replaceChildren(...options);
         select.value = value;
     };
-    select.addEventListener('change', () => setValue(select.value));
+    select.addEventListener('change', () => {
+        setValue(select.value);
+        show();
+    });
     for (const event of [event_types.CONNECTION_PROFILE_CREATED, event_types.CONNECTION_PROFILE_UPDATED, event_types.CONNECTION_PROFILE_DELETED, event_types.DECISION_PROFILE_CHANGED]) {
         eventSource.on(event, refresh);
     }

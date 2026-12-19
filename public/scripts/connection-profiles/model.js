@@ -19,6 +19,8 @@ export const DECISION_PROTOCOLS = Object.freeze({
     SYSTEM_ONE: 'systemone',
     /** Decisions API of OpenAI (https://developers.openai.com/api/docs/guides/decisions) */
     OPENAI: 'openai',
+    /** Model that the SillyTavern server downloads and runs. It has no address and no key. */
+    LOCAL: 'local',
 });
 
 /** Address for protocols that belong to one provider. A profile can set another one. */
@@ -40,7 +42,7 @@ const DEFAULT_DECISION_URLS = Object.freeze({ [DECISION_PROTOCOLS.OPENAI]: 'http
  * @typedef {object} DecisionProfileFields
  * @property {'decision'} kind Kind
  * @property {string} protocol One of `DECISION_PROTOCOLS`
- * @property {string} url Full address of the decision route. It decides which saved key is used.
+ * @property {string} url Full address of the decision route. It decides which saved key is used. Empty for the local model.
  * @property {string} model Model name
  * @property {string} [secret-id] Id of one of the saved keys. Default: the active one. The key itself is never in a profile.
  * @property {{requestTokens?: number, questionTokens?: number, questions?: number, concurrent?: number}} [limits] Limits of this server, where they differ from the protocol's
@@ -164,7 +166,7 @@ export function normalizeProfile(profile) {
     switch (getProfileKind(profile)) {
         case PROFILE_KINDS.DECISION: {
             result.protocol = readText(profile.protocol) || DECISION_PROTOCOLS.SYSTEM_ONE;
-            result.url = readText(profile.url) || DEFAULT_DECISION_URLS[result.protocol] || '';
+            result.url = result.protocol === DECISION_PROTOCOLS.LOCAL ? '' : readText(profile.url) || DEFAULT_DECISION_URLS[result.protocol] || '';
             result.model = readText(profile.model);
             if (readText(profile['secret-id'])) result['secret-id'] = readText(profile['secret-id']);
             else delete result['secret-id'];
@@ -216,7 +218,7 @@ export function validateProfile(profile, profiles) {
         }
         case PROFILE_KINDS.DECISION:
             if (!Object.values(DECISION_PROTOCOLS).includes(profile.protocol)) add('protocol_unknown', `The protocol "${profile.protocol}" is not known.`);
-            if (!isRequestUrl(profile.url)) add('url_invalid', 'The address must be a full http or https address.');
+            if (profile.protocol !== DECISION_PROTOCOLS.LOCAL && !isRequestUrl(profile.url)) add('url_invalid', 'The address must be a full http or https address.');
             if (!profile.model) add('model_missing', 'The profile has no model.');
             break;
         case PROFILE_KINDS.ADAPTIVE: {
