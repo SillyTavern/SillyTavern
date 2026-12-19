@@ -98,12 +98,12 @@ describe('the inventory', () => {
 
     test('does not let a list take over another extension with the same folder', () => {
         const items = inventory({
-            states: [state('third-party/Repo', { url: 'https://github.com/me/Repo' })],
+            states: [state('third-party/Repo', { url: 'https://github.com/Me/Repo.git' })],
             entries: entriesOf([{ name: 'Same folder', url: 'https://github.com/stranger/Repo' }]),
         });
         expect(items).toHaveLength(2);
         expect(items[0]).toMatchObject({ name: 'Same folder', installed: null, conflict: { name: 'third-party/Repo' } });
-        expect(items[1]).toMatchObject({ listed: false, owner: 'me', installed: { name: 'third-party/Repo' } });
+        expect(items[1]).toMatchObject({ listed: false, owner: 'Me', url: 'https://github.com/Me/Repo', installed: { name: 'third-party/Repo' } });
     });
 
     test('takes an installed copy without a known address as the same extension', () => {
@@ -123,7 +123,7 @@ describe('the inventory', () => {
         expect(items).toHaveLength(2);
         expect(items.map(x => [x.name, x.installed.name, x.conflict])).toEqual([['Moved', 'third-party/Moved', null], ['Renamed', 'third-party/old_name', null]]);
         // The copy really comes from there, whatever the list says
-        expect(items[0]).toMatchObject({ origin: 'third', owner: 'someone', url: 'https://github.com/someone/moved' });
+        expect(items[0]).toMatchObject({ origin: 'third', owner: 'Someone', url: 'https://github.com/Someone/Moved' });
     });
 
     test('prefers the exact address over a former one', () => {
