@@ -69,6 +69,11 @@ export function createMcpHttpServer({ key = '' } = {}) {
 
         if (request.url === '/moved') return response.writeHead(307, { Location: server.redirectTo }).end();
         if (key && request.headers.authorization !== `Bearer ${key}`) return answer(401);
+        if (request.url === '/endless') {
+            response.writeHead(200, { 'Content-Type': 'application/json' });
+            const send = error => error || response.write(Buffer.alloc(1024 * 1024, ' '), send);
+            return send();
+        }
         if (request.url === '/leaky') return answer(500, `cannot handle ${request.headers.authorization}`);
         if (request.method === 'GET') return answer(405);
 
