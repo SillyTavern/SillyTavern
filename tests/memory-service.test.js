@@ -956,6 +956,38 @@ describe('settings', () => {
         expect((await service.getStatus(chat)).requested).toBeNull();
     });
 
+    onlyFake('what means the same comes before what has the same words', async () => {
+        const service = await start();
+        const chat = sera('one');
+        save(chat, [...exchange('My spaniel is called Pepper.', 'How nice.'), ...exchange('I got a letter today.', 'Oh.'), ...exchange('See you.', 'Bye.')]);
+        await service.open(chat);
+        await service.setChatLearned(chat, true);
+        await finish(service);
+        const createClient = service.createClient;
+        const ask = async scores => {
+            service.createClient = /** @type {any} */ ((...args) => {
+                const client = createClient(...args);
+                return { ...client, recall: async (...query) => {
+                    const { results, sourceFacts } = await client.recall(...query);
+                    const find = word => results.find(x => x.type === 'world' && x.text.includes(word));
+                    const letter = find('letter');
+                    const pepper = find('Pepper');
+                    return { sourceFacts, results: [{ ...letter, scores: scores?.[0] }, { ...pepper, scores: scores?.[1] }] };
+                } };
+            });
+            // There is only space for one of them.
+            const { memories } = await service.recall({ chat: sera('two'), persona: 'avatar:wolf.png', query: 'I miss my dog today.', contextStart: 0, maxTokens: 10 });
+            return memories.map(x => x.text).join();
+        };
+        save(sera('two'), exchange('Hello.', 'Hi.'));
+        await service.open(sera('two'));
+        expect(await ask([{ semantic: 0.7, keyword: 0.4 }, { semantic: 0.8, keyword: null }])).toContain('Pepper');
+        // Something that was only found by its words has no such score.
+        expect(await ask([{ semantic: null, keyword: 0.4 }, { semantic: 0.8, keyword: null }])).toContain('Pepper');
+        // Another version of Hindsight may not have scores at all.
+        expect(await ask(null)).toContain('letter');
+    });
+
     onlyFake('without a language model messages are kept as they are, and nothing is summarized', async () => {
         const service = await start();
         await service.updateSettings({ extract: false });

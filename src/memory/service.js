@@ -101,6 +101,17 @@ const getFactId = (source, text) => `${source}-${shortHash(text)}`;
 const createNoteId = () => `note-${shortHash(crypto.randomUUID())}`;
 
 /**
+ * Sorts what a search found by its meaning. Hindsight mixes that with a search for words, where "I", "my" and "today"
+ * put many memories first that have nothing to do with it.
+ * @param {object[]} results Results in the order of Hindsight
+ * @returns {object[]} The most similar first. In the same order if Hindsight does not tell how similar they are
+ */
+function sortByMeaning(results) {
+    const getSimilarity = x => x.scores?.semantic ?? 0;
+    return [...results].sort((a, b) => getSimilarity(b) - getSimilarity(a));
+}
+
+/**
  * Mixes what two searches found. The first one counts double.
  * @param {object[][]} lists Results of each search, the most relevant first
  * @returns {object[]} All results, each one once
@@ -1147,7 +1158,7 @@ export class MemoryService {
         const client = this.#getClient();
         const queries = [query, conversation].filter((x, i, all) => x.trim() && all.indexOf(x) === i);
         const answers = await Promise.all(queries.map(x => client.recall(x, [...tags], { maxTokens: maxTokens * RECALL_RESERVE, timeout: RECALL_TIMEOUT })));
-        const results = mergeResults(answers.map(x => x.results));
+        const results = mergeResults(answers.map(x => sortByMeaning(x.results)));
         const sourceFacts = Object.assign({}, ...answers.map(x => x.sourceFacts));
 
         // The search took a while. What counts is what the chats say now.
