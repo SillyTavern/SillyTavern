@@ -213,7 +213,7 @@ test.describe('World Info editor', () => {
             await expect(block.locator('.wi_decision_output')).toHaveText('Without keywords, this entry does not activate.');
 
             await block.locator('.wi_decision_test').click();
-            await expect(block.locator('.wi_decision_output')).toContainText(/current chat|No answer/);
+            await expect(block.locator('.wi_decision_output')).toContainText(/Condition (not )?met|Check failed/);
             expect(requests.length).toBeLessThanOrEqual(1);
 
             const read = () => page.evaluate(async name => {

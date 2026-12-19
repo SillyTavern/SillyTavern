@@ -3712,7 +3712,7 @@ function handleEntryConditionHelper({ template, entry, data, name }) {
         const { decisionMode, decisionCondition, key } = getEntry();
         const hints = [];
         if (!isDecisionModelsEnabled()) {
-            output.text(t`The extension "Decision Models" is switched off. Only the keywords activate this entry.`);
+            output.text(t`Decision Models is disabled. Only keywords activate this entry.`);
             return;
         }
         if (!decisionCondition?.trim()) {
@@ -3755,13 +3755,13 @@ function handleEntryConditionHelper({ template, entry, data, name }) {
             const likelihood = probability === undefined ? '' : ` (${Math.round(probability * 100)}%)`;
             switch (outcome) {
                 case 'met':
-                    output.text(t`Met in the current chat${likelihood}, ${time} ms.`);
+                    output.text(t`Condition met${likelihood}, ${time} ms`);
                     break;
                 case 'notMet':
-                    output.text(t`Not met in the current chat${likelihood}, ${time} ms.`);
+                    output.text(t`Condition not met${likelihood}, ${time} ms`);
                     break;
                 default:
-                    output.text(t`No answer: ${error.message}`);
+                    output.text(t`Check failed: ${error.message}`);
             }
         } finally {
             eventSource.removeListener(event_types.CHAT_CHANGED, onStop);

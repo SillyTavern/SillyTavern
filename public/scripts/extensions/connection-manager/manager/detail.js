@@ -20,7 +20,7 @@ export function renderDetail(manager) {
     if (!profile) {
         return [create('div', { class: 'cpm-placeholder' }, [
             icon('fa-layer-group'),
-            create('p', { text: t`Choose a profile to see what it does. Looking at one changes nothing.` }),
+            create('p', { text: t`Choose a profile to view its details.` }),
         ])];
     }
 
@@ -107,7 +107,7 @@ function renderHeader(manager, profile) {
                     attributes: { 'aria-pressed': String(isFavorite) },
                     onClick: () => manager.toggleFavorite(profile.id),
                 }),
-                operations.describe && button({ key: 'describe', icon: 'fa-comment-dots', title: t`Describe when to use this profile`, onClick: () => manager.editDescription(profile) }),
+                operations.describe && button({ key: 'describe', icon: 'fa-comment-dots', title: t`Edit description`, onClick: () => manager.editDescription(profile) }),
                 operations.duplicate && presentation !== 'unknown' && button({ key: 'duplicate', icon: 'fa-copy', title: t`Duplicate this profile`, disabled: manager.busy, onClick: () => manager.duplicate(profile.id) }),
                 isSelected && !(isPartial && operations.savePartial) && button({ key: 'edit', icon: 'fa-pencil', title: t`Edit name and included settings`, onClick: () => operations.edit() }),
                 isPartial && operations.savePartial && button({ key: 'edit', icon: 'fa-pencil', title: t`Edit this profile`, onClick: () => manager.editPartial(profile) }),
@@ -119,14 +119,14 @@ function renderHeader(manager, profile) {
             ...stackActions,
             !isSelected && !stackActions.length && button({ key: 'use', icon: 'fa-check', text: isPartial ? t`Apply to current setup` : t`Use profile`, class: 'menu_button_default', disabled: manager.busy, onClick: () => manager.use(profile.id) }),
             canWriteOnce && button({
-                key: 'pin', icon: 'fa-thumbtack', text: t`Next reply only`, title: t`Let this profile write the next reply, without selecting it`,
+                key: 'pin', icon: 'fa-thumbtack', text: t`Next reply only`, title: t`Generate the next reply with this profile`,
                 attributes: { 'aria-pressed': String(isPinned) }, disabled: manager.busy, onClick: () => isPinned ? manager.run(async () => operations.routing.pin('')) : manager.pin(profile),
             }),
-            isSelected && button({ key: 'save', icon: 'fa-save', text: t`Save current setup`, title: t`Save the current settings into this profile`, disabled: manager.busy, onClick: () => manager.update() }),
-            isSelected && button({ key: 'reload', icon: 'fa-recycle', text: t`Load again`, title: t`Set everything back to what this profile has saved`, disabled: manager.busy, onClick: () => manager.restore() }),
-            couldWriteOnce && !canWriteOnce && create('small', { class: 'cpm-hint', text: t`Only Chat Completion profiles can write a single reply. To use this one, select it.` }),
-            isPartlyUsed(operations, profile) && create('small', { class: 'cpm-hint', text: t`This version only loads the own settings of this profile, not its stack, shared connection and generation settings.` }),
-            isSelected && create('small', { class: 'cpm-hint', text: changes ? t`Changed since loading: ${changes}` : t`The current setup matches this profile.` }),
+            isSelected && button({ key: 'save', icon: 'fa-save', text: t`Save current setup`, disabled: manager.busy, onClick: () => manager.update() }),
+            isSelected && button({ key: 'reload', icon: 'fa-recycle', text: t`Reload`, title: t`Reload the profile and discard unsaved changes`, disabled: manager.busy, onClick: () => manager.restore() }),
+            couldWriteOnce && !canWriteOnce && create('small', { class: 'cpm-hint', text: t`Only Chat Completion profiles can generate a single reply.` }),
+            isPartlyUsed(operations, profile) && create('small', { class: 'cpm-hint', text: t`Stack, shared connection and generation settings of this profile are not loaded.` }),
+            isSelected && create('small', { class: 'cpm-hint', text: changes ? t`Changed since loading: ${changes}` : t`No changes since loading.` }),
         ]),
     ]);
 }
@@ -158,11 +158,11 @@ function renderSettings(manager, profile) {
                     create('dt', {}, [icon(iconName), create('span', { text: getFieldLabel(key) })]),
                     create('dd', {}, [
                         create('span', { class: 'cpm-value-text', text: getFieldEffect(values, key) === 'clear' ? t`Clears the setting` : formatValue(key, values[key]) }),
-                        change && create('small', { class: 'cpm-changed', text: t`Now: ${formatValue(key, change.live) || t`Not set`}` }),
+                        change && create('small', { class: 'cpm-changed', text: t`Current: ${formatValue(key, change.live) || t`Not set`}` }),
                     ]),
                 ]);
             })),
-            kept.length > 0 && create('p', { class: 'cpm-hint cpm-value-rest', text: t`Keeps what is current: ${kept.map(({ key }) => getFieldLabel(key)).join(', ')}` }),
+            kept.length > 0 && create('p', { class: 'cpm-hint cpm-value-rest', text: t`Unchanged: ${kept.map(({ key }) => getFieldLabel(key)).join(', ')}` }),
         ].filter(Boolean);
     });
 }
@@ -193,7 +193,7 @@ function renderOrigins({ operations, live }, profile) {
                 create('dd', {}, [
                     create('span', { class: 'cpm-value-text', text: describe(key, fields[key].value) }),
                     create('small', { text: t`From: ${names.get(fields[key].path)}` }),
-                    ...fields[key].overridden.map(({ value, path }) => create('small', { class: 'cpm-quiet', text: t`Instead of ${describe(key, value)} from: ${names.get(path)}` })),
+                    ...fields[key].overridden.map(({ value, path }) => create('small', { class: 'cpm-quiet', text: t`Overrides ${describe(key, value)} from ${names.get(path)}` })),
                 ]),
             ]))),
         ] : [];
@@ -216,7 +216,7 @@ function renderCompare(manager, profile) {
         // A setting the profile leaves alone would stay as it is, so it does not differ from the live setup
         .map(row => other || row.first !== undefined ? row : { ...row, different: false });
     const shown = manager.showEqual ? rows : rows.filter(row => row.different);
-    const cell = (key, value) => create('td', value === undefined ? { class: 'cpm-quiet', text: t`Keeps the current setting` } : { text: formatValue(key, value) });
+    const cell = (key, value) => create('td', value === undefined ? { class: 'cpm-quiet', text: t`Unchanged` } : { text: formatValue(key, value) });
 
     const showEqual = create('input', { type: 'checkbox', 'data-key': 'show-equal', on: { change: () => manager.setShowEqual(showEqual.checked) } });
     showEqual.checked = manager.showEqual;
@@ -229,7 +229,7 @@ function renderCompare(manager, profile) {
                 choices: [{ value: '', label: t`Live setup` }, ...others.map(x => ({ value: x.id, label: x.name }))],
                 onChange: (id) => manager.compareWith(id),
             }),
-            create('label', { class: 'checkbox_label' }, [showEqual, create('span', { text: t`Show equal settings` })]),
+            create('label', { class: 'checkbox_label' }, [showEqual, create('span', { text: t`Show matching settings` })]),
         ]),
         shown.length
             ? create('table', { class: 'cpm-compare' }, [
@@ -244,7 +244,7 @@ function renderCompare(manager, profile) {
                     cell(row.key, row.second),
                 ]))),
             ])
-            : create('p', { class: 'cpm-empty', text: t`There is no difference.` }),
+            : create('p', { class: 'cpm-empty', text: t`No differences.` }),
     ];
 }
 
@@ -266,9 +266,9 @@ function renderUsage(manager, profile) {
                 profileId ? button({ key: `used-by:${profileId}:${iconName}`, text: name, onClick: () => manager.view(profileId) }) : create('span', { text: name }),
                 role && create('small', { text: role }),
             ])))
-            : create('p', { class: 'cpm-empty', text: t`No other profile, setting or extension has chosen this profile.` }),
-        create('p', { class: 'cpm-hint', text: t`Quick Replies and scripts can use a profile by its name. They cannot be listed here, so check them before you rename or delete it.` }),
-        isWriter && create('h4', { class: 'cpm-section-title', text: t`In common with other profiles` }),
+            : create('p', { class: 'cpm-empty', text: t`Not used by other profiles, settings or extensions.` }),
+        create('p', { class: 'cpm-hint', text: t`Quick Replies and scripts that use this profile by name are not listed.` }),
+        isWriter && create('h4', { class: 'cpm-section-title', text: t`Shared with other profiles` }),
         isWriter && (shared.length
             ? create('dl', { class: 'cpm-values' }, shared.map(({ key, value, profiles }) => create('div', { class: 'cpm-value' }, [
                 create('dt', {}, [create('span', { text: getFieldLabel(key) })]),

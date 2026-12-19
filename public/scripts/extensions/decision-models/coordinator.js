@@ -203,7 +203,7 @@ export class DecisionCoordinator {
         });
 
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(new DecisionError('timeout', 'The decision took too long.')), timeout);
+        const timer = setTimeout(() => controller.abort(new DecisionError('timeout', 'The decision timed out.')), timeout);
         const onAbort = () => controller.abort(new DecisionError('cancelled', 'The decision was cancelled.'));
         if (signal?.aborted) onAbort();
         signal?.addEventListener('abort', onAbort, { once: true });
@@ -219,7 +219,7 @@ export class DecisionCoordinator {
             if (controller.signal.aborted && controller.signal.reason instanceof DecisionError) return controller.signal.reason;
             if (error instanceof DecisionError) return error;
             console.warn('Decision request failed', error);
-            return new DecisionError('provider', 'The decision request failed. The browser console has the details.', { cause: error });
+            return new DecisionError('provider', 'The decision request failed. See the browser console for details.', { cause: error });
         };
 
         /** @type {DecisionError|null} */

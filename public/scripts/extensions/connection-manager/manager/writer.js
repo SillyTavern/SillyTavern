@@ -22,10 +22,10 @@ let registration = null;
 function describeReason(reason) {
     switch (reason) {
         case 'decision': return t`Chosen by the decision model`;
-        case 'only_option': return t`The only connection that could write`;
-        case 'fallback': return t`Used without a decision`;
-        case 'pin': return t`Chosen by you`;
-        case 'kept': return t`Kept from an earlier swipe`;
+        case 'only_option': return t`Only available profile`;
+        case 'fallback': return t`Fallback`;
+        case 'pin': return t`Selected manually`;
+        case 'kept': return t`Same as previous swipe`;
         default: return '';
     }
 }
@@ -67,15 +67,14 @@ async function chooseWriter(operations, messageId) {
     let popup = null;
 
     const content = create('div', { class: 'cpm-dialog' }, [
-        create('h3', { text: t`Swipe with another connection` }),
+        create('h3', { text: t`Swipe with another profile` }),
         create('details', { open: swipes.length <= 3 }, [
-            create('summary', { text: t`Swipes so far: ${swipes.length}` }),
+            create('summary', { text: t`Swipes: ${swipes.length}` }),
             create('ol', { class: 'cpm-swipes' }, swipes.map((_, index) => {
                 const { name, details } = describeWriter(index === current ? message.extra : message.swipe_info?.[index]?.extra);
                 return create('li', index === current ? { 'aria-current': 'true' } : {}, [create('strong', { text: name }), details && create('small', { text: ` ${details}` })]);
             })),
         ]),
-        create('p', { text: t`Only the new swipe is written by it. The selected connection and its settings stay as they are.` }),
         writers.length
             ? create('div', { class: 'cpm-card' }, writers.map(profile => create('button', {
                 type: 'button', class: 'cpm-row interactable',
@@ -87,7 +86,7 @@ async function chooseWriter(operations, messageId) {
                     create('small', { text: [getSubtitle(profile), profile.description].filter(Boolean).join(' · ') }),
                 ]),
             ])))
-            : create('p', { class: 'cpm-empty', text: t`There is no Chat Completion profile yet. Only these can write a single reply.` }),
+            : create('p', { class: 'cpm-empty', text: t`No Chat Completion profiles found.` }),
     ]);
     popup = new Popup(content, POPUP_TYPE.TEXT, '', { okButton: false, cancelButton: true, leftAlign: true, allowVerticalScrolling: true });
     await popup.show();
@@ -102,7 +101,7 @@ async function chooseWriter(operations, messageId) {
 async function swipeWith(operations, messageId) {
     const canSwipe = () => isSwipingAllowed() && isMessageSwipeable(messageId) && getOverswipeBehavior(messageId) === OVERSWIPE_BEHAVIOR.REGENERATE;
     if (!canSwipe()) {
-        toastr.info(t`A new swipe can't be written for this message right now.`);
+        toastr.info(t`Cannot swipe this message.`);
         return;
     }
     const message = chat[messageId];
@@ -110,7 +109,7 @@ async function swipeWith(operations, messageId) {
     if (!profileId) return;
     // The chat can change while the window is open
     if (chat[messageId] !== message || !canSwipe()) {
-        toastr.info(t`The chat has changed. Nothing was written.`);
+        toastr.info(t`The chat has changed. Swipe canceled.`);
         return;
     }
     const { routing } = operations;
@@ -120,7 +119,7 @@ async function swipeWith(operations, messageId) {
         await swipe(null, SWIPE_DIRECTION.RIGHT, { message, forceMesId: messageId, forceSwipeId: message.swipes.length });
     } catch (error) {
         console.error('Could not swipe with another connection', error);
-        toastr.error(error.message, t`This connection can't write the swipe`);
+        toastr.error(error.message, t`Could not generate swipe`);
     } finally {
         // Nothing that was chosen for this swipe may reach a later reply, and an earlier choice is for the next reply
         if (routing.getPinned() === profileId || earlier) restorePin(routing, earlier);
@@ -147,7 +146,7 @@ export function addSwipeWith(operations) {
     registration?.unregister();
     registration = operations.routing ? registerAction(ACTION_ID, {
         place: 'message',
-        label: t`Swipe with another connection`,
+        label: t`Swipe with another profile`,
         icon: 'fa-shuffle',
         run: ({ messageId }) => swipeWith(operations, messageId),
     }) : null;

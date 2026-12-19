@@ -108,9 +108,9 @@ export function initProfileCommands() {
             quietArgument(),
         ],
         unnamedArgumentList: [
-            SlashCommandArgument.fromProps({ description: t`when to use this connection`, typeList: [ARGUMENT_TYPE.STRING] }),
+            SlashCommandArgument.fromProps({ description: t`when to use this profile`, typeList: [ARGUMENT_TYPE.STRING] }),
         ],
-        helpString: `<div>${t`Gets or sets the description of a connection profile. A decision model that chooses between profiles goes by it.`}</div>`,
+        helpString: `<div>${t`Gets or sets the description of a connection profile.`}</div>`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -128,7 +128,7 @@ export function initProfileCommands() {
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({ description: t`name of the profile`, typeList: [ARGUMENT_TYPE.STRING], isRequired: true, enumProvider: suggestProfiles() }),
         ],
-        helpString: `<div>${t`Copies a connection profile of any kind.`}</div>`,
+        helpString: `<div>${t`Duplicates a connection profile.`}</div>`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -145,7 +145,7 @@ export function initProfileCommands() {
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({ description: t`name of a profile, or a JSON list of names`, typeList: [ARGUMENT_TYPE.STRING, ARGUMENT_TYPE.LIST], isRequired: true, enumProvider: suggestProfiles(), forceEnum: false }),
         ],
-        helpString: `<div>${t`Gets connection profiles as text that can be imported somewhere else. It has no keys.`}</div>`,
+        helpString: `<div>${t`Exports connection profiles as JSON. API keys are not included.`}</div>`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -156,11 +156,11 @@ export function initProfileCommands() {
             if (messages.length && !isTrueBoolean(String(args.quiet ?? ''))) toastr.warning(messages.join('\n'), t`Connection Profiles`);
             return JSON.stringify(profiles.map(x => x.name));
         }),
-        returns: t`a list with the names of the new profiles`,
+        returns: t`JSON list of the names of the imported profiles`,
         namedArgumentList: [quietArgument()],
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({ description: t`profiles as JSON, from /profile-export or an export file`, typeList: [ARGUMENT_TYPE.DICTIONARY], isRequired: true }),
         ],
-        helpString: `<div>${t`Adds connection profiles from an export. Existing profiles are not changed.`}</div>`,
+        helpString: `<div>${t`Imports connection profiles from JSON.`}</div>`,
     }));
 }

@@ -33,7 +33,7 @@ export async function selectDecisionModel({ api = '', model = '' }) {
     const service = Object.hasOwn(DECISION_SERVICES, serviceName) ? DECISION_SERVICES[serviceName] : null;
     const current = getProfileById(getDecisionSettings().profileId);
     if (!api && !isDecisionConnection(current)) {
-        throw new Error(t`Choose the API too: ${Object.keys(DECISION_SERVICES).join(', ')}, or the full address of a server.`);
+        throw new Error(t`Specify the API: ${Object.keys(DECISION_SERVICES).join(', ')}, or a full server URL.`);
     }
 
     const source = api ? { kind: PROFILE_KINDS.DECISION, protocol: service?.protocol, url: service?.url ?? api } : current;

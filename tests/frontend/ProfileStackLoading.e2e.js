@@ -63,7 +63,7 @@ test.afterEach(async ({ page }) => {
 
 test.describe('The settings in use', () => {
     test.beforeEach(async ({ page }) => {
-        await page.evaluate(async () => (await import('./script.js')).changeMainAPI('openai'));
+        await page.evaluate(() => { $('#main_api').val('openai').trigger('change'); });
     });
 
     test('a profile is loaded with its stack, and a part can be turned off and on again', async ({ page }) => {
@@ -132,7 +132,7 @@ test.describe('The settings in use', () => {
         await run(page, '/profile timeout=0 Story');
         const before = await getLive(page);
         await page.evaluate(() => { $('#connection_profiles').val('broken'); document.getElementById('connection_profiles').dispatchEvent(new Event('change')); });
-        await expect(page.locator('.toast-error')).toContainText('"Broken" cannot be used');
+        await expect(page.locator('.toast-error')).toContainText('Cannot use profile "Broken"');
         expect(await getLive(page)).toEqual(before);
         await expect(page.locator('#connection_profiles')).toHaveValue('story');
     });

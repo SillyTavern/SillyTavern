@@ -48,11 +48,11 @@ export function publishConditionReport(report, { isStopped = false } = {}) {
     showLastReport();
     if (!report.unresolved || report.error?.code === 'cancelled') return;
     const names = report.entries.filter(x => x.outcome === 'unresolved').slice(0, 3).map(x => x.comment || `${x.world} #${x.uid}`).join(', ');
-    const text = t`World Info conditions without an answer: ${report.unresolved} (${names}). ${report.error?.message ?? ''}`;
+    const text = t`Could not check ${report.unresolved} World Info conditions (${names}). ${report.error?.message ?? ''}`;
     if (isStopped) {
-        toastr.error(t`${text} No reply was written.`, t`World Info`, { escapeHtml: true });
+        toastr.error(t`${text} Generation stopped.`, t`World Info`, { escapeHtml: true });
     } else {
-        toastr.warning(t`${text} These entries are not active.`, t`World Info`, { escapeHtml: true });
+        toastr.warning(t`${text} These entries were skipped.`, t`World Info`, { escapeHtml: true });
     }
 }
 
@@ -67,8 +67,8 @@ export function getWorldInfoDecisionReport() {
 function showLastReport() {
     const { met = 0, notMet = 0, unresolved = 0, byKeyword = 0, requests = 0, elapsed = 0 } = lastReport ?? {};
     const text = lastReport
-        ? t`Last reply: ${met} met, ${notMet} not met, ${unresolved} without an answer, ${byKeyword} decided by keywords. ${requests} requests, ${elapsed} ms.`
-        : t`No condition was checked yet.`;
+        ? t`Last reply: ${met} met, ${notMet} not met, ${unresolved} unresolved, ${byKeyword} decided by keywords. ${requests} requests, ${elapsed} ms.`
+        : t`No conditions checked yet.`;
     $('#world_info_decision_report').text(text);
 }
 

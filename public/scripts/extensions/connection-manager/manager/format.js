@@ -30,13 +30,13 @@ export function summarizeValues(values) {
 export function formatValue(key, value) {
     if (value === undefined || value === null) return '';
     if (value === '' || (key === 'stop-strings' && value === '[]') || (key === 'prompt-post-processing' && value === 'none')) return t`Empty`;
-    if (value === true || value === 'true') return t`On`;
-    if (value === false || value === 'false') return t`Off`;
+    if (value === true || value === 'true') return t`Enabled`;
+    if (value === false || value === 'false') return t`Disabled`;
     switch (key) {
         case 'secret-id':
-            return getSecretLabelById(value) || t`Key is missing`;
+            return getSecretLabelById(value) || t`Missing key`;
         case 'regex-preset':
-            return extension_settings.regex_presets?.find(preset => preset.id === value)?.name ?? t`Preset is missing`;
+            return extension_settings.regex_presets?.find(preset => preset.id === value)?.name ?? t`Missing preset`;
         case 'decision-profile':
             return extension_settings.connectionManager.profiles.find(profile => profile.id === value)?.name ?? t`Missing profile`;
         case 'custom-connection':

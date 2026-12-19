@@ -26,7 +26,7 @@ export function initDecisionProfileSelect(select, { getValue, setValue, emptyLab
         const value = getValue() || '';
         select.disabled = !isDecisionModelsEnabled();
         if (select.disabled) {
-            select.replaceChildren(new Option(t`Decision Models is switched off`, value));
+            select.replaceChildren(new Option(t`Decision Models is disabled`, value));
             return;
         }
         const profiles = listDecisionProfiles();

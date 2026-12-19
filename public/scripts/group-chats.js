@@ -1152,7 +1152,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             decidesSpeakers = decision.activated.length > 0;
             activatedMembers = decidesSpeakers ? decision.activated : activateByOrder(Number(group.decision_fallback ?? group_activation_strategy.NATURAL));
             if (!decidesSpeakers && enabledMembers.length > 0) {
-                toastr.warning(decision.message || t`The decision model could not choose who replies.`, t`The fallback order is used`, { preventDuplicates: true });
+                toastr.warning(decision.message || t`The decision model could not choose the next speaker.`, t`Using fallback order`, { preventDuplicates: true });
             }
         } else if (activationStrategy === group_activation_strategy.MANUAL && !isUserInput) {
             activatedMembers = shuffle(enabledMembers).slice(0, 1).map(x => characters.findIndex(y => y.avatar === x)).filter(x => x !== -1);
@@ -1208,7 +1208,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
                 const next = await activateByDecision(group, { canEnd: true, signal: params.signal });
                 throwIfAborted();
                 if (next.message) {
-                    toastr.warning(next.message, t`The decision model could not choose who replies.`, { preventDuplicates: true });
+                    toastr.warning(next.message, t`The decision model could not choose the next speaker.`, { preventDuplicates: true });
                 }
                 activatedMembers.push(...next.activated);
                 if (power_user.show_group_chat_queue) {

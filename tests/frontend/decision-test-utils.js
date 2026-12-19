@@ -73,6 +73,7 @@ export async function mockWriter(page, reply) {
     await page.evaluate(async () => {
         const { changeMainAPI, setOnlineStatus } = await import('./script.js');
         const { oai_settings } = await import('./scripts/openai.js');
+        $('#main_api').val('openai');
         changeMainAPI('openai');
         Object.assign(oai_settings, { chat_completion_source: 'custom', custom_model: 'writer-test-model', stream_openai: false });
         setOnlineStatus('Valid');

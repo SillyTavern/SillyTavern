@@ -128,10 +128,10 @@ test('changes in the live setup are listed and can be taken back, without touchi
         $('#temp_openai').val(0.5).trigger('input');
         return JSON.stringify(window.cpm.manager.profiles);
     });
-    await expect(page.locator('.cpm-changes li')).toHaveText(/Start Reply With\s*Sure, saved as Empty/);
-    await page.getByRole('button', { name: 'Set "Start Reply With" back to the saved value' }).click();
+    await expect(page.locator('.cpm-changes li')).toHaveText(/Start Reply With\s*Sure \(saved: Empty\)/);
+    await page.getByRole('button', { name: 'Revert "Start Reply With" to the saved value' }).click();
     await expect(page.locator('.cpm-changes li')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Preset: 1' }).click();
+    await page.locator('[data-key="revert-preset:temperature"]').click();
     await expect(page.getByRole('spinbutton', { name: 'Temperature' })).toHaveValue('1');
 
     const after = await page.evaluate(() => ({ start: window.cpm.power_user.user_prompt_bias, temperature: window.cpm.oai_settings.temp_openai, profiles: JSON.stringify(window.cpm.manager.profiles) }));

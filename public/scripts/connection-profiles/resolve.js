@@ -26,7 +26,7 @@ export function isComposedProfile(profile) {
 export function assertUsable(composition, name) {
     if (composition.isUsable) return;
     const problems = [...new Set(composition.issues.filter(x => x.blocking).map(x => translate(x.message)))];
-    throw new Error(`${t`A part of the profile "${name}" cannot be used.`} ${problems.join(' ')}`);
+    throw new Error(`${t`Cannot use profile "${name}".`} ${problems.join(' ')}`);
 }
 
 /**

@@ -151,10 +151,10 @@ for (const { name, disabled, manager, decisions } of STATES) {
                 enabled: [manager, decisions],
                 names: ['Calm', 'Jev', 'Mood', 'Quick', 'Route', 'Story', 'Wild'],
                 stack: ['Calm', 'Mood'],
-                change: manager ? 'done' : 'The Connection Manager is switched off.',
+                change: manager ? 'done' : 'Connection Manager is disabled.',
                 answer: decisions ? 'complete' : 'failed',
                 route: manager && decisions ? { scope: 'global', profileId: 'route' } : null,
-                pin: !decisions ? 'The extension "Decision Models" is switched off.' : manager ? 'done' : 'The Connection Manager is switched off.',
+                pin: !decisions ? 'Decision Models is disabled.' : manager ? 'done' : 'Connection Manager is disabled.',
             });
             expect(asked).toHaveLength(decisions ? 1 : 0);
             await expect(page.locator('#connection_profiles')).toHaveCount(manager ? 1 : 0);

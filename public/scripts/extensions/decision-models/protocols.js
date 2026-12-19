@@ -134,7 +134,7 @@ const readCount = value => Number.isInteger(value) && value >= 0 ? value : undef
 export function parseSystemOneResponse(response, questions) {
     const answers = response?.answers;
     if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
-        throw new DecisionError('invalid_response', 'The answer of the decision server has an unknown form.');
+        throw new DecisionError('invalid_response', 'The decision server returned an unknown response format.');
     }
     return {
         answers: questions.map((question, index) => {
@@ -166,7 +166,7 @@ export function createHttpError(status, body, retryAfter = null) {
         return new DecisionError('too_large', 'The request is larger than the decision server allows.', { status });
     }
     if (status === 429 && /insufficient_quota/i.test(body)) {
-        return new DecisionError('provider', 'The account at the decision server has no credit left.', { status });
+        return new DecisionError('provider', 'The decision server account has no credit left.', { status });
     }
     switch (status) {
         case 400:
@@ -178,7 +178,7 @@ export function createHttpError(status, body, retryAfter = null) {
         case 404:
             return new DecisionError('provider', 'The decision server does not know this address or model.', { status });
         case 429:
-            return new DecisionError('rate_limited', 'The rate limit of the decision server is reached.', { status, retryAfter: wait });
+            return new DecisionError('rate_limited', 'The decision server rate limit was reached.', { status, retryAfter: wait });
         case 503:
         case 529:
             return new DecisionError('overloaded', 'The decision server is overloaded.', { status, retryAfter: wait });
@@ -241,7 +241,7 @@ export function buildOpenAIRequest(model, state, questions) {
  */
 export function parseOpenAIResponse(response, questions) {
     if (!Array.isArray(response?.answers)) {
-        throw new DecisionError('invalid_response', 'The answer of the decision server has an unknown form.');
+        throw new DecisionError('invalid_response', 'The decision server returned an unknown response format.');
     }
     const answers = new Map(response.answers.map(x => [x?.name, x]));
     /** @param {any} list @returns {Record<string, number>|undefined} */

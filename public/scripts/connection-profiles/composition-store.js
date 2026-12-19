@@ -150,7 +150,7 @@ async function commit(drafts, created = []) {
 
     return async () => {
         const isUnchanged = [...changes.map(x => x.after), ...additions].every(after => lodash.isEqual(getProfileById(after.id), after));
-        if (!isUnchanged) throw new Error(t`One of these profiles was changed again since then, so this cannot be undone.`);
+        if (!isUnchanged) throw new Error(t`Cannot undo: one of these profiles has changed since.`);
         for (const { id } of additions) await remove(id);
         await commit(changes.map(x => x.before));
     };
@@ -192,7 +192,7 @@ export function getLastOrganize() {
  * @returns {Promise<Undo>} Makes the change again
  */
 export async function undoLastOrganize() {
-    if (!getLastOrganize()) throw new Error(t`One of these profiles was changed again since then, so this cannot be undone.`);
+    if (!getLastOrganize()) throw new Error(t`Cannot undo: one of these profiles has changed since.`);
     /** @type {LastOrganize} */
     const { before, after, created } = extension_settings.connectionManager.lastOrganize;
     delete extension_settings.connectionManager.lastOrganize;
@@ -225,7 +225,7 @@ async function remove(id) {
  */
 export async function deleteUnselectedProfile(id) {
     getCompletionProfile(id);
-    if (id === getSelectedId()) throw new Error(t`The selected profile is deleted in the Connection Manager.`);
+    if (id === getSelectedId()) throw new Error(t`Delete the selected profile in the Connection Manager.`);
     await remove(id);
 }
 
@@ -311,7 +311,7 @@ function readPath(path) {
     const [ownerId, linkId, ...rest] = path.split('/');
     const isLive = ownerId === LIVE;
     const stack = isLive ? getLiveLayers().stack : getCompletionProfile(ownerId).stack;
-    if (rest.length || !stack?.some(link => link.id === linkId)) throw new Error(t`This place in the stack does not exist anymore.`);
+    if (rest.length || !stack?.some(link => link.id === linkId)) throw new Error(t`This stack entry no longer exists.`);
     return { ownerId, linkId, isLive };
 }
 
@@ -351,7 +351,7 @@ export async function saveEnabled(path, enabled) {
 export async function keepEntry(path) {
     const { linkId, isLive } = readPath(path);
     const selectedId = getSelectedId();
-    if (!isLive || !selectedId) throw new Error(t`Select a profile to keep this in its stack.`);
+    if (!isLive || !selectedId) throw new Error(t`Select a profile to save this to its stack.`);
     const { profileId, ...more } = getLiveLayers().stack.find(link => link.id === linkId);
     const undoSave = await commit([withStacked(selectedId, profileId, more)]);
     const moveKeys = (byPath) => lodash.mapKeys(byPath, (_, key) => key === path || key.startsWith(`${path}/`) ? selectedId + key.slice(LIVE.length) : key);
@@ -425,10 +425,10 @@ function getConnection(profile) {
 function withSharedConnection(profile, sharedId) {
     const shared = getCompletionProfile(sharedId);
     if (findCycle(getProfiles(), profile.id, sharedId, 'connection')) throw new Error(t`A profile cannot use its own connection.`);
-    if (getProfileMode(shared) !== getProfileMode(profile)) throw new Error(t`Both profiles need the same type of API.`);
+    if (getProfileMode(shared) !== getProfileMode(profile)) throw new Error(t`Both profiles must use the same API type.`);
     const current = getConnection(profile);
     const next = getConnection(shared);
-    if (!next.api && !next['custom-connection']) throw new Error(t`"${shared.name}" has no connection that could be shared.`);
+    if (!next.api && !next['custom-connection']) throw new Error(t`"${shared.name}" has no connection to share.`);
 
     // A model belongs to its server
     const isSameServer = current.api === next.api && current['api-url'] === next['api-url'];
@@ -469,7 +469,7 @@ export async function shareConnection(profileIds) {
     // The list of models is only a copy of what the server offered last
     const getComparable = (profiles, id) => lodash.omit(getLoadedSettings(profiles, id), 'custom-connection.models');
     const changed = before.filter(isCompletionProfile).find(({ id }) => !lodash.isEqual(getComparable(before, id), getComparable(after, id)));
-    if (changed) throw new Error(t`This would change how "${changed.name}" is loaded, so nothing was shared.`);
+    if (changed) throw new Error(t`Cannot share: this would change the settings of "${changed.name}".`);
     return await commitSuggestion({ type: 'connection', count: profileIds.length }, drafts);
 }
 
@@ -484,7 +484,7 @@ export async function addVariantAsPartial(baseId, variantId) {
     const base = getLoadedSettings(getProfiles(), getCompletionProfile(baseId).id);
     const settings = getLoadedSettings(getProfiles(), variantId);
     if (Object.keys(base).some(key => !Object.hasOwn(settings, key))) {
-        throw new Error(t`"${variant.name}" leaves a setting alone that the other profile changes. A partial profile cannot do that.`);
+        throw new Error(t`"${variant.name}" cannot be saved as a partial profile: the other profile has a setting that it does not have.`);
     }
     const partial = writeValues({
         id: uuidv4(),

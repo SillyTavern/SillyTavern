@@ -105,7 +105,7 @@ describe('stacks', () => {
         await expect(store.addToStack('calm', 'story')).rejects.toThrow('itself');
         await expect(store.addToStack('story', 'story')).rejects.toThrow('itself');
         await expect(store.addToStack('story', 'jev')).rejects.toThrow('cannot be on top');
-        await expect(store.removeEntry('story/gone')).rejects.toThrow('does not exist');
+        await expect(store.removeEntry('story/gone')).rejects.toThrow('no longer exists');
         expect(snapshot()).toEqual(before);
     });
 
@@ -118,7 +118,7 @@ describe('stacks', () => {
         const late = await store.addToStack('story', 'calm');
         get('story').model = 'changed-since';
         const newer = snapshot();
-        await expect(late()).rejects.toThrow('changed again');
+        await expect(late()).rejects.toThrow('Cannot undo');
         expect(snapshot()).toEqual(newer);
     });
 });
@@ -180,7 +180,7 @@ describe('undo of a suggestion', () => {
         get('other').model = 'newer';
         expect(store.getLastOrganize()).toBeNull();
         expect(connectionManager).not.toHaveProperty('lastOrganize');
-        await expect(store.undoLastOrganize()).rejects.toThrow('changed again');
+        await expect(store.undoLastOrganize()).rejects.toThrow('Cannot undo');
     });
 });
 
@@ -222,7 +222,7 @@ describe('shared connections', () => {
         await store.setSharedConnection('other', 'story');
         await expect(store.setSharedConnection('story', 'other')).rejects.toThrow('own connection');
         await expect(store.setSharedConnection('story', 'story')).rejects.toThrow('own connection');
-        await expect(store.setSharedConnection('story', 'local')).rejects.toThrow('same type');
+        await expect(store.setSharedConnection('story', 'local')).rejects.toThrow('same API type');
     });
 
     test('a Custom connection keeps all its parts', async () => {

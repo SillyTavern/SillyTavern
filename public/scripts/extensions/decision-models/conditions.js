@@ -192,8 +192,8 @@ export class ConditionChecks {
         const failAll = error => texts.forEach(text => save(text, { outcome: 'unresolved', error }));
 
         if (this.#stopped) return failAll(this.#stopped);
-        if (!isWithinLimit) return failAll({ code: 'request_limit', message: 'The most requests for one reply were reached.' });
-        if (timeLeft <= 0) return failAll({ code: 'timeout', message: 'The decision took too long.' });
+        if (!isWithinLimit) return failAll({ code: 'request_limit', message: 'Request limit for this reply reached.' });
+        if (timeLeft <= 0) return failAll({ code: 'timeout', message: 'The decision timed out.' });
 
         let result;
         try {
@@ -221,7 +221,7 @@ export class ConditionChecks {
             save(text, {
                 outcome: isAnswered ? (answer.value ? 'met' : 'notMet') : 'unresolved',
                 ...(answer.probability === undefined ? {} : { probability: answer.probability }),
-                ...(isAnswered ? {} : { error: answer.error ?? { code: 'invalid_response', message: 'The connection did not decide.' } }),
+                ...(isAnswered ? {} : { error: answer.error ?? { code: 'invalid_response', message: 'The decision model returned no answer.' } }),
             });
         });
     }

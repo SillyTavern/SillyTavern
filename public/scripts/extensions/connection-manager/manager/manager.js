@@ -171,7 +171,7 @@ export class ConnectionProfileManager {
             console.error(`Could not show the area "${name}" of the connection profiles`, error);
             const message = document.createElement('p');
             message.className = 'cpm-empty';
-            message.textContent = t`This could not be shown: ${error.message}`;
+            message.textContent = t`Could not show this section: ${error.message}`;
             redraw(region, [message]);
         }
     }
@@ -249,7 +249,7 @@ export class ConnectionProfileManager {
     async use(id) {
         const name = this.operations.list().find(profile => profile.id === id)?.name ?? '';
         if (await this.run(() => this.operations.use(id))) {
-            this.#announce(t`"${name}" is in use.`);
+            this.#announce(t`"${name}" loaded.`);
         }
     }
 
@@ -349,7 +349,7 @@ export class ConnectionProfileManager {
             this.tab = 'stack';
             this.view(profile.id);
             this.#focus('stack');
-            this.#announce(t`It is on top of "${profile.name}" now.`);
+            this.#announce(t`Added to the stack of "${profile.name}".`);
         }
     }
 
@@ -421,7 +421,7 @@ export class ConnectionProfileManager {
             const answer = await this.operations.assist.ask(request);
             this.assistance = readAssistAnswer(answer, suggestions, this.getSuggestions().map(suggestion => suggestion.id));
             if (!this.assistance.size) {
-                toastr.info(t`The model gave no usable answer. The suggestions stay as they are.`);
+                toastr.info(t`The model returned no usable answer.`);
             }
         });
     }
@@ -478,7 +478,7 @@ export class ConnectionProfileManager {
         const dependents = findDependents(this.operations, profile.id);
         // The drawer asks by itself before it deletes the selected profile, but does not know what uses it
         if (!isSelected || dependents.length) {
-            const text = dependents.length ? t`These use it and have to be changed afterwards.` : t`This can't be undone.`;
+            const text = dependents.length ? t`The profiles below use it and must be changed. This action cannot be undone.` : t`This action cannot be undone.`;
             if (!await confirmImpact({ title: t`Delete "${profile.name}"?`, text, dependents, okButton: t`Delete` })) return;
         }
         if (isSelected) this.operations.remove();
@@ -489,7 +489,7 @@ export class ConnectionProfileManager {
     async update() {
         const { name, id } = this.getSelected();
         const dependents = findDependents(this.operations, id).filter(({ inherits }) => inherits);
-        if (dependents.length && !await confirmImpact({ title: t`Save into "${name}"?`, text: t`These profiles use it, so they change too.`, dependents, okButton: t`Save for all` })) return;
+        if (dependents.length && !await confirmImpact({ title: t`Save into "${name}"?`, text: t`The profiles below use it and change too.`, dependents, okButton: t`Save for all` })) return;
         this.operations.update();
     }
 
@@ -508,7 +508,7 @@ export class ConnectionProfileManager {
     /** @param {Record<string, any>} profile Profile that writes the next reply, and only that one */
     async pin(profile) {
         if (await this.run(async () => this.operations.routing.pin(profile.id))) {
-            this.#announce(t`"${profile.name}" writes the next reply.`);
+            this.#announce(t`"${profile.name}" will be used for the next reply.`);
         }
     }
 
@@ -534,13 +534,13 @@ export class ConnectionProfileManager {
                 try {
                     data = JSON.parse(await getFileText(file));
                 } catch {
-                    throw new Error(t`This file is not valid JSON.`);
+                    throw new Error(t`Invalid JSON file.`);
                 }
                 result = await this.operations.importProfiles(data);
             });
             if (!succeeded) return;
-            toastr.success(t`Imported profiles: ${result.profiles.length}. Keys are not part of a file, so choose them again.`);
-            if (result.issues.length) toastr.warning(t`Some have to be repaired: ${result.issues.map(issue => issue.profile).join(', ')}`);
+            toastr.success(t`Imported profiles: ${result.profiles.length}. Select their API keys again.`);
+            if (result.issues.length) toastr.warning(t`Profiles with problems: ${result.issues.map(issue => issue.profile).join(', ')}`);
             if (result.profiles.length) this.view(result.profiles[0].id);
         });
         input.click();

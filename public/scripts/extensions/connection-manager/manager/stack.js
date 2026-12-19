@@ -17,9 +17,9 @@ function describeStatus(entry) {
         case 'active': return t`Active`;
         case 'partial': return t`${entry.active} of ${entry.total} active`;
         case 'overridden': return t`Overridden`;
-        case 'disabled': return t`Off`;
+        case 'disabled': return t`Disabled`;
         case 'missing': return t`Missing`;
-        case 'incompatible': return t`Does not fit`;
+        case 'incompatible': return t`Incompatible`;
         default: return entry.status;
     }
 }
@@ -37,7 +37,7 @@ export function describeIssues({ issues }) {
  * @returns {string} Name
  */
 export function getEntryName(entry) {
-    if (entry.kind === 'manual') return t`Changed by hand`;
+    if (entry.kind === 'manual') return t`Unsaved changes`;
     return entry.name || t`Missing profile`;
 }
 
@@ -49,9 +49,9 @@ export function getEntryName(entry) {
 export function getChoiceList({ options, chosenId, chosenBy, offered }) {
     const isOpen = chosenBy === 'fallback';
     return [
-        { id: '', name: offered.length > 1 ? t`Decide for each reply` : t`Without a decision`, isChosen: isOpen },
+        { id: '', name: offered.length > 1 ? t`Decide for each reply` : t`Fallback`, isChosen: isOpen },
         ...options.map(({ profileId, name }) => ({ id: profileId, name: name || t`Missing profile`, isChosen: !isOpen && chosenId === profileId })),
-        ...(!isOpen && chosenId === NO_OPTION ? [{ id: NO_OPTION, name: t`None of them`, isChosen: true }] : []),
+        ...(!isOpen && chosenId === NO_OPTION ? [{ id: NO_OPTION, name: t`None`, isChosen: true }] : []),
     ];
 }
 
@@ -76,7 +76,7 @@ export function renderStack(manager, profile) {
     return [
         create('div', { class: 'cpm-section-head' }, [
             create('h4', { class: 'cpm-section-title', text: t`Stack` }),
-            (operations.stack || (isSelected && operations.stackForNow)) && button({ key: 'stack', icon: 'fa-plus', text: t`Put a profile on top`, class: 'cpm-link-button', disabled: manager.busy, onClick: () => manager.addToStack(profile) }),
+            (operations.stack || (isSelected && operations.stackForNow)) && button({ key: 'stack', icon: 'fa-plus', text: t`Add to stack`, class: 'cpm-link-button', disabled: manager.busy, onClick: () => manager.addToStack(profile) }),
         ]),
         create('div', { class: 'cpm-card cpm-stack' }, [
             changes && renderRow(changes, { iconName: 'fa-pen', about: summarizeValues(changes.values), controls: [renderStatus(changes)] }),
@@ -86,8 +86,8 @@ export function renderStack(manager, profile) {
             connection && renderConnection(manager, profile, connection),
         ]),
         create('p', { class: 'cpm-hint', text: stacked.length + forNow.length
-            ? t`The highest one wins. Each one changes only the settings it has.`
-            : t`Put a partial profile on top to change only a few settings, such as the temperature. This profile stays as it is.` }),
+            ? t`Profiles higher in the list take priority.`
+            : t`Add a partial profile to override some settings, such as Temperature.` }),
         !connection && operations.setConnection && getPresentation(profile) === 'completion' && button({ key: 'share-connection', icon: 'fa-link', text: t`Use the connection of another profile`, class: 'cpm-link-button', disabled: manager.busy, onClick: () => manager.chooseConnection(profile) }),
     ].filter(Boolean);
 }
@@ -103,8 +103,8 @@ export function renderStackActions(manager, profile) {
     const selected = manager.getSelected();
     if (!selected || !canStackOn(operations.list(), selected.id, profile)) return [];
     return [
-        operations.stackForNow && button({ key: 'stack-now', icon: 'fa-layer-group', text: t`Use on top for now`, title: t`Put it on top of "${selected.name}" without saving that`, class: 'menu_button_default', disabled: manager.busy, onClick: () => manager.putOnTop(selected, profile.id, true) }),
-        operations.stack && button({ key: 'stack-save', icon: 'fa-plus', text: t`Add to "${selected.name}"`, title: t`Save it in the stack of "${selected.name}"`, disabled: manager.busy, onClick: () => manager.putOnTop(selected, profile.id, false) }),
+        operations.stackForNow && button({ key: 'stack-now', icon: 'fa-layer-group', text: t`Apply temporarily`, title: t`Add to the stack of "${selected.name}" without saving`, class: 'menu_button_default', disabled: manager.busy, onClick: () => manager.putOnTop(selected, profile.id, true) }),
+        operations.stack && button({ key: 'stack-save', icon: 'fa-plus', text: t`Add to "${selected.name}"`, title: t`Save to the stack of "${selected.name}"`, disabled: manager.busy, onClick: () => manager.putOnTop(selected, profile.id, false) }),
     ].filter(Boolean);
 }
 
@@ -162,7 +162,7 @@ function renderConnection(manager, profile, entry) {
         controls: [
             renderStatus(entry),
             renderOpen(manager, entry),
-            operations.setConnection && button({ key: 'unshare-connection', icon: 'fa-link-slash', title: t`Give this profile its own copy of the connection`, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.run(() => operations.setConnection(profile.id, '')) }),
+            operations.setConnection && button({ key: 'unshare-connection', icon: 'fa-link-slash', title: t`Copy the connection into this profile`, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.run(() => operations.setConnection(profile.id, '')) }),
         ],
     });
 }
@@ -185,21 +185,21 @@ function renderStacked(manager, entry, { isSelected, isForNow = false, isHighest
     const canToggle = isSelected && operations.setEnabled;
     const profile = operations.list().find(x => x.id === entry.profileId);
     const children = entry.children.filter(child => child.kind === 'stacked').reverse();
-    const saveTitle = isOn ? t`Save that "${name}" is on when the profile is loaded` : t`Save that "${name}" is off when the profile is loaded`;
+    const saveTitle = isOn ? t`Enable "${name}" by default` : t`Disable "${name}" by default`;
 
     return create('div', { class: 'cpm-tree' }, [
         renderRow(entry, {
             iconName: profile ? PRESENTATION_ICONS[getPresentation(profile)] : 'fa-circle-question',
             about: describeIssues(entry) || (choice ? choice.instruction : summarizeValues(entry.values)),
-            note: isForNow && t`Only for now`,
+            note: isForNow && t`Temporary`,
             controls: [
                 (isOn || !canToggle) && !(choice && entry.status === 'active') && renderStatus(entry),
                 canToggle && toggle({ key: `toggle:${path}`, label: name, checked: isOn, disabled: manager.busy, onChange: (on) => manager.run(() => operations.setEnabled(path, on)) }),
                 isSelected && !isForNow && !isNested && operations.saveEnabled && isOn !== entry.onByDefault && button({ key: `save:${path}`, icon: 'fa-save', title: saveTitle, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.run(() => operations.saveEnabled(path, isOn)) }),
-                isForNow && operations.keepEntry && button({ key: `keep:${path}`, icon: 'fa-save', title: t`Keep "${name}" in the saved stack`, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.run(() => operations.keepEntry(path)) }),
-                !isNested && !isHighest && operations.moveEntry && button({ key: `up:${path}`, icon: 'fa-arrow-up', title: t`Move "${name}" higher`, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.run(() => operations.moveEntry(path, 1)) }),
+                isForNow && operations.keepEntry && button({ key: `keep:${path}`, icon: 'fa-save', title: t`Save "${name}" to the stack`, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.run(() => operations.keepEntry(path)) }),
+                !isNested && !isHighest && operations.moveEntry && button({ key: `up:${path}`, icon: 'fa-arrow-up', title: t`Move "${name}" up`, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.run(() => operations.moveEntry(path, 1)) }),
                 renderOpen(manager, entry),
-                !isNested && operations.removeEntry && button({ key: `remove:${path}`, icon: 'fa-xmark', title: t`Take "${name}" out of the stack`, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.run(() => operations.removeEntry(path)) }),
+                !isNested && operations.removeEntry && button({ key: `remove:${path}`, icon: 'fa-xmark', title: t`Remove "${name}" from the stack`, class: 'cpm-small', disabled: manager.busy, onClick: () => manager.run(() => operations.removeEntry(path)) }),
             ],
         }),
         choice && renderChoice(manager, entry, isSelected && Boolean(operations.setChoice)),
@@ -235,7 +235,7 @@ function renderChoice(manager, { path, name, status, choice, children }, canChoo
                 ]),
             ]),
             create('div', { class: 'cpm-entry-controls' }, [
-                isFallback && create('small', { text: t`Without a decision` }),
+                isFallback && create('small', { text: t`Fallback` }),
                 child && !['active', 'disabled'].includes(child.status) && renderStatus(child),
                 option?.isUsable && button({ key: `open:${child.path}`, icon: 'fa-arrow-up-right-from-square', title: t`Open "${label}"`, class: 'cpm-small', onClick: () => manager.view(id) }),
             ]),

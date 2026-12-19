@@ -38,11 +38,11 @@ export const getScopeNames = () => ({
  */
 function describeReason(reason) {
     switch (reason) {
-        case 'missing': return t`This profile does not exist anymore.`;
-        case 'kind': return t`This profile cannot write text.`;
-        case 'unsupported': return t`This connection cannot be used without selecting it.`;
-        case 'twice': return t`It is in the list twice.`;
-        case 'description_missing': return t`It needs a description, so that the decision model knows when to choose it.`;
+        case 'missing': return t`Profile not found.`;
+        case 'kind': return t`This profile cannot generate replies.`;
+        case 'unsupported': return t`Works only as the selected profile.`;
+        case 'twice': return t`Listed twice.`;
+        case 'description_missing': return t`Requires a description for the decision model.`;
         default: return reason;
     }
 }
@@ -63,7 +63,7 @@ function renderRow(label, content) {
  */
 export function renderProblems(profile, profiles) {
     const messages = [
-        !isDecisionModelsEnabled() && t`The extension "Decision Models" is switched off, so this profile has no effect.`,
+        !isDecisionModelsEnabled() && t`Enable the Decision Models extension to use this profile.`,
         ...validateProfile(normalizeProfile(profile), profiles).map(({ message }) => translate(message)),
     ].filter(Boolean);
     return messages.map(text => create('p', { class: 'cpm-problem', role: 'note' }, [icon('fa-triangle-exclamation'), create('span', { text })]));
@@ -80,13 +80,13 @@ export function renderDecision(manager, profile) {
     return [
         ...problems,
         create('dl', { class: 'cpm-values' }, [
-            renderRow(t`Address`, [create('span', { class: 'cpm-value-text', text: profile.url })]),
+            renderRow(t`API URL`, [create('span', { class: 'cpm-value-text', text: profile.url })]),
             renderRow(t`Model`, [create('span', { class: 'cpm-value-text', text: profile.model })]),
-            renderRow(t`Secret`, [create('span', { class: 'cpm-value-text', text: profile['secret-id'] ? formatValue('secret-id', profile['secret-id']) : t`The key that is active` })]),
+            renderRow(t`API Key`, [create('span', { class: 'cpm-value-text', text: profile['secret-id'] ? formatValue('secret-id', profile['secret-id']) : t`Active key` })]),
             limits.length > 0 && renderRow(t`Limits`, [create('span', { class: 'cpm-value-text', text: limits.join(' · ') })]),
         ]),
         !problems.length && createProviderKeyButton(profile.url),
-        create('p', { class: 'cpm-hint', text: t`Features that use decisions send recent messages and their questions to this address. It answers questions and never writes a reply. Nothing is sent until you switch such a feature on.` }),
+        create('p', { class: 'cpm-hint', text: t`Features that use Decision Models send recent messages to this API.` }),
     ].filter(Boolean);
 }
 
@@ -115,16 +115,16 @@ export function renderRoute(manager, saved) {
         ...renderProblems(saved, profiles),
         ...(isForStack ? renderUseInStack(manager, saved) : renderActivation(manager, route)),
 
-        create('h4', { class: 'cpm-section-title', text: t`Who decides` }),
+        create('h4', { class: 'cpm-section-title', text: t`Decision` }),
         create('dl', { class: 'cpm-values' }, [
             renderRow(t`Decision profile`, [create('span', { class: 'cpm-value-text', text: route.decisionProfileId ? getName(route.decisionProfileId) : t`Default decision profile` })]),
             renderRow(t`Instruction`, [create('span', { class: 'cpm-value-text', text: route.routingInstruction || (isForStack ? DEFAULT_STACK_INSTRUCTION : DEFAULT_SELECTION_INSTRUCTION) })]),
-            renderRow(t`Without a decision`, [create('span', { class: 'cpm-value-text', text: route.fallbackProfileId ? getName(route.fallbackProfileId) : isForStack ? t`None of them` : t`No reply is written` })]),
+            renderRow(t`Fallback`, [create('span', { class: 'cpm-value-text', text: route.fallbackProfileId ? getName(route.fallbackProfileId) : isForStack ? t`None` : t`Show an error` })]),
         ]),
 
         create('div', { class: 'cpm-section-head' }, [
-            create('h4', { class: 'cpm-section-title', text: isForStack ? t`Partial profiles` : t`Who can write` }),
-            !isForStack && button({ key: 'check-route', icon: 'fa-list-check', text: t`Check connections`, title: t`See which of them can write now. Sends nothing.`, class: 'cpm-link-button', disabled: manager.busy, onClick: () => manager.testRoute(route.id) }),
+            create('h4', { class: 'cpm-section-title', text: isForStack ? t`Partial profiles` : t`Candidates` }),
+            !isForStack && button({ key: 'check-route', icon: 'fa-list-check', text: t`Check availability`, title: t`Check which profiles can generate a reply`, class: 'cpm-link-button', disabled: manager.busy, onClick: () => manager.testRoute(route.id) }),
         ]),
         create('div', { class: 'cpm-card' }, route.candidates.map(candidate => {
             const profile = profiles.find(x => x.id === candidate.profileId);
@@ -136,16 +136,16 @@ export function renderRoute(manager, saved) {
                     create('span', { class: 'cpm-row-name', text: getName(candidate.profileId) }),
                     create('small', { text: text || t`No description` }),
                     isForStack && profile && create('small', { class: 'cpm-quiet', text: summarizeValues(getSavedValues(profile)) }),
-                    source === 'route' && create('small', { class: 'cpm-quiet', text: t`This description is only for this adaptive profile.` }),
+                    source === 'route' && create('small', { class: 'cpm-quiet', text: t`Description set in this adaptive profile` }),
                     result && !result.eligible && create('small', { class: 'cpm-entry-missing', text: describeReason(result.reason) }),
                 ]),
-                result && create('span', { class: `cpm-entry-status ${result.eligible ? '' : 'cpm-entry-missing'}`, text: result.eligible ? t`Can write` : t`Cannot write` }),
+                result && create('span', { class: `cpm-entry-status ${result.eligible ? '' : 'cpm-entry-missing'}`, text: result.eligible ? t`Available` : t`Unavailable` }),
                 profile && button({ key: `open:${profile.id}`, icon: 'fa-arrow-up-right-from-square', title: t`Open "${profile.name}"`, class: 'cpm-small', onClick: () => manager.view(profile.id) }),
             ]);
         })),
 
         route.classes.length > 0 && create('h4', { class: 'cpm-section-title', text: t`Classes` }),
-        route.classes.length > 0 && create('p', { class: 'cpm-hint', text: t`The decision model picks a class. The first profile in it that can be used is taken.` }),
+        route.classes.length > 0 && create('p', { class: 'cpm-hint', text: t`The first available profile of the chosen class is used.` }),
         route.classes.length > 0 && create('div', { class: 'cpm-card' }, route.classes.map(routeClass => create('div', { class: 'cpm-entry' }, [
             icon('fa-tag', 'cpm-entry-icon'),
             create('div', { class: 'cpm-row-text' }, [
@@ -168,9 +168,9 @@ export function renderRoute(manager, saved) {
  * @returns {string} What the decision model chose
  */
 function describeSelection(test, getName) {
-    if (!test.asked) return t`More than one can write, so a reply needs a decision.`;
-    if (test.selection?.status === 'selected') return t`It would choose "${getName(test.selection.profileId)}" for the next reply.`;
-    return t`It gave no usable answer. ${test.selection?.decision?.error?.message ?? ''}`;
+    if (!test.asked) return t`Several profiles are available.`;
+    if (test.selection?.status === 'selected') return t`The decision model chose "${getName(test.selection.profileId)}".`;
+    return t`The decision model returned no valid answer. ${test.selection?.decision?.error?.message ?? ''}`;
 }
 
 /**
@@ -181,7 +181,7 @@ function describeSelection(test, getName) {
 function renderUseInStack(manager, profile) {
     const actions = renderStackActions(manager, profile);
     return [
-        create('p', { class: 'cpm-hint', text: t`It works on top of another profile, and changes only the settings of the partial profile that is chosen.` }),
+        create('p', { class: 'cpm-hint', text: t`Applies the chosen partial profile on top of another profile.` }),
         actions.length > 0 && create('div', { class: 'cpm-hero-actions' }, actions),
     ].filter(Boolean);
 }
@@ -200,24 +200,24 @@ function renderActivation(manager, route) {
     if (active?.profileId === route.id) {
         return [create('div', { class: 'cpm-route-use' }, [
             create('span', { class: 'cpm-chip cpm-chip-good', text: t`In use: ${names[active.scope]}` }),
-            button({ key: 'stop-route', icon: 'fa-stop', text: t`Stop using it`, disabled: manager.busy, onClick: () => manager.run(async () => routing.set('', active.scope)) }),
-            active.scope !== ROUTE_SCOPES.CHAT && scopes.includes(ROUTE_SCOPES.CHAT) && button({ key: 'route-off', icon: 'fa-ban', text: t`Not in this chat`, disabled: manager.busy, onClick: () => manager.run(async () => routing.set(ROUTE_OFF, ROUTE_SCOPES.CHAT)) }),
+            button({ key: 'stop-route', icon: 'fa-stop', text: t`Disable`, disabled: manager.busy, onClick: () => manager.run(async () => routing.set('', active.scope)) }),
+            active.scope !== ROUTE_SCOPES.CHAT && scopes.includes(ROUTE_SCOPES.CHAT) && button({ key: 'route-off', icon: 'fa-ban', text: t`Disable for this chat`, disabled: manager.busy, onClick: () => manager.run(async () => routing.set(ROUTE_OFF, ROUTE_SCOPES.CHAT)) }),
         ])];
     }
     if (!scopes.includes(manager.routeScope)) manager.routeScope = ROUTE_SCOPES.GLOBAL;
     const use = async () => {
         routing.set(route.id, manager.routeScope);
-        if (routing.getActive()?.profileId !== route.id) toastr.info(t`It is saved, but this chat has its own choice. Choose it for this chat too, if it should be used here.`, route.name);
+        if (routing.getActive()?.profileId !== route.id) toastr.info(t`Saved, but this chat has its own setting. Select "This chat" to use it here.`, route.name);
     };
     const scope = dropdown({
-        key: 'route-scope', label: t`Where to use it`, value: manager.routeScope,
+        key: 'route-scope', label: t`Use in`, value: manager.routeScope,
         choices: scopes.map(value => ({ value, label: names[value] })),
         onChange: (value) => { manager.routeScope = value; },
     });
     return [create('div', { class: 'cpm-route-use' }, [
         scope,
-        button({ key: 'use-route', icon: 'fa-check', text: t`Let it choose the writer`, class: 'menu_button_default', disabled: manager.busy, onClick: () => manager.run(use) }),
-    ]), active && create('p', { class: 'cpm-hint', text: t`Another adaptive profile is in use here: ${manager.operations.list().find(x => x.id === active.profileId)?.name ?? t`Missing profile`} (${names[active.scope]})` })];
+        button({ key: 'use-route', icon: 'fa-check', text: t`Enable`, class: 'menu_button_default', disabled: manager.busy, onClick: () => manager.run(use) }),
+    ]), active && create('p', { class: 'cpm-hint', text: t`Active adaptive profile: ${manager.operations.list().find(x => x.id === active.profileId)?.name ?? t`Missing profile`} (${names[active.scope]})` })];
 }
 
 /**
@@ -230,9 +230,9 @@ export async function confirmLiveTest(operations, profile) {
     const { state, options, instruction } = await operations.routing.test({ routeId: profile.id });
     const deciderId = normalizeProfile(profile).decisionProfileId || getDecisionSettings().profileId;
     const decider = operations.list().find(x => x.id === deciderId);
-    if (!decider) throw new Error(t`No decision profile is chosen. Set a default one, or choose one in this adaptive profile.`);
+    if (!decider) throw new Error(t`No decision profile selected. Set a default decision profile or select one in this adaptive profile.`);
     const content = create('div', { class: 'cpm-dialog' }, [
-        create('p', { text: t`This is sent to "${decider.name}" (${decider.url || decider.model || decider.api || ''}) now. It can cost money. No reply is written, and nothing is changed.` }),
+        create('p', { text: t`Sends the following to "${decider.name}" (${decider.url || decider.model || decider.api || ''}). This may incur costs.` }),
         create('pre', { class: 'cpm-preview', text: JSON.stringify({ state, instruction, options: options.map(({ label, description }) => ({ label, description })) }, null, 4) }),
     ]);
     content.prepend(create('h3', { text: t`Ask the decision model?` }));

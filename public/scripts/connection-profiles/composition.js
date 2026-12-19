@@ -137,13 +137,13 @@ export const CUSTOM_CONNECTION_FIELDS = Object.freeze({ 'model': 'custom_model',
 const ISSUE_MESSAGES = Object.freeze({
     profile_missing: 'The profile does not exist.',
     profile_cycle: 'The profile contains itself.',
-    profile_kind: 'The profile cannot write text.',
-    connection_missing: 'The profile has no connection that could be shared.',
-    mode: 'The setting belongs to another type of API.',
-    preset_mode: 'The preset belongs to another type of API.',
-    custom_connection: 'The server, key and parameters of a Custom connection stay together.',
+    profile_kind: 'The profile cannot generate text.',
+    connection_missing: 'The profile has no connection to share.',
+    mode: 'The setting does not apply to this API type.',
+    preset_mode: 'The preset is for another API type.',
+    custom_connection: 'Part of a Custom connection and cannot be changed separately.',
     other_server: 'The setting may contain a key for another server.',
-    unknown_setting: 'The setting is not known. It may come from a newer version.',
+    unknown_setting: 'Unknown setting.',
 });
 
 /**

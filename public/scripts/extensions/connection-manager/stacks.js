@@ -37,7 +37,7 @@ import { drawerOperations as operations } from './manager/operations.js';
 /** @typedef {import('../../connection-profiles/composition.js').CompositionEntry} CompositionEntry */
 
 function assertEnabled() {
-    if (!isConnectionManagerEnabled()) throw new Error(t`The Connection Manager is switched off.`);
+    if (!isConnectionManagerEnabled()) throw new Error(t`Connection Manager is disabled.`);
 }
 
 /**
@@ -46,7 +46,7 @@ function assertEnabled() {
  */
 function requireProfile(value) {
     const profile = findProfile(String(value ?? '').trim());
-    if (!profile) throw new Error(t`There is no connection profile with the name "${value}".`);
+    if (!profile) throw new Error(t`Connection profile not found: ${value}`);
     return profile;
 }
 
@@ -56,8 +56,8 @@ function requireProfile(value) {
  */
 function readTarget({ save = false, profile } = {}) {
     const profileId = profile ? requireProfile(profile).id : operations.getSelectedId() ?? null;
-    if (profile && !isCompletionProfile(requireProfile(profile))) throw new Error(t`This kind of profile has no stack.`);
-    if (save && !profileId) throw new Error(t`Select a profile to save something in its stack.`);
+    if (profile && !isCompletionProfile(requireProfile(profile))) throw new Error(t`This profile type has no stack.`);
+    if (save && !profileId) throw new Error(t`Select a profile to save to its stack.`);
     return { profileId, isSaved: Boolean(save || profile) };
 }
 
@@ -181,7 +181,7 @@ export async function removeFromProfileStack(stacked, target = {}) {
     assertEnabled();
     const { profileId, isSaved } = readTarget(target);
     const place = isSaved ? findSavedPlace(profileId, stacked) : findPlace(profileId, stacked, x => isLivePath(x.path));
-    if (!isSaved && !isLivePath(place.path)) throw new Error(t`"${place.name}" is saved in the stack. Turn it off, or remove it there.`);
+    if (!isSaved && !isLivePath(place.path)) throw new Error(t`"${place.name}" is in the saved stack. Remove it from there, or disable it.`);
     await operations.removeEntry(place.path);
     return getStack(target.profile);
 }
@@ -215,7 +215,7 @@ export async function chooseInProfileStack(stacked, choice) {
     assertEnabled();
     const place = findAdaptivePlace(stacked);
     const option = place.choice.options.find(x => x.profileId === choice || x.name === choice);
-    if (choice && choice !== NO_OPTION && !option) throw new Error(t`"${choice}" is not one of the options of "${place.name}".`);
+    if (choice && choice !== NO_OPTION && !option) throw new Error(t`"${choice}" is not an option of "${place.name}".`);
     await operations.setChoice(place.path, option?.profileId ?? choice ?? '');
     return getStackChoice(place.path);
 }
@@ -236,7 +236,7 @@ function findAdaptivePlace(stacked) {
     const profileId = operations.getSelectedId() ?? null;
     const adaptive = getPlaces(operations.resolve(profileId).entries).filter(x => x.choice);
     if (!String(stacked ?? '').trim()) {
-        if (adaptive.length !== 1) throw new Error(adaptive.length ? t`There are several adaptive profiles in the stack. Name one of them.` : t`There is no adaptive profile in the stack.`);
+        if (adaptive.length !== 1) throw new Error(adaptive.length ? t`The stack has several adaptive profiles. Specify one.` : t`There is no adaptive profile in the stack.`);
         return adaptive[0];
     }
     const place = findPlace(profileId, stacked, x => Boolean(x.choice));
@@ -253,10 +253,10 @@ function findAdaptivePlace(stacked) {
  */
 export async function moveInProfileStack(stacked, offset, target = {}) {
     assertEnabled();
-    if (!Number.isInteger(offset)) throw new Error(t`Enter a whole number of places.`);
+    if (!Number.isInteger(offset)) throw new Error(t`The offset must be a whole number.`);
     const { profileId, isSaved } = readTarget(target);
     const place = isSaved ? findSavedPlace(profileId, stacked) : findPlace(profileId, stacked, x => isLivePath(x.path));
-    if (!isSaved && !isLivePath(place.path)) throw new Error(t`"${place.name}" is saved in the stack, so its order can only be changed there.`);
+    if (!isSaved && !isLivePath(place.path)) throw new Error(t`"${place.name}" is in the saved stack. Move it there.`);
     await operations.moveEntry(place.path, offset);
     return getStack(target.profile);
 }
@@ -282,7 +282,7 @@ export async function savePartialProfile({ name, values, settings, description, 
     const result = { ...Object.fromEntries(wanted.map(key => [key, live.values[key]])), ...values };
     const wrong = Object.keys(result).find(key => !PROFILE_SETTINGS[key]?.modes.includes(live.mode) || result[key] === undefined);
     if (wrong) throw new Error(t`The setting "${wrong}" cannot be saved for the current API.`);
-    if (!Object.keys(result).length) throw new Error(t`No settings were changed, so there is nothing to save.`);
+    if (!Object.keys(result).length) throw new Error(t`No changed settings to save.`);
     return await operations.savePartial({
         id: existing?.id,
         name: existing?.name ?? title,

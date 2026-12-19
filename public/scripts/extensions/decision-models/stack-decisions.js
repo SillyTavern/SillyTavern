@@ -85,7 +85,7 @@ export async function decideStack(decisions, { state, kept = {}, signal }) {
 
 /** @param {string} problem Why the chosen settings are not used */
 export function warnAboutFallback(problem) {
-    toastr.warning(problem, t`The fallback settings are used for this reply`, { preventDuplicates: true });
+    toastr.warning(problem, t`Using fallback settings for this reply`, { preventDuplicates: true });
 }
 
 /**
@@ -100,7 +100,7 @@ export function warnAboutFallback(problem) {
 export async function chooseStackConnection({ state, requiredMedia, record, signal }) {
     const setup = await readLiveSetup();
     if (setup.mainApi !== 'openai') {
-        if (!wasTextCompletionExplained) toastr.info(t`Adaptive profiles in a stack only work with Chat Completion for now. The fallback is used.`);
+        if (!wasTextCompletionExplained) toastr.info(t`Adaptive profiles in a stack require Chat Completion. The fallback is used.`);
         wasTextCompletionExplained = true;
         return selectedConnection;
     }
@@ -124,7 +124,7 @@ export async function chooseStackConnection({ state, requiredMedia, record, sign
         const names = [...new Set(Object.values(choices))].map(id => getProfileById(id)?.name);
         const connection = createChangedConnection(change, { profileId: profileId ?? '', name: [name, ...names].filter(Boolean).join(' + '), reason: SELECTED_REASON, choices });
         const [chosen, current] = [connection, selectedConnection].map(x => getConnectionCapabilities(x).media);
-        if (requiredMedia.some(x => chosen[x] === false && current[x] !== false)) throw new Error(t`The chosen model cannot see the attached media.`);
+        if (requiredMedia.some(x => chosen[x] === false && current[x] !== false)) throw new Error(t`The chosen model does not support the attached media.`);
         return connection;
     } catch (error) {
         console.warn('The chosen settings of the stack cannot be used', error);
