@@ -228,6 +228,9 @@ export class SkillStore {
         try {
             for (const [name, data] of files) {
                 const file = path.join(staging, name);
+                if (!isPathUnderParent(staging, file)) {
+                    throw new SkillError(`The address of a file is not allowed: ${name}`);
+                }
                 fs.mkdirSync(path.dirname(file), { recursive: true });
                 fs.writeFileSync(file, data);
             }
