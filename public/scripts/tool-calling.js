@@ -17,6 +17,12 @@ import { getToolAccess, isAllowedToRun, TOOL_RULE, TOOL_STATE } from './tool-acc
 import { isToolFound } from './tool-lookup.js';
 import { askForAnswer, askUser, getAnsweredQuestion } from './tool-questions.js';
 
+/** What the model is told about a call when the user stopped the reply */
+const STOP_NOTE = {
+    NOT_RUN: 'The user stopped the reply, so this tool was not run.',
+    RUNNING: 'The user stopped this tool before it was done. It may still have taken effect.',
+};
+
 /**
  * @typedef {object} ToolInvocation
  * @property {string} id - A unique identifier for the tool invocation.
@@ -468,8 +474,10 @@ export class ToolManager {
      */
     static async #runTool(name, parameters, context, onAnswered = () => { }) {
         const waiting = new AbortController();
+        // False while the user is still asked if the tool may run
+        let isStarted = false;
         const stopped = new Promise((_, reject) => {
-            context.signal.addEventListener('abort', () => reject(new Error('Stopped by the user.')), { once: true, signal: waiting.signal });
+            context.signal.addEventListener('abort', () => reject(new Error(isStarted ? STOP_NOTE.RUNNING : STOP_NOTE.NOT_RUN)), { once: true, signal: waiting.signal });
         });
 
         try {
@@ -488,9 +496,11 @@ export class ToolManager {
                     return answer;
                 };
                 const ask = question => askForAnswer(question, tool.displayName || name, askForm);
-                return await isAllowedToRun(tool.access, details, context.signal)
-                    ? await tool.invoke(invokeParameters, { ...context, ask, askForm })
-                    : new ToolResult('The user did not allow this tool to run. It was not run.', { isError: true });
+                if (!await isAllowedToRun(tool.access, details, context.signal)) {
+                    return new ToolResult('The user did not allow this tool to run. It was not run.', { isError: true });
+                }
+                isStarted = true;
+                return await tool.invoke(invokeParameters, { ...context, ask, askForm });
             };
             const result = await Promise.race([run(), stopped]);
             return result instanceof ToolResult ? result : new ToolResult(result);
@@ -1044,12 +1054,11 @@ export class ToolManager {
             const baseInvocation = { id, displayName, name, parameters: stringify(parameters), signature: toolCall.signature || null, reasoning: reasoningText || null, ...(extension && { extension }), ...(connection && { connection }) };
 
             // The model needs a result for every call, also for those that never ran
+            const skipCall = () => isStealth
+                ? result.stealthCalls.push(name)
+                : result.invocations.push({ ...baseInvocation, result: STOP_NOTE.NOT_RUN, error: true, stopped: true });
             if (signal.aborted) {
-                if (isStealth) {
-                    result.stealthCalls.push(name);
-                } else {
-                    result.invocations.push({ ...baseInvocation, result: 'The user stopped the reply, so this tool was not run.', error: true, stopped: true });
-                }
+                skipCall();
                 continue;
             }
 
@@ -1059,6 +1068,11 @@ export class ToolManager {
             const questions = [];
             const updateProgress = () => showProgress && onProgress([...result.invocations, { ...baseInvocation, result: '', pending: true, message, questions }]);
             await updateProgress();
+            // Saving the chat takes a moment, and the user may have stopped the reply meanwhile
+            if (signal.aborted) {
+                skipCall();
+                continue;
+            }
             const toast = !showProgress && message && toastr.info(message, 'Tool Calling', { timeOut: 0 });
             const problem = ToolManager.#getProblem(name, offeredTools);
             const toolResult = problem
@@ -1081,7 +1095,7 @@ export class ToolManager {
                     result.invocations.push({
                         ...baseInvocation,
                         ...asked,
-                        result: stopped ? 'The user stopped this tool before it was done. It may still have taken effect.' : toolResult.toString(),
+                        result: stopped ? toolResult.message : toolResult.toString(),
                         error: true,
                         ...(stopped && { stopped }),
                     });
