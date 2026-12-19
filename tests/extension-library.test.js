@@ -16,6 +16,21 @@ const names = groups => groups.map(group => group.items.map(x => x.name));
 beforeEach(() => { jest.spyOn(console, 'warn').mockImplementation(() => { }); });
 afterEach(() => { jest.restoreAllMocks(); });
 
+describe('installed extensions', () => {
+    const items = inventory({ states: [state('memory'), ...['b', 'a', 'd', 'c'].map(x => state(`third-party/${x}`, { manifest: { display_name: x } }))] });
+
+    test('come with updates first, in the chosen order', () => {
+        const groups = find(items, { scope: 'installed', hasUpdate: x => ['d', 'b'].includes(x.name) });
+        expect(groups.map(x => x.kind)).toEqual(['updates', 'named']);
+        expect(names(groups)).toEqual([['b', 'd'], ['a', 'c']]);
+    });
+
+    test('have no group for updates if there are none, or in another scope', () => {
+        expect(names(find(items, { scope: 'installed' }))).toEqual([['a', 'b', 'c', 'd']]);
+        expect(find(items, { hasUpdate: () => true }).map(x => x.kind)).toEqual(['named']);
+    });
+});
+
 describe('reading a list', () => {
     test('understands the older plain array and ignores other assets', () => {
         const list = readList([
