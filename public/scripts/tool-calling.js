@@ -1008,7 +1008,9 @@ export class ToolManager {
             extra.swipe_tool_calls.push({
                 // '...' is the placeholder shown while nothing has been written yet
                 text: assistantMessage.mes === '...' ? '' : assistantMessage.mes,
+                ...(extra.display_text && { display_text: extra.display_text }),
                 ...(extra.reasoning && { reasoning: extra.reasoning }),
+                ...(extra.reasoning_display_text && { reasoning_display_text: extra.reasoning_display_text }),
                 ...(extra.reasoning_signature && { reasoning_signature: extra.reasoning_signature }),
                 tool_invocations: invocations,
                 api: getGeneratingApi(),

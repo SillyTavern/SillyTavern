@@ -2663,8 +2663,9 @@ function expandSwipeToolCalls(message, includeCalls) {
     return getSwipeToolCalls(message).flatMap(({ text, reasoning, reasoning_signature, tool_invocations, api, model }) => {
         const textMessage = { ...message, mes: text, extra: { api, model, reasoning, reasoning_signature } };
         const toolMessage = { name: systemUserName, is_system: true, is_user: false, mes: '', extra: { tool_invocations, api, model } };
-        // Thoughts without text can also be part of the prompt
-        return [...(text || reasoning ? [textMessage] : []), ...(includeCalls ? [toolMessage] : [])];
+        // Thoughts without text can also be part of the prompt. They belong to the calls, so they are sent with them.
+        const hasThoughts = reasoning && (includeCalls || power_user.reasoning.add_to_prompts);
+        return [...(text || hasThoughts ? [textMessage] : []), ...(includeCalls ? [toolMessage] : [])];
     });
 }
 
@@ -2676,10 +2677,12 @@ function expandSwipeToolCalls(message, includeCalls) {
  */
 function renderSwipeToolCalls(message, messageElement, runningCalls = []) {
     const container = messageElement.find('.mes_swipe_tool_calls').empty();
-    const steps = getSwipeToolCalls(message).map(({ text, reasoning, tool_invocations }) => ({ text, reasoning, tool_invocations }));
+    const steps = getSwipeToolCalls(message).map(({ text, display_text, reasoning, reasoning_display_text, tool_invocations }) =>
+        ({ text: display_text || text, reasoning: reasoning_display_text || reasoning, tool_invocations }));
     if (runningCalls.length) {
         // What was written before the running calls moves above them right away
-        steps.push({ text: message.mes === '...' ? '' : message.mes, reasoning: message.extra?.reasoning, tool_invocations: runningCalls });
+        const { display_text, reasoning, reasoning_display_text } = message.extra ?? {};
+        steps.push({ text: message.mes === '...' ? '' : display_text || message.mes, reasoning: reasoning_display_text || reasoning, tool_invocations: runningCalls });
         messageElement.find('.mes_text').empty();
         updateReasoningUI(messageElement, { reset: true });
     }
@@ -5722,6 +5725,10 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
         if (stealthCalls.length || (isEmptyMessage && !invocations.length)) {
             await removeEmptyMessage();
+            if (chat.includes(message)) {
+                // Nothing is saved with the message, so it goes back to how it was before the calls
+                updateMessageElement(message, { messageId: chat.indexOf(message), messageElement: getElement() });
+            }
             if (errors.length) {
                 ToolManager.showToolCallError(errors);
             }
