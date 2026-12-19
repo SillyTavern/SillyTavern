@@ -691,6 +691,11 @@
     overflow-wrap: anywhere;
 }
 
+.extlib .extlib-choice .menu_button {
+    width: fit-content;
+    margin: 6px 0 0 26px;
+}
+
 .extlib-choice p {
     color: var(--extlib-quiet);
 }
