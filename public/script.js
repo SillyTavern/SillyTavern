@@ -266,9 +266,11 @@ import { initSystemPrompts } from './scripts/sysprompt.js';
 import { registerExtensionSlashCommands as initExtensionSlashCommands } from './scripts/extensions-slashcommands.js';
 import { ToolManager } from './scripts/tool-calling.js';
 import { initMcp } from './scripts/mcp.js';
+import { initAskUserTool } from './scripts/tool-ask-user.js';
 import { initToolLookup } from './scripts/tool-lookup.js';
 import { initToolsDrawer } from './scripts/tools-drawer.js';
 import { createThoughtLine, createToolCallLines } from './scripts/tool-call-display.js';
+import { placeQuestion } from './scripts/tool-questions.js';
 import { addShowdownPatch } from './scripts/util/showdown-patch.js';
 import { applyBrowserFixes } from './scripts/browser-fixes.js';
 import { initServerHistory } from './scripts/server-history.js';
@@ -821,6 +823,7 @@ async function firstLoadInit() {
     initAccessibility();
     initSwipePicker();
     initToolLookup();
+    initAskUserTool();
     initToolsDrawer();
     initMcp();
     addDebugFunctions();
@@ -2156,6 +2159,9 @@ export function updateMessageBlock(messageId, message, { rerenderMessage = true 
     }
 
     updateReasoningUI(messageElement);
+    if (runningToolCalls?.message === message) {
+        renderSwipeToolCalls(message, messageElement);
+    }
 
     addCopyToCodeBlocks(messageElement);
     appendMediaToMessage(message, messageElement);
@@ -2684,9 +2690,9 @@ function expandSwipeToolCalls(message, includeCalls) {
  * Shows everything that came before the final text of a message, in the order it happened. Never runs a tool.
  * @param {ChatMessage} message Assistant message
  * @param {JQuery<HTMLElement>} messageElement Element of the message
- * @param {(ToolInvocation|import('./scripts/tool-calling.js').PendingToolInvocation)[]} [runningCalls] Calls of the current round that are not saved yet
  */
-function renderSwipeToolCalls(message, messageElement, runningCalls = []) {
+function renderSwipeToolCalls(message, messageElement) {
+    const runningCalls = runningToolCalls?.message === message ? runningToolCalls.calls : [];
     const container = messageElement.find('.mes_swipe_tool_calls').empty();
     const steps = getSwipeToolCalls(message).map(({ text, display_text, reasoning, reasoning_display_text, tool_invocations }) =>
         ({ text: display_text || text, reasoning: reasoning_display_text || reasoning, tool_invocations }));
@@ -2706,6 +2712,7 @@ function renderSwipeToolCalls(message, messageElement, runningCalls = []) {
         }
         container.append(createToolCallLines(tool_invocations));
     }
+    placeQuestion();
 }
 
 /**
@@ -5737,7 +5744,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             onProgress: message && (calls => {
                 const isNewCall = calls.length !== runningToolCalls?.calls.length;
                 runningToolCalls = { message, calls };
-                renderSwipeToolCalls(message, getElement(), calls);
+                renderSwipeToolCalls(message, getElement());
                 scrollChatToBottom({ waitForFrame: true });
                 // The call can change something outside of SillyTavern, so the chat has to know about it before it runs
                 return isNewCall ? saveChatConditional() : undefined;

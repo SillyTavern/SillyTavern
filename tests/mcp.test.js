@@ -215,6 +215,50 @@ describe('MCP servers over HTTP', () => {
     });
 });
 
+describe('Questions of an MCP server', () => {
+    const question = { message: 'Which dock?', requestedSchema: { type: 'object', properties: { dock: { type: 'string', enum: ['North', 'South'] } } } };
+    beforeEach(() => server.mcp.question = question);
+    const start = async () => call(await addServer({ auth: { mode: 'key' }, key: KEY }), 'ask');
+
+    test('wait for the user, whose answer goes to the tool', async () => {
+        const { callId, question: asked } = await start();
+        expect(asked).toMatchObject(question);
+        const { content } = await ask('/call/answer', { callId, action: 'accept', content: { dock: 'South' } });
+        expect(JSON.parse(content[0].text)).toEqual({ action: 'accept', content: { dock: 'South' } });
+        expect((await ask('/call/answer', { callId, action: 'accept' })).status).toBe(400);
+    });
+
+    test('can be skipped', async () => {
+        const { callId } = await start();
+        const { content } = await ask('/call/answer', { callId, action: 'decline' });
+        expect(JSON.parse(content[0].text)).toEqual({ action: 'decline' });
+    });
+
+    test('belong to the call that asked, also when another one started later', async () => {
+        const id = await addServer({ auth: { mode: 'key' }, key: KEY });
+        await ask('/tools', { id });
+        const first = call(id, 'ask', { message: 'From the first?', delay: 500 });
+        while (!server.mcp.seen.includes('tools/call ask')) await new Promise(resolve => setTimeout(resolve, 10));
+        const second = call(id, 'ask', { message: 'From the second?' });
+        const results = await Promise.all([first, second]);
+        expect(results.map(x => x.question.message)).toEqual(['From the first?', 'From the second?']);
+        for (const { callId } of results) await ask('/call/cancel', { callId });
+    });
+
+    test('can only be answered by the same user', async () => {
+        const { callId } = await start();
+        user.profile.handle = 'someone-else';
+        expect((await ask('/call/answer', { callId, action: 'accept' })).status).toBe(400);
+    });
+
+    test('end with the call when the user stops the reply', async () => {
+        const { callId } = await start();
+        expect((await ask('/call/cancel', { callId })).status).toBe(200);
+        for (let i = 0; i < 200 && !server.mcp.cancelled.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        expect(server.mcp.cancelled).toHaveLength(1);
+    });
+});
+
 describe('MCP servers that are local programs', () => {
     test('get their arguments, folder and variables, and nothing else of SillyTavern', async () => {
         const cwd = fs.realpathSync(user.directories.root);

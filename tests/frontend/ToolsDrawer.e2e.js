@@ -110,7 +110,7 @@ test.describe('Tools drawer', () => {
         await page.locator('#tools-settings-button .drawer-toggle').click();
 
         await send(page, 'How is the weather?');
-        await page.locator('dialog[open]').filter({ has: page.locator('.tool_question') }).getByText('Don\'t run').click();
+        await page.locator('.last_mes .tool_ask').getByText('Don\'t run').click();
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('No weather then.');
         expect(await page.evaluate(() => window['toolRuns'])).toBe(0);
 

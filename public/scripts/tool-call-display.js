@@ -1,6 +1,8 @@
 import { sanitizeMessageHtml } from '../script.js';
 import { getExtensionManifest } from './extensions.js';
 import { t } from './i18n.js';
+import { ASK_USER } from './tool-access.js';
+import { formatQuestion, QUESTION_PLACE } from './tool-questions.js';
 import { copyText } from './utils.js';
 
 /** @typedef {import('./tool-calling.js').ToolInvocation} ToolInvocation */
@@ -97,6 +99,23 @@ export function createSourceMark(extension) {
     return mark;
 }
 
+const formatAnswer = answer => answer === null ? t`skipped` : answer || t`answered`;
+
+/**
+ * Creates what stays of a question after the user answered it.
+ * @param {import('./tool-questions.js').AnsweredQuestion} question Question and answer
+ * @returns {HTMLDivElement} The element
+ */
+function createAnsweredQuestion({ question, answer }) {
+    const text = document.createElement('span');
+    text.classList.add('tool_call_title');
+    text.textContent = question;
+    const hint = document.createElement('span');
+    hint.classList.add('tool_call_hint');
+    hint.textContent = formatAnswer(answer);
+    return createBlock('tool_call_question', createIcon('fa-circle-question'), text, hint);
+}
+
 /**
  * Creates the mark that tells which connection a tool is from.
  * @param {string} [name] Name of the connection
@@ -156,6 +175,11 @@ function createCallLine(invocation) {
     if (pending) {
         return createLine({ icon: 'fa-circle-notch', title: invocation.message || label, state: 'running', content: [body] });
     }
+    if (isAnswered(invocation)) {
+        const [{ question, answer }] = invocation.questions;
+        const title = new DOMParser().parseFromString(formatQuestion(question), 'text/html').body.textContent.trim();
+        return createLine({ icon: 'fa-circle-question', title, hint: formatAnswer(answer), state: 'answered', content: [body] });
+    }
     if (stopped) {
         return createLine({ icon: 'fa-circle-stop', title: label, hint: t`stopped`, state: 'stopped', content: [body] });
     }
@@ -163,6 +187,12 @@ function createCallLine(invocation) {
         ? createLine({ icon: 'fa-triangle-exclamation', title: label, hint: t`failed`, state: 'failed', content: [body] })
         : createLine({ icon: 'fa-wrench', title: label, hint: values.join(', '), content: [body] });
 }
+
+/**
+ * @param {ToolInvocation|PendingToolInvocation} invocation Tool call
+ * @returns {boolean} Whether the call was nothing but a question of the model, which the user answered or skipped
+ */
+const isAnswered = invocation => invocation.name === ASK_USER && !('pending' in invocation) && invocation.questions?.length > 0;
 
 /**
  * @param {import('./tool-calling.js').ToolResultBlock} block What a tool shows to the user
@@ -200,9 +230,14 @@ export function createToolCallLines(invocations) {
     };
     for (const invocation of invocations) {
         quietCalls.push(invocation);
-        // Results that are more than text stay visible, right below their call
-        const blocks = (invocation.blocks ?? []).map(createResultBlock).filter(Boolean);
-        if (blocks.length) {
+        // Questions and results that are more than text stay visible, right below their call
+        const isQuestion = isAnswered(invocation);
+        const blocks = [
+            ...(isQuestion ? [] : invocation.questions ?? []).map(createAnsweredQuestion),
+            ...(invocation.blocks ?? []).map(createResultBlock).filter(Boolean),
+            ...('pending' in invocation ? [createBlock(QUESTION_PLACE)] : []),
+        ];
+        if (blocks.length || isQuestion) {
             quietCalls.pop();
             flush();
             lines.push(createCallLine(invocation), ...blocks);
