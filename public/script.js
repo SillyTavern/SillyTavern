@@ -218,6 +218,7 @@ import {
 } from './scripts/tags.js';
 import { checkOpenRouterAuth, initSecrets, readSecretState } from './scripts/secrets.js';
 import { initDecisionSlashCommands } from './scripts/decisions/commands.js';
+import { chooseGenerationConnection, hasGenerationRoute, initGenerationRoutes } from './scripts/decisions/routing.js';
 import { markdownExclusionExt } from './scripts/showdown-exclusion.js';
 import { markdownUnderscoreExt } from './scripts/showdown-underscore.js';
 import { NOTE_MODULE_NAME, initAuthorsNote, metadata_keys, setFloatingPrompt, shouldWIAddPrompt } from './scripts/authors-note.js';
@@ -777,6 +778,7 @@ async function firstLoadInit() {
     await initExtensions();
     initExtensionSlashCommands();
     initDecisionSlashCommands();
+    initGenerationRoutes();
     ToolManager.initToolSlashCommands();
     await initPresetManager();
     await initSystemMessages();
@@ -4580,6 +4582,22 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     if (quiet_prompt) {
         quiet_prompt = substituteParams(quiet_prompt);
         quiet_prompt = main_api == 'novel' && !connection?.route && !quietToLoud ? adjustNovelInstructionPrompt(quiet_prompt) : quiet_prompt;
+    }
+
+    if (!connection && !dryRun && hasGenerationRoute(type)) {
+        is_send_press = true;
+        deactivateSendButtons();
+        try {
+            connection = await chooseGenerationConnection(type, { signal: abortController.signal });
+        } catch (error) {
+            unblockGeneration(type);
+            toastr.error(error.message, t`No connection could be chosen for this reply`);
+            throw error;
+        }
+        if (!connection) {
+            unblockGeneration(type);
+            return Promise.resolve();
+        }
     }
 
     // From here on, everything uses this connection and not the selected one directly. Both are the same without a route.

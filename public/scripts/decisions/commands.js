@@ -12,6 +12,7 @@ import { SlashCommandParser } from '../slash-commands/SlashCommandParser.js';
 import { slashCommandReturnHelper } from '../slash-commands/SlashCommandReturnHelper.js';
 import { isTrueBoolean } from '../utils.js';
 import { QUESTION_TYPES } from './contract.js';
+import { getActiveRoute, getPinnedProfileId, pinNextReply, ROUTE_OFF, ROUTE_SCOPES, setRoute, testRoute } from './routing.js';
 import { selectConnectionProfile } from './selection.js';
 import { evaluateDecisions, listDecisionProfiles } from './service.js';
 import { getDecisionSettings } from './settings.js';
@@ -340,5 +341,60 @@ export function initDecisionSlashCommands() {
         ],
         helpString: `<div>${t`Opens the saved keys for the server of a decision profile.`}</div>`,
     }));
-}
 
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'route',
+        callback: async (args, value) => await runCommand(args, async () => {
+            const { routing } = getDecisionSettings();
+            const swipe = String(args.swipe ?? '').trim();
+            if (swipe) {
+                if (!['preserve', 'reroute'].includes(swipe)) throw new Error(t`The argument "${'swipe'}" must be preserve or reroute.`);
+                routing.swipe = /** @type {any} */ (swipe);
+                saveSettingsDebounced();
+            }
+            const name = String(value ?? '').trim();
+            if (name) setRoute(name === NONE ? '' : name === ROUTE_OFF ? ROUTE_OFF : readProfile(name), String(args.scope ?? '').trim() || undefined);
+            return getProfileById(getActiveRoute()?.profileId)?.name ?? '';
+        }),
+        returns: t`the name of the adaptive profile that applies here, or nothing`,
+        namedArgumentList: [
+            SlashCommandNamedArgument.fromProps({ name: 'scope', description: t`where to set it. The chat wins over the character, the character over the group, and the group over all chats.`, typeList: [ARGUMENT_TYPE.STRING], defaultValue: ROUTE_SCOPES.GLOBAL, enumList: Object.values(ROUTE_SCOPES), forceEnum: true }),
+            SlashCommandNamedArgument.fromProps({ name: 'swipe', description: t`whether swipes and regenerated messages keep their connection or decide again`, typeList: [ARGUMENT_TYPE.STRING], enumList: ['preserve', 'reroute'], forceEnum: true }),
+            quietArgument(),
+        ],
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({ description: t`name of an adaptive profile, "off" for the selected connection, or ${NONE} to follow the wider scope`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: () => [new SlashCommandEnumValue(ROUTE_OFF), new SlashCommandEnumValue(NONE), ...profilesOfKind(PROFILE_KINDS.ADAPTIVE)()] }),
+        ],
+        helpString: `<div>${t`Gets or sets the adaptive profile, which lets a decision model choose the connection of each reply. The selected connection stays selected.`}</div>`,
+    }));
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'route-pin',
+        callback: async (args, value) => await runCommand(args, async () => {
+            const name = String(value ?? '').trim();
+            if (name) pinNextReply(name === NONE ? '' : readProfile(name));
+            return getProfileById(getPinnedProfileId())?.name ?? '';
+        }),
+        returns: t`the name of the connection that writes the next reply, or nothing if none was chosen`,
+        namedArgumentList: [quietArgument()],
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({ description: t`name of a connection profile, or ${NONE}`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: () => [new SlashCommandEnumValue(NONE), ...profilesOfKind(PROFILE_KINDS.COMPLETION)()] }),
+        ],
+        helpString: `<div>${t`Chooses the connection for the next reply only. No decision is made for it, and the selected connection stays selected.`}</div>`,
+    }));
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'route-test',
+        callback: async (args, value) => await runCommand(args, async signal =>
+            JSON.stringify(await testRoute({ routeId: readProfile(value), live: isTrueBoolean(String(args.live ?? '')), signal }))),
+        returns: t`what the adaptive profile would do for the next reply, as JSON`,
+        namedArgumentList: [
+            SlashCommandNamedArgument.fromProps({ name: 'live', description: t`really ask the decision model. This may cost money. Without it, nothing is sent.`, typeList: [ARGUMENT_TYPE.BOOLEAN], defaultValue: 'false', enumList: commonEnumProviders.boolean('trueFalse')() }),
+            quietArgument(),
+        ],
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({ description: t`name of an adaptive profile. Default: the one that applies here`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: profilesOfKind(PROFILE_KINDS.ADAPTIVE) }),
+        ],
+        helpString: `<div>${t`Shows which connections of an adaptive profile can be used for the next reply, why the others cannot, and what the decision model would see. Nothing is written or changed.`}</div>`,
+    }));
+}

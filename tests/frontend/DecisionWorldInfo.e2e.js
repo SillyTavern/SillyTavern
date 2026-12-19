@@ -186,6 +186,8 @@ test.describe('World Info editor', () => {
     }, BOOK);
 
     test('strategy and condition are saved, and survive a character card', async ({ page }) => {
+        // It stays if a run is interrupted
+        await deleteBook(page);
         const requests = await mockDecisionServer(page, answerByText);
         await page.evaluate(async name => {
             const { createNewWorldInfo, createWorldInfoEntry, loadWorldInfo, saveWorldInfo, reloadEditor } = await import('./scripts/world-info.js');
@@ -223,6 +225,23 @@ test.describe('World Info editor', () => {
             }, BOOK);
             const saved = { decisionMode: 'keywordAndDecision', decisionCondition: 'YES, the party is inside' };
             await expect.poll(read).toEqual({ ...saved, card: [Object.values(saved), ['off', '']] });
+
+            // The server writes the book into the card.
+            const card = await page.evaluate(async world => {
+                const { getRequestHeaders } = await import('./script.js');
+                const { loadWorldInfo, saveWorldInfo } = await import('./scripts/world-info.js');
+                // The editor saves a moment later
+                await saveWorldInfo(world, await loadWorldInfo(world), true);
+                const form = new FormData();
+                form.append('ch_name', 'Card with a book');
+                form.append('world', world);
+                const avatar_url = await (await fetch('/api/characters/create', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body: form })).text();
+                const post = (url, body) => fetch(url, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
+                const exported = await (await post('/api/characters/export', { format: 'json', avatar_url })).json();
+                await post('/api/characters/delete', { avatar_url, delete_chats: true });
+                return exported.data.character_book.entries[0].extensions;
+            }, BOOK);
+            expect(card).toMatchObject({ decision_mode: saved.decisionMode, decision_condition: saved.decisionCondition });
 
             // Another strategy switches the check off, and keeps the text.
             await entry.locator('select[name="entryStateSelector"]').selectOption('normal');

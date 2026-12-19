@@ -121,6 +121,7 @@ import { macros } from './macros/macro-system.js';
 import { MessageFormatter } from './message-formatter.js';
 import { listActions, registerAction } from './actions.js';
 import { DECISION_API_VERSION } from './decisions/contract.js';
+import { getActiveRoute, getPinnedProfileId, pinNextReply, setRoute, testRoute } from './decisions/routing.js';
 import { selectConnectionProfile } from './decisions/selection.js';
 import { evaluateDecisions, getDecisionCapabilities, getDecisionDiagnostics, listDecisionProfiles } from './decisions/service.js';
 import { getWorldInfoDecisionReport } from './decisions/world-info.js';
@@ -161,7 +162,7 @@ export function getContext() {
          * Decisions: ask a saved connection structured questions about any text or data, apart from the chat.
          * The result is data. It is never run as a command.
          */
-        decisions: { apiVersion: DECISION_API_VERSION, evaluate: evaluateDecisions, selectConnectionProfile, getCapabilities: getDecisionCapabilities, listProfiles: listDecisionProfiles, getDiagnostics: getDecisionDiagnostics, getWorldInfoReport: getWorldInfoDecisionReport },
+        decisions: { apiVersion: DECISION_API_VERSION, evaluate: evaluateDecisions, selectConnectionProfile, getCapabilities: getDecisionCapabilities, listProfiles: listDecisionProfiles, getDiagnostics: getDecisionDiagnostics, getWorldInfoReport: getWorldInfoDecisionReport, routing: { getActive: getActiveRoute, set: setRoute, pinNextReply, getPinned: getPinnedProfileId, test: testRoute } },
         /** Saved connection profiles of all kinds, without addresses and keys. None of this changes the active connection. */
         connectionProfiles: { list: listProfileMetadata, get: getProfileMetadataById, save: saveProfile, setDescription: setProfileDescription, duplicate: duplicateProfile, delete: deleteProfile, export: exportProfilesById, import: importProfilesFromData },
         accountStorage,

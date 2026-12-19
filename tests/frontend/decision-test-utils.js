@@ -16,6 +16,8 @@ export const run = (page, script) => page.evaluate(async text => (await SillyTav
  * @param {{page: import('@playwright/test').Page}} params Test fixtures
  */
 export async function setupDecisions({ page }) {
+    // Nothing of a test may reach the next one
+    await page.route('**/api/settings/save', route => route.fulfill({ json: { result: 'ok' } }));
     await testSetup.awaitST({ page });
     await page.waitForFunction(() => document.querySelector('dialog[open] .onboarding') || SillyTavern.getContext().eventSource.autoFireLastArgs.has('app_ready'));
     const welcome = page.locator('dialog[open]').filter({ has: page.locator('.onboarding') });
@@ -53,18 +55,19 @@ export async function mockDecisionServer(page, answer) {
 /**
  * Connects a Chat Completion source that answers with `reply(body, index)`.
  * @param {import('@playwright/test').Page} page Page
- * @param {(body: any, index: number) => string} reply Text of each reply
+ * @param {(body: any, index: number) => string|object} reply Text of each reply, or a whole message
  * @returns {Promise<any[]>} Requests as the browser sent them
  */
 export async function mockWriter(page, reply) {
     const requests = [];
     await page.route('**/api/backends/chat-completions/generate', async route => {
         const body = route.request().postDataJSON();
-        const content = reply(body, requests.push(body) - 1);
+        const answer = reply(body, requests.push(body) - 1);
+        const message = typeof answer === 'string' ? { content: answer } : answer;
         if (body.stream) {
-            await route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content } }] })}\n\ndata: [DONE]\n\n` });
+            await route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify({ choices: [{ index: 0, delta: message }] })}\n\ndata: [DONE]\n\n` });
         } else {
-            await route.fulfill({ json: { choices: [{ index: 0, message: { content } }] } });
+            await route.fulfill({ json: { choices: [{ index: 0, message }] } });
         }
     });
     await page.evaluate(async () => {
@@ -74,6 +77,8 @@ export async function mockWriter(page, reply) {
         Object.assign(oai_settings, { chat_completion_source: 'custom', custom_model: 'writer-test-model', stream_openai: false });
         setOnlineStatus('Valid');
     });
+    // The app shows it a moment later, but not while something is generated
+    await page.locator('#send_but:not(.displayNone)').waitFor();
     return requests;
 }
 

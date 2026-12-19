@@ -95,6 +95,7 @@ import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { compressRequest } from './request-compression.js';
 import { initDecisionProfileSelect } from './decisions/profile-select.js';
+import { hasGenerationRoute } from './decisions/routing.js';
 import { decideNextSpeaker } from './decisions/speakers.js';
 
 export {
@@ -1054,7 +1055,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         }
     }
 
-    if (online_status === 'no_connection') {
+    if (online_status === 'no_connection' && !hasGenerationRoute(type)) {
         is_group_generating = false;
         setSendButtonState(false);
         return Promise.resolve();
@@ -1188,7 +1189,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             let messageChunk = textResult?.messageChunk;
 
             if (messageChunk) {
-                while (shouldAutoContinue(messageChunk, type === 'impersonate')) {
+                while (shouldAutoContinue(messageChunk, type === 'impersonate', chat[chat.length - 1]?.extra?.route ? 'openai' : undefined)) {
                     textResult = await Generate('continue', { automatic_trigger: byAutoMode, ...(params || {}) });
                     messageChunk = textResult?.messageChunk;
                 }

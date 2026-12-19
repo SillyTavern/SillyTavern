@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { startMockServer } from '../benchmarks/decisions/mock-server.js';
 import { DECISION_URL, mockDecisionServer, run, setupDecisions } from './decision-test-utils.js';
 
 test.beforeEach(setupDecisions);
@@ -26,6 +27,19 @@ test('asks the default decision profile and returns typed answers', async ({ pag
     expect(result.answers.expression).toMatchObject({ value: 'nervous-1.png', confidence: 0.8 });
     expect(result.answers.tension).toMatchObject({ value: 1.6, level: 2, label: 'crisis' });
     expect(result).toMatchObject({ requests: 1, usage: { inputTokens: 50, outputTokens: 3 }, profile: { name: 'Jev', kind: 'decision' } });
+});
+
+test('a local server without a key answers through the SillyTavern server', async ({ page }) => {
+    const server = await startMockServer({ baseDelay: 0, tokenDelay: 0 });
+    try {
+        expect(await run(page, `/profile-save kind=decision url=${server.url} model=mock Local`)).toBe('Local');
+        expect(await run(page, '/decide profile=Local instruction="YES, is it?" text')).toBe('true');
+        expect(await run(page, '/decide profile=Local instruction="Who?" options=["Mira","Tom"] text')).toBe('Mira');
+        expect(server.requests).toEqual([expect.objectContaining({ hasKey: false }), expect.objectContaining({ hasKey: false })]);
+    } finally {
+        await server.close();
+    }
+    expect(await run(page, '/decide quiet=true profile=Local instruction="YES, is it?" text'), 'no answer once it is gone').toBe('');
 });
 
 test('a failing server gives an error for each question, never a no', async ({ page }) => {
