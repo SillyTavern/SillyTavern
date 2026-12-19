@@ -24,7 +24,8 @@ import { getToolAccess, isAllowedToRun, TOOL_RULE, TOOL_STATE } from './tool-acc
  * @property {string?} signature - The thought signature associated with the tool invocation.
  * @property {string?} reasoning - The plaintext reasoning associated with this tool call turn.
  * @property {boolean} [error] - Whether the tool invocation failed.
- * @property {boolean} [stopped] - Whether the user stopped the reply before the tool was done.
+ * @property {boolean} [stopped] - Whether the reply ended before the tool was done.
+ * @property {import('./utils.js').ExtensionSource} [extension] - The extension that the tool was from.
  * @property {ToolResultBlock[]} [blocks] - What the user sees of the result. The model only gets the result itself.
  */
 
@@ -41,7 +42,7 @@ import { getToolAccess, isAllowedToRun, TOOL_RULE, TOOL_STATE } from './tool-acc
  */
 
 /**
- * A tool call that is still running. Only used for display, never saved.
+ * A tool call that is still running. Only used for display, see createInterruptedMessage() for what is saved.
  * @typedef {ToolInvocation & { pending: true, message: string }} PendingToolInvocation
  */
 
@@ -982,7 +983,7 @@ export class ToolManager {
      * @param {string?} [options.reasoningText] Reasoning that came with the tool calls
      * @param {AbortSignal} [options.signal] Stops the running tool and skips the rest
      * @param {ReadonlyMap<string, string>?} [options.offeredTools] What the model was offered for this reply, see offeredTools. Calls of other tools of servers do not run then.
-     * @param {((calls: (ToolInvocation|PendingToolInvocation)[]) => void)?} [options.onProgress] Shows the calls made so far, with the running one last. Replaces the toasts, except for stealth tools.
+     * @param {((calls: (ToolInvocation|PendingToolInvocation)[]) => any)?} [options.onProgress] Shows the calls made so far, with the running one last. That one starts when this is done. Replaces the toasts, except for stealth tools.
      * @returns {Promise<ToolInvocationResult>} Successful tool invocations
      */
     static async invokeFunctionTools(data, { reasoningText = null, signal = new AbortController().signal, offeredTools = null, onProgress = null } = {}) {
@@ -1009,7 +1010,8 @@ export class ToolManager {
             const name = toolCall.function.name;
             const displayName = ToolManager.getDisplayName(name);
             const isStealth = ToolManager.isStealthTool(name);
-            const baseInvocation = { id, displayName, name, parameters: stringify(parameters), signature: toolCall.signature || null, reasoning: reasoningText || null };
+            const extension = ToolManager.getToolExtension(name);
+            const baseInvocation = { id, displayName, name, parameters: stringify(parameters), signature: toolCall.signature || null, reasoning: reasoningText || null, ...(extension && { extension }) };
 
             // The model needs a result for every call, also for those that never ran
             if (signal.aborted) {
@@ -1023,7 +1025,7 @@ export class ToolManager {
 
             const message = await ToolManager.formatToolCallMessage(name, parameters);
             const showProgress = onProgress && !isStealth;
-            showProgress && onProgress([...result.invocations, { ...baseInvocation, result: '', pending: true, message }]);
+            showProgress && await onProgress([...result.invocations, { ...baseInvocation, result: '', pending: true, message }]);
             const toast = !showProgress && message && toastr.info(message, 'Tool Calling', { timeOut: 0 });
             const problem = ToolManager.#getProblem(name, offeredTools);
             const toolResult = problem
@@ -1089,6 +1091,7 @@ export class ToolManager {
         codeElement.classList.add('language-json');
         data.forEach(i => {
             delete i.blocks;
+            delete i.extension;
             i.parameters = tryParse(i.parameters);
             i.result = tryParse(i.result);
         });
@@ -1098,6 +1101,56 @@ export class ToolManager {
         preElement.append(codeElement);
         detailsElement.append(summaryElement, preElement);
         return detailsElement.outerHTML;
+    }
+
+    /**
+     * Adds tool calls to the active swipe of an assistant message, together with what the model wrote before them.
+     * @param {ChatMessage} assistantMessage The message
+     * @param {ToolInvocation[]} invocations Tool invocations
+     */
+    static #addToMessage(assistantMessage, invocations) {
+        const extra = assistantMessage.extra ??= {};
+        extra.swipe_tool_calls ??= [];
+        extra.swipe_tool_calls.push({
+            // '...' is the placeholder shown while nothing has been written yet
+            text: assistantMessage.mes === '...' ? '' : assistantMessage.mes,
+            ...(extra.display_text && { display_text: extra.display_text }),
+            ...(extra.reasoning && { reasoning: extra.reasoning }),
+            ...(extra.reasoning_display_text && { reasoning_display_text: extra.reasoning_display_text }),
+            ...(extra.reasoning_signature && { reasoning_signature: extra.reasoning_signature }),
+            tool_invocations: invocations,
+            api: getGeneratingApi(),
+            model: getGeneratingModel(),
+        });
+        assistantMessage.mes = '';
+        extra.reasoning = '';
+        extra.reasoning_duration = null;
+        extra.reasoning_signature = null;
+        delete extra.display_text;
+        delete extra.reasoning_display_text;
+    }
+
+    /**
+     * Creates what is saved of a message while its tools are running. The message itself stays as it is.
+     * @param {ChatMessage} message Assistant message
+     * @param {(ToolInvocation|PendingToolInvocation)[]} calls The calls so far, with the running one last
+     * @returns {ChatMessage} Copy that has the calls, the running one without a known result
+     */
+    static createInterruptedMessage(message, calls) {
+        const copy = structuredClone(message);
+        ToolManager.#addToMessage(copy, calls.map(call => {
+            if (!('pending' in call)) {
+                return call;
+            }
+            const { id, displayName, name, parameters, signature, reasoning, extension } = call;
+            return { id, displayName, name, parameters, signature, reasoning, ...(extension && { extension }), result: 'SillyTavern was closed before this tool was done, so its result is not known. It may have taken effect.', error: true, stopped: true };
+        }));
+        const swipeInfo = copy.swipe_info?.[copy.swipe_id];
+        if (swipeInfo && typeof copy.swipes?.[copy.swipe_id] === 'string') {
+            copy.swipes[copy.swipe_id] = copy.mes;
+            swipeInfo.extra = structuredClone(copy.extra);
+        }
+        return copy;
     }
 
     /**
@@ -1111,25 +1164,7 @@ export class ToolManager {
             return;
         }
         if (assistantMessage) {
-            const extra = assistantMessage.extra ??= {};
-            extra.swipe_tool_calls ??= [];
-            extra.swipe_tool_calls.push({
-                // '...' is the placeholder shown while nothing has been written yet
-                text: assistantMessage.mes === '...' ? '' : assistantMessage.mes,
-                ...(extra.display_text && { display_text: extra.display_text }),
-                ...(extra.reasoning && { reasoning: extra.reasoning }),
-                ...(extra.reasoning_display_text && { reasoning_display_text: extra.reasoning_display_text }),
-                ...(extra.reasoning_signature && { reasoning_signature: extra.reasoning_signature }),
-                tool_invocations: invocations,
-                api: getGeneratingApi(),
-                model: getGeneratingModel(),
-            });
-            assistantMessage.mes = '';
-            extra.reasoning = '';
-            extra.reasoning_duration = null;
-            extra.reasoning_signature = null;
-            delete extra.display_text;
-            delete extra.reasoning_display_text;
+            ToolManager.#addToMessage(assistantMessage, invocations);
             await eventSource.emit(event_types.TOOL_CALLS_PERFORMED, invocations);
             return;
         }
