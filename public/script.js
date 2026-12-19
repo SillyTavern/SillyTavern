@@ -10508,7 +10508,6 @@ export async function swipe(event, direction, { source, repeated, message = chat
     // Cancel pending save to prevent accidental swipe_id overwrites.
     cancelDebouncedChatSave();
 
-    swipeState = SWIPE_STATE.SWIPING;
     let generation;
 
     const thisMesDiv = chatElement.children('.mes').filter(`[mesid="${mesId}"]`);
@@ -10519,6 +10518,11 @@ export async function swipe(event, direction, { source, repeated, message = chat
         console.error(`Message #${mesId}'s DOM element is not valid.`);
         return;
     }
+
+    swipeState = SWIPE_STATE.SWIPING;
+    // After each wait, check this before using the chat. Message #mesId may be another message by then, or not exist.
+    const isChatOutdated = watchChatLoads();
+
     const originalSwipeId = Number(chat[mesId]?.swipe_id ?? 0);
     let newSwipeId = Number(forceSwipeId ?? originalSwipeId);
 
@@ -10548,6 +10552,13 @@ export async function swipe(event, direction, { source, repeated, message = chat
     const thisMesDivWidth = thisMesDiv.width() + 30;
     let swipeRange = (direction === SWIPE_DIRECTION.RIGHT) ? -thisMesDivWidth : thisMesDivWidth;
 
+    /** Allows for another swipe, and for sending messages. */
+    function releaseSwipe() {
+        swipeState = SWIPE_STATE.NONE;
+        delete document.body.dataset.swiping;
+        showSwipeButtons();
+    }
+
     /**
      * Waits for the generation to end, reverts the swipe if swipe_id has not changed.
      * @param {boolean} revert Attept to revert the swipe without saving.
@@ -10562,6 +10573,11 @@ export async function swipe(event, direction, { source, repeated, message = chat
             }
         } catch (error) {
             console.warn(`Swipe failed, Swiping back. ${error}`);
+        }
+
+        if (isChatOutdated()) {
+            releaseSwipe();
+            return;
         }
 
         //Clamp Id between swipes.
@@ -10583,6 +10599,11 @@ export async function swipe(event, direction, { source, repeated, message = chat
                 await Promise.race([thisMesDiv.find('.swipes-counter').animate({ color: 'red' }, flashTime).animate({ color: '' }).promise(), createTimeout(flashTime * 4, `The shake animation did not end within ${flashTime * 4}ms`)].filter(Boolean));
             } catch (error) {
                 console.warn(error);
+            }
+
+            if (isChatOutdated()) {
+                releaseSwipe();
+                return;
             }
         }
 
@@ -10611,10 +10632,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
             saveChatDebounced();
         }
 
-        //Allow for another swipe.
-        swipeState = SWIPE_STATE.NONE;
-        delete document.body.dataset.swiping;
-        showSwipeButtons();
+        releaseSwipe();
     }
 
     async function standardSwipe(newSwipeId) {
@@ -10789,8 +10807,8 @@ export async function swipe(event, direction, { source, repeated, message = chat
         if (!skipSwipeOut) {
             //Swipe out.
             await animateSwipeTransition(mesId, { xEnd: `${swipeRange}px`, duration: swipeDuration });
+            if (isChatOutdated()) return;
         }
-
 
         if (run_generate) {
             await updateSwipeCounter(mesId);
@@ -10817,6 +10835,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
 
                 const tokenCountText = (chat[mesId]?.extra?.reasoning || '') + chat[mesId].mes;
                 const tokenCount = await getTokenCountAsync(tokenCountText, 0);
+                if (isChatOutdated()) return;
                 chat[mesId].extra.token_count = tokenCount;
                 thisMesDiv.find('.tokenCounterDisplay').text(`${tokenCount}t`);
             }
@@ -10831,6 +10850,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
         }
 
         await eventSource.emit(event_types.MESSAGE_SWIPED, (mesId));
+        if (isChatOutdated()) return;
 
         if (run_generate && !is_send_press) {
             is_send_press = true;
@@ -10849,6 +10869,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
     }
 
     if (isHordeGenerationNotAllowed()) {
+        releaseSwipe();
         return unblockGeneration();
     }
 
