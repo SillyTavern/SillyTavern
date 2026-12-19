@@ -90,8 +90,8 @@ router.post('/tools', handle(async ({ request, store, sessions }) => {
 }));
 
 router.post('/call', handle(async ({ request, response, store, sessions }) => {
-    const { id, name, args } = request.body;
-    checkAllowed(request, store.get(id));
+    const { id, target, name, args } = request.body;
+    checkAllowed(request, store.getForTarget(id, target));
     if (typeof name !== 'string' || !name) {
         throw new McpInputError('The name of the tool is missing.');
     }

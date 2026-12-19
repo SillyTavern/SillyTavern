@@ -84,6 +84,11 @@ export function createMcpHttpServer({ key = '', login = null } = {}) {
             if (!scopes) return ask(401, '');
             if (server.neededScope && !scopes.includes(server.neededScope)) return ask(403, `, error="insufficient_scope", scope="${server.neededScope}"`);
         }
+        if (request.url === '/endless') {
+            response.writeHead(200, { 'Content-Type': 'application/json' });
+            const send = error => error || response.write(Buffer.alloc(1024 * 1024, ' '), send);
+            return send();
+        }
         if (request.url === '/leaky') return answer(500, `cannot handle ${request.headers.authorization}`);
         if (request.method === 'GET') return answer(405);
 

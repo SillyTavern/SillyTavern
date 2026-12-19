@@ -2,7 +2,7 @@ import { Client, SdkHttpError, StreamableHTTPClientTransport } from '@modelconte
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { getVersion } from '../util.js';
 import { createAuthProvider, rememberMissingRights } from './login.js';
-import { serverFetch, toServerError } from './requests.js';
+import { createServerFetch, toServerError } from './requests.js';
 
 /** @typedef {import('./connections.js').McpConnection} McpConnection */
 /** @typedef {import('./connections.js').McpCredentials} McpCredentials */
@@ -42,7 +42,7 @@ function createTransport(store, connection, credentials) {
         const url = connection.url.replace(KEY_PLACEHOLDER, encodeURIComponent(key));
         const isKeyInUrl = url !== connection.url;
         const transport = new StreamableHTTPClientTransport(new URL(url), {
-            fetch: serverFetch,
+            fetch: createServerFetch(url),
             requestInit: { headers: { ...(key && !isKeyInUrl ? { Authorization: `Bearer ${key}` } : {}), ...headers } },
             authProvider: createAuthProvider(store, connection),
         });
