@@ -4059,7 +4059,13 @@ class StreamingProcessor {
             // in the case of a self-inflicted abort, we have already cleaned up
             if (!this.isFinished) {
                 console.error(err);
+                const isAborted = this.abortController.signal.aborted;
+                if (this.result) {
+                    // The display lags behind the stream, so the last words may not be there yet
+                    await this.onProgressStreaming(this.messageId, this.continueMessage + this.result);
+                }
                 this.onErrorStreaming();
+                !isAborted && reportFailedGeneration(this.type, err);
             }
             return this.result;
         }
@@ -4519,7 +4525,9 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         if (!pingResult) {
             unblockGeneration(type);
             toastr.error(t`Verify that the server is running and accessible.`, t`ST Server cannot be reached`);
-            throw new Error('Server unreachable');
+            const error = new Error('Server unreachable');
+            reportFailedGeneration(type, error);
+            throw error;
         }
 
         if (type === 'continue' && !canContinueMessage()) {
@@ -5643,6 +5651,11 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                     'fromStream': { value: true },
                 });
             }
+
+            if (streamingProcessor?.isStopped) {
+                // An error ended the reply. Keep what arrived before it.
+                await saveChatConditional();
+            }
         } else {
             return await sendGenerationRequest(type, generate_data, { jsonSchema });
         }
@@ -5710,7 +5723,9 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             if (data?.response) {
                 toastr.error(data.response, t`API Error`, { preventDuplicates: true });
             }
-            throw new Error(data?.response);
+            const error = new Error(data?.response);
+            reportFailedGeneration(type, error);
+            throw error;
         }
 
         if (jsonSchema) {
@@ -5826,13 +5841,32 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             toastr.error(exception.error.message, t`Text generation error`, { timeOut: 10000, extendedTimeOut: 20000 });
         }
 
+        const isAborted = [abortController, streamingProcessor?.abortController].some(x => x?.signal.aborted);
         unblockGeneration(type);
         console.log(exception);
         streamingProcessor = null;
+        !isAborted && reportFailedGeneration(type, exception);
         throw exception;
     }
 }
 //MARK: Generate() ends
+
+/** Errors that were reported already. A reply that goes on after a tool call passes its error through both generations. */
+const reportedGenerationErrors = new WeakSet();
+
+/**
+ * Tells extensions that a generation failed.
+ * @param {string} type Generation type
+ * @param {any} error Error or response JSON
+ */
+function reportFailedGeneration(type, error) {
+    if (error instanceof Object) {
+        if (reportedGenerationErrors.has(error)) return;
+        reportedGenerationErrors.add(error);
+    }
+    const reason = [error?.error?.message, error?.error, error?.message, error].find(x => x && typeof x === 'string');
+    eventSource.emit(event_types.GENERATION_FAILED, { type, message: reason ?? t`Unknown error`, error });
+}
 
 /**
  * Stops the generation and any streaming if it is currently running.
