@@ -498,6 +498,7 @@ async function checkChatIntegrity(filePath, integritySlug, before) {
  * @property {string} [file_name] - The name of the chat file (with extension)
  * @property {string} [file_size] - The size of the chat file in a human-readable format
  * @property {number} [chat_items] - The number of chat items in the file
+ * @property {boolean} [is_empty] - Whether the file has no messages, at most the header with the chat details
  * @property {string} [mes] - The last message in the chat
  * @property {number|string} [last_mes] - The timestamp of the last message
  * @property {object} [chat_metadata] - Additional chat metadata
@@ -541,6 +542,7 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
         file_name: parsedPath.base,
         file_size: formatBytes(stats.size),
         chat_items: 0,
+        is_empty: true,
         mes: '[The chat is empty]',
         last_mes: stats.mtimeMs,
         ...additionalData,
@@ -607,7 +609,9 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
                 const jsonData = tryParse(lastLine);
                 if (jsonData && (jsonData.name || jsonData.character_name || jsonData.chat_metadata)) {
                     chatData.chat_items = (itemCounter - 1);
-                    chatData.mes = jsonData.mes || '[The message is empty]';
+                    // A single line is the header, unless it is a message from a file without one
+                    chatData.is_empty = itemCounter === 1 && jsonData.mes === undefined;
+                    chatData.mes = chatData.is_empty ? chatData.mes : (jsonData.mes || '[The message is empty]');
                     chatData.last_mes = jsonData.send_date || new Date(Math.round(stats.mtimeMs)).toISOString();
                     chatData.match = hasMatcher ? hasAnyMatch : true;
 
@@ -619,6 +623,7 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
                     console.warn('Found an invalid or corrupted last line in a chat file:', pathToFile);
                     // Exclude both the metadata line and the unreadable trailing line.
                     chatData.chat_items = Math.max(itemCounter - 2, 0);
+                    chatData.is_empty = false;
                     chatData.mes = '[The message is empty]';
                     chatData.match = hasMatcher ? hasAnyMatch : true;
                     res(chatData);
@@ -1191,6 +1196,7 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
          * @property {string} [file_size] - The size of the chat file in a human-readable format
          * @property {number} [message_count] - The number of messages in the chat
          * @property {number|string} [last_mes] - The timestamp of the last message
+         * @property {boolean} [is_empty] - Whether the chat has no messages
          * @property {string} [preview_message] - A preview of the last message
          * @property {string} [match_message] - An excerpt of the message that matched the query, if one did
          * @property {string} [avatar] - The avatar of the character the chat belongs to, when searching all chats
@@ -1242,6 +1248,7 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
                     file_name: chatInfo.file_id,
                     file_size: chatInfo.file_size,
                     message_count: chatInfo.chat_items,
+                    is_empty: chatInfo.is_empty,
                     last_mes: chatInfo.last_mes,
                     preview_message: getPreviewMessage(chatInfo.mes),
                     match_message: chatInfo.match_message ? getMatchPreview(chatInfo.match_message, fragments) : undefined,

@@ -1,5 +1,5 @@
 {
-    "description": "Download sounds, characters and other files from a list.",
+    "description": "Download music, sounds and characters from an asset list.",
     "icon": "fa-toolbox",
     "tags": [
         "characters",
@@ -13,25 +13,24 @@
         "character card",
         "content"
     ],
-    "about": "Downloads ready-made files into your SillyTavern: background music, ambient sounds, blip sounds and example characters. Some extensions, such as Dynamic Audio and Blip, play these sounds.\n\nExtensions are not in here. You find those in this library.",
+    "about": "Downloads background music, ambient sounds, blip sounds and characters. Dynamic Audio and Blip use these sounds.",
     "steps": [
-        "Open the Extensions panel and expand **Download Assets**.",
-        "Press the plug button next to the address. SillyTavern asks before it connects.",
-        "Choose a type, such as characters or ambient sounds, and press the download button next to what you want."
+        "Expand **Download Assets** in the Extensions panel.",
+        "Click the plug button next to the address.",
+        "Select a type and click the download button of a file."
     ],
     "notes": [
-        "You can enter the address of another list. It has to be an asset list in the same format.",
-        "Characters land in your character list. Delete them there, like any other character."
+        "Custom lists must use the asset list format."
     ],
     "touches": {
         "network": {
             "answer": "yes",
-            "note": "Loads the list and the files you choose, from the address you enter. Only after a click."
+            "note": "Downloads the list and the selected files from the entered address."
         },
         "cost": "no",
         "data": {
             "answer": "yes",
-            "note": "Saves the files you download, and adds characters to your character list."
+            "note": "Saves downloaded files and adds characters."
         },
         "tools": "no",
         "code": "no",

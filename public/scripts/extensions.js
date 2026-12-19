@@ -1637,7 +1637,7 @@ export async function deleteExtension(extensionName, shouldClean = false) {
         }
     } catch (error) {
         console.error('Extension deletion failed:', error);
-        toastr.error(t`Extension ${folderName} could not be deleted. See the browser console for details.`);
+        toastr.error(t`Could not delete extension ${folderName}. See the browser console for details.`);
         return false;
     }
 

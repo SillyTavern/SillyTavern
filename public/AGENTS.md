@@ -75,6 +75,12 @@ A message shows one swipe at a time. The visible swipe exists twice: on the mess
 
 Clickable elements that are not real buttons or links must work with Tab and Enter. `scripts/keyboard.js` does this for you: add the class `interactable` to the element, or use a class it already knows, such as `menu_button`. Use `not_focusable` and `disabled` to switch it off. Give icon-only controls a `title`. Full accessibility is not promised, but do not make it worse.
 
+### Visible text
+
+**Read [st-ui-text](../.agents/skills/st-ui-text/SKILL.md) before you write any text a user can see**, even a single tooltip. The interface is neutral and concise. Text that AI models write by default is neither, and it is the first thing people notice.
+
+Say what the control does in one sentence, then stop. Do not say what it does not do, do not reassure, and do not explain how it works inside. Keep warnings about lost data, cost, privacy and security.
+
 ### Translation
 
 Every new text a user can see must be translatable.
