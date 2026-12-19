@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
+import { listExtensionManifests } from '../extension-manifests.js';
 import { isPathUnderParent } from '../util.js';
 import { parseSkillFile, SKILL_FILE, SkillError } from './skill-file.js';
 import { getFolderName } from './sources.js';
@@ -19,8 +20,9 @@ import { getFolderName } from './sources.js';
 /**
  * @typedef {object} Skill
  * @property {string} id Unique id
- * @property {'own'|'linked'} kind Copy that belongs to the user, or folder somewhere else on the computer
+ * @property {'own'|'linked'|'extension'} kind Copy that belongs to the user, folder somewhere else on the computer, or part of an extension
  * @property {string} folder Absolute path of its folder
+ * @property {string} [extension] Extension it belongs to, with its folder
  * @property {SkillSource} [source] Where a copy is from
  * @property {boolean} [canRestore] Whether the state before the last update is still there
  */
@@ -120,6 +122,7 @@ export function resolveInside(folder, name) {
 export class SkillStore {
     #folder;
     #indexFile;
+    #directories;
 
     /**
      * @param {import('../users.js').UserDirectoryList} directories Directories of the user
@@ -127,6 +130,7 @@ export class SkillStore {
     constructor(directories) {
         this.#folder = directories.skills;
         this.#indexFile = path.join(directories.root, INDEX_FILE);
+        this.#directories = directories;
     }
 
     /** @returns {{sources: Record<string, SkillSource>, linked: {id: string, folder: string}[]}} What is not in the folders themselves */
@@ -159,10 +163,27 @@ export class SkillStore {
             }));
     }
 
+    /** @returns {Skill[]} Skills that extensions name in their manifest */
+    #listOfExtensions() {
+        /** @type {Skill[]} */
+        const skills = [];
+        for (const { extension, folder: root, manifest } of listExtensionManifests(this.#directories)) {
+            for (const folder of Array.isArray(manifest.skills) ? manifest.skills : []) {
+                try {
+                    const skillFile = resolveInside(root, `${folder}/${SKILL_FILE}`);
+                    skills.push({ id: `${extension}/${folder}`, kind: 'extension', folder: path.dirname(skillFile), extension });
+                } catch (error) {
+                    console.warn(`A skill of the extension ${extension} cannot be used:`, error.message);
+                }
+            }
+        }
+        return skills;
+    }
+
     /** @returns {Skill[]} All skills */
     list() {
         const linked = this.#readIndex().linked.map(({ id, folder }) => ({ id, kind: /** @type {const} */ ('linked'), folder }));
-        return [...this.#listOwn(), ...linked];
+        return [...this.#listOwn(), ...linked, ...this.#listOfExtensions()];
     }
 
     /**
@@ -295,6 +316,9 @@ export class SkillStore {
      */
     remove(id) {
         const { kind, folder } = this.get(id);
+        if (kind === 'extension') {
+            throw new SkillError('This skill belongs to an extension. Turn it off instead.');
+        }
         if (kind === 'own') {
             fs.rmSync(folder, { recursive: true, force: true });
             fs.rmSync(path.join(this.#folder, PREVIOUS_FOLDER, id), { recursive: true, force: true });

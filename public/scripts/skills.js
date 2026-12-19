@@ -1,5 +1,5 @@
 import { chat_metadata, event_types, eventSource, extension_prompt_types, getRequestHeaders, setExtensionPrompt } from '../script.js';
-import { saveMetadataDebounced } from './extensions.js';
+import { extension_settings, saveMetadataDebounced } from './extensions.js';
 import { t } from './i18n.js';
 import { getSkillTools } from './skill-tools.js';
 import { checkPermissions, forgetToolAccess, getSkillAccess, SKILL_TOOLS, setToolState, toolEvents, TOOL_STATE } from './tool-access.js';
@@ -13,7 +13,8 @@ import { hideMacros } from './utils.js';
  * @property {string} modelName Name under which the model knows it
  * @property {string} name Name
  * @property {string} description When the model should use it
- * @property {'own'|'linked'} kind Copy that belongs to the user, or folder somewhere else on the computer
+ * @property {'own'|'linked'|'extension'} kind Copy that belongs to the user, folder somewhere else on the computer, or part of an extension
+ * @property {string} [extension] Folder of the extension it belongs to
  * @property {string} [folder] Where a linked skill is
  * @property {string} folderName Name of its folder
  * @property {{url: string, version: string, installedAt: number}} [source] Where a copy is from
@@ -85,17 +86,18 @@ function addModelNames(list) {
 export async function refreshSkills() {
     const result = await requestSkills('list');
     skills = addModelNames(result.skills);
+    canUseFolders = result.canUseFolders;
     // What the user allowed counts only as long as the files are the same
     skills.filter(skill => !skill.error).forEach(skill => checkPermissions(getSkillAccess(skill).entry, skill.revision));
     onChanged();
 }
 
 /**
- * Gets all skills.
+ * Gets all skills, without those of extensions that are turned off.
  * @returns {Skill[]} Skills
  */
 export function getSkills() {
-    return [...skills];
+    return skills.filter(skill => !skill.extension || !extension_settings.disabledExtensions.includes(skill.extension));
 }
 
 /**

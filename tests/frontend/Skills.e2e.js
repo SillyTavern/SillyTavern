@@ -190,6 +190,39 @@ test.describe('Skills', () => {
         expect(getSystemPrompt(requests[1])).not.toContain('Read table.md.');
     });
 
+    test('of extensions are on, marked, and belong to the tools profiles', async ({ page }) => {
+        write({ 'SKILL.md': getSkill('Read table.md.') });
+        await page.route('**/api/skills/list', async route => {
+            const response = await route.fetch();
+            const json = await response.json();
+            json.skills.push({ id: 'third-party/Harbour/skills/tides', kind: 'extension', extension: 'third-party/Harbour', folderName: 'tides', name, description: 'From an extension.', problems: [], files: [{ path: 'SKILL.md', size: 10 }] });
+            await route.fulfill({ json });
+        });
+        await setupToolCallChat(page, true, []);
+        await openDrawer(page);
+        await expect(entry(page).locator('.tool_call_source.isThirdParty')).toHaveText('Harbour');
+        const state = entry(page).getByLabel(`When ${name} is active`);
+        await expect(state).toHaveValue('always');
+        await entry(page).getByRole('button', { name }).click();
+        await expect(entry(page).getByRole('button', { name: 'Remove' })).toHaveCount(0);
+
+        // A profile that does not know the skill leaves it off
+        await page.evaluate(async () => {
+            const { power_user } = await import('./scripts/power-user.js');
+            const { findToolsProfile, selectToolsProfile } = await import('./scripts/tools-profiles.js');
+            power_user.tools.profiles.push({ id: 'empty', name: 'Empty', states: {} });
+            await selectToolsProfile(findToolsProfile('empty'));
+        });
+        await expect(state).toHaveValue('off');
+
+        await page.evaluate(async () => {
+            const { extension_settings } = await import('./scripts/extensions.js');
+            extension_settings.disabledExtensions.push('third-party/Harbour');
+            await (await import('./scripts/skills.js')).refreshSkills();
+        });
+        await expect(entry(page)).toHaveCount(0);
+    });
+
     test('keep their templates in text completion', async ({ page }) => {
         write({ 'SKILL.md': getSkill('Greet {{user}} like this: \\{hi\\}.') });
         await setupToolCallChat(page, true, []);

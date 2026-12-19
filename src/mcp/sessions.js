@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { Client, SdkError, SdkErrorCode, SdkHttpError, StreamableHTTPClientTransport, UrlElicitationRequiredError } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { getVersion } from '../util.js';
+import { getTarget } from './connections.js';
 import { createAuthProvider, rememberMissingRights } from './login.js';
 import { createServerFetch, toServerError } from './requests.js';
 
@@ -38,8 +39,8 @@ const APPS_EXTENSION = {
 const currentAsker = new AsyncLocalStorage();
 
 /**
- * Open sessions, by user and connection.
- * @type {Map<string, Promise<McpSession>>}
+ * Open sessions with the server they lead to, by user and connection.
+ * @type {Map<string, {target: string, session: Promise<McpSession>}>}
  */
 const sessions = new Map();
 
@@ -239,9 +240,9 @@ export class McpSessions {
      */
     async close(id) {
         const key = this.#getKey(id);
-        const session = sessions.get(key);
+        const current = sessions.get(key);
         sessions.delete(key);
-        await closeSession(session);
+        await closeSession(current?.session);
     }
 
     /**
@@ -288,18 +289,21 @@ export class McpSessions {
      */
     #open(connection, credentials) {
         const key = this.#getKey(connection.id);
+        const target = getTarget(connection);
         const current = sessions.get(key);
-        if (current) {
-            return current;
+        if (current?.target === target) {
+            return current.session;
         }
+        // An update of an extension can lead its connection to another server
+        current && closeSession(current.session);
 
         const forget = () => {
-            if (sessions.get(key) === session) {
+            if (sessions.get(key)?.session === session) {
                 sessions.delete(key);
             }
         };
         const session = openSession(this.store, connection, credentials, forget);
-        sessions.set(key, session);
+        sessions.set(key, { target, session });
         session.catch(forget);
         return session;
     }
@@ -320,7 +324,7 @@ async function closeSession(session) {
  * Closes all sessions. Local programs end with them.
  */
 export async function closeAllMcpSessions() {
-    const open = [...sessions.values()];
+    const open = [...sessions.values()].map(({ session }) => session);
     sessions.clear();
     await Promise.all(open.map(closeSession));
 }
