@@ -37,6 +37,7 @@ const STOP_NOTE = {
  * @property {import('./utils.js').ExtensionSource} [extension] - The extension that the tool was from.
  * @property {string} [connection] - Name of the connection that the tool was from.
  * @property {ToolResultBlock[]} [blocks] - What the user sees of the result. The model only gets the result itself.
+ * @property {import('./mcp-files.js').LinkedFile[]} [links] - Files that the result links to, which the model can read.
  * @property {import('./tool-questions.js').AnsweredQuestion[]} [questions] - What the tool asked the user. Only for display.
  */
 
@@ -88,11 +89,13 @@ export class ToolResult {
      * @param {object} [options] Options
      * @param {ToolResultBlock[]} [options.blocks] What the user sees below the line of the call
      * @param {boolean} [options.isError] Whether the tool failed. The model still gets the result.
+     * @param {import('./mcp-files.js').LinkedFile[]} [options.links] Files that the result links to, which the model can read
      */
-    constructor(result, { blocks = [], isError = false } = {}) {
+    constructor(result, { blocks = [], isError = false, links = [] } = {}) {
         this.text = typeof result === 'string' ? result : JSON.stringify(result);
         this.blocks = blocks;
         this.isError = isError;
+        this.links = links;
     }
 }
 
@@ -1109,8 +1112,8 @@ export class ToolManager {
                 continue;
             }
 
-            const { text, blocks, isError } = toolResult;
-            result.invocations.push({ ...baseInvocation, ...asked, result: text, error: isError, ...(blocks.length && { blocks }) });
+            const { text, blocks, isError, links } = toolResult;
+            result.invocations.push({ ...baseInvocation, ...asked, result: text, error: isError, ...(blocks.length && { blocks }), ...(links.length && { links }) });
         }
 
         return result;
@@ -1143,6 +1146,7 @@ export class ToolManager {
         codeElement.classList.add('language-json');
         data.forEach(i => {
             delete i.blocks;
+            delete i.links;
             delete i.questions;
             delete i.extension;
             delete i.connection;
