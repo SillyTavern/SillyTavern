@@ -92,6 +92,7 @@ test.describe('Tools of an MCP server', () => {
     });
 
     test('ask again after the connection leads to another server', async ({ page }) => {
+        await setupToolCallChat(page, true, []);
         const id = await connect(page, { 'files.read': 'free', echo: 'blocked' });
         const getRules = () => page.evaluate(async id => {
             const { getToolAccess } = await import('./scripts/tool-access.js');
@@ -124,19 +125,21 @@ test.describe('Tools of an MCP server', () => {
         expect(server.mcp.seen).not.toContain('tools/call files.read');
     });
 
-    test('show their images in the chat', async ({ page }) => {
+    test('show their images in the chat and to the model', async ({ page }) => {
         const requests = await setupToolCallChat(page, true, [
             { tool_calls: [toolCall('call_1', 'map')] },
             { content: 'Here is the map.' },
         ]);
         await connect(page, { map: 'free' });
+        await page.evaluate(async () => (await import('./scripts/openai.js')).oai_settings.media_inlining = true);
 
         await send(page, 'Show me the map.');
         const image = page.locator('.last_mes .tool_call_block img');
         await expect(image).toHaveAttribute('src', /^\/?user\/images\/mcp\/.+\.png$/);
         await expect.poll(() => image.evaluate(x => /** @type {HTMLImageElement} */(x).naturalWidth)).toBe(1);
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('Here is the map.');
-        expect(getPrompt(requests[1]).at(-1)).toContain('The harbour is north.');
+        expect(getPrompt(requests[1]).at(-2)).toContain('The harbour is north.');
+        expect(requests[1].messages.at(-1)).toMatchObject({ role: 'user', content: [{ type: 'text' }, { type: 'image_url', image_url: { url: expect.stringMatching(/^data:image\/png;base64,/) } }] });
     });
 
     test('give the model their structured results, but not twice', async ({ page }) => {

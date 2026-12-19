@@ -22,10 +22,17 @@ const FILE = { name: 'tides.txt', lines: 2 };
 
 const text = value => ({ content: [{ type: 'text', text: String(value) }] });
 
+// Tools with a page, see mcp.app. The second one is only for this page.
+const APP_TOOLS = [
+    { ...tool('board', { game: { type: 'string' } }), _meta: { ui: { resourceUri: 'ui://test/board' } } },
+    { ...tool('move', { to: { type: 'string' } }), _meta: { ui: { visibility: ['app'] } } },
+];
+
 /**
  * Creates the part of the server that answers messages.
  * With a question, it also offers the tool "ask" that asks the user and returns the answer.
- * @returns {{seen: string[], cancelled: any[], question: object|null, handle: (message: any, send: (message: any) => void) => Promise<any>}} Server
+ * With an app, it also offers the tool "board" with this page, and the tool "move" for the page.
+ * @returns {{seen: string[], cancelled: any[], question: object|null, app: {html: string, meta?: object}|null, handle: (message: any, send: (message: any) => void) => Promise<any>}} Server
  */
 export function createMcpServer() {
     const seen = [];
@@ -42,12 +49,15 @@ export function createMcpServer() {
         slow: () => new Promise(() => { }),
         environment: () => text(JSON.stringify({ token: process.env.TEST_TOKEN ?? null, other: process.env.ST_TEST_UNRELATED ?? null, args: process.argv.slice(2), cwd: process.cwd() })),
         'files.read': ({ repeated }) => ({ ...text(repeated ? JSON.stringify(FILE, null, 2) : 'file'), structuredContent: FILE }),
+        board: args => ({ ...text('The board is open.'), structuredContent: { game: args.game, turn: 'white' }, _meta: { secret: 'only for the page' } }),
+        move: args => text(`Moved to ${args.to}.`),
         map: () => ({ content: [{ type: 'image', mimeType: 'image/png', data: PIXEL }, { type: 'text', text: 'The harbour is north.' }] }),
     };
     const methods = {
-        initialize: params => ({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'test', version: '1' } }),
+        initialize: params => (mcp.capabilities = params.capabilities) && ({ protocolVersion: params.protocolVersion, capabilities: { tools: {}, ...(mcp.app && { resources: {} }) }, serverInfo: { name: 'test', version: '1' } }),
         ping: () => ({}),
-        'tools/list': params => params?.cursor ? { tools: PAGES[1] } : { tools: mcp.question ? [...PAGES[0], tool('ask')] : PAGES[0], nextCursor: 'more' },
+        'tools/list': params => params?.cursor ? { tools: PAGES[1] } : { tools: [...PAGES[0], ...(mcp.question ? [tool('ask')] : []), ...(mcp.app ? APP_TOOLS : [])], nextCursor: 'more' },
+        'resources/read': ({ uri }) => ({ contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: mcp.app.html, _meta: { ui: mcp.app.meta ?? {} } }] }),
         'tools/call': (params, send) => callTool[params.name](params.arguments ?? {}, send),
     };
 
@@ -55,6 +65,8 @@ export function createMcpServer() {
         seen,
         cancelled,
         question: null,
+        app: null,
+        capabilities: null,
         handle: async ({ id, method, params, result }, send) => {
             if (!method) {
                 answers.get(id)?.(result);

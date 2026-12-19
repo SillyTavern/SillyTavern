@@ -269,7 +269,7 @@ import { initMcp } from './scripts/mcp.js';
 import { initAskUserTool } from './scripts/tool-ask-user.js';
 import { initToolLookup } from './scripts/tool-lookup.js';
 import { initToolsDrawer } from './scripts/tools-drawer.js';
-import { createThoughtLine, createToolCallLines } from './scripts/tool-call-display.js';
+import { createThoughtLine, createToolCallLines, replaceToolCalls } from './scripts/tool-call-display.js';
 import { placeQuestion } from './scripts/tool-questions.js';
 import { addShowdownPatch } from './scripts/util/showdown-patch.js';
 import { applyBrowserFixes } from './scripts/browser-fixes.js';
@@ -2693,7 +2693,7 @@ function expandSwipeToolCalls(message, includeCalls) {
  */
 function renderSwipeToolCalls(message, messageElement) {
     const runningCalls = runningToolCalls?.message === message ? runningToolCalls.calls : [];
-    const container = messageElement.find('.mes_swipe_tool_calls').empty();
+    const lines = [];
     const steps = getSwipeToolCalls(message).map(({ text, display_text, reasoning, reasoning_display_text, tool_invocations }) =>
         ({ text: display_text || text, reasoning: reasoning_display_text || reasoning, tool_invocations }));
     if (runningCalls.length) {
@@ -2705,13 +2705,14 @@ function renderSwipeToolCalls(message, messageElement) {
     }
     for (const { text, reasoning, tool_invocations } of steps) {
         if (reasoning) {
-            container.append(createThoughtLine(messageFormatting(reasoning, '', false, false, -1, {}, true)));
+            lines.push(createThoughtLine(messageFormatting(reasoning, '', false, false, -1, {}, true)));
         }
         if (text) {
-            container.append($('<div class="tool_call_text"></div>').html(messageFormatting(text, message.name, false, false, -1)));
+            lines.push($('<div class="tool_call_text"></div>').html(messageFormatting(text, message.name, false, false, -1))[0]);
         }
-        container.append(createToolCallLines(tool_invocations));
+        lines.push(createToolCallLines(tool_invocations));
     }
+    messageElement.find('.mes_swipe_tool_calls').each((_, container) => replaceToolCalls(container, lines));
     placeQuestion();
 }
 

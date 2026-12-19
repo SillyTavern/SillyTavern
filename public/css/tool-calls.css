@@ -226,6 +226,123 @@
     animation: none;
 }
 
+/* Page that a server offers for the result of its tool. It runs in a frame, below the line of its call. */
+tool-call-app {
+    --tool-app-line: color-mix(in srgb, var(--SmartThemeBodyColor) 18%, transparent);
+    display: flex;
+    flex-direction: column;
+    margin: 4px 0 10px;
+    overflow: hidden;
+    color: inherit;
+    font-size: var(--mainFontSize);
+    border: 1px solid var(--tool-app-line);
+    border-radius: 10px;
+}
+
+tool-call-app[data-state="open"][data-border="false"]:not(:popover-open) {
+    border-color: transparent;
+}
+
+.tool_app_bar {
+    display: flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 0 4px 0 12px;
+    font-size: 0.9em;
+}
+
+.tool_app_title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: color-mix(in srgb, var(--SmartThemeBodyColor) 72%, transparent);
+}
+
+.tool_app_bar > button:not(.menu_button) {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    color: inherit;
+    background: none;
+    border: 0;
+    border-radius: 8px;
+    opacity: 0.72;
+    cursor: pointer;
+    transition: opacity var(--animation-duration);
+}
+
+.tool_app_bar > button:not(.menu_button):is(:hover, :focus-visible) {
+    opacity: 1;
+}
+
+.tool_app_bar > .menu_button {
+    width: auto;
+    margin: 4px 0;
+}
+
+tool-call-app:not([data-mode="fullscreen"]) button:has(> .tool_app_compress),
+tool-call-app[data-mode="fullscreen"] button:has(> .tool_app_expand) {
+    display: none;
+}
+
+tool-call-app > iframe {
+    display: block;
+    width: 100%;
+    height: 320px;
+    max-height: 70dvh;
+    border: 0;
+    border-top: 1px solid var(--tool-app-line);
+}
+
+tool-call-app > p {
+    margin: 0;
+    padding: 0 12px 10px;
+}
+
+tool-call-app > .tool_app_websites {
+    max-height: 8em;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+
+.tool_app_choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 0 12px 12px;
+}
+
+.tool_app_choices > .menu_button {
+    width: auto;
+    margin: 0;
+}
+
+.tool_app_loading {
+    color: color-mix(in srgb, var(--SmartThemeBodyColor) 72%, transparent);
+}
+
+tool-call-app:popover-open {
+    position: fixed;
+    inset: 0;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background-color: var(--SmartThemeBlurTintColor);
+    border: 0;
+    border-radius: 0;
+}
+
+/* The height that the page wants does not count here. */
+tool-call-app:popover-open > iframe {
+    flex: 1;
+    height: auto !important;
+    max-height: none;
+}
+
 /* Question of a tool to the user, in the message of the tool or above the input of the chat. */
 .tool_ask {
     --tool-ask-line: color-mix(in srgb, var(--SmartThemeBodyColor) 18%, transparent);
