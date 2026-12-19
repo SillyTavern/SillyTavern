@@ -11,6 +11,8 @@ export class FakeHindsight {
         this.isDown = false;
         /** Texts that were sent to be learned, in order */
         this.learned = [];
+        /** Everything that was sent with them */
+        this.documents = [];
         this.calls = [];
     }
 
@@ -28,7 +30,7 @@ export class FakeHindsight {
             if (document) {
                 bank.documents.set(document.id, {
                     tag: document.tag,
-                    facts: document.text.split('\n').map((text, index) => ({ id: `${document.id}-${index}`, type: 'world', text, document_id: document.id })),
+                    facts: document.text.split('\n').map((text, index) => ({ id: `${document.id}-${index}`, type: 'world', text, document_id: document.id, occurred_start: '2000-01-01T00:00:00Z', mentioned_at: document.date })),
                 });
                 bank.observations = bank.observations.filter(x => !x.documents.includes(document.id));
                 bank.operations.set(operation, null);
@@ -78,6 +80,7 @@ export class FakeHindsight {
             retain: call('retain', (bank, document, operation) => {
                 if (!bank.operations.has(operation)) {
                     this.learned.push(document.text);
+                    this.documents.push(document);
                     bank.operations.set(operation, document);
                     this.#learn(bank);
                 }

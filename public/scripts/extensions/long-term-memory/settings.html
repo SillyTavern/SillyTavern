@@ -37,12 +37,71 @@
                 </div>
             </div>
             <hr>
+            <b data-i18n="Learning">Learning</b>
+            <label class="checkbox_label" for="long_term_memory_learn" title="Turn this off to pause. Memories stay, and what you write meanwhile is learned when you turn it on again." data-i18n="[title]Turn this off to pause. Memories stay, and what you write meanwhile is learned when you turn it on again.">
+                <input id="long_term_memory_learn" type="checkbox">
+                <span data-i18n="Learn from new messages">Learn from new messages</span>
+            </label>
+            <label class="checkbox_label" for="long_term_memory_extract" title="Off: new messages are kept as they are. That needs no language model and costs nothing, but it finds much less. One message to search with works best then." data-i18n="[title]Off: new messages are kept as they are. That needs no language model and costs nothing, but it finds much less. One message to search with works best then.">
+                <input id="long_term_memory_extract" type="checkbox">
+                <span data-i18n="Let the language model pick out what matters">Let the language model pick out what matters</span>
+            </label>
+            <label class="checkbox_label" for="long_term_memory_summarize" title="Takes additional requests to the language model of Hindsight." data-i18n="[title]Takes additional requests to the language model of Hindsight.">
+                <input id="long_term_memory_summarize" type="checkbox">
+                <span data-i18n="Combine memories into summaries">Combine memories into summaries</span>
+            </label>
             <label class="checkbox_label" for="long_term_memory_hidden" title="Hiding a message also makes the memories of it go away, unless this is on." data-i18n="[title]Hiding a message also makes the memories of it go away, unless this is on.">
                 <input id="long_term_memory_hidden" type="checkbox">
                 <span data-i18n="Include hidden messages">Include hidden messages</span>
             </label>
-            <label for="long_term_memory_tokens" data-i18n="Space for memories in the prompt (tokens)">Space for memories in the prompt (tokens)</label>
-            <input id="long_term_memory_tokens" class="text_pole widthNatural" type="number" min="50" max="8000" step="50">
+            <label for="long_term_memory_new_chats" title="Used when you open a chat for the first time. You can change it for each chat in the memories of this chat." data-i18n="[title]Used when you open a chat for the first time. You can change it for each chat in the memories of this chat.;New chats">New chats</label>
+            <select id="long_term_memory_new_chats" class="text_pole">
+                <option value="shared" data-i18n="share their memories with the other chats of this character and persona">share their memories with the other chats of this character and persona</option>
+                <option value="isolated" data-i18n="only know themselves">only know themselves</option>
+                <option value="off" data-i18n="have no memory">have no memory</option>
+            </select>
+            <hr>
+            <b data-i18n="Replies">Replies</b>
+            <label class="checkbox_label" for="long_term_memory_recall" title="Off: memories are still learned, but not added to the prompt." data-i18n="[title]Off: memories are still learned, but not added to the prompt.">
+                <input id="long_term_memory_recall" type="checkbox">
+                <span data-i18n="Use memories in replies">Use memories in replies</span>
+            </label>
+            <label class="checkbox_label" for="long_term_memory_dates" title="The real date of the chat. Good for everyday conversations, but confusing in a story that has its own time." data-i18n="[title]The real date of the chat. Good for everyday conversations, but confusing in a story that has its own time.">
+                <input id="long_term_memory_dates" type="checkbox">
+                <span data-i18n="Show the date of each memory">Show the date of each memory</span>
+            </label>
+            <div class="flex-container">
+                <div class="flex1">
+                    <label for="long_term_memory_tokens" data-i18n="Space for memories in the prompt (tokens)">Space for memories in the prompt (tokens)</label>
+                    <input id="long_term_memory_tokens" class="text_pole wide100p" type="number" min="50" max="8000" step="50">
+                </div>
+                <div class="flex1">
+                    <label for="long_term_memory_query" title="The last messages decide which memories are looked up. More of them help if you often answer with only a few words." data-i18n="[title]The last messages decide which memories are looked up. More of them help if you often answer with only a few words.;Messages to search with">Messages to search with</label>
+                    <input id="long_term_memory_query" class="text_pole wide100p" type="number" min="1" max="10" step="1">
+                </div>
+            </div>
+            <div class="long_term_memory_label" data-i18n="Position in the prompt">Position in the prompt</div>
+            <div class="radio_group">
+                <label>
+                    <input type="radio" name="long_term_memory_position" value="2">
+                    <span data-i18n="Before Main Prompt / Story String">Before Main Prompt / Story String</span>
+                </label>
+                <label>
+                    <input type="radio" name="long_term_memory_position" value="0">
+                    <span data-i18n="After Main Prompt / Story String">After Main Prompt / Story String</span>
+                </label>
+                <label for="long_term_memory_depth" title="How many messages before the current end of the chat." data-i18n="[title]How many messages before the current end of the chat.">
+                    <input type="radio" name="long_term_memory_position" value="1">
+                    <span data-i18n="In-chat @ Depth">In-chat @ Depth</span>
+                    <input id="long_term_memory_depth" class="text_pole widthUnset" type="number" min="0" max="9999">
+                    <span data-i18n="as">as</span>
+                    <select id="long_term_memory_role" class="text_pole widthNatural">
+                        <option value="0" data-i18n="System">System</option>
+                        <option value="1" data-i18n="User">User</option>
+                        <option value="2" data-i18n="Assistant">Assistant</option>
+                    </select>
+                </label>
+            </div>
             <label class="long_term_memory_label" for="long_term_memory_prompt" data-i18n="Text around the memories">Text around the memories</label>
             <textarea id="long_term_memory_prompt" class="text_pole textarea_compact autoSetHeight" rows="3"></textarea>
         </div>

@@ -13,6 +13,8 @@ import crypto from 'node:crypto';
 const UNIT_VERSION = 1;
 /** An exchange that gets longer than this is split between two messages. */
 const MAX_UNIT_LENGTH = 8000;
+/** How much of the greeting is sent along. */
+const MAX_CONTEXT_LENGTH = 2000;
 
 /** How a chat takes part in memory. */
 export const CHAT_MODE = Object.freeze({
@@ -35,6 +37,7 @@ export const GLOBAL_TAG = 'global';
  * @typedef {object} MemoryUnit
  * @property {string} key Hash of the content. Also the id of the document in Hindsight
  * @property {string} text The exchange as text, one "Name: message" per message
+ * @property {string} context What the characters said before the user's first message. Only helps to understand the text
  * @property {string|null} persona Identity of the persona that spoke, or null if only characters did
  * @property {string} date Date of the first message as it is saved
  * @property {number} time Time of the last message, 0 if the saved date can't be read
@@ -124,7 +127,14 @@ export function getChatUnits(messages, { includeHidden = false } = {}) {
     /** @type {string|null} */
     let persona = null;
     const units = [];
+    const toText = list => list.map(({ message }) => `${message.name}: ${message.mes.trim()}`).join('\n');
+    const firstUserIndex = messages.findIndex(x => x.is_user && isStoryMessage(x, includeHidden));
     for (const exchange of exchanges) {
+        // The greeting is the same in every new chat with a character, so it would be learned again and again.
+        const story = exchange.filter(x => x.index >= firstUserIndex);
+        if (!story.length) {
+            continue;
+        }
         const userMessage = exchange.find(x => x.message.is_user)?.message;
         persona = userMessage ? getMessagePersona(userMessage) : persona;
         const last = exchange[exchange.length - 1];
@@ -132,7 +142,8 @@ export function getChatUnits(messages, { includeHidden = false } = {}) {
         units.push({
             key: shortHash(JSON.stringify([UNIT_VERSION, ...exchange.map(({ message }) =>
                 [message.is_user ? 'user' : 'character', String(message.send_date ?? ''), message.mes])])),
-            text: exchange.map(({ message }) => `${message.name}: ${message.mes.trim()}`).join('\n'),
+            text: toText(story),
+            context: toText(exchange.filter(x => x.index < firstUserIndex)).slice(-MAX_CONTEXT_LENGTH),
             persona,
             date: String(exchange[0].message.send_date ?? ''),
             time: Number.isFinite(time) ? time : 0,
@@ -146,9 +157,10 @@ export function getChatUnits(messages, { includeHidden = false } = {}) {
 /**
  * Reads how a chat takes part in memory.
  * @param {object} metadata Saved `chat_metadata`
+ * @param {string} [defaultMode] Used if nothing was chosen for this chat
  * @returns {string} One of CHAT_MODE
  */
-export function getChatMode(metadata) {
+export function getChatMode(metadata, defaultMode = CHAT_MODE.SHARED) {
     const saved = metadata?.[CHAT_METADATA_KEY];
     const mode = Object.values(CHAT_MODE).includes(saved?.mode) ? saved.mode : null;
     // A branch copies the metadata of its parent. What the parent shares does not decide for another timeline.
@@ -156,7 +168,7 @@ export function getChatMode(metadata) {
     if (mode && (isOwnChoice || mode !== CHAT_MODE.SHARED)) {
         return mode;
     }
-    return metadata?.main_chat ? CHAT_MODE.BRANCH : CHAT_MODE.SHARED;
+    return metadata?.main_chat && defaultMode === CHAT_MODE.SHARED ? CHAT_MODE.BRANCH : defaultMode;
 }
 
 /**

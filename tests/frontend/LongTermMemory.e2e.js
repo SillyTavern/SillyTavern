@@ -73,10 +73,17 @@ async function closePanel(page) {
     await expect(page.locator('dialog[open]')).toHaveCount(0);
 }
 
+/** Opens a new chat. The button for it is locked during a reply, so this waits for the end of it too. */
 const newChat = page => page.evaluate(async () => {
-    const { doNewChat } = await import('/script.js');
-    await doNewChat();
+    const script = await import('/script.js');
+    while (script.is_send_press || script.swipeState !== 'none') {
+        await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    await script.doNewChat();
 });
+
+/** Goes to the settings of the extension, or closes them again. */
+const toggleSettings = page => page.locator('#extensions-settings-button .drawer-toggle').click();
 
 /** Waits until everything that the chats contain was learned, and everything else is deleted. */
 async function waitForMemory(page, ready) {
@@ -87,7 +94,7 @@ async function waitForMemory(page, ready) {
 }
 
 test('characters remember other chats, but not a swipe that is gone or a deleted chat', async ({ page }) => {
-    test.setTimeout(60000);
+    test.setTimeout(120000);
     const prompts = await setup(page, ['Meet me at the harbor.', 'Meet me at the lighthouse.', 'Of course.']);
     await reset(page);
 
@@ -148,5 +155,46 @@ test('characters remember other chats, but not a swipe that is gone or a deleted
     await say(page, 'Is there a storm now?');
     expect(prompts.at(-1)).not.toContain('afraid of storms');
 
+    await reset(page);
+});
+
+test('the settings decide what is learned and how memories get into the prompt', async ({ page }) => {
+    test.setTimeout(120000);
+    const prompts = await setup(page, []);
+    await reset(page);
+    await call(page, '/api/memory/settings', { enabled: true, url: HINDSIGHT_URL, learn: true, extract: true, summarize: true, includeHidden: false, newChats: 'shared' });
+
+    await toggleSettings(page);
+    await page.locator('.long_term_memory_settings .inline-drawer-toggle').click();
+    await expect(page.locator('#long_term_memory_status')).toHaveText('0 learned');
+    await page.locator('label[for="long_term_memory_dates"]').click();
+    await page.locator('input[name="long_term_memory_position"][value="2"]').check();
+    await toggleSettings(page);
+
+    await openCharacter(page, `Nyx ${Date.now()}`);
+    await say(page, 'My sister plays the cello in Kyoto.');
+    await newChat(page);
+    await waitForMemory(page, 1);
+    await say(page, 'Where does my sister live?');
+    const date = await page.evaluate(() => window.SillyTavern.libs.moment().format('ll'));
+    expect(prompts.at(-1)).toContain(`- (${date}) `);
+    expect(prompts.at(-1).indexOf('Kyoto')).toBeLessThan(prompts.at(-1).indexOf('Hello there.'));
+
+    await toggleSettings(page);
+    await page.locator('label[for="long_term_memory_recall"]').click();
+    await page.locator('label[for="long_term_memory_learn"]').click();
+    await expect(page.locator('#long_term_memory_status')).toContainText('Learning is paused');
+    await page.locator('label[for="long_term_memory_extract"]').click();
+    await expect(page.locator('#long_term_memory_summarize')).toBeDisabled();
+    await page.locator('#long_term_memory_new_chats').selectOption('isolated');
+    await expect(async () => {
+        const { settings } = await call(page, '/api/memory/status', { chat: null });
+        expect(settings).toMatchObject({ learn: false, extract: false, summarize: true, newChats: 'isolated' });
+    }).toPass();
+    await toggleSettings(page);
+    await say(page, 'And where does my sister live now?');
+    expect(prompts.at(-1)).not.toContain('Kyoto');
+
+    await call(page, '/api/memory/settings', { learn: true, extract: true, newChats: 'shared' });
     await reset(page);
 });

@@ -3,6 +3,7 @@ import sanitize from 'sanitize-filename';
 
 import { HindsightError } from '../memory/hindsight.js';
 import { MemoryService } from '../memory/service.js';
+import { CHAT_MODE } from '../memory/units.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
 
 export const router = express.Router();
@@ -10,6 +11,8 @@ export const router = express.Router();
 const MAX_QUERY_LENGTH = 2000;
 const MAX_NOTE_LENGTH = 4000;
 const MAX_TOKENS = 8000;
+const SWITCHES = ['enabled', 'learn', 'extract', 'summarize', 'includeHidden'];
+const MODES_OF_NEW_CHATS = [CHAT_MODE.SHARED, CHAT_MODE.ISOLATED, CHAT_MODE.OFF];
 const NOTE_SCOPES = ['global', 'persona', 'character', 'relationship', 'chat'];
 
 /** @type {Map<string, MemoryService>} */
@@ -87,10 +90,10 @@ addRoute('/open', (service, { chat }) => service.open(parseChat(chat)));
 
 addRoute('/test', async (service, { url }) => ({ version: await service.testConnection(parseUrl(url)) }));
 
-addRoute('/settings', async (service, { enabled, url, includeHidden, sendAgain }) => {
+addRoute('/settings', async (service, { url, newChats, sendAgain, ...others }) => {
     const isSaved = await service.updateSettings({
-        ...(typeof enabled === 'boolean' ? { enabled } : {}),
-        ...(typeof includeHidden === 'boolean' ? { includeHidden } : {}),
+        ...Object.fromEntries(SWITCHES.filter(x => typeof others[x] === 'boolean').map(x => [x, others[x]])),
+        ...(MODES_OF_NEW_CHATS.includes(newChats) ? { newChats } : {}),
         ...(url !== undefined ? { url: parseUrl(url) } : {}),
     }, { sendAgain: sendAgain === true });
     return { isSaved };

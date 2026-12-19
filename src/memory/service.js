@@ -11,7 +11,7 @@ import { CHAT_MODE, getCharacterTag, getChatMode, getChatTag, getChatUnits, getP
 /** @typedef {import('./store.js').ChatRef} ChatRef */
 /** @typedef {import('./store.js').SavedChat} SavedChat */
 /** @typedef {import('./store.js').MemoryNote} MemoryNote */
-/** @typedef {Omit<import('./units.js').MemoryUnit, 'text'>} UnitInfo */
+/** @typedef {Omit<import('./units.js').MemoryUnit, 'text'|'context'>} UnitInfo */
 
 /**
  * @typedef {object} ChatView What the saved file of a chat says right now
@@ -119,6 +119,11 @@ export class MemoryService {
 
     get isActive() {
         return this.state.settings.enabled && !!this.state.settings.url;
+    }
+
+    /** Without a language model there is nothing that could write observations. */
+    get #isSummarizing() {
+        return this.state.settings.extract && this.state.settings.summarize;
     }
 
     /** Stops the work in the background. */
@@ -230,8 +235,8 @@ export class MemoryService {
             try {
                 const { metadata, messages } = this.#readChat(chat);
                 // Without the text, because all chats together would be a lot to keep.
-                const units = getChatUnits(messages, this.#unitOptions).map(unit => ({ ...unit, text: undefined }));
-                this.#views.set(id, { stamp, mode: getChatMode(metadata), units, changed: stat.mtimeMs, unreadable: false });
+                const units = getChatUnits(messages, this.#unitOptions).map(unit => ({ ...unit, text: undefined, context: undefined }));
+                this.#views.set(id, { stamp, mode: getChatMode(metadata, chat.defaultMode), units, changed: stat.mtimeMs, unreadable: false });
                 if (metadata.integrity && metadata.integrity !== chat.integrity) {
                     chat.integrity = metadata.integrity;
                     isChanged = true;
@@ -298,6 +303,7 @@ export class MemoryService {
             file: ref.file,
             integrity: String(metadata.integrity ?? ''),
             parent,
+            defaultMode: parent ? this.state.chats[parent].defaultMode : this.state.settings.newChats,
             since: units.length <= 1 ? 0 : parent ? this.state.chats[parent].since : this.#getEnd(units),
         };
         this.store.save();
@@ -520,7 +526,8 @@ export class MemoryService {
         let room = MAX_LEARNING - learning;
         for (const [id, memory] of wanted) {
             const document = documents[id];
-            if (document && document.state !== 'failed') {
+            const isPaused = !this.state.settings.learn && !memory.note;
+            if (isPaused || (document && document.state !== 'failed')) {
                 continue;
             }
             const readyAt = Math.max(this.#getSettledAt(memory), document?.retryAt ?? 0);
@@ -537,7 +544,7 @@ export class MemoryService {
 
         if (isBusy) {
             delays.push(this.pollTime);
-        } else if (this.state.unconsolidated > 0) {
+        } else if (this.#isSummarizing && this.state.unconsolidated > 0) {
             const restsAt = this.#getRestTime();
             if (this.state.unconsolidated >= CONSOLIDATE_AFTER || restsAt <= Date.now()) {
                 await client.consolidate();
@@ -663,7 +670,7 @@ export class MemoryService {
         this.state.documents[id] = { state: 'retaining', tag, operation, tries: this.state.documents[id]?.tries ?? 0 };
         this.store.save();
         try {
-            await client.retain({ id, text: source.text, date: source.date, tag, isVerbatim: !!note }, operation);
+            await client.retain({ id, text: source.text, context: source.context, date: source.date, tag, isVerbatim: !!note || !this.state.settings.extract }, operation);
         } catch (error) {
             const isRefused = error instanceof HindsightError && [400, 413, 422].includes(error.status);
             if (!isRefused) {
@@ -701,7 +708,7 @@ export class MemoryService {
      * @param {string} request.query Text to find memories for
      * @param {number} request.contextStart Index of the first message that is in the prompt anyway
      * @param {number} request.maxTokens Space in the prompt
-     * @returns {Promise<{ memories: object[], withheld: number }>} Memories, the most relevant first, and the number of results that this chat may not know
+     * @returns {Promise<{ memories: object[], withheld: number }>} The most relevant memories from the oldest to the newest, and the number of results that this chat may not know
      */
     async recall({ chat: ref, persona, query, contextStart, maxTokens }) {
         const nothing = { memories: [], withheld: 0 };
@@ -727,6 +734,9 @@ export class MemoryService {
         let withheld = 0;
         for (const fact of results) {
             const isSummary = fact.type === 'observation';
+            if (isSummary && !this.#isSummarizing) {
+                continue;
+            }
             const factIds = isSummary ? fact.source_fact_ids ?? [] : [fact.id];
             const documentIds = isSummary ? factIds.map(x => sourceFacts[x]?.document_id) : [fact.document_id];
             // An observation may contain something from each of its sources. If this chat may not know one of them, or it is gone, the text is not safe.
@@ -743,12 +753,16 @@ export class MemoryService {
             space -= fits ? fact.text.length : 0;
             return fits;
         });
+        // Things change. In this order, the last word on something comes last. It matters when it was said, not when it happened.
+        const getDate = fact => fact.mentioned_at ?? fact.occurred_start ?? null;
+        const getTime = ({ fact }) => Date.parse(getDate(fact)) || 0;
+        memories.sort((a, b) => getTime(a) - getTime(b));
         return {
             withheld,
             memories: memories.map(({ fact, isSummary, documentIds }) => ({
                 text: fact.text,
                 isSummary,
-                date: fact.occurred_start ?? fact.mentioned_at ?? null,
+                date: getDate(fact),
                 sources: documentIds.map(x => this.#describeSource(x, visible.get(x), id)),
             })),
         };

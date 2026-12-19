@@ -87,6 +87,12 @@ async function finish(service) {
     await until(async () => !await client.isConsolidating());
 }
 
+/** Like `finish`, if there are no summaries. */
+async function finishLearning(service, ready) {
+    service.wake();
+    await until(() => Object.values(service.state.documents).filter(x => x.state === 'ready').length === ready);
+}
+
 const says = (name, mes, persona = null) => ({
     name, mes, is_user: !!persona, is_system: false, send_date: new Date(clock += 60000).toISOString(),
     ...(persona ? { force_avatar: `/thumbnail?type=persona&file=${persona}` } : {}),
@@ -379,6 +385,108 @@ describe('what is learned', () => {
         await finish(service);
         expect(await recall(service, chat)).toContain('harbor');
         expect(await recall(service, chat)).not.toContain('cello');
+    });
+});
+
+describe('settings', () => {
+    test('learning can be paused, and catches up after that', async () => {
+        const service = await start();
+        const chat = sera('one');
+        const first = exchange('I play the cello.', 'How nice.');
+        save(chat, first);
+        await service.open(chat);
+        await finish(service);
+        await service.updateSettings({ learn: false });
+        const second = exchange('I lost my amulet.', 'Oh.');
+        save(chat, [...first, ...second]);
+        service.wake();
+        await until(async () => (await service.getStatus(chat)).waiting === 1);
+        await new Promise(resolve => setTimeout(resolve, 100));
+        expect((await service.getStatus(chat)).waiting).toBe(1);
+        // What is known stays, and what is deleted still goes away.
+        expect(await recall(service, chat)).toContain('cello');
+        expect(await recall(service, chat)).not.toContain('amulet');
+        save(chat, second);
+        service.wake();
+        await until(() => Object.keys(service.state.documents).length === 0);
+        await service.updateSettings({ learn: true });
+        await finish(service);
+        expect(await recall(service, chat)).toContain('amulet');
+    });
+
+    onlyFake('without a language model messages are kept as they are, and nothing is summarized', async () => {
+        const service = await start();
+        await service.updateSettings({ extract: false });
+        const chat = sera('one');
+        save(chat, exchange('I play the cello.', 'How nice.'));
+        await service.open(chat);
+        await until(async () => (await service.getStatus(chat)).chat.ready === 1);
+        service.wake();
+        await new Promise(resolve => setTimeout(resolve, 50));
+        expect(server.documents[0].isVerbatim).toBe(true);
+        expect(server.calls).not.toContain('consolidate');
+        expect(await recall(service, chat)).toBe('Wolf: I play the cello.\nSera: How nice.');
+    });
+
+    onlyFake('summaries can be turned off, also those that exist', async () => {
+        const service = await start();
+        const chat = sera('one');
+        save(chat, exchange('I play the cello.', 'How nice.'));
+        await service.open(chat);
+        await finish(service);
+        expect(await recall(service, chat)).toContain('Summary.');
+        await service.updateSettings({ summarize: false });
+        expect(await recall(service, chat)).toBe('Wolf: I play the cello.\nSera: How nice.');
+    });
+
+    test('the mode for new chats does not change the chats that exist', async () => {
+        const service = await start();
+        save(sera('one'), exchange('I play the cello.', 'How nice.'));
+        await service.open(sera('one'));
+        await service.updateSettings({ newChats: 'isolated' });
+        save(sera('two'), exchange('I lost my amulet.', 'Oh.'));
+        await service.open(sera('two'));
+        await service.updateSettings({ newChats: 'off' });
+        save(sera('three'), exchange('The harbor is closed.', 'Oh.'));
+        await service.open(sera('three'));
+        save(sera('chosen'), exchange('The lighthouse is dark.', 'Oh.'), { long_term_memory: { mode: 'shared', chat: 'id-Sera.png-chosen' } });
+        await service.open(sera('chosen'));
+        await finish(service);
+        const modes = await Promise.all(['one', 'two', 'three', 'chosen'].map(async x => (await service.getStatus(sera(x))).chat.mode));
+        expect(modes).toEqual(['shared', 'isolated', 'off', 'shared']);
+        expect(await recall(service, sera('one'))).toMatch(/(?=[^]*cello)(?=[^]*lighthouse)/);
+        expect(await recall(service, sera('one'))).not.toMatch(/amulet|harbor/);
+        expect(await recall(service, sera('two'))).not.toContain('cello');
+        expect(await recall(service, sera('three'))).toBe('');
+    });
+});
+
+describe('what the prompt gets', () => {
+    onlyFake('the greeting is not learned, only sent along', async () => {
+        const service = await start();
+        const chat = sera('one');
+        save(chat, [says('Sera', 'Welcome to the lighthouse!'), ...exchange('Thanks.', 'Sit down.'), ...exchange('I play the cello.', 'How nice.')]);
+        await service.open(chat);
+        await service.setChatLearned(chat, true);
+        await finish(service);
+        expect(server.documents.map(x => [x.context, x.text]).sort()).toEqual([
+            ['', 'Wolf: I play the cello.\nSera: How nice.'],
+            ['Sera: Welcome to the lighthouse!', 'Wolf: Thanks.\nSera: Sit down.'],
+        ]);
+        expect(await recall(service, chat)).not.toContain('lighthouse');
+    });
+
+    onlyFake('memories are in the order of their dates', async () => {
+        const service = await start();
+        await service.updateSettings({ summarize: false });
+        const [older, newer] = [exchange('I work in a bakery.', 'Nice.'), exchange('I quit. I work in a library now.', 'Oh.')];
+        save(sera('new'), newer);
+        await service.open(sera('new'));
+        await until(() => server.learned.length === 1);
+        save(sera('old'), older);
+        await service.open(sera('old'));
+        await finishLearning(service, 2);
+        expect(await recall(service, sera('new'))).toMatch(/bakery[^]*library/);
     });
 });
 

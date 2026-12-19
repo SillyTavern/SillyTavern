@@ -6,6 +6,20 @@ import { sync as writeFileAtomicSync } from 'write-file-atomic';
 const VERSION = 1;
 
 /**
+ * @typedef {object} MemorySettings
+ * @property {boolean} enabled
+ * @property {string} url Address of Hindsight
+ * @property {boolean} learn Whether new messages are learned. What is known stays
+ * @property {boolean} extract Whether a language model picks out what matters. Otherwise messages are kept as they are
+ * @property {boolean} summarize Whether Hindsight combines memories into observations
+ * @property {boolean} includeHidden Whether messages hidden from the prompt are learned
+ * @property {string} newChats CHAT_MODE of chats that are opened for the first time
+ */
+
+/** @type {MemorySettings} */
+const DEFAULT_SETTINGS = { enabled: false, url: '', learn: true, extract: true, summarize: true, includeHidden: false, newChats: 'shared' };
+
+/**
  * @typedef {object} ChatRef Where a chat is
  * @property {string} [avatar] Avatar file of the character, for a solo chat
  * @property {string} [group] Id of the group, for a group chat
@@ -13,8 +27,9 @@ const VERSION = 1;
  */
 
 /**
- * @typedef {ChatRef & { integrity: string, parent: string|null, since: number }} SavedChat
- * `parent` is the id of the chat that this one is a branch of. Only messages after `since` are learned.
+ * @typedef {ChatRef & { integrity: string, parent: string|null, since: number, defaultMode?: string }} SavedChat
+ * `parent` is the id of the chat that this one is a branch of. Only messages after `since` are learned. `defaultMode` is
+ * the setting for new chats from the time when this one was opened first.
  */
 
 /**
@@ -41,7 +56,7 @@ const VERSION = 1;
 /**
  * @typedef {object} MemoryState
  * @property {number} version
- * @property {{ enabled: boolean, url: string, includeHidden: boolean }} settings
+ * @property {MemorySettings} settings
  * @property {string} bank Id of the memory bank in Hindsight
  * @property {Record<string, SavedChat>} chats
  * @property {Record<string, SavedDocument>} documents By document id: the key of a unit, or the id of a note
@@ -77,7 +92,7 @@ export class MemoryStore {
             }
             return {
                 version: VERSION,
-                settings: { enabled: false, url: '', includeHidden: false },
+                settings: { ...DEFAULT_SETTINGS },
                 bank: createBankId(),
                 chats: {}, documents: {}, notes: {}, forgotten: [], unconsolidated: 0,
             };
@@ -87,6 +102,7 @@ export class MemoryStore {
         if (state?.version !== VERSION || !state.settings || !state.bank || !state.chats || !state.documents || !state.notes) {
             throw new Error('The memory file is damaged, or from another version of SillyTavern');
         }
+        state.settings = { ...DEFAULT_SETTINGS, ...state.settings };
         return state;
     }
 

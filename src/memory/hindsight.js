@@ -27,6 +27,8 @@ const RETAIN_MISSION = 'The text is an exchange from a chat between a user and o
 
 /** Keeps a text as it is, without a language model. */
 const VERBATIM_STRATEGY = 'verbatim';
+/** Longer texts are kept in pieces of this many characters. A long reply as a whole would not fit into the prompt. */
+const VERBATIM_CHUNK_SIZE = 1000;
 
 export class HindsightClient {
     /**
@@ -105,7 +107,7 @@ export class HindsightClient {
                 // An observation that is written while one of its sources is deleted keeps the deleted content.
                 // So SillyTavern starts the consolidation itself, and never deletes while one is running.
                 enable_auto_consolidation: false,
-                retain_strategies: { [VERBATIM_STRATEGY]: { retain_extraction_mode: 'chunks' } },
+                retain_strategies: { [VERBATIM_STRATEGY]: { retain_extraction_mode: 'chunks', retain_chunk_size: VERBATIM_CHUNK_SIZE } },
             },
         });
     }
@@ -121,10 +123,11 @@ export class HindsightClient {
      * @param {string} document.text Content
      * @param {string} document.date Date of the content. Ignored if it is not an ISO date
      * @param {string} document.tag Scope that it belongs to
+     * @param {string} [document.context] What came before. Helps to understand the content, but is not learned
      * @param {boolean} [document.isVerbatim] Whether to keep the text as it is, instead of extracting what matters
      * @param {string} operationId UUID of the operation
      */
-    async retain({ id, text, date, tag, isVerbatim = false }, operationId) {
+    async retain({ id, text, date, tag, context = '', isVerbatim = false }, operationId) {
         const isIsoDate = /^\d{4}-\d{2}-\d{2}T/.test(date) && Number.isFinite(Date.parse(date));
         await this.request('POST', `${this.bankPath}/memories`, {
             async: true,
@@ -135,6 +138,7 @@ export class HindsightClient {
                 timestamp: isIsoDate ? date : 'unset',
                 tags: [tag],
                 observation_scopes: [[tag]],
+                ...(context ? { context } : {}),
                 ...(isVerbatim ? { strategy: VERBATIM_STRATEGY } : {}),
             }],
         });

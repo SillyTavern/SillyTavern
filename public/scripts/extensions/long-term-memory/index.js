@@ -25,15 +25,20 @@ import { debounce, timestampToMoment } from '../../utils.js';
 const MODULE_NAME = 'long-term-memory';
 /** Key of the settings, the prompt, and the choice for a chat in `chat_metadata`. The server reads the latter from the chat file. */
 const KEY = 'long_term_memory';
-const PROMPT_DEPTH = 4;
 const MEMORIES_PLACEHOLDER = '{{memories}}';
-/** Messages at the end of the chat that decide what is looked up */
-const QUERY_MESSAGES = 3;
+/** A long reply has little to do with the answer to it. Its end is what the user reacts to. */
+const REPLY_QUERY_LENGTH = 200;
 const STATUS_INTERVAL = 3000;
 
 const defaultSettings = {
-    max_tokens: 600,
-    prompt: `[Memories of earlier events and conversations. They may be incomplete. Use them where they fit:\n${MEMORIES_PLACEHOLDER}]`,
+    recall: true,
+    dates: false,
+    max_tokens: 400,
+    query_messages: 2,
+    position: extension_prompt_types.IN_CHAT,
+    depth: 4,
+    role: extension_prompt_roles.SYSTEM,
+    prompt: `[Memories of earlier events and conversations, from the oldest to the newest. They may be incomplete. If they contradict each other, the newer one is right. Use them where they fit:\n${MEMORIES_PLACEHOLDER}]`,
 };
 
 const settings = { ...defaultSettings };
@@ -88,6 +93,28 @@ function getPersona() {
 }
 
 /**
+ * @param {object[]} messages Messages for the prompt
+ * @returns {string} Text to find memories for. Without names, because they would find everything about these two
+ */
+function getQuery(messages) {
+    return messages.slice(-settings.query_messages).map(x => x.is_user ? x.mes : x.mes.slice(-REPLY_QUERY_LENGTH)).join('\n');
+}
+
+/**
+ * @param {object} memory Memory
+ * @returns {string} Its line in the prompt
+ */
+function formatMemory({ text, date }) {
+    const time = settings.dates && date ? timestampToMoment(date) : null;
+    return `- ${time?.isValid() ? `(${time.format('ll')}) ` : ''}${text.replace(/\s+/g, ' ')}`;
+}
+
+/** @param {string} text Text to put into the prompt, empty to remove it */
+function setPrompt(text) {
+    setExtensionPrompt(KEY, text, settings.position, settings.depth, false, settings.role);
+}
+
+/**
  * Adds memories to the prompt. Called before each generation.
  * @param {object[]} messages Messages for the prompt
  * @param {number} _contextSize Size of the context
@@ -95,18 +122,21 @@ function getPersona() {
  * @param {string} type Type of the generation
  */
 async function recall(messages, _contextSize, _abort, type) {
-    setExtensionPrompt(KEY, '', extension_prompt_types.IN_CHAT, PROMPT_DEPTH);
+    setPrompt('');
     const openChat = getOpenChat();
     if (type === 'quiet' || !status?.settings.enabled || !openChat) {
         return;
     }
     const chatId = getCurrentChatId();
     const result = lastRecall = { chatId, memories: [], problem: '' };
+    if (!settings.recall) {
+        return;
+    }
     try {
         const { memories } = await request('recall', {
             chat: openChat,
             persona: getPersona(),
-            query: messages.slice(-QUERY_MESSAGES).map(x => `${x.name}: ${x.mes}`).join('\n'),
+            query: getQuery(messages),
             // The chat starts to leave the prompt at this message. A new chat has no value yet, and fits completely.
             contextStart: Number(chat_metadata.lastInContextMessageId) || 0,
             maxTokens: settings.max_tokens,
@@ -117,8 +147,8 @@ async function recall(messages, _contextSize, _abort, type) {
         }
         result.memories = memories;
         // Macros that someone wrote in a chat must not run again here.
-        const text = memories.map(x => `- ${x.text.replace(/\s+/g, ' ')}`).join('\n').replaceAll('{{', '{ {');
-        setExtensionPrompt(KEY, settings.prompt.replace(MEMORIES_PLACEHOLDER, () => text), extension_prompt_types.IN_CHAT, PROMPT_DEPTH, false, extension_prompt_roles.SYSTEM);
+        const text = memories.map(formatMemory).join('\n').replaceAll('{{', '{ {');
+        setPrompt(settings.prompt.replace(MEMORIES_PLACEHOLDER, () => text));
     } catch (error) {
         // A reply without memories is better than none.
         console.warn('Long-term Memory:', error);
@@ -158,6 +188,9 @@ function describeStatus() {
         return { text: t`Waiting for Hindsight: ${status.problem}`, isProblem: true };
     }
     const parts = [t`${status.ready} learned`];
+    if (!status.settings.learn) {
+        parts.push(t`Learning is paused`);
+    }
     if (status.waiting) {
         parts.push(t`${status.waiting} waiting`);
     }
@@ -186,12 +219,23 @@ async function refreshStatus() {
     const elements = $('.long_term_memory_status');
     elements.text(text).toggleClass('has_problem', isProblem);
     $('#long_term_memory_enabled').prop('checked', !!status?.settings.enabled);
-    $('#long_term_memory_hidden').prop('checked', !!status?.settings.includeHidden);
+    showServerSettings();
     showChatState();
     clearTimeout(statusTimer);
     if (elements.is(':visible')) {
         statusTimer = setTimeout(refreshStatus, STATUS_INTERVAL);
     }
+}
+
+/** Switches whose setting is on the server, because it learns without the browser. By id of the element */
+const serverSwitches = { learn: 'learn', extract: 'extract', summarize: 'summarize', hidden: 'includeHidden' };
+
+function showServerSettings() {
+    for (const [id, name] of Object.entries(serverSwitches)) {
+        $(`#long_term_memory_${id}`).prop({ checked: !!status?.settings[name], disabled: !status });
+    }
+    $('#long_term_memory_summarize').prop('disabled', !status?.settings.extract);
+    $('#long_term_memory_new_chats').prop('disabled', !status).not(':focus').val(status?.settings.newChats ?? 'shared');
 }
 
 /**
@@ -337,7 +381,8 @@ async function showLearned() {
 
 function showRecalled() {
     const isHere = lastRecall.chatId === getCurrentChatId();
-    const emptyText = isHere && lastRecall.problem ? t`Hindsight could not be asked: ${lastRecall.problem}` : t`None.`;
+    const emptyText = !settings.recall ? t`Memories are not used in replies. You can change this in the settings of Long-term Memory.`
+        : isHere && lastRecall.problem ? t`Hindsight could not be asked: ${lastRecall.problem}` : t`None.`;
     const memories = isHere ? lastRecall.memories : [];
     showItems('recalled', memories.map(({ text, sources }) => createItem([text], sources.map(describeSource), sources.length === 1 ? sources[0].id : null)), emptyText);
 }
@@ -416,8 +461,29 @@ async function openPanel() {
 
 function loadSettings() {
     extension_settings[KEY] = Object.assign(settings, extension_settings[KEY]);
-    $('#long_term_memory_tokens').val(settings.max_tokens).on('input', event => {
-        settings.max_tokens = Math.max(Number($(event.currentTarget).val()) || defaultSettings.max_tokens, 50);
+    for (const name of ['recall', 'dates']) {
+        $(`#long_term_memory_${name}`).prop('checked', settings[name]).on('change', event => {
+            settings[name] = $(event.currentTarget).prop('checked');
+            saveSettingsDebounced();
+        });
+    }
+    /** @type {[string, string, number, number][]} */
+    const numbers = [['tokens', 'max_tokens', 50, 8000], ['query', 'query_messages', 1, 10], ['depth', 'depth', 0, 9999]];
+    for (const [id, name, min, max] of numbers) {
+        $(`#long_term_memory_${id}`).val(settings[name]).on('input', event => {
+            const text = String($(event.currentTarget).val());
+            const value = Math.round(Number(text));
+            settings[name] = text && Number.isFinite(value) ? Math.min(Math.max(value, min), max) : defaultSettings[name];
+            saveSettingsDebounced();
+        });
+    }
+    $(`input[name="long_term_memory_position"][value="${settings.position}"]`).prop('checked', true);
+    $('input[name="long_term_memory_position"]').on('change', event => {
+        settings.position = Number($(event.currentTarget).val());
+        saveSettingsDebounced();
+    });
+    $('#long_term_memory_role').val(settings.role).on('change', event => {
+        settings.role = Number($(event.currentTarget).val());
         saveSettingsDebounced();
     });
     $('#long_term_memory_prompt').val(settings.prompt).on('input', event => {
@@ -438,7 +504,10 @@ export async function init() {
 
     $('#long_term_memory_connect').on('click', () => attempt(connect));
     $('#long_term_memory_enabled').on('change', event => attempt(() => setEnabled($(event.currentTarget).prop('checked'))));
-    $('#long_term_memory_hidden').on('change', event => attempt(() => saveServerSettings({ includeHidden: $(event.currentTarget).prop('checked') })));
+    for (const [id, name] of Object.entries(serverSwitches)) {
+        $(`#long_term_memory_${id}`).on('change', event => attempt(() => saveServerSettings({ [name]: $(event.currentTarget).prop('checked') })));
+    }
+    $('#long_term_memory_new_chats').on('change', event => attempt(() => saveServerSettings({ newChats: String($(event.currentTarget).trigger('blur').val()) })));
     $('#long_term_memory_clear').on('click', () => attempt(clearAll));
     $('#long_term_memory_open, #long_term_memory_wand').on('click', () => attempt(openPanel));
     $('.long_term_memory_settings .inline-drawer-toggle').on('click', () => void refreshStatus());
