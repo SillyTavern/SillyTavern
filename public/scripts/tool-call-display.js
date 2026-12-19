@@ -1,6 +1,5 @@
 import { getExtensionManifest } from './extensions.js';
 import { t } from './i18n.js';
-import { ToolManager } from './tool-calling.js';
 import { copyText } from './utils.js';
 
 /** @typedef {import('./tool-calling.js').ToolInvocation} ToolInvocation */
@@ -83,11 +82,10 @@ const formatValue = value => isObject(value) ? JSON.stringify(value, null, 2) : 
 
 /**
  * Creates the mark that tells which extension a tool is from, like the one for slash commands and macros.
- * @param {string} toolName Name of the tool
- * @returns {HTMLElement?} The mark, or null if no loaded extension registered the tool
+ * @param {import('./utils.js').ExtensionSource?} [extension] Extension that registered the tool
+ * @returns {HTMLElement?} The mark, or null if the tool is not from an extension, or an old call does not tell
  */
-function createSourceMark(toolName) {
-    const extension = ToolManager.getToolExtension(toolName);
+function createSourceMark(extension) {
     if (!extension) {
         return null;
     }
@@ -132,7 +130,7 @@ function createCallLine(invocation) {
             await copyText(JSON.stringify({ parameters, result: parseValue(invocation.result) }, null, 2));
             toastr.info(t`Copied!`, '', { timeOut: 2000 });
         });
-        body.append(result, createBlock('tool_call_footer', createSourceMark(name) ?? '', copy));
+        body.append(result, createBlock('tool_call_footer', createSourceMark(invocation.extension) ?? '', copy));
     }
 
     const label = displayName || name;
