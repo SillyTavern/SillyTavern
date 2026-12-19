@@ -1,21 +1,22 @@
-import { saveSettingsDebounced } from '../../script.js';
-import { DECISION_PROTOCOLS, getProfileKind, PROFILE_KINDS } from '../connection-profiles/model.js';
-import { deleteProfile, findProfile, getProfileById, getProfiles, listProfileMetadata, saveProfile, setProfileDescription } from '../connection-profiles/store.js';
-import { t } from '../i18n.js';
-import { getProviderKeyName } from '../provider-requests.js';
-import { openKeyManagerDialog } from '../secrets.js';
-import { SlashCommand } from '../slash-commands/SlashCommand.js';
-import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from '../slash-commands/SlashCommandArgument.js';
-import { commonEnumProviders, enumIcons } from '../slash-commands/SlashCommandCommonEnumsProvider.js';
-import { SlashCommandEnumValue, enumTypes } from '../slash-commands/SlashCommandEnumValue.js';
-import { SlashCommandParser } from '../slash-commands/SlashCommandParser.js';
-import { slashCommandReturnHelper } from '../slash-commands/SlashCommandReturnHelper.js';
-import { isTrueBoolean } from '../utils.js';
+import { saveSettingsDebounced } from '../../../script.js';
+import { DECISION_PROTOCOLS, getProfileKind, PROFILE_KINDS } from '../../connection-profiles/model.js';
+import { deleteProfile, findProfile, getProfileById, getProfiles, listProfileMetadata, saveProfile, setProfileDescription } from '../../connection-profiles/store.js';
+import { t } from '../../i18n.js';
+import { getProviderKeyName } from '../../provider-requests.js';
+import { openKeyManagerDialog } from '../../secrets.js';
+import { SlashCommand } from '../../slash-commands/SlashCommand.js';
+import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from '../../slash-commands/SlashCommandArgument.js';
+import { commonEnumProviders, enumIcons } from '../../slash-commands/SlashCommandCommonEnumsProvider.js';
+import { SlashCommandEnumValue, enumTypes } from '../../slash-commands/SlashCommandEnumValue.js';
+import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
+import { slashCommandReturnHelper } from '../../slash-commands/SlashCommandReturnHelper.js';
+import { isTrueBoolean } from '../../utils.js';
 import { QUESTION_TYPES } from './contract.js';
+import { DECISION_SERVICES, selectDecisionModel } from './connection.js';
 import { getActiveRoute, getPinnedProfileId, pinNextReply, ROUTE_OFF, ROUTE_SCOPES, setRoute, testRoute } from './routing.js';
 import { selectConnectionProfile } from './selection.js';
 import { evaluateDecisions, listDecisionProfiles } from './service.js';
-import { getDecisionSettings } from './settings.js';
+import { getDecisionSettings, setDefaultDecisionProfile } from './settings.js';
 
 /** Scripts write this to remove a selection, like in the Connection Manager. */
 const NONE = '<None>';
@@ -245,22 +246,55 @@ export function initDecisionSlashCommands() {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'decision-profile',
         callback: async (args, value) => await runCommand(args, async () => {
-            const settings = getDecisionSettings();
             const name = String(value ?? '').trim();
             if (name) {
                 const id = name === NONE ? '' : readProfile(name);
                 if (id && !listDecisionProfiles().some(x => x.id === id)) throw new Error(t`The connection profile "${name}" cannot answer decisions.`);
-                settings.profileId = id;
-                saveSettingsDebounced();
+                await setDefaultDecisionProfile(id);
             }
-            return getProfileById(settings.profileId)?.name ?? '';
+            return getProfileById(getDecisionSettings().profileId)?.[args.return === 'id' ? 'id' : 'name'] ?? '';
         }),
         returns: t`the name of the default decision profile`,
-        namedArgumentList: [quietArgument()],
+        namedArgumentList: [
+            SlashCommandNamedArgument.fromProps({ name: 'return', description: t`what to return`, typeList: [ARGUMENT_TYPE.STRING], defaultValue: 'name', enumList: ['name', 'id'], forceEnum: true }),
+            quietArgument(),
+        ],
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({ description: t`name of a connection profile, or ${NONE}`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: () => [new SlashCommandEnumValue(NONE), ...decisionProfiles()] }),
         ],
         helpString: `<div>${t`Gets or sets the connection that answers decisions, for every feature that has none of its own. The active connection is never used instead.`}</div>`,
+    }));
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'decision-model',
+        callback: async (args, value) => await runCommand(args, async () => {
+            const api = String(args.api ?? '').trim();
+            const model = String(value ?? '').trim();
+            if (model === NONE) await setDefaultDecisionProfile('');
+            else if (api || model) await selectDecisionModel({ api, model });
+            return getProfileById(getDecisionSettings().profileId)?.model ?? '';
+        }),
+        returns: t`the model that answers decisions, or nothing if none is selected`,
+        namedArgumentList: [
+            SlashCommandNamedArgument.fromProps({ name: 'api', description: t`API of the model, or the full address of a System One server. Default: the current one`, typeList: [ARGUMENT_TYPE.STRING], enumList: Object.keys(DECISION_SERVICES) }),
+            quietArgument(),
+        ],
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({
+                description: t`model name, or ${NONE}. Default for a named API: its usual model`,
+                typeList: [ARGUMENT_TYPE.STRING],
+                enumProvider: () => [new SlashCommandEnumValue(NONE), ...Object.values(DECISION_SERVICES).map(x => new SlashCommandEnumValue(x.model, x.label, enumTypes.name, enumIcons.server))],
+            }),
+        ],
+        helpString: `
+            <div>${t`Gets or sets the API and the model that answer decisions. The API key is saved once, with /decision-key. Connection Profiles remember the choice when you save or update them.`}</div>
+            <div>
+                <strong>${t`Examples:`}</strong>
+                <ul>
+                    <li><pre><code class="language-stscript">/decision-model api=openai gpt-6-luna</code></pre></li>
+                    <li><pre><code class="language-stscript">/decision-model api=jev</code></pre></li>
+                </ul>
+            </div>`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({

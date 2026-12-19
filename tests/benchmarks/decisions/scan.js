@@ -82,7 +82,7 @@ async function main() {
             const context = SillyTavern.getContext();
             const id = 'benchmark-decisions';
             context.extensionSettings.connectionManager.profiles.push({ id, name: id, kind: 'decision', protocol: 'systemone', url: 'https://decisions.example/v1/systemone', model: 'instant' });
-            context.powerUserSettings.decisions = { profileId: id };
+            context.extensionSettings.decisionModels = { profileId: id };
             console.debug = () => { };
             console.log = () => { };
         });

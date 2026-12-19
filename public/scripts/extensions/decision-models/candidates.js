@@ -1,4 +1,4 @@
-import { findProfileExact, isCompletionProfile, resolveProfileDescription } from '../connection-profiles/model.js';
+import { findProfileExact, isCompletionProfile, resolveProfileDescription } from '../../connection-profiles/model.js';
 
 /**
  * Turns a set of connection profiles, or classes of them, into one question, and the answer back into exactly one of the offered profiles.
@@ -68,7 +68,7 @@ export function resolveCandidates(candidates, profiles, { isSupported, getExclus
  * Builds what the model can choose from. Without classes, that is every eligible profile.
  * With classes, it is every class that has an eligible profile, and the first of them in the order of the class is used.
  * @param {ResolvedCandidate[]} candidates Resolved candidates
- * @param {import('../connection-profiles/model.js').RouteClass[]} [classes] Classes
+ * @param {import('../../connection-profiles/model.js').RouteClass[]} [classes] Classes
  * @returns {SelectionOption[]} Options
  */
 export function buildSelectionOptions(candidates, classes = []) {

@@ -1,6 +1,15 @@
-import { eventSource, event_types } from '../../script.js';
-import { t } from '../i18n.js';
+import { eventSource, event_types } from '../../../script.js';
+import { t } from '../../i18n.js';
 import { listDecisionProfiles } from './service.js';
+import { isDecisionModelsEnabled } from './settings.js';
+
+/**
+ * Shows a way to choose decisions only while the extension is switched on.
+ * @param {HTMLElement|null} element Option or block
+ */
+export function toggleDecisionElement(element) {
+    if (element) element.style.display = isDecisionModelsEnabled() ? '' : 'none';
+}
 
 /**
  * Fills a select with the connections that can answer decisions, and keeps it up to date when profiles change.
@@ -8,14 +17,20 @@ import { listDecisionProfiles } from './service.js';
  * @param {object} options Options
  * @param {() => string|undefined} options.getValue Gets the saved profile id. Empty: the default decision profile.
  * @param {(profileId: string) => void} options.setValue Saves the selected profile id
+ * @param {string} [options.emptyLabel] What it means to select nothing
  * @returns {() => void} Shows the saved value again, for when it was changed elsewhere
  */
-export function initDecisionProfileSelect(select, { getValue, setValue }) {
+export function initDecisionProfileSelect(select, { getValue, setValue, emptyLabel = t`Default decision profile` }) {
     if (!select) return () => { };
     const refresh = () => {
         const value = getValue() || '';
+        select.disabled = !isDecisionModelsEnabled();
+        if (select.disabled) {
+            select.replaceChildren(new Option(t`Decision Models is switched off`, value));
+            return;
+        }
         const profiles = listDecisionProfiles();
-        const options = [new Option(t`Default decision profile`, ''), ...profiles.map(x => new Option(x.name, x.id))];
+        const options = [new Option(emptyLabel, ''), ...profiles.map(x => new Option(x.name, x.id))];
         if (value && !profiles.some(x => x.id === value)) {
             // A deleted profile stays visible as such. Showing the default instead would hide why nothing is decided.
             options.push(new Option(t`Missing profile`, value));
@@ -24,7 +39,7 @@ export function initDecisionProfileSelect(select, { getValue, setValue }) {
         select.value = value;
     };
     select.addEventListener('change', () => setValue(select.value));
-    for (const event of [event_types.CONNECTION_PROFILE_CREATED, event_types.CONNECTION_PROFILE_UPDATED, event_types.CONNECTION_PROFILE_DELETED]) {
+    for (const event of [event_types.CONNECTION_PROFILE_CREATED, event_types.CONNECTION_PROFILE_UPDATED, event_types.CONNECTION_PROFILE_DELETED, event_types.DECISION_PROFILE_CHANGED]) {
         eventSource.on(event, refresh);
     }
     refresh();

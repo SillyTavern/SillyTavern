@@ -1,7 +1,7 @@
 /* eslint-disable playwright/no-standalone-expect -- Jest test.each is not recognized by the shared Playwright rule. */
 import { describe, expect, test } from '@jest/globals';
-import { DecisionError, finalizeAnswer, getResultStatus, normalizeQuestion, normalizeQuestions, normalizeState } from '../public/scripts/decisions/contract.js';
-import { buildDecisionMessages, buildDecisionSchema, buildOpenAIRequest, buildSystemOneRequest, createHttpError, extractJsonObject, parseDecisionCompletion, parseOpenAIResponse, parseSystemOneResponse } from '../public/scripts/decisions/protocols.js';
+import { DecisionError, finalizeAnswer, getResultStatus, normalizeQuestion, normalizeQuestions, normalizeState } from '../public/scripts/extensions/decision-models/contract.js';
+import { buildDecisionMessages, buildDecisionSchema, buildOpenAIRequest, buildSystemOneRequest, createHttpError, extractJsonObject, parseDecisionCompletion, parseOpenAIResponse, parseSystemOneResponse } from '../public/scripts/extensions/decision-models/protocols.js';
 
 const choice = (extra = {}) => normalizeQuestion('mood', { type: 'choice', instruction: 'Which mood?', options: ['happy', { id: 'sad.png', label: 'sad', description: 'Tears' }], ...extra });
 const boolean = (extra = {}) => normalizeQuestion('moved', { type: 'boolean', instruction: 'Did the scene change?', ...extra });

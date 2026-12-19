@@ -320,6 +320,12 @@ export function importProfiles(data, existing, { createId, getUniqueName }) {
         const profile = normalizeProfile({ ...source, id: ids.get(source.id) });
         profile.name = getUniqueName(profile.name || 'Imported profile', taken);
         taken.push(profile.name);
+        if (profile['decision-profile']) {
+            const id = resolve(profile['decision-profile']);
+            // The decision model of somebody else would be reported as missing at every switch.
+            if ([...ids.values(), ...existing.map(x => x.id)].includes(id)) profile['decision-profile'] = id;
+            else delete profile['decision-profile'];
+        }
         if (getProfileKind(profile) === PROFILE_KINDS.ADAPTIVE) {
             profile.decisionProfileId = resolve(profile.decisionProfileId);
             profile.fallbackProfileId = resolve(profile.fallbackProfileId);

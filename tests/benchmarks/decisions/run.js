@@ -1,9 +1,9 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { ConditionChecks, DECISION_MODES } from '../../../public/scripts/decisions/conditions.js';
-import { DecisionError, getResultStatus, normalizeQuestions } from '../../../public/scripts/decisions/contract.js';
-import { DecisionCoordinator } from '../../../public/scripts/decisions/coordinator.js';
-import { buildDecisionMessages, buildDecisionSchema, createHttpError, estimateTokens, getCompletionCapabilities, parseDecisionCompletion, SERVER_PROTOCOLS } from '../../../public/scripts/decisions/protocols.js';
+import { ConditionChecks, DECISION_MODES } from '../../../public/scripts/extensions/decision-models/conditions.js';
+import { DecisionError, getResultStatus, normalizeQuestions } from '../../../public/scripts/extensions/decision-models/contract.js';
+import { DecisionCoordinator } from '../../../public/scripts/extensions/decision-models/coordinator.js';
+import { buildDecisionMessages, buildDecisionSchema, createHttpError, estimateTokens, getCompletionCapabilities, parseDecisionCompletion, SERVER_PROTOCOLS } from '../../../public/scripts/extensions/decision-models/protocols.js';
 import { compareThresholds, getReliability, scoreAnswers, summarizeTimes } from './metrics.js';
 import { startMockServer } from './mock-server.js';
 
@@ -61,7 +61,7 @@ const spend = { requests: 0, tokens: 0, limit: options.live ? Number(options['ma
  * Calls the connection directly, without the SillyTavern server.
  * @param {string} url Address
  * @param {string} model Model
- * @returns {import('../../../public/scripts/decisions/coordinator.js').DecisionAdapter} Connection
+ * @returns {import('../../../public/scripts/extensions/decision-models/coordinator.js').DecisionAdapter} Connection
  */
 function createAdapter(url, model) {
     const native = SERVER_PROTOCOLS[options.protocol];
@@ -96,7 +96,7 @@ function createAdapter(url, model) {
 }
 
 /**
- * @param {import('../../../public/scripts/decisions/coordinator.js').DecisionAdapter} adapter Connection
+ * @param {import('../../../public/scripts/extensions/decision-models/coordinator.js').DecisionAdapter} adapter Connection
  * @returns {ConditionChecks} Checks like the ones of a World Info scan, without its limit for requests
  */
 function createChecks(adapter) {
@@ -155,7 +155,7 @@ function createScale(count, states) {
 }
 
 /**
- * @param {import('../../../public/scripts/decisions/coordinator.js').DecisionAdapter} adapter Connection
+ * @param {import('../../../public/scripts/extensions/decision-models/coordinator.js').DecisionAdapter} adapter Connection
  * @returns {Promise<object[]|null>} One row for each size
  */
 async function runScale(adapter) {
@@ -189,7 +189,7 @@ async function runScale(adapter) {
 }
 
 /**
- * @param {import('../../../public/scripts/decisions/coordinator.js').DecisionAdapter} adapter Connection
+ * @param {import('../../../public/scripts/extensions/decision-models/coordinator.js').DecisionAdapter} adapter Connection
  * @returns {Promise<object|null>} Scores for each way to ask
  */
 async function runAccuracy(adapter) {

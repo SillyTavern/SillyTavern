@@ -1,16 +1,16 @@
-import { extractJsonFromData, extractMessageFromData } from '../../script.js';
-import { getProfileKind, normalizeProfile, PROFILE_KINDS } from '../connection-profiles/model.js';
-import { getProfileById, getProfiles } from '../connection-profiles/store.js';
-import { ConnectionManagerRequestService } from '../extensions/shared.js';
-import { t } from '../i18n.js';
-import { getProviderKeyName, sendProviderRequest } from '../provider-requests.js';
-import { isHostSecretKey, secret_state } from '../secrets.js';
-import { textgen_types } from '../textgen-settings.js';
-import { uuidv4 } from '../utils.js';
+import { extractJsonFromData, extractMessageFromData } from '../../../script.js';
+import { getProfileKind, normalizeProfile, PROFILE_KINDS } from '../../connection-profiles/model.js';
+import { getProfileById, getProfiles } from '../../connection-profiles/store.js';
+import { ConnectionManagerRequestService } from '../shared.js';
+import { t } from '../../i18n.js';
+import { getProviderKeyName, sendProviderRequest } from '../../provider-requests.js';
+import { isHostSecretKey, secret_state } from '../../secrets.js';
+import { textgen_types } from '../../textgen-settings.js';
+import { uuidv4 } from '../../utils.js';
 import { createErrorAnswer, DecisionError, getResultStatus, normalizeQuestions, normalizeState } from './contract.js';
 import { DecisionCoordinator } from './coordinator.js';
 import { buildDecisionMessages, buildDecisionSchema, createHttpError, getCompletionCapabilities, parseDecisionCompletion, SERVER_PROTOCOLS } from './protocols.js';
-import { getDecisionSettings } from './settings.js';
+import { getDecisionSettings, isDecisionModelsEnabled } from './settings.js';
 
 /**
  * Asks structured questions about a given state, through a saved connection and apart from the conversation.
@@ -177,6 +177,9 @@ function createCompletionAdapter(profile) {
  * @throws {DecisionError} If there is no usable connection
  */
 function resolveConnection(profileId) {
+    if (!isDecisionModelsEnabled()) {
+        throw new DecisionError('disabled', t`The extension "Decision Models" is switched off.`);
+    }
     const id = profileId || getDecisionSettings().profileId;
     if (!id) {
         throw new DecisionError('no_profile', t`No decision profile is selected.`);
@@ -287,9 +290,10 @@ export function getDecisionDiagnostics() {
 
 /**
  * Lists the saved profiles that can answer decisions.
- * @returns {{id: string, name: string, kind: string}[]} Profiles, decision connections first
+ * @returns {{id: string, name: string, kind: string}[]} Profiles, decision connections first. None while the extension is switched off.
  */
 export function listDecisionProfiles() {
+    if (!isDecisionModelsEnabled()) return [];
     return getProfiles()
         .filter(x => getProfileKind(x) === PROFILE_KINDS.DECISION || (getProfileKind(x) === PROFILE_KINDS.COMPLETION && ConnectionManagerRequestService.isProfileSupported(x)))
         .map(x => ({ id: x.id, name: x.name, kind: getProfileKind(x) }))

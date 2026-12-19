@@ -94,9 +94,10 @@ import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { compressRequest } from './request-compression.js';
-import { initDecisionProfileSelect } from './decisions/profile-select.js';
-import { hasGenerationRoute } from './decisions/routing.js';
-import { decideNextSpeaker } from './decisions/speakers.js';
+import { initDecisionProfileSelect, toggleDecisionElement } from './extensions/decision-models/profile-select.js';
+import { hasGenerationRoute } from './extensions/decision-models/routing.js';
+import { isDecisionModelsEnabled } from './extensions/decision-models/settings.js';
+import { decideNextSpeaker } from './extensions/decision-models/speakers.js';
 
 export {
     selected_group,
@@ -1142,6 +1143,8 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             activatedMembers = activateImpersonate(group.members);
         } else if ([group_activation_strategy.NATURAL, group_activation_strategy.LIST, group_activation_strategy.POOLED].includes(activationStrategy)) {
             activatedMembers = activateByOrder(activationStrategy);
+        } else if (activationStrategy === group_activation_strategy.DECISION && !isDecisionModelsEnabled()) {
+            activatedMembers = activateByOrder(Number(group.decision_fallback ?? group_activation_strategy.NATURAL));
         } else if (activationStrategy === group_activation_strategy.DECISION) {
             deactivateSendButtons();
             const decision = await activateByDecision(group, { userInput: isUserInput ? userInput : '', signal: params.signal });
@@ -2006,6 +2009,7 @@ function select_group_chats(groupId, skipAnimation) {
     $(`#rm_group_activation_strategy option[value="${replyStrategy}"]`).prop('selected', true);
     $('#rm_group_decision_max_replies').val(getMaxDecisionReplies(group || undefined));
     $('#rm_group_decision_fallback').val(Number(group?.decision_fallback ?? group_activation_strategy.NATURAL));
+    toggleDecisionElement(document.querySelector(`#rm_group_activation_strategy option[value="${group_activation_strategy.DECISION}"]`));
     refreshDecisionProfileSelect();
     toggleDecisionControls();
     $('#rm_group_generation_mode').val(generationMode);

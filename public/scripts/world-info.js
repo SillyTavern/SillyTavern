@@ -25,9 +25,10 @@ import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { getOrCreatePersonaDescriptor, setPersonaDescription, user_avatar } from './personas.js';
 import { CHARACTER_FILTER_STATES, CHARACTER_FILTER_TYPES, evaluateCharacterFilter, migrateCharacterFilter } from './world-info-character-filter.js';
-import { DECISION_MODES, getDecisionMode } from './decisions/conditions.js';
-import { createConditionChecks, initWorldInfoDecisionSettings, publishConditionReport, shouldStopForUnresolved } from './decisions/world-info.js';
-import { getRecentMessages } from './decisions/chat-state.js';
+import { DECISION_MODES, getDecisionMode } from './extensions/decision-models/conditions.js';
+import { createConditionChecks, initWorldInfoDecisionSettings, publishConditionReport, shouldStopForUnresolved } from './extensions/decision-models/world-info.js';
+import { getRecentMessages } from './extensions/decision-models/chat-state.js';
+import { isDecisionModelsEnabled } from './extensions/decision-models/settings.js';
 
 export const world_info_insertion_strategy = {
     evenly: 0,
@@ -1100,8 +1101,6 @@ export function setWorldInfoSettings(settings, data) {
             }
         }
     });
-
-    initWorldInfoDecisionSettings();
 
     // Add slash commands
     registerWorldInfoSlashCommands();
@@ -3675,7 +3674,7 @@ function handleEntryStateSelectorHelper({ entryStateSelector, entry, data, name,
  * Checks the condition of one entry against the current chat, without writing a reply.
  * @param {object} entry World info entry
  * @param {AbortSignal} signal Signal to cancel
- * @returns {Promise<import('./decisions/conditions.js').ConditionResult>} Result
+ * @returns {Promise<import('./extensions/decision-models/conditions.js').ConditionResult>} Result
  */
 async function testEntryCondition(entry, signal) {
     const { persona, description, personality, charDepthPrompt, scenario, creatorNotes } = getCharacterCardFields();
@@ -3712,6 +3711,10 @@ function handleEntryConditionHelper({ template, entry, data, name }) {
     const showHint = () => {
         const { decisionMode, decisionCondition, key } = getEntry();
         const hints = [];
+        if (!isDecisionModelsEnabled()) {
+            output.text(t`The extension "Decision Models" is switched off. Only the keywords activate this entry.`);
+            return;
+        }
         if (!decisionCondition?.trim()) {
             hints.push(decisionMode === DECISION_MODES.KEYWORD_OR_DECISION ? t`Without a condition, only the keywords activate this entry.` : t`Without a condition, this entry does not activate.`);
         }
@@ -5231,7 +5234,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
         console.debug('[WI] Preparing first delayed recursion level', currentRecursionDelayLevel, '. Still delayed:', availableRecursionDelayLevels);
     }
 
-    /** @type {import('./decisions/conditions.js').ConditionChecks|null} Only created if an entry has a condition */
+    /** @type {import('./extensions/decision-models/conditions.js').ConditionChecks|null} Only created if an entry has a condition */
     let conditionChecks = null;
     const getConditionChecks = () => conditionChecks ??= createConditionChecks({ isDryRun, signal });
     const getConditionReport = () => conditionChecks.getReport(sortedEntries, entry => allActivatedEntries.has(`${entry.world}.${entry.uid}`));
@@ -5381,7 +5384,8 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
                 continue;
             }
 
-            const decisionMode = getDecisionMode(entry);
+            // While decisions are switched off, only the keywords count, as in versions that do not know conditions.
+            const decisionMode = isDecisionModelsEnabled() ? getDecisionMode(entry) : DECISION_MODES.OFF;
             if (!decisionMode) {
                 log('has an unknown decision mode, skipped', entry.decisionMode);
                 getConditionChecks().fail(entry, 'unknown_mode', 'The entry has a strategy that this version does not know.');
@@ -6688,6 +6692,7 @@ function updateAuxBooks(fileName, computeNext) {
 }
 
 export function initWorldInfo() {
+    initWorldInfoDecisionSettings();
     $('#world_info').on('mousedown change', async function (e) {
         // If there's no world names, don't do anything
         if (world_names.length === 0) {

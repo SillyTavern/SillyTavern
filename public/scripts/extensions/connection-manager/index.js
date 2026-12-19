@@ -23,6 +23,7 @@ import { beginCustomConnectionTransition, captureCurrentCustomConnection, commit
 import { CUSTOM_CONNECTION_FIELDS, getCustomProvider, getProfileCustomConnection, resolveLegacyCustomConnection } from '../../custom-providers.js';
 import { getPresetManager } from '../../preset-manager.js';
 import { getProfileKind, isCompletionProfile, PROFILE_KINDS } from '../../connection-profiles/model.js';
+import { getProfileById } from '../../connection-profiles/store.js';
 
 const CUSTOM_CONNECTION_COMMANDS = ['api', 'api-url', 'model', 'prompt-post-processing', 'additional-parameters', 'secret-id'];
 
@@ -60,6 +61,7 @@ const CC_COMMANDS = [
     'additional-parameters',
     'secret-id',
     'regex-preset',
+    'decision-profile',
 ];
 
 const TC_COMMANDS = [
@@ -78,6 +80,7 @@ const TC_COMMANDS = [
     'reasoning-template',
     'secret-id',
     'regex-preset',
+    'decision-profile',
 ];
 
 const FANCY_NAMES = {
@@ -101,6 +104,7 @@ const FANCY_NAMES = {
     'additional-parameters': 'Additional Parameters',
     'secret-id': 'Secret',
     'regex-preset': 'Regex Preset',
+    'decision-profile': 'Decision Model',
 };
 
 /**
@@ -208,6 +212,15 @@ function findProfileByName(value) {
 }
 
 /**
+ * Decision Models can be switched off, and then its command does not exist. What a profile has saved for it stays, for when it is on again.
+ * @param {string} command Name of a profile setting
+ * @returns {boolean} Whether the setting can be read and applied now
+ */
+function isCommandAvailable(command) {
+    return command !== 'decision-profile' || !!SlashCommandParser.commands[command];
+}
+
+/**
  * Reads the connection profile from the commands.
  * @param {string} mode Mode of the connection profile
  * @param {ConnectionProfile} profile Connection profile
@@ -231,14 +244,22 @@ async function readProfileFromCommands(mode, profile, cleanUp = false) {
                 continue;
             }
 
+            if (!isCommandAvailable(command)) {
+                continue;
+            }
+
             const allowEmpty = ALLOW_EMPTY.includes(command);
             const args = getNamedArguments();
+            // The id stays the same when the decision profile is renamed.
+            if (command === 'decision-profile') args.return = 'id';
             const result = await SlashCommandParser.commands[command].callback(args, '');
             if (result || (allowEmpty && result === '')) {
                 // The /prompt-post-processing getter reports "none" for an empty setting; store the real value.
                 profile[command] = command === 'prompt-post-processing' && result === 'none' ? '' : result;
                 continue;
             }
+            // Without this, an update would keep a decision model that is not selected anymore.
+            if (command === 'decision-profile') delete profile[command];
         } catch (error) {
             console.error(`Failed to execute command: ${command}`, error);
         }
@@ -402,6 +423,11 @@ function makeFancyProfile(profile) {
             }
         }
 
+        if (key === 'decision-profile') {
+            acc[value] = getProfileById(profile[key])?.name ?? t`Missing profile`;
+            return acc;
+        }
+
         if (key === 'regex-preset') {
             const label = extension_settings.regex_presets?.find(p => p.id === profile[key])?.name;
             if (label) {
@@ -469,6 +495,7 @@ async function applyConnectionProfile(profile, isCurrent, qualifyConnection) {
         if (resolvedCustomConnection) await SlashCommandParser.commands.api.callback(getNamedArguments(), 'custom');
         for (const command of commands) {
             if ((snapshot !== undefined || resolvedCustomConnection) && CUSTOM_CONNECTION_COMMANDS.includes(command)) continue;
+            if (!isCommandAvailable(command)) continue;
             // Profiles saved before the fix may hold the getter's "none" instead of an empty value.
             const argument = command === 'prompt-post-processing' && profile[command] === 'none' ? '' : profile[command];
             const allowEmpty = ALLOW_EMPTY.includes(command);
@@ -479,6 +506,8 @@ async function applyConnectionProfile(profile, isCurrent, qualifyConnection) {
                 const args = getNamedArguments({ ...(allowEmpty ? { force: 'true' } : {}), ...(transactional ? { connect: 'false', quiet: 'true' } : {}) });
                 // Applying a regex preset reloads the chat. A chat change handler that selects a profile would wait for this one forever.
                 if (command === 'regex-preset') args.await = 'false';
+                // A deleted decision profile does not stop the switch, but nothing else would tell about it.
+                if (command === 'decision-profile') args.quiet = 'false';
                 await SlashCommandParser.commands[command].callback(args, argument);
             } catch (error) { throw new Error(`Could not apply profile setting ${command}.`, { cause: error }); }
         }

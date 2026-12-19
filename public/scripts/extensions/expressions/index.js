@@ -20,8 +20,9 @@ import { t } from '../../i18n.js';
 import { removeReasoningFromString } from '../../reasoning.js';
 import { macros } from '../../macros/macro-system.js';
 import { MacrosParser } from '/scripts/macros.js';
-import { evaluateDecisions } from '../../decisions/service.js';
-import { initDecisionProfileSelect } from '../../decisions/profile-select.js';
+import { evaluateDecisions } from '../decision-models/service.js';
+import { initDecisionProfileSelect, toggleDecisionElement } from '../decision-models/profile-select.js';
+import { isDecisionModelsEnabled } from '../decision-models/settings.js';
 export { MODULE_NAME };
 
 /**
@@ -1237,6 +1238,9 @@ export async function getExpressionLabel(text, expressionsApi = extension_settin
             }
             // Decision model
             case EXPRESSION_API.decision: {
+                if (!isDecisionModelsEnabled()) {
+                    return extension_settings.expressions.fallback_expression;
+                }
                 const expressionsList = await getExpressionsList({ filterAvailable: filterAvailable, api: expressionsApi });
                 return await decideExpression(text, expressionsList, { characterName, instruction: customPrompt });
             }
@@ -2394,6 +2398,7 @@ export async function init() {
         $('#open_chat_expressions').hide();
 
         await renderAdditionalExpressionSettings();
+        toggleDecisionElement(document.querySelector(`#expression_api option[value="${EXPRESSION_API.decision}"]`));
         $('#expression_api').val(extension_settings.expressions.api ?? EXPRESSION_API.none);
         toggleApiBlocks();
         $('#expression_llm_prompt').val(extension_settings.expressions.llmPrompt ?? '');

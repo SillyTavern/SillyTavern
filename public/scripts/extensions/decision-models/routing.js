@@ -1,18 +1,18 @@
-import { characters, chat, chat_metadata, event_types, eventSource, getCurrentChatId, name1, name2, saveSettingsDebounced, this_chid } from '../../script.js';
-import { getPendingFileAttachments } from '../chats.js';
-import { getProfileKind, normalizeProfile, PROFILE_KINDS } from '../connection-profiles/model.js';
-import { getProfileById, getProfiles } from '../connection-profiles/store.js';
-import { MEDIA_TYPE } from '../constants.js';
-import { saveMetadataDebounced } from '../extensions.js';
-import { ConnectionManagerRequestService } from '../extensions/shared.js';
-import { createProfileConnection, getConnectionCapabilities } from '../generation-connection.js';
-import { selected_group } from '../group-chats.js';
-import { t } from '../i18n.js';
-import { selectedConnection } from '../openai.js';
+import { characters, chat, chat_metadata, event_types, eventSource, getCurrentChatId, name1, name2, saveSettingsDebounced, this_chid } from '../../../script.js';
+import { getPendingFileAttachments } from '../../chats.js';
+import { getProfileKind, normalizeProfile, PROFILE_KINDS } from '../../connection-profiles/model.js';
+import { getProfileById, getProfiles } from '../../connection-profiles/store.js';
+import { MEDIA_TYPE } from '../../constants.js';
+import { saveMetadataDebounced } from '../../extensions.js';
+import { ConnectionManagerRequestService } from '../shared.js';
+import { createProfileConnection, getConnectionCapabilities } from '../../generation-connection.js';
+import { selected_group } from '../../group-chats.js';
+import { t } from '../../i18n.js';
+import { selectedConnection } from '../../openai.js';
 import { buildSelectionOptions, DEFAULT_SELECTION_INSTRUCTION, resolveCandidates } from './candidates.js';
 import { getMessagesForGeneration, getRecentMessages } from './chat-state.js';
 import { selectConnectionProfile } from './selection.js';
-import { getDecisionSettings } from './settings.js';
+import { getDecisionSettings, isDecisionModelsEnabled } from './settings.js';
 
 /**
  * Lets an adaptive profile choose which saved connection writes a reply.
@@ -56,6 +56,7 @@ let pinnedProfileId = '';
  * @returns {{scope: string, profileId: string}|null} Adaptive profile, or null if the selected connection writes
  */
 export function getActiveRoute() {
+    if (!isDecisionModelsEnabled()) return null;
     const { routing } = getDecisionSettings();
     const avatar = characters[this_chid]?.avatar;
     const found = [
@@ -106,8 +107,10 @@ export function setRoute(profileId, scope = ROUTE_SCOPES.GLOBAL) {
 /**
  * Chooses the connection of the next reply by hand. No decision is made for it.
  * @param {string} profileId Id of a completion profile, or empty to remove the choice
+ * @throws {Error} If the profile cannot write, or the extension is switched off
  */
 export function pinNextReply(profileId) {
+    if (!isDecisionModelsEnabled()) throw new Error(t`The extension "Decision Models" is switched off.`);
     if (profileId) createWriter(profileId, ROUTE_REASONS.PIN);
     pinnedProfileId = profileId || '';
 }
@@ -130,7 +133,7 @@ export function hasGenerationRoute(type) {
 
 /**
  * @param {string} profileId Id of an adaptive profile
- * @returns {import('../connection-profiles/model.js').AdaptiveProfile} Copy of the profile in its saved form
+ * @returns {import('../../connection-profiles/model.js').AdaptiveProfile} Copy of the profile in its saved form
  */
 function readRoute(profileId) {
     const profile = getProfileById(profileId);
@@ -143,7 +146,7 @@ function readRoute(profileId) {
  * @param {string} profileId Id of a completion profile
  * @param {string} reason One of `ROUTE_REASONS`
  * @param {{routeId?: string, classId?: string|null}} [origin] Adaptive profile and class that led to it
- * @returns {import('../openai.js').GenerationConnection} Connection that records this with the message
+ * @returns {import('../../openai.js').GenerationConnection} Connection that records this with the message
  */
 function createWriter(profileId, reason, { routeId, classId } = {}) {
     const profile = getProfileById(profileId);
@@ -201,8 +204,8 @@ function getRouteState(type) {
 /**
  * Gets the connection that wrote the message that is continued or written again, if it has to be kept.
  * @param {string} type Generation type
- * @param {import('../connection-profiles/model.js').AdaptiveProfile} route Active adaptive profile
- * @returns {import('../openai.js').GenerationConnection|null} Connection, or null to decide
+ * @param {import('../../connection-profiles/model.js').AdaptiveProfile} route Active adaptive profile
+ * @returns {import('../../openai.js').GenerationConnection|null} Connection, or null to decide
  */
 function getKeptWriter(type, route) {
     const isRewrite = ['swipe', 'regenerate'].includes(type) && getDecisionSettings().routing.swipe === 'preserve';
@@ -228,7 +231,7 @@ function getKeptWriter(type, route) {
  * @param {string} type Generation type
  * @param {object} [options] Options
  * @param {AbortSignal} [options.signal] Signal to cancel
- * @returns {Promise<import('../openai.js').GenerationConnection|null>} Connection, or null if it was cancelled
+ * @returns {Promise<import('../../openai.js').GenerationConnection|null>} Connection, or null if it was cancelled
  * @throws {Error} If no connection may be used. The reply is not written by any other connection then.
  */
 export async function chooseGenerationConnection(type, { signal } = {}) {
@@ -275,7 +278,7 @@ export async function chooseGenerationConnection(type, { signal } = {}) {
  * @typedef {object} RouteTest
  * @property {string} routeId Adaptive profile
  * @property {string} name Name of it
- * @property {(import('./candidates.js').ResolvedCandidate & {capabilities: import('../generation-connection.js').ConnectionCapabilities|null})[]} candidates Every connection of the route, and why it cannot be used
+ * @property {(import('./candidates.js').ResolvedCandidate & {capabilities: import('../../generation-connection.js').ConnectionCapabilities|null})[]} candidates Every connection of the route, and why it cannot be used
  * @property {import('./candidates.js').SelectionOption[]} options What the decision model chooses from
  * @property {string} instruction What it is asked
  * @property {object} state What it is shown

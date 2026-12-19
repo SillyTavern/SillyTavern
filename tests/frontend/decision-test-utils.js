@@ -30,7 +30,7 @@ export async function setupDecisions({ page }) {
         const context = SillyTavern.getContext();
         context.extensionSettings.connectionManager.profiles.splice(0);
         context.extensionSettings.connectionManager.selectedProfile = null;
-        delete context.powerUserSettings.decisions;
+        delete context.extensionSettings.decisionModels;
     });
     expect(await run(page, `/profile-save kind=decision url=${DECISION_URL} model=jev-test description="Fast decisions" Jev | /decision-profile Jev`)).toBe('Jev');
 }

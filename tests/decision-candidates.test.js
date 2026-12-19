@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { buildSelectionOptions, resolveCandidates } from '../public/scripts/decisions/candidates.js';
+import { buildSelectionOptions, resolveCandidates } from '../public/scripts/extensions/decision-models/candidates.js';
 
 const profiles = [
     { id: 'f', name: 'Fast', api: 'openai', description: 'Small talk' },

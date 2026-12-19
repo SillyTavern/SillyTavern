@@ -49,7 +49,7 @@ export const DECISION_LIMITS = Object.freeze({
  * Errors after which the same connection will not answer the next request either
  * @type {readonly string[]}
  */
-export const FATAL_ERRORS = Object.freeze(['auth', 'network', 'cancelled', 'timeout', 'no_profile', 'profile_not_found', 'unsupported_profile']);
+export const FATAL_ERRORS = Object.freeze(['auth', 'network', 'cancelled', 'timeout', 'disabled', 'no_profile', 'profile_not_found', 'unsupported_profile']);
 
 /** Yes-likelihood from which a boolean counts as true, when the caller does not set one. */
 export const DEFAULT_BOOLEAN_THRESHOLD = 0.5;
@@ -58,7 +58,7 @@ export const DEFAULT_BOOLEAN_THRESHOLD = 0.5;
  * @typedef {'choice'|'boolean'|'score'} DecisionQuestionType
  * @typedef {'ok'|'unknown'|'error'|'unsupported'|'cancelled'} DecisionAnswerStatus
  * @typedef {'complete'|'partial'|'failed'|'cancelled'} DecisionResultStatus
- * @typedef {'invalid_request'|'no_profile'|'profile_not_found'|'unsupported_profile'|'auth'|'rate_limited'|'overloaded'|'too_large'|'timeout'|'cancelled'|'network'|'provider'|'invalid_response'|'refused'} DecisionErrorCode
+ * @typedef {'invalid_request'|'disabled'|'no_profile'|'profile_not_found'|'unsupported_profile'|'auth'|'rate_limited'|'overloaded'|'too_large'|'timeout'|'cancelled'|'network'|'provider'|'invalid_response'|'refused'} DecisionErrorCode
  */
 
 /**

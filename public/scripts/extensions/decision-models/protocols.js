@@ -1,4 +1,4 @@
-import { DECISION_PROTOCOLS } from '../connection-profiles/model.js';
+import { DECISION_PROTOCOLS } from '../../connection-profiles/model.js';
 import { DecisionError, QUESTION_TYPES } from './contract.js';
 
 /**
@@ -311,7 +311,7 @@ function getAllowedValues(question) {
 
 /**
  * @param {NormalizedQuestion[]} questions Questions
- * @returns {import('../../script.js').JsonSchema} Schema for the generated answer
+ * @returns {import('../../../script.js').JsonSchema} Schema for the generated answer
  */
 export function buildDecisionSchema(questions) {
     return {
