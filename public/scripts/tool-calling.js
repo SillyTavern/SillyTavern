@@ -512,7 +512,8 @@ export class ToolManager {
             return '';
         }
         if (!offeredTools.has(name)) {
-            return tool.connection ? 'You did not have this tool when you wrote this call, so it was not run. You can use it once you have it.' : '';
+            const isRestricted = tool.connection || tool.access.state === TOOL_STATE.DEMAND;
+            return isRestricted ? 'You did not have this tool when you wrote this call, so it was not run. You can use it once you have it.' : '';
         }
         return offeredTools.get(name) === this.#getIdentity(tool) ? '' : 'This tool was changed or replaced in the meantime, so this call was not run.';
     }
