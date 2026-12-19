@@ -1,8 +1,9 @@
 import { characters, event_types, eventSource, getCurrentChatId, this_chid } from '../../../../script.js';
 import { resolveComposition } from '../../../connection-profiles/composition.js';
 import {
-    addToStack, addVariantAsPartial, deleteUnselectedProfile, getLiveLayers, keepEntry, moveEntry, removeEntry,
+    addToStack, addVariantAsPartial, deleteUnselectedProfile, getLastOrganize, getLiveLayers, keepEntry, moveEntry, removeEntry,
     saveEnabled, savePartialProfile, setLiveChoice, setLiveEnabled, setSharedConnection, shareConnection, stackForNow,
+    undoLastOrganize,
 } from '../../../connection-profiles/composition-store.js';
 import { isCompletionProfile } from '../../../connection-profiles/model.js';
 import { deleteProfile, duplicateProfile, exportProfilesById, importProfilesFromData, saveProfile, setProfileDescription } from '../../../connection-profiles/store.js';
@@ -50,8 +51,10 @@ import { isSameValue } from './fields.js';
  * @property {(path: string) => Promise<void>} [removeEntry] Takes a profile out of a stack
  * @property {(path: string, offset: number) => Promise<void>} [moveEntry] Moves a stacked profile higher (1) or lower (-1)
  * @property {(profileId: string, sharedId: string) => Promise<void>} [setConnection] Lets a profile use the connection of another one instead of its own. Empty gives it an own copy again. Its model stays if both use the same API.
- * @property {(profileIds: string[]) => Promise<() => Promise<void>>} [shareConnection] Makes profiles use one saved connection. Checks again that nothing changes for them, and returns the way back.
- * @property {(baseId: string, variantId: string) => Promise<() => Promise<void>>} [addVariantAsPartial] Saves the differences of a profile to another one as a partial profile on top of that, turned off, and returns the way back
+ * @property {(profileIds: string[]) => Promise<void>} [shareConnection] Makes profiles use one saved connection. Checks again that nothing changes for them.
+ * @property {(baseId: string, variantId: string) => Promise<void>} [addVariantAsPartial] Saves the differences of a profile to another one as a partial profile on top of that, turned off
+ * @property {() => {type: 'connection'|'variant', count: number}|null} [getLastOrganize] The last of these two changes, as long as it can be taken back
+ * @property {() => Promise<void>} [undoOrganize] Takes it back
  * @property {{destination: () => string, ask: (request: object) => Promise<any>}} [assist] Optional model that sorts suggestions, with the name of where it runs
  */
 
@@ -162,6 +165,14 @@ export function createStackOperations(load) {
             await loadChanges(current);
         };
     };
+    /** Makes a change that can add or delete profiles */
+    const updateList = async (/** @type {() => Promise<any>} */ change) => {
+        const getIds = () => extension_settings.connectionManager.profiles.map(({ id }) => id);
+        const before = getIds();
+        await change();
+        const after = getIds();
+        updateDropdown([...before.filter(id => !after.includes(id)), ...after.filter(id => !before.includes(id))]);
+    };
 
     return {
         savePartial: async (draft) => {
@@ -176,17 +187,10 @@ export function createStackOperations(load) {
         removeEntry: async (path) => { await apply(() => removeEntry(path)); },
         moveEntry: async (path, offset) => { await apply(() => moveEntry(path, offset)); },
         setConnection: async (profileId, sharedId) => { await apply(() => setSharedConnection(profileId, sharedId)); },
-        shareConnection: (profileIds) => apply(() => shareConnection(profileIds)),
-        addVariantAsPartial: async (baseId, variantId) => {
-            const known = extension_settings.connectionManager.profiles.map(({ id }) => id);
-            const undo = await apply(() => addVariantAsPartial(baseId, variantId));
-            const added = extension_settings.connectionManager.profiles.map(({ id }) => id).filter(id => !known.includes(id));
-            updateDropdown(added);
-            return async () => {
-                await undo();
-                updateDropdown(added);
-            };
-        },
+        shareConnection: async (profileIds) => { await apply(() => shareConnection(profileIds)); },
+        addVariantAsPartial: (baseId, variantId) => updateList(() => apply(() => addVariantAsPartial(baseId, variantId))),
+        getLastOrganize,
+        undoOrganize: () => updateList(() => apply(undoLastOrganize)),
         ...(load ? {
             setEnabled: async (path, enabled) => { await apply(() => setLiveEnabled(path, enabled)); },
             setChoice: async (path, choice) => { await apply(() => setLiveChoice(path, choice)); },

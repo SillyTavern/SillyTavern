@@ -79,7 +79,6 @@ test.beforeAll(async ({ browser }) => {
             return list.splice(index, 1)[0];
         };
         const push = (target, profileId, more) => { target.stack = [...(target.stack ?? []), { id: `on-${profileId}`, profileId, ...more }]; };
-        const undo = (name) => async () => { state.calls.push([`undo ${name}`]); };
         const nothing = async () => {};
         const operations = {
             list: () => state.profiles,
@@ -122,8 +121,10 @@ test.beforeAll(async ({ browser }) => {
                 if (sharedId) profile.connectionProfileId = sharedId;
                 else delete profile.connectionProfileId;
             }),
-            shareConnection: action('shareConnection', () => undo('shareConnection')),
-            addVariantAsPartial: action('addVariantAsPartial', () => undo('addVariantAsPartial')),
+            shareConnection: action('shareConnection', (ids) => { state.last = { type: 'connection', count: ids.length }; }),
+            addVariantAsPartial: action('addVariantAsPartial', () => { state.last = { type: 'variant', count: 1 }; }),
+            getLastOrganize: () => state.last,
+            undoOrganize: action('undoOrganize', () => { state.last = null; }),
             assist: { destination: () => 'A made-up model', ask: async (request) => { state.calls.push(['ask', request]); return { 'question-1': 'separate', 'question-2': 'recommend' }; } },
         };
         Object.assign(window, { cps: state });
@@ -140,10 +141,10 @@ test.afterAll(() => page.close());
 async function open(profiles) {
     await page.evaluate((profiles) => {
         const state = window.cps;
-        Object.assign(state, { profiles, live: {}, calls: [], fail: false });
+        Object.assign(state, { profiles, live: {}, calls: [], fail: false, last: null });
         state.load();
         state.accountStorage.removeItem('ConnectionProfiles_dismissedSuggestions');
-        Object.assign(state.manager, { tab: 'stack', query: '', undoOrganize: null, assistance: new Map(), leftOut: new Map() });
+        Object.assign(state.manager, { tab: 'stack', query: '', assistance: new Map(), leftOut: new Map() });
         void state.manager.open();
     }, profiles);
     await expect(page.locator('.cpm-live .cpm-control').first()).toBeVisible();
@@ -366,7 +367,7 @@ test('organizing leaves out what the user takes out, and can be undone', async (
     await card.getByRole('button', { name: 'Share between 2 profiles' }).click();
     await page.getByRole('button', { name: 'Undo' }).click();
     await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
-    expect(await calls()).toEqual([['shareConnection', ['a', 'b']], ['undo shareConnection']]);
+    expect(await calls()).toEqual([['shareConnection', ['a', 'b']], ['undoOrganize']]);
 });
 
 test('a dismissed suggestion stays away', async () => {

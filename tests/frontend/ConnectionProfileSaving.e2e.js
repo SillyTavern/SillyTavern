@@ -109,11 +109,14 @@ test('a profile is put on top, turned off and taken out again, and each step sur
     expect(await getByName('Save Calm')).toEqual(calm);
 });
 
-test('sharing a connection and taking it back leaves every profile as it was', async () => {
+test('sharing a connection can be taken back, also after a reload, and leaves every profile as it was', async () => {
     const before = await getSaved();
     await page.getByRole('button', { name: /Organize profiles/ }).click();
     await page.getByRole('button', { name: /^Share between/ }).first().click();
     await expect.poll(async () => (await getSaved()).filter(x => x.connectionProfileId).length).toBeGreaterThan(0);
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
+    await reload();
+    await page.getByRole('button', { name: /Organize profiles/ }).click();
     await page.getByRole('button', { name: 'Undo' }).click();
     await expect.poll(getSaved).toEqual(before);
     await reload();
@@ -134,4 +137,20 @@ test('a stacked profile of the selected profile is turned on and off in the mana
     await expect(page.locator('#temp_openai'), 'the value from before is back').toHaveValue('0.9');
     await detail().getByRole('switch', { name: 'Save Calm' }).click();
     await expect(page.locator('#temp_openai')).toHaveValue('0.4');
+});
+
+test('what is on top only for now is still there after a reload, together with its values', async () => {
+    const calm = await getByName('Save Calm');
+    await setProfiles([STORY, calm]);
+    await page.evaluate(async ([storyId, calmId]) => {
+        const { drawerOperations } = await import('./scripts/extensions/connection-manager/manager/operations.js');
+        await drawerOperations.use(storyId);
+        $('#temp_openai').val(1).trigger('input');
+        await drawerOperations.stackForNow(calmId);
+    }, [STORY.id, calm.id]);
+    await reload();
+    await expect(page.locator('#temp_openai')).toHaveValue('0.4');
+    await expect(detail().getByRole('switch', { name: 'Save Calm' })).toBeChecked();
+    await expect(detail(), 'it is no manual change').toContainText('The current setup matches this profile.');
+    expect(await getByName('Save Story')).toEqual(STORY);
 });

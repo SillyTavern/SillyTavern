@@ -72,8 +72,6 @@ export class ConnectionProfileManager {
     leftOut = new Map();
     /** @type {Map<string, string>} Opinion of a model about the suggestions, by suggestion id */
     assistance = new Map();
-    /** @type {{message: string, undo: () => Promise<void>}|null} The last change made from a suggestion */
-    undoOrganize = null;
 
     /** @type {import('../../decision-models/routing.js').RouteTest|null} Result of the last check of an adaptive profile */
     routeTest = null;
@@ -398,10 +396,7 @@ export class ConnectionProfileManager {
 
     /** @param {string[]} profileIds Profiles that should share their connection */
     async shareConnection(profileIds) {
-        await this.run(async () => {
-            const undo = await this.operations.shareConnection(profileIds);
-            this.undoOrganize = { message: t`${profileIds.length} profiles share a connection now.`, undo };
-        });
+        await this.run(() => this.operations.shareConnection(profileIds));
     }
 
     /**
@@ -409,19 +404,12 @@ export class ConnectionProfileManager {
      * @param {string} variantId Profile whose differences become the partial one
      */
     async addVariantAsPartial(baseId, variantId) {
-        await this.run(async () => {
-            const undo = await this.operations.addVariantAsPartial(baseId, variantId);
-            this.undoOrganize = { message: t`The partial profile was added. It is off until you turn it on.`, undo };
-        });
+        await this.run(() => this.operations.addVariantAsPartial(baseId, variantId));
     }
 
     /** Takes back the last change made from a suggestion. */
     async undoLastOrganize() {
-        const last = this.undoOrganize;
-        if (await this.run(() => last.undo())) {
-            this.undoOrganize = null;
-            this.render();
-        }
+        await this.run(() => this.operations.undoOrganize());
     }
 
     /** Asks a model to sort the suggestions, after the user saw and approved what is sent. */

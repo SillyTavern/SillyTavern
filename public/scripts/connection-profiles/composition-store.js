@@ -37,13 +37,14 @@ const LIVE = 'live';
 
 /** @typedef {() => Promise<void>} Undo Takes a change back. Rejects without changing anything if one of the profiles was changed again since then. */
 
-/** @type {{profileId: string|null, enabled: Record<string, boolean>, choices: Record<string, string>, stack: StackedProfile[]}} */
-let layers = { profileId: null, enabled: {}, choices: {}, stack: [] };
-
-/** @returns {typeof layers} Nothing on top of the selected profile */
-function createLayers() {
-    return { profileId: getSelectedId(), enabled: {}, choices: {}, stack: [] };
-}
+/**
+ * @typedef {object} LastOrganize The last change made from a suggestion, with what is needed to take it back
+ * @property {'connection'|'variant'} type Type of the suggestion
+ * @property {number} count Number of profiles that took part
+ * @property {any[]} before Changed profiles as they were
+ * @property {any[]} after The same profiles as they were saved then
+ * @property {any[]} created New profiles
+ */
 
 /** @returns {string|null} Id of the selected profile */
 function getSelectedId() {
@@ -52,17 +53,19 @@ function getSelectedId() {
 
 /**
  * What the user turned on, turned off, chose or put on top of the selected profile only for now. Another selected profile starts without any of it.
+ * It is saved next to the current settings, which already contain its values. Otherwise they would look like manual changes after a reload.
  * @returns {{enabled: Record<string, boolean>, choices: Record<string, string>, stack: StackedProfile[]}} Layers for `resolveComposition()`. They are a copy.
  */
 export function getLiveLayers() {
-    if (layers.profileId !== getSelectedId()) layers = createLayers();
-    const { enabled, choices, stack } = layers;
+    const saved = extension_settings.connectionManager?.liveLayers;
+    const { enabled = {}, choices = {}, stack = [] } = saved?.profileId === getSelectedId() ? saved : {};
     return structuredClone({ enabled, choices, stack });
 }
 
 /** Forgets what is in use only for now, for example because the profile is loaded again. */
 export function clearLiveLayers() {
-    layers = createLayers();
+    delete extension_settings.connectionManager.liveLayers;
+    saveSettingsDebounced();
 }
 
 /**
@@ -71,11 +74,15 @@ export function clearLiveLayers() {
  * @returns {() => void} Puts back what was there before
  */
 function changeLive(change) {
+    const write = (layers) => {
+        extension_settings.connectionManager.liveLayers = { profileId: getSelectedId(), ...layers };
+        saveSettingsDebounced();
+    };
+    const before = getLiveLayers();
     const next = getLiveLayers();
-    const before = layers;
     change(next);
-    layers = { profileId: before.profileId, ...next };
-    return () => { layers = before; };
+    write(next);
+    return () => write(before);
 }
 
 /**
@@ -147,6 +154,51 @@ async function commit(drafts, created = []) {
         for (const { id } of additions) await remove(id);
         await commit(changes.map(x => x.before));
     };
+}
+
+/**
+ * Saves a change that was made from a suggestion, so that it can be taken back later, also after a reload.
+ * @param {Pick<LastOrganize, 'type'|'count'>} suggestion What was done
+ * @param {any[]} drafts Changed copies of saved profiles
+ * @param {any[]} [created] New profiles
+ * @returns {Promise<Undo>} Takes it back
+ */
+async function commitSuggestion({ type, count }, drafts, created = []) {
+    const before = drafts.map(({ id }) => structuredClone(getProfileById(id)));
+    const undo = await commit(drafts, created);
+    extension_settings.connectionManager.lastOrganize = structuredClone({ type, count, before, after: drafts, created });
+    saveSettingsDebounced();
+    return async () => {
+        await undo();
+        delete extension_settings.connectionManager.lastOrganize;
+    };
+}
+
+/** @returns {Pick<LastOrganize, 'type'|'count'>|null} The last change made from a suggestion, as long as it can be taken back */
+export function getLastOrganize() {
+    /** @type {LastOrganize|undefined} */
+    const last = extension_settings.connectionManager.lastOrganize;
+    if (!last) return null;
+    const isUnchanged = [...last.after, ...last.created].every(after => lodash.isEqual(getProfileById(after.id), after));
+    if (isUnchanged) return { type: last.type, count: last.count };
+    // The copies would keep addresses and headers that the user may have removed on purpose
+    delete extension_settings.connectionManager.lastOrganize;
+    saveSettingsDebounced();
+    return null;
+}
+
+/**
+ * Takes back the last change made from a suggestion.
+ * @returns {Promise<Undo>} Makes the change again
+ */
+export async function undoLastOrganize() {
+    if (!getLastOrganize()) throw new Error(t`One of these profiles was changed again since then, so this cannot be undone.`);
+    /** @type {LastOrganize} */
+    const { before, after, created } = extension_settings.connectionManager.lastOrganize;
+    delete extension_settings.connectionManager.lastOrganize;
+    for (const { id } of created) await remove(id);
+    await commit(before);
+    return async () => { await commit(after, created); };
 }
 
 /**
@@ -418,7 +470,7 @@ export async function shareConnection(profileIds) {
     const getComparable = (profiles, id) => lodash.omit(getLoadedSettings(profiles, id), 'custom-connection.models');
     const changed = before.filter(isCompletionProfile).find(({ id }) => !lodash.isEqual(getComparable(before, id), getComparable(after, id)));
     if (changed) throw new Error(t`This would change how "${changed.name}" is loaded, so nothing was shared.`);
-    return await commit(drafts);
+    return await commitSuggestion({ type: 'connection', count: profileIds.length }, drafts);
 }
 
 /**
@@ -441,5 +493,5 @@ export async function addVariantAsPartial(baseId, variantId) {
         description: variant.description ?? '',
         onlyFor: [baseId],
     }, lodash.pickBy(settings, (value, key) => !lodash.isEqual(value, base[key])));
-    return await commit([withStacked(baseId, partial.id, { enabled: false })], [partial]);
+    return await commitSuggestion({ type: 'variant', count: 1 }, [withStacked(baseId, partial.id, { enabled: false })], [partial]);
 }

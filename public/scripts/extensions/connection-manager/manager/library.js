@@ -113,7 +113,7 @@ export function renderLibrary(manager) {
     return [
         search,
         list,
-        suggestions.length > 0 && button({ key: 'organize', icon: 'fa-broom', text: t`Organize profiles (${suggestions.length})`, title: t`See which profiles could share something`, attributes: { 'aria-pressed': String(manager.isOrganizing) }, onClick: () => manager.organize() }),
+        (suggestions.length > 0 || manager.operations.getLastOrganize?.()) && button({ key: 'organize', icon: 'fa-broom', text: suggestions.length ? t`Organize profiles (${suggestions.length})` : t`Organize profiles`, title: t`See which profiles could share something`, attributes: { 'aria-pressed': String(manager.isOrganizing) }, onClick: () => manager.organize() }),
         create('div', { class: 'cpm-library-actions' }, [
             button({ key: 'create', icon: 'fa-plus', text: t`Save as new profile`, title: t`Save the current setup as a new profile`, class: 'menu_button_default', onClick: () => manager.operations.create() }),
             manager.operations.save && isDecisionModelsEnabled() && button({ key: 'create-decision', icon: PRESENTATION_ICONS.decision, title: t`New decision model`, onClick: () => manager.editSpecial('decision') }),
