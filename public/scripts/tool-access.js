@@ -110,12 +110,29 @@ export function setToolRule(entry, tool, rule) {
 }
 
 /**
+ * Takes back what the user allowed for an entry if it is not the same anymore, for example because a connection
+ * leads to another server. What is blocked stays blocked.
+ * @param {string} entry Id of the entry
+ * @param {string} version What identifies the current state of the entry
+ */
+export function checkPermissions(entry, version) {
+    const { rules, versions } = power_user.tools;
+    if (versions?.[entry] === version) {
+        return;
+    }
+    power_user.tools.versions = { ...versions, [entry]: version };
+    rules[entry] = Object.fromEntries(Object.entries(rules[entry] ?? {}).filter(([, rule]) => rule !== TOOL_RULE.FREE));
+    onAccessChanged();
+}
+
+/**
  * Forgets everything that was set for an entry.
  * @param {string} entry Id of the entry
  */
 export function forgetToolAccess(entry) {
     delete power_user.tools.states[entry];
     delete power_user.tools.rules[entry];
+    delete power_user.tools.versions?.[entry];
     power_user.tools.profiles.forEach(profile => delete profile.states[entry]);
     onAccessChanged();
 }

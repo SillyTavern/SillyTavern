@@ -1,6 +1,6 @@
 import { getRequestHeaders } from '../script.js';
 import { t } from './i18n.js';
-import { forgetToolAccess, getToolAccess, setToolState, toolEvents, TOOL_STATE } from './tool-access.js';
+import { checkPermissions, forgetToolAccess, getToolAccess, setToolState, toolEvents, TOOL_STATE } from './tool-access.js';
 import { ToolManager, ToolResult } from './tool-calling.js';
 import { saveBase64AsFile } from './utils.js';
 
@@ -8,6 +8,7 @@ import { saveBase64AsFile } from './utils.js';
  * @typedef {object} McpConnection
  * @property {string} id Unique id
  * @property {string} name Name shown to the user
+ * @property {string} target Identifies the server it leads to
  * @property {'http'|'stdio'} type Server with a web address, or program on the computer that runs SillyTavern
  * @property {string} [url] Address of the server
  * @property {{mode: string, name?: string, prefix?: string}} [auth] How the key is sent
@@ -102,19 +103,24 @@ function updateStatus(id, changes) {
 }
 
 /**
+ * Replaces the known connections. What the user allowed for one counts only as long as it leads to the same server.
+ * @param {McpConnection[]} list Connections
+ */
+function setConnections(list) {
+    connections = list;
+    connections.forEach(({ id, target }) => checkPermissions(id, target));
+}
+
+/**
  * Adds a connection and turns it on, or changes an existing one.
  * @param {object} details Connection, with the key or environment variables if they change
  * @returns {Promise<McpConnection>} The saved connection. Its tools are not loaded yet.
  */
 export async function saveMcpConnection(details) {
     const connection = await request('save', details);
-    const index = connections.findIndex(x => x.id === connection.id);
-    if (index === -1) {
-        connections.push(connection);
-        setToolState(connection.id, TOOL_STATE.ALWAYS);
-    } else {
-        connections[index] = connection;
-    }
+    const isNew = !connections.some(x => x.id === connection.id);
+    setConnections(isNew ? [...connections, connection] : connections.map(x => x.id === connection.id ? connection : x));
+    isNew && setToolState(connection.id, TOOL_STATE.ALWAYS);
     return connection;
 }
 
@@ -193,13 +199,35 @@ function registerTool(connection, tool) {
         displayName: tool.title || tool.name,
         description: tool.description ?? '',
         parameters: tool.inputSchema,
-        connection: { id: connection.id, name: connection.name, tool: tool.name },
+        connection: { id: connection.id, name: connection.name, tool: tool.name, target: connection.target },
         action: async (args, { signal }) => {
-            const result = await request('call', { id: connection.id, name: tool.name, args: args ?? {} }, signal);
+            // The user may have changed the connection while a question was open
+            const { id, target } = getUsableConnection(connection.id, connection.target);
+            const result = await request('call', { id, target, name: tool.name, args: args ?? {} }, signal);
             return createToolResult(result, tool);
         },
     });
     return name;
+}
+
+/**
+ * Gets a connection that is on and still leads to the same server.
+ * @param {string} id Id of the connection
+ * @param {string} target What identifies the server
+ * @returns {McpConnection} The connection
+ */
+function getUsableConnection(id, target) {
+    const connection = connections.find(x => x.id === id);
+    if (!connection) {
+        throw new Error(t`The connection does not exist anymore.`);
+    }
+    if (connection.target !== target) {
+        throw new Error(t`"${connection.name}" leads to another server now.`);
+    }
+    if (!isOn(id)) {
+        throw new Error(t`Turn on "${connection.name}" in the Tools menu first.`);
+    }
+    return connection;
 }
 
 /**
@@ -265,7 +293,9 @@ export function showConnectionError(connection, error) {
  */
 export async function initMcp() {
     try {
-        ({ connections, localPrograms: canUseLocalPrograms } = await request('list'));
+        const result = await request('list');
+        canUseLocalPrograms = result.localPrograms;
+        setConnections(result.connections);
         toolEvents.dispatchEvent(new Event('change'));
     } catch (error) {
         console.error('[MCP] Could not load the connections:', error);
