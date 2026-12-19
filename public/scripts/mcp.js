@@ -1,3 +1,4 @@
+import { lodash } from '../lib.js';
 import { getRequestHeaders } from '../script.js';
 import { t } from './i18n.js';
 import { extension_settings } from './extensions.js';
@@ -58,12 +59,6 @@ let redirectUrl = '';
 
 /** @type {Map<string, McpStatus>} */
 const statuses = new Map();
-
-/**
- * Names under which the tools of the connections are registered.
- * @type {Map<string, string[]>}
- */
-const registeredTools = new Map();
 
 /**
  * Sends a request to the MCP part of the server.
@@ -226,7 +221,7 @@ export async function refreshMcpTools(id) {
         // It may have been turned off, changed or removed while the server was answering
         if (connections.includes(connection) && isOn(id)) {
             unregisterTools(id);
-            registeredTools.set(id, tools.filter(isForModel).map(tool => registerTool(connection, tool)));
+            tools.filter(isForModel).forEach(tool => registerTool(connection, tool));
             updateStatus(id, { tools, isLoading: false });
             loadIcon(connection).catch(error => console.warn(`[MCP] No icon for ${connection.name}:`, error));
         }
@@ -255,15 +250,14 @@ async function loadIcon(connection) {
  * @param {string} id Id of the connection
  */
 function unregisterTools(id) {
-    registeredTools.get(id)?.forEach(name => ToolManager.unregisterFunctionTool(name));
-    registeredTools.delete(id);
+    // Something else can have a tool with the same name by now, and that one stays
+    ToolManager.tools.filter(tool => tool.connection?.id === id).forEach(tool => ToolManager.unregisterFunctionTool(tool.name));
 }
 
 /**
  * Registers a tool of a server like any other function tool.
  * @param {McpConnection} connection Connection the tool belongs to
  * @param {McpTool} tool The tool
- * @returns {string} Name the tool is registered under
  */
 function registerTool(connection, tool) {
     const name = tool.name.replace(INVALID_TOOL_NAME_CHARACTERS, '_').slice(0, MAX_TOOL_NAME_LENGTH);
@@ -283,7 +277,6 @@ function registerTool(connection, tool) {
             }
         },
     });
-    return name;
 }
 
 /**
@@ -375,6 +368,19 @@ export async function callToolForApp({ connection: id, target }, name, args, sig
 }
 
 /**
+ * @param {string} text Text that may be JSON
+ * @param {object} value Value to compare it with
+ * @returns {boolean} Whether the text says the same
+ */
+function isSameJson(text, value) {
+    try {
+        return lodash.isEqual(JSON.parse(text), value);
+    } catch {
+        return false;
+    }
+}
+
+/**
  * Turns the result of a server into text for the model and blocks for the user.
  * @param {{content?: any[], structuredContent?: object, isError?: boolean}} result Result of the server
  * @param {McpTool} tool The tool
@@ -400,7 +406,9 @@ async function createToolResult(result, tool, connection) {
             texts.push(`[Content of the type "${item.type}" that cannot be shown.]`);
         }
     }
-    if (!texts.length && structuredContent) {
+    // Servers should repeat it as text. Many do, others only write a short summary. With an app it is data for the page.
+    const isForPage = getAppAddress(tool) && texts.length;
+    if (structuredContent && !isForPage && !texts.some(text => isSameJson(text, structuredContent))) {
         texts.push(JSON.stringify(structuredContent));
     }
     if (getAppAddress(tool) && !isError) {

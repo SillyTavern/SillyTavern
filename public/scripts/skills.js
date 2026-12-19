@@ -175,10 +175,15 @@ export function unloadSkill(skill) {
  * @returns {string} Id
  */
 export function getWorkspace() {
-    if (!chat_metadata[METADATA_KEY]?.workspace) {
-        changeMetadata({ workspace: uuidv4() });
+    // A branch starts with the metadata of its chat, but with another integrity id. It gets a folder of its own.
+    const chatId = chat_metadata.integrity ?? null;
+    const workspace = chat_metadata[METADATA_KEY]?.workspace;
+    if (workspace?.id && workspace.chatId === chatId) {
+        return workspace.id;
     }
-    return chat_metadata[METADATA_KEY].workspace;
+    const id = uuidv4();
+    changeMetadata({ workspace: { id, chatId } });
+    return id;
 }
 
 /**

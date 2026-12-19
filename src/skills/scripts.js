@@ -37,6 +37,8 @@ const OUTPUT_LIMIT = 30 * 1000;
 const MAX_CREATED_FILES = 20;
 const MAX_CREATED_SIZE = 100 * 1024 * 1024;
 const WORKSPACE_LIFETIME = 7 * 24 * 60 * 60 * 1000;
+/** Folder in the work folder with the files of the chat. */
+const INPUT_FOLDER = 'input';
 const WORKSPACE_ID = /^[0-9a-f-]{36}$/;
 const IMAGE = /\.(png|jpe?g|webp|gif)$/i;
 const IS_WINDOWS = process.platform === 'win32';
@@ -213,11 +215,18 @@ function saveCreatedFiles(folder, names, directories) {
  * @returns {Promise<ScriptResult>} Result
  */
 async function runInWorkspace(run, { folder, directories, signal }) {
+    // The user allowed the files that the chat has now, so none of an earlier run may stay
+    fs.rmSync(path.join(folder, INPUT_FOLDER), { recursive: true, force: true });
     for (const { name, url } of run.attachments) {
         const source = path.join(directories.root, decodeURIComponent(url));
         const isFromUser = [directories.files, directories.userImages].some(parent => isPathUnderParent(parent, source));
         if (isFromUser && fs.existsSync(source)) {
-            addToWorkspace(folder, `input/${sanitize(name) || path.basename(source)}`, file => fs.existsSync(file) || fs.copyFileSync(source, file));
+            addToWorkspace(folder, `${INPUT_FOLDER}/${sanitize(name) || path.basename(source)}`, file => {
+                if (fs.existsSync(file)) {
+                    throw new SkillError(`Two files of the chat have the name "${name}", so nothing was run.`);
+                }
+                fs.copyFileSync(source, file);
+            });
         }
     }
     Object.entries(run.files).forEach(([name, text]) => addToWorkspace(folder, name, file => fs.writeFileSync(file, String(text))));
