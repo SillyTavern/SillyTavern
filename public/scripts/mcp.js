@@ -1,3 +1,4 @@
+import { lodash } from '../lib.js';
 import { getRequestHeaders, saveSettingsDebounced } from '../script.js';
 import { t } from './i18n.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
@@ -246,6 +247,19 @@ async function isAllowedToRun(connection, tool, args, signal) {
 }
 
 /**
+ * @param {string} text Text that may be JSON
+ * @param {object} value Value to compare it with
+ * @returns {boolean} Whether the text says the same
+ */
+function isSameJson(text, value) {
+    try {
+        return lodash.isEqual(JSON.parse(text), value);
+    } catch {
+        return false;
+    }
+}
+
+/**
  * Turns the result of a server into text for the model and blocks for the user.
  * @param {{content?: any[], structuredContent?: object, isError?: boolean}} result Result of the server
  * @param {McpTool} tool The tool
@@ -269,7 +283,8 @@ async function createToolResult({ content = [], structuredContent, isError = fal
             texts.push(`[Content of the type "${item.type}" that cannot be shown.]`);
         }
     }
-    if (!texts.length && structuredContent) {
+    // Servers should repeat it as text. Many do, others only write a short summary.
+    if (structuredContent && !texts.some(text => isSameJson(text, structuredContent))) {
         texts.push(JSON.stringify(structuredContent));
     }
     return new ToolResult(texts.join('\n\n'), { blocks, isError });
