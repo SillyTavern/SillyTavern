@@ -3,7 +3,7 @@ import { extractJsonFromData, extractMessageFromData, getGenerateUrl, getRequest
 import { getTextGenServer, createTextGenGenerationData, setting_names, textgenerationwebui_settings } from './textgen-settings.js';
 import { extractReasoningFromData } from './reasoning.js';
 import { formatInstructModeChat, formatInstructModePrompt, getInstructStoppingSequences } from './instruct-mode.js';
-import { getStreamingReply, tryParseStreamingError, createGenerationParameters, settingsToUpdate, oai_settings, applyOpenAITokenLimit } from './openai.js';
+import { chat_completion_sources, getStreamingReply, tryParseStreamingError, createGenerationParameters, settingsToUpdate, oai_settings, applyOpenAITokenLimit } from './openai.js';
 import EventSourceStream from './sse-stream.js';
 import { settingsForCustomRequest } from './custom-providers.js';
 
@@ -607,8 +607,8 @@ export class ChatCompletionService {
             // The snapshot is authoritative; do not overlay compatibility projections afterward.
             for (const field of ['custom_url', 'custom_include_headers', 'custom_include_body', 'custom_exclude_body', 'custom_prompt_post_processing', 'custom_auth', 'secret_id']) delete overridePayload[field];
             overridePayload.model = settings.custom_model;
-            overridePayload.chat_completion_source = 'custom';
-        } else if (overridePayload.chat_completion_source && overridePayload.chat_completion_source !== 'custom') {
+            overridePayload.chat_completion_source = chat_completion_sources.CUSTOM;
+        } else if (overridePayload.chat_completion_source && overridePayload.chat_completion_source !== chat_completion_sources.CUSTOM) {
             delete settings.custom_provider_state;
             settings.chat_completion_source = overridePayload.chat_completion_source;
         }
