@@ -11,6 +11,14 @@ import { exportProfiles, findProfileExact, getProfileKind, getProfileMetadata, i
  */
 
 /**
+ * Tells whether the user has the Connection Manager switched on. Without it, saved profiles stay, but nothing loads them or writes with them.
+ * @returns {boolean} True if profiles are in use
+ */
+export function isConnectionManagerEnabled() {
+    return !extension_settings.disabledExtensions.includes('connection-manager');
+}
+
+/**
  * @returns {any[]} The saved list itself
  */
 export function getProfiles() {

@@ -126,7 +126,8 @@ import { selectConnectionProfile } from './extensions/decision-models/selection.
 import { isDecisionModelsEnabled } from './extensions/decision-models/settings.js';
 import { evaluateDecisions, getDecisionCapabilities, getDecisionDiagnostics, listDecisionProfiles } from './extensions/decision-models/service.js';
 import { getWorldInfoDecisionReport } from './extensions/decision-models/world-info.js';
-import { deleteProfile, duplicateProfile, exportProfilesById, getProfileMetadataById, importProfilesFromData, listProfileMetadata, saveProfile, setProfileDescription } from './connection-profiles/store.js';
+import { deleteProfile, duplicateProfile, exportProfilesById, getProfileMetadataById, importProfilesFromData, isConnectionManagerEnabled, listProfileMetadata, saveProfile, setProfileDescription } from './connection-profiles/store.js';
+import { addToProfileStack, chooseInProfileStack, getSharedConnection, getStack, getStackChoice, moveInProfileStack, removeFromProfileStack, savePartialProfile, setSharedConnection, setStackedEnabled } from './extensions/connection-manager/stacks.js';
 
 /**
  * Registers a Custom provider for the extension the call comes from.
@@ -165,8 +166,15 @@ export function getContext() {
          * Users can switch the extension "Decision Models" off. Then `isEnabled()` is false, and every answer has the error `disabled`.
          */
         decisions: { apiVersion: DECISION_API_VERSION, isEnabled: isDecisionModelsEnabled, evaluate: evaluateDecisions, selectConnectionProfile, getCapabilities: getDecisionCapabilities, listProfiles: listDecisionProfiles, getDiagnostics: getDecisionDiagnostics, getWorldInfoReport: getWorldInfoDecisionReport, routing: { getActive: getActiveRoute, set: setRoute, pinNextReply, getPinned: getPinnedProfileId, test: testRoute } },
-        /** Saved connection profiles of all kinds, without addresses and keys. None of this changes the active connection. */
-        connectionProfiles: { list: listProfileMetadata, get: getProfileMetadataById, save: saveProfile, setDescription: setProfileDescription, duplicate: duplicateProfile, delete: deleteProfile, export: exportProfilesById, import: importProfilesFromData },
+        /**
+         * Saved connection profiles of all kinds, without addresses and keys. These do not change the active connection.
+         * `stack` is about what is on top of a profile, and is also used right away if the profile is in use.
+         * Without the Connection Manager (`stack.isEnabled()` is false) stacks can be read, but a change is rejected.
+         */
+        connectionProfiles: {
+            list: listProfileMetadata, get: getProfileMetadataById, save: saveProfile, setDescription: setProfileDescription, duplicate: duplicateProfile, delete: deleteProfile, export: exportProfilesById, import: importProfilesFromData,
+            stack: { isEnabled: isConnectionManagerEnabled, get: getStack, add: addToProfileStack, remove: removeFromProfileStack, setEnabled: setStackedEnabled, getChoice: getStackChoice, choose: chooseInProfileStack, move: moveInProfileStack, savePartial: savePartialProfile, getSharedConnection, setSharedConnection },
+        },
         accountStorage,
         chat,
         characters,

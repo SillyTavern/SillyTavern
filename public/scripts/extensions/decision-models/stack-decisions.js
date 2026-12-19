@@ -1,7 +1,7 @@
 import { getStackDecisions, resolveComposition } from '../../connection-profiles/composition.js';
 import { getLiveLayers } from '../../connection-profiles/composition-store.js';
 import { assertUsable } from '../../connection-profiles/resolve.js';
-import { getProfileById, getProfiles } from '../../connection-profiles/store.js';
+import { getProfileById, getProfiles, isConnectionManagerEnabled } from '../../connection-profiles/store.js';
 import { extension_settings } from '../../extensions.js';
 import { createChangedConnection, getConnectionCapabilities } from '../../generation-connection.js';
 import { t } from '../../i18n.js';
@@ -35,7 +35,7 @@ function getSelectedId() {
  * @returns {boolean} Whether a decision model has to choose something for the selected profile before a reply
  */
 export function hasStackDecisions() {
-    if (extension_settings.disabledExtensions.includes('connection-manager')) return false;
+    if (!isConnectionManagerEnabled()) return false;
     return getStackDecisions({ profiles: getProfiles(), profileId: getSelectedId(), live: getLiveLayers() }).length > 0;
 }
 

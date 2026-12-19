@@ -3,7 +3,7 @@ import { getPendingFileAttachments } from '../../chats.js';
 import { getStackDecisions } from '../../connection-profiles/composition.js';
 import { getProfileKind, normalizeProfile, PROFILE_KINDS } from '../../connection-profiles/model.js';
 import { flattenProfile, isComposedProfile, resolveSavedProfile } from '../../connection-profiles/resolve.js';
-import { getProfileById, getProfiles } from '../../connection-profiles/store.js';
+import { getProfileById, getProfiles, isConnectionManagerEnabled } from '../../connection-profiles/store.js';
 import { MEDIA_TYPE } from '../../constants.js';
 import { saveMetadataDebounced } from '../../extensions.js';
 import { ConnectionManagerRequestService } from '../shared.js';
@@ -56,10 +56,11 @@ let pinnedProfileId = '';
 
 /**
  * Finds the setting that applies: the one of the chat, then the character, the group, and all chats.
+ * Without the Connection Manager there is none, because nothing would show the user why another connection writes.
  * @returns {{scope: string, profileId: string}|null} Adaptive profile, or null if the selected connection writes
  */
 export function getActiveRoute() {
-    if (!isDecisionModelsEnabled()) return null;
+    if (!isDecisionModelsEnabled() || !isConnectionManagerEnabled()) return null;
     const { routing } = getDecisionSettings();
     const avatar = characters[this_chid]?.avatar;
     const found = [
@@ -71,13 +72,20 @@ export function getActiveRoute() {
     return found && found.profileId !== ROUTE_OFF ? { scope: found.scope, profileId: String(found.profileId) } : null;
 }
 
+function assertProfilesInUse() {
+    if (!isConnectionManagerEnabled()) throw new Error(t`The Connection Manager is switched off.`);
+}
+
 /**
  * Sets which adaptive profile is used.
  * @param {string} profileId Id of an adaptive profile, `off` for the selected connection, or empty to follow the wider scope
  * @param {string} [scope] One of `ROUTE_SCOPES`
  */
 export function setRoute(profileId, scope = ROUTE_SCOPES.GLOBAL) {
-    if (profileId && profileId !== ROUTE_OFF) readRoute(profileId);
+    if (profileId && profileId !== ROUTE_OFF) {
+        assertProfilesInUse();
+        readRoute(profileId);
+    }
     const { routing } = getDecisionSettings();
     const setEntry = (entries, key) => {
         if (profileId) entries[key] = profileId;
@@ -114,7 +122,10 @@ export function setRoute(profileId, scope = ROUTE_SCOPES.GLOBAL) {
  */
 export function pinNextReply(profileId) {
     if (!isDecisionModelsEnabled()) throw new Error(t`The extension "Decision Models" is switched off.`);
-    if (profileId) createWriter(profileId, ROUTE_REASONS.PIN);
+    if (profileId) {
+        assertProfilesInUse();
+        createWriter(profileId, ROUTE_REASONS.PIN);
+    }
     pinnedProfileId = profileId || '';
 }
 

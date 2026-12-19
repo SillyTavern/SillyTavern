@@ -1,6 +1,7 @@
 import { saveSettingsDebounced } from '../../../script.js';
 import { DECISION_PROTOCOLS, getProfileKind, PROFILE_KINDS } from '../../connection-profiles/model.js';
-import { deleteProfile, findProfile, getProfileById, getProfiles, listProfileMetadata, saveProfile, setProfileDescription } from '../../connection-profiles/store.js';
+import { initProfileCommands, quietArgument, readJson, readNumber, readProfile, runCommand as runProfileCommand, suggestProfiles } from '../../connection-profiles/commands.js';
+import { deleteProfile, findProfile, getProfileById, saveProfile } from '../../connection-profiles/store.js';
 import { t } from '../../i18n.js';
 import { getProviderKeyName } from '../../provider-requests.js';
 import { openKeyManagerDialog } from '../../secrets.js';
@@ -15,76 +16,16 @@ import { QUESTION_TYPES } from './contract.js';
 import { DECISION_SERVICES, selectDecisionModel } from './connection.js';
 import { getActiveRoute, getPinnedProfileId, pinNextReply, ROUTE_OFF, ROUTE_SCOPES, setRoute, testRoute } from './routing.js';
 import { selectConnectionProfile } from './selection.js';
-import { evaluateDecisions, listDecisionProfiles } from './service.js';
+import { evaluateDecisions, getDecisionCapabilities, getDecisionDiagnostics, listDecisionProfiles } from './service.js';
 import { getDecisionSettings, setDefaultDecisionProfile } from './settings.js';
+import { getWorldInfoDecisionReport } from './world-info.js';
 
 /** Scripts write this to remove a selection, like in the Connection Manager. */
 const NONE = '<None>';
 
 const decisionProfiles = () => listDecisionProfiles().map(x => new SlashCommandEnumValue(x.name, null, enumTypes.name, enumIcons.server));
-const profilesOfKind = (...kinds) => () => listProfileMetadata().filter(x => kinds.includes(x.kind)).map(x => new SlashCommandEnumValue(x.name, x.description || null, enumTypes.name, enumIcons.server));
-
-/**
- * Gets the profile a script author named. Only the id or the exact name counts.
- * @param {any} value Id or name
- * @returns {string|undefined} Profile id, or undefined if none was given
- */
-function readProfile(value) {
-    const name = String(value ?? '').trim();
-    if (!name) return undefined;
-    const profile = findProfile(name);
-    if (!profile) throw new Error(t`There is no connection profile with the name "${name}".`);
-    return profile.id;
-}
-
-/**
- * @param {any} value Argument
- * @param {string} name Name of the argument, for the message
- * @returns {any} Parsed JSON, or undefined if the argument is empty
- */
-function readJson(value, name) {
-    const text = String(value ?? '').trim();
-    if (!text) return undefined;
-    try {
-        return JSON.parse(text);
-    } catch {
-        throw new Error(t`The argument "${name}" must be JSON.`);
-    }
-}
-
-/**
- * @param {any} value Argument
- * @param {string} name Name of the argument, for the message
- * @returns {number|undefined} Number, or undefined if the argument is empty
- */
-function readNumber(value, name) {
-    const text = String(value ?? '').trim();
-    if (!text) return undefined;
-    const number = Number(text);
-    if (!Number.isFinite(number)) throw new Error(t`The argument "${name}" must be a number.`);
-    return number;
-}
-
-/**
- * Runs the work of a command. A failure shows a message and returns an empty text, so a script can tell it from every answer.
- * @param {any} args Named arguments of the command
- * @param {(signal: AbortSignal) => Promise<string>} work Work to do
- * @returns {Promise<string>} Result for the pipe
- */
-async function runCommand(args, work) {
-    const controller = new AbortController();
-    const onAbort = () => controller.abort();
-    args._abortController?.addEventListener('abort', onAbort);
-    try {
-        return await work(controller.signal);
-    } catch (error) {
-        console.warn('Decision command failed', error);
-        if (!isTrueBoolean(String(args.quiet ?? ''))) toastr.warning(error.message, t`Decision`);
-        return '';
-    } finally {
-        args._abortController?.removeEventListener('abort', onAbort);
-    }
-}
+const profilesOfKind = (...kinds) => suggestProfiles(x => kinds.includes(getProfileKind(x)));
+const runCommand = (args, work) => runProfileCommand(args, work, t`Decision`);
 
 /**
  * @param {import('./contract.js').DecisionAnswer} answer Answer
@@ -169,13 +110,6 @@ async function profileSaveCallback(args, value) {
     });
 }
 
-const quietArgument = () => SlashCommandNamedArgument.fromProps({
-    name: 'quiet',
-    description: t`do not show a message if it fails`,
-    typeList: [ARGUMENT_TYPE.BOOLEAN],
-    defaultValue: 'false',
-    enumList: commonEnumProviders.boolean('trueFalse')(),
-});
 const profileArgument = () => SlashCommandNamedArgument.fromProps({
     name: 'profile',
     description: t`connection profile that decides. Default: the default decision profile`,
@@ -185,6 +119,8 @@ const profileArgument = () => SlashCommandNamedArgument.fromProps({
 const timeoutArgument = () => SlashCommandNamedArgument.fromProps({ name: 'timeout', description: t`time limit in milliseconds`, typeList: [ARGUMENT_TYPE.NUMBER] });
 
 export function initDecisionSlashCommands() {
+    initProfileCommands();
+
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'decide',
         callback: decideCallback,
@@ -342,24 +278,23 @@ export function initDecisionSlashCommands() {
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'profile-description',
+        name: 'decision-info',
         callback: async (args, value) => await runCommand(args, async () => {
-            const id = readProfile(args.profile);
-            if (!id) throw new Error(t`The argument "${'profile'}" is missing.`);
-            const text = String(value ?? '').trim();
-            if (text || isTrueBoolean(String(args.clear ?? ''))) await setProfileDescription(id, text);
-            return getProfileById(id)?.description ?? '';
+            const id = readProfile(value) ?? getDecisionSettings().profileId;
+            const profile = getProfileById(id ?? '');
+            return JSON.stringify({
+                profile: profile && { id: profile.id, name: profile.name, kind: getProfileKind(profile) },
+                capabilities: getDecisionCapabilities(id || undefined),
+                requests: getDecisionDiagnostics(),
+                worldInfo: getWorldInfoDecisionReport(),
+            });
         }),
-        returns: t`the description`,
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({ name: 'profile', description: t`name of the profile`, typeList: [ARGUMENT_TYPE.STRING], isRequired: true, enumProvider: () => getProfiles().map(x => new SlashCommandEnumValue(x.name, null, enumTypes.name, enumIcons.server)) }),
-            SlashCommandNamedArgument.fromProps({ name: 'clear', description: t`remove the description`, typeList: [ARGUMENT_TYPE.BOOLEAN], defaultValue: 'false', enumList: commonEnumProviders.boolean('trueFalse')() }),
-            quietArgument(),
-        ],
+        returns: t`an object with profile, capabilities, requests and worldInfo`,
+        namedArgumentList: [quietArgument()],
         unnamedArgumentList: [
-            SlashCommandArgument.fromProps({ description: t`when to use this connection`, typeList: [ARGUMENT_TYPE.STRING] }),
+            SlashCommandArgument.fromProps({ description: t`name of the profile. Default: the selected decision model`, typeList: [ARGUMENT_TYPE.STRING], enumProvider: decisionProfiles }),
         ],
-        helpString: `<div>${t`Gets or sets the description of a connection profile. A decision model that chooses between profiles goes by it.`}</div>`,
+        helpString: `<div>${t`Tells what a decision model can do, which requests were made since the page was loaded, and what happened to the conditions of World Info entries for the last reply. It asks nothing, and contains no text from the chat.`}</div>`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({

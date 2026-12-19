@@ -28,6 +28,8 @@ import { resolveComposition } from '../../connection-profiles/composition.js';
 import { clearLiveLayers, getLiveLayers } from '../../connection-profiles/composition-store.js';
 import { isComposedProfile } from '../../connection-profiles/resolve.js';
 import { connectLiveStack, markAsLoaded, prepareProfile } from './live-stack.js';
+import { initProfileCommands } from '../../connection-profiles/commands.js';
+import { initStackCommands } from './stack-commands.js';
 import { mountProfileManager } from './manager/drawer.js';
 import { getField } from './manager/fields.js';
 import { applyGenerationValues, readLiveSetup } from './manager/live.js';
@@ -1077,6 +1079,8 @@ export async function init() {
         await renderDetailsContent(detailsContent);
     });
 
+    initProfileCommands();
+    initStackCommands();
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'profile',
         helpString: 'Switch to a connection profile or return the name of the current profile in no argument is provided. Use <code>&lt;None&gt;</code> to switch to no profile.',
