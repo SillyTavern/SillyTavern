@@ -105,6 +105,7 @@ const STORAGE_KEYS = {
  * @property {string} backups - The directory where the backups are stored
  * @property {string} sysprompt - The directory where the system prompt data is stored
  * @property {string} reasoning - The directory where the reasoning templates are stored
+ * @property {string} skills - The directory where the skills are stored
  */
 
 /**

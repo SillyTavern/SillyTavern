@@ -47,6 +47,7 @@ import { router as textCompletionsRouter } from './endpoints/backends/text-compl
 import { router as speechRouter } from './endpoints/speech.js';
 import { router as providerRequestRouter } from './endpoints/provider-request.js';
 import { router as mcpRouter } from './endpoints/mcp.js';
+import { router as skillsRouter } from './endpoints/skills.js';
 import { router as azureRouter } from './endpoints/azure.js';
 import { router as minimaxRouter } from './endpoints/minimax.js';
 import { router as dataMaidRouter } from './endpoints/data-maid.js';
@@ -183,6 +184,7 @@ export function setupPrivateEndpoints(app) {
     app.use('/api/speech', speechRouter);
     app.use('/api/provider-request', providerRequestRouter);
     app.use('/api/mcp', mcpRouter);
+    app.use('/api/skills', skillsRouter);
     app.use('/api/azure', azureRouter);
     app.use('/api/volcengine', volcengineRouter);
     app.use('/api/minimax', minimaxRouter);

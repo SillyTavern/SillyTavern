@@ -423,6 +423,11 @@ mcp:
   # Allow admins to add MCP servers that run as programs on this computer, with the rights of SillyTavern.
   # Requires a server restart after changing.
   allowLocalPrograms: false
+# -- SKILLS CONFIGURATION --
+skills:
+  # Allow admins to add skills from folders on this computer.
+  # Requires a server restart after changing.
+  allowFolders: true
 # -- SERVER PLUGIN CONFIGURATION --
 enableServerPlugins: false
 # Attempt to automatically update server plugins on startup
