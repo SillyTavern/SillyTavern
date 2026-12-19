@@ -1,6 +1,6 @@
 /** The page of one extension: what it is, how to try it, what it touches, and what can be done with it. */
 import { t } from '../i18n.js';
-import { TOUCHES_QUESTIONS } from './catalog.js';
+import { getRepositoryKey, TOUCHES_QUESTIONS } from './catalog.js';
 import { createChips, createMarker, getOrigins, sortTags } from './chips.js';
 import { createCover, createPicture, createTile } from './covers.js';
 import { button, formatAge, formatDate, formatNumber, h, icon, link, prose } from './dom.js';
@@ -10,7 +10,7 @@ import { button, formatAge, formatDate, formatNumber, h, icon, link, prose } fro
 /**
  * @typedef {object} PageActions
  * @property {Record<string, import('./catalog.js').LibraryTag>} tags
- * @property {boolean} pictures Whether pictures from the list may be loaded
+ * @property {boolean} pictures Whether pictures from the list are wanted
  * @property {boolean} canInstallForAll
  * @property {(item: LibraryItem) => boolean} isSaved
  * @property {(item: LibraryItem) => boolean} toggleSaved Returns whether it is saved now
@@ -90,7 +90,7 @@ function createInstalledFooter(item, actions) {
 function createFooter(item, actions) {
     if (item.installed) return createInstalledFooter(item, actions);
     if (item.conflict) {
-        return h('footer', {}, h('p', {}, t`You already have another extension in the folder this one needs: ${item.conflict.manifest.display_name || item.conflict.name}. Remove that one first if you want to switch.`));
+        return h('footer', {}, h('p', {}, t`The folder that this extension needs is already used by ${item.conflict.manifest.display_name || item.conflict.name}, which came from ${getRepositoryKey(item.conflict.url) || t`an unknown address`}. That can be a different extension, or the same one from another address.`));
     }
     const install = (label, forAll, props) => button(label, async event => {
         const buttons = event.currentTarget.parentElement.querySelectorAll('button');
@@ -119,8 +119,8 @@ export function createPage(item, actions) {
         save.lastChild.textContent = saveLabel(saved);
     }, { 'aria-pressed': String(actions.isSaved(item)) });
 
-    // Pictures of an installed extension are on this server, the others come from the list
-    const images = item.images.filter(x => pictures || x.src.startsWith(location.origin));
+    // Pictures of an installed extension are always fine, the others belong to the list
+    const images = item.images.filter(x => pictures || x.src.startsWith(`${location.origin}/`));
     const figures = images.map(({ src, caption }) => {
         const figure = h('figure', {});
         figure.append(createPicture(src, caption, () => figure.remove()), ...caption ? [h('figcaption', { class: 'extlib-quiet' }, caption)] : []);
@@ -129,8 +129,11 @@ export function createPage(item, actions) {
     if (!figures.length && item.cover && pictures) figures.push(h('figure', {}, createCover(item, tags, pictures)));
 
     const about = item.about || item.description;
+    // Owners can have the same name on different sites
+    const host = item.url ? new URL(item.url).host : '';
+    const owner = !host || host === 'github.com' ? t`by ${item.owner}` : t`by ${item.owner} on ${host}`;
     const origin = h('p', { class: 'extlib-quiet extlib-origin' }, createMarker(item), getOrigins()[item.origin].label,
-        !isCore && item.owner ? [' · ', t`by ${item.owner}`] : null, item.url ? [' · ', link(t`Source`, item.url)] : null);
+        !isCore && item.owner ? [' · ', owner] : null, item.url ? [' · ', link(t`Source`, item.url)] : null);
     return [h('article', {},
         h('header', {}, createTile(item, tags), h('div', {}, h('h3', {}, item.name), origin), save),
         item.tags.length ? createChips(sortTags(item.tags, tags), tags, { onToggle: actions.filterTag }) : null,

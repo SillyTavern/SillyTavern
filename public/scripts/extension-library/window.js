@@ -9,13 +9,13 @@ import { SlashCommandParser } from '../slash-commands/SlashCommandParser.js';
 import { isAdmin } from '../user.js';
 import { accountStorage } from '../util/AccountStorage.js';
 import { flashHighlight, toggleDrawer } from '../utils.js';
-import { getListName, readListing } from './catalog.js';
+import { getListName, joinTags, readListing } from './catalog.js';
 import { createChips, createMarker, sortTags } from './chips.js';
 import { createCover, createTile } from './covers.js';
 import { button, canAnimate, formatAge, formatNumber, h, icon, isNarrow } from './dom.js';
 import { buildInventory, findItems, getPossibleOrders, isInScope } from './inventory.js';
 import { createPage, isPending } from './page.js';
-import { downloadList, getLibrarySettings, getListUrl, getStoredCopy, shouldRefresh, updateLibrarySettings } from './source.js';
+import { downloadList, downloadPictures, getLibrarySettings, getListUrl, getStoredCopy, shouldRefresh, updateLibrarySettings } from './source.js';
 import { DEFAULT_TAGS } from './tags.js';
 
 /** @typedef {import('./inventory.js').LibraryItem} LibraryItem */
@@ -40,7 +40,7 @@ const state = {
     /** @type {LibraryItem[]} */
     items: [],
     /** @type {Record<string, import('./catalog.js').LibraryTag>} */
-    tags: DEFAULT_TAGS,
+    tags: joinTags(DEFAULT_TAGS),
     /** @type {Record<string, import('./catalog.js').Listing>} Listings of the extensions on this server, by internal name */
     listings: {},
     view: 'gallery',
@@ -63,6 +63,8 @@ const state = {
 
 /** @type {Popup|null} */
 let popup = null;
+/** Addresses of the stored pictures while the window is open. @type {Map<Blob, string>} */
+const pictureUrls = new Map();
 /** Elements of the window while it is open */
 let root, rows, pane, count, filters, search, order, listName;
 
@@ -83,8 +85,11 @@ function getSourceName() {
 async function loadListings() {
     const missing = getExtensionStates().filter(x => typeof x.manifest.listing === 'string' && !state.listings[x.name]);
     await Promise.all(missing.map(async ({ name, manifest }) => {
-        const url = new URL(manifest.listing, `${location.origin}/scripts/extensions/${name}/`).href;
         try {
+            const folder = new URL(`/scripts/extensions/${name}/`, location.origin).href;
+            const url = new URL(manifest.listing, folder).href;
+            // Otherwise opening the library could contact any server, even for an extension that is turned off
+            if (!url.startsWith(folder)) throw new Error('It has to be in the folder of the extension');
             const response = await fetch(url);
             if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
             state.listings[name] = translateListing(readListing(await response.json(), url));
@@ -111,7 +116,7 @@ function translateListing(listing) {
 }
 
 function updateItems() {
-    state.tags = { ...DEFAULT_TAGS, ...state.copy?.list.tags };
+    state.tags = joinTags(DEFAULT_TAGS, state.copy?.list.tags);
     state.items = buildInventory({
         states: getExtensionStates(),
         listings: state.listings,
@@ -119,7 +124,24 @@ function updateItems() {
         signals: state.copy?.signals ?? {},
         isOfficial: isOfficialExtension,
     });
-    state.items.forEach(addRegisteredCommands);
+    for (const item of state.items) {
+        addRegisteredCommands(item);
+        item.cover = getPictureUrl(item.cover);
+        item.images = item.images.map(x => ({ ...x, src: getPictureUrl(x.src) })).filter(x => x.src);
+    }
+}
+
+/**
+ * Pictures of a list are only shown from its copy, so showing them contacts nobody.
+ * @param {string} src Address from a listing
+ * @returns {string} An address on this computer, or an empty string if there is no picture yet
+ */
+function getPictureUrl(src) {
+    if (!src || src.startsWith(`${location.origin}/`)) return src;
+    const blob = state.copy?.pictures[src];
+    if (!(blob instanceof Blob)) return '';
+    if (!pictureUrls.has(blob)) pictureUrls.set(blob, URL.createObjectURL(blob));
+    return pictureUrls.get(blob);
 }
 
 /** Commands of a loaded extension are known to SillyTavern, so nobody has to write them down. */
@@ -155,12 +177,28 @@ async function refreshList() {
         if (state.pane === 'list' && copy) state.pane = 'start';
     }
     draw();
+    if (copy) await loadPictures(copy);
+}
+
+/** Gets the pictures of a list, if they are wanted. Only runs after a click, or together with the daily copy. */
+async function loadPictures(copy) {
+    if (!copy || !getLibrarySettings().pictures) return;
+    const pictures = await downloadPictures(copy);
+    if (!popup || state.copy !== copy) return;
+    copy.pictures = pictures;
+    updateItems();
+    draw();
+    if (state.pane === 'item') showPane('item', state.selected);
 }
 
 /** @param {Partial<import('./source.js').LibrarySettings>} changes */
 async function changeSource(changes) {
     updateLibrarySettings(changes);
-    Object.assign(state, { copy: await getStoredCopy(), error: '', scope: 'all' });
+    const url = getListUrl();
+    const copy = await getStoredCopy();
+    // Somebody may have chosen another list in the meantime
+    if (!popup || url !== getListUrl()) return;
+    Object.assign(state, { copy, error: '', scope: 'all' });
     state.chosenTags.clear();
     updateItems();
     state.pane = 'list';
@@ -368,9 +406,11 @@ function createListSettings() {
             toastr.info(t`Enter the web address of the list first.`);
             return;
         }
+        state.suggestedUrl = '';
         changeSource({ source: 'custom', url: new URL(value).href });
     };
-    const address = h('input', { class: 'text_pole', type: 'url', 'aria-label': t`Address of the list`, placeholder: 'https://', value: url || state.suggestedUrl, onchange: useAddress });
+    const address = h('input', { class: 'text_pole', type: 'url', 'aria-label': t`Address of the list`, placeholder: 'https://', value: state.suggestedUrl || url, onchange: useAddress });
+    const useSuggestion = state.suggestedUrl ? button(t`Use this list`, useAddress) : null;
 
     const createChoice = (value, title, note, onchange, extra) => h('div', { class: 'extlib-choice' },
         h('label', { class: 'checkbox_label' }, h('input', { type: 'radio', name: 'extlib-source', value, checked: source === value, onchange }), h('strong', {}, title)),
@@ -379,6 +419,7 @@ function createListSettings() {
         const onchange = event => {
             updateLibrarySettings({ [key]: event.target.checked });
             drawRows();
+            if (key === 'pictures' && state.copy && !Object.keys(state.copy.pictures).length) loadPictures(state.copy);
         };
         return h('label', { class: 'checkbox_label' }, h('input', { type: 'checkbox', checked, disabled: source === 'none', onchange }), h('span', {}, label));
     };
@@ -387,7 +428,7 @@ function createListSettings() {
         h('h3', {}, t`Where downloadable extensions come from`),
         h('p', {}, t`A list is one file that somebody publishes. You can use any list, or none. Extensions you already have stay installed when you change it.`),
         createChoice('official', t`SillyTavern’s list`, t`Kept by the SillyTavern team.`, () => changeSource({ source: 'official' })),
-        createChoice('custom', t`Another list`, t`SillyTavern’s list is then not contacted at all.`, useAddress, address),
+        createChoice('custom', t`Another list`, t`SillyTavern’s list is then not contacted at all.`, useAddress, [address, useSuggestion]),
         createChoice('none', t`No list`, t`Only the extensions that are already here.`, () => changeSource({ source: 'none' })),
         h('div', {},
             createToggle('daily', daily, t`Get a new copy when I open the library, at most once a day`),
@@ -627,10 +668,12 @@ export async function openExtensionLibrary({ listUrl = '' } = {}) {
         [state.copy] = await Promise.all([getStoredCopy(), loadListings()]);
         updateItems();
         draw();
-        if (shouldRefresh(state.copy)) refreshList();
+        if (await shouldRefresh(state.copy)) refreshList();
         await popup.show();
     } finally {
         popup = null;
+        pictureUrls.forEach(url => URL.revokeObjectURL(url));
+        pictureUrls.clear();
     }
     if (getExtensionStates().some(isPending)) {
         toastr.info(t`Click here to reload SillyTavern now.`, t`Some extensions change with the next reload`, { timeOut: 10_000, onclick: () => location.reload() });

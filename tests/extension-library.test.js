@@ -1,6 +1,6 @@
 /* eslint-disable playwright/no-standalone-expect -- Jest test.each is not recognized by the shared Playwright rule. */
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
-import { getRepositoryKey, readList, readListing, readSignals } from '../public/scripts/extension-library/catalog.js';
+import { getRepositoryKey, joinTags, readList, readListing, readSignals } from '../public/scripts/extension-library/catalog.js';
 import { buildInventory, findItems, getPossibleOrders } from '../public/scripts/extension-library/inventory.js';
 import { DEFAULT_TAGS } from '../public/scripts/extension-library/tags.js';
 
@@ -10,7 +10,7 @@ const isOfficial = url => /^https:\/\/github\.com\/SillyTavern\//i.test(url);
 const state = (name, more = {}) => ({ name, type: name.startsWith('third-party/') ? 'local' : 'system', manifest: { display_name: name }, url: '', enabled: true, active: true, error: '', ...more });
 const inventory = (data = {}) => buildInventory({ states: [], listings: {}, entries: [], signals: {}, isOfficial, ...data });
 const entriesOf = extensions => readList({ extensions }, LIST_URL).entries;
-const find = (items, filter = {}) => findItems(items, { query: '', scope: 'all', chosenTags: new Set(), saved: new Set(), order: 'name', ...filter }, DEFAULT_TAGS);
+const find = (items, filter = {}) => findItems(items, { query: '', scope: 'all', chosenTags: new Set(), saved: new Set(), order: 'name', ...filter }, joinTags(DEFAULT_TAGS));
 const names = groups => groups.map(group => group.items.map(x => x.name));
 
 beforeEach(() => { jest.spyOn(console, 'warn').mockImplementation(() => { }); });
@@ -111,6 +111,29 @@ describe('the inventory', () => {
         expect(item.installed.name).toBe('third-party/Repo');
     });
 
+    test('recognizes a copy from before the repository moved', () => {
+        const entries = entriesOf([
+            { name: 'Moved', url: 'https://github.com/SillyTavern/Moved', former_urls: ['https://github.com/someone/Moved'] },
+            { name: 'Renamed', url: 'https://github.com/a/NewName', former_urls: ['https://github.com/a/old_name.git', 7, ''] },
+        ]);
+        const items = inventory({
+            states: [state('third-party/Moved', { url: 'https://github.com/Someone/Moved' }), state('third-party/old_name', { url: 'https://github.com/a/old_name' })],
+            entries,
+        });
+        expect(items).toHaveLength(2);
+        expect(items.map(x => [x.name, x.installed.name, x.conflict])).toEqual([['Moved', 'third-party/Moved', null], ['Renamed', 'third-party/old_name', null]]);
+        // The copy really comes from there, whatever the list says
+        expect(items[0]).toMatchObject({ origin: 'third', owner: 'someone', url: 'https://github.com/someone/moved' });
+    });
+
+    test('prefers the exact address over a former one', () => {
+        const items = inventory({
+            states: [state('third-party/Fork', { url: 'https://github.com/a/Fork' })],
+            entries: entriesOf([{ name: 'New', url: 'https://github.com/b/Fork', former_urls: ['https://github.com/a/Fork'] }, { name: 'Old', url: 'https://github.com/a/Fork' }]),
+        });
+        expect(items.map(x => [x.name, Boolean(x.installed), Boolean(x.conflict)])).toEqual([['New', false, true], ['Old', true, false]]);
+    });
+
     test('decides about the origin itself', () => {
         const items = inventory({
             states: [state('memory')],
@@ -127,6 +150,17 @@ describe('the inventory', () => {
             entries: entriesOf([{ name: 'List name', description: 'List text', url: 'https://github.com/owner/Repo' }]),
         });
         expect(item).toMatchObject({ name: 'List name', description: 'List text', about: 'Own text', tags: ['games'], coverContain: true });
+    });
+
+    test('shows the answers of the author once the extension is installed', () => {
+        const touches = { stated_by: 'list', version: '2', data: 'yes' };
+        const own = readListing({ touches: { version: '3', data: 'no' } }, 'http://localhost/scripts/extensions/third-party/Repo/listing.json');
+        const entries = entriesOf([{ url: 'https://github.com/owner/Repo', touches }]);
+        const author = { statedBy: 'author', version: '3', answers: { data: { answer: 'no' } } };
+        expect(inventory({ entries })[0].touches).toMatchObject({ statedBy: 'list', version: '2' });
+        expect(inventory({ states: [state('third-party/Repo')], entries })[0].touches).toMatchObject({ statedBy: 'list', version: '2' });
+        expect(inventory({ states: [state('third-party/Repo')], listings: { 'third-party/Repo': own }, entries })[0].touches).toMatchObject(author);
+        expect(inventory({ states: [state('third-party/Repo')], listings: { 'third-party/Repo': own } })[0].touches).toMatchObject(author);
     });
 
     test('shows an extension without a listing with what its manifest says', () => {
@@ -170,6 +204,15 @@ describe('finding extensions', () => {
         ['dice rolls', ['Delta']],
         ['dice music', []],
     ])('finds "%s"', (query, expected) => expect(names(find(items, { query })).flat()).toEqual(expected));
+
+    test('can search with tags nobody described', () => {
+        const odd = inventory({ entries: entriesOf([{ name: 'Odd', url: 'https://github.com/a/odd', tags: ['constructor', '__proto__', 'toString'] }]) });
+        expect(names(find(odd, { query: 'odd' }))).toEqual([['Odd']]);
+        expect(names(find(odd, { query: 'constructor' }))).toEqual([['Odd']]);
+        const { tags } = readList(JSON.parse('{"extensions":[],"tags":{"__proto__":{"name":"P"}}}'), LIST_URL);
+        expect(Object.keys(joinTags(DEFAULT_TAGS, tags))).toContain('__proto__');
+        expect(joinTags(DEFAULT_TAGS, tags).constructor).toBeUndefined();
+    });
 
     test('combines scope, tags and bookmarks', () => {
         expect(names(find(items, { chosenTags: new Set(['audio', 'scenes']) }))).toEqual([['Gamma']]);
