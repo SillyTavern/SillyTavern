@@ -1656,6 +1656,7 @@ export async function clearChat({ clearData = false } = {}) {
     }
     //This will also remove non '.mes' elements, e.g. '<div id="show_more_messages">Show more messages</div>'.
     chatElement.children().remove();
+    chatElement.removeClass('chat_opened');
     if ($('.zoomed_avatar[forChar]').length) {
         console.debug('saw avatars to remove');
         $('.zoomed_avatar[forChar]').remove();
@@ -5635,8 +5636,12 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             }
 
             if (isStreamFinished) {
-                await streamingProcessor.onFinishStreaming(streamingProcessor.messageId, getMessage);
-                streamingProcessor = null;
+                const finishedProcessor = streamingProcessor;
+                await finishedProcessor.onFinishStreaming(finishedProcessor.messageId, getMessage);
+                // This also saves the chat. A swipe may have started meanwhile, with a processor of its own.
+                if (streamingProcessor === finishedProcessor) {
+                    streamingProcessor = null;
+                }
                 triggerAutoContinue(messageChunk, isImpersonate);
                 return Object.defineProperties(new String(getMessage), {
                     'messageChunk': { value: messageChunk },
@@ -9004,7 +9009,9 @@ async function displayChats(searchQuery, currentChat, displayName, avatarImg, se
             template.find('.select_chat_block_filename').text(chat.file_name);
             template.find('.chat_file_size').text(`(${chat.file_size},`);
             template.find('.chat_messages_num').text(`${chat.message_count} 💬)`);
-            template.find('.select_chat_block_mes').text(chat.preview_message);
+            template.find('.select_chat_block_mes')
+                .text(chat.is_empty ? t`No messages, only chat details` : chat.preview_message)
+                .toggleClass('empty_chat_preview', !!chat.is_empty);
             template.find('.PastChat_cross').attr('file_name', chat.file_name);
             template.find('.chat_messages_date').text(timestampToMoment(chat.last_mes).format('lll'));
 
@@ -10436,7 +10443,6 @@ export async function swipe(event, direction, { source, repeated, message = chat
     // Cancel pending save to prevent accidental swipe_id overwrites.
     cancelDebouncedChatSave();
 
-    swipeState = SWIPE_STATE.SWIPING;
     let generation;
 
     const thisMesDiv = chatElement.children('.mes').filter(`[mesid="${mesId}"]`);
@@ -10447,6 +10453,11 @@ export async function swipe(event, direction, { source, repeated, message = chat
         console.error(`Message #${mesId}'s DOM element is not valid.`);
         return;
     }
+
+    swipeState = SWIPE_STATE.SWIPING;
+    // After each wait, check this before using the chat. Message #mesId may be another message by then, or not exist.
+    const isChatOutdated = watchChatLoads();
+
     const originalSwipeId = Number(chat[mesId]?.swipe_id ?? 0);
     let newSwipeId = Number(forceSwipeId ?? originalSwipeId);
 
@@ -10476,6 +10487,13 @@ export async function swipe(event, direction, { source, repeated, message = chat
     const thisMesDivWidth = thisMesDiv.width() + 30;
     let swipeRange = (direction === SWIPE_DIRECTION.RIGHT) ? -thisMesDivWidth : thisMesDivWidth;
 
+    /** Allows for another swipe, and for sending messages. */
+    function releaseSwipe() {
+        swipeState = SWIPE_STATE.NONE;
+        delete document.body.dataset.swiping;
+        showSwipeButtons();
+    }
+
     /**
      * Waits for the generation to end, reverts the swipe if swipe_id has not changed.
      * @param {boolean} revert Attept to revert the swipe without saving.
@@ -10490,6 +10508,11 @@ export async function swipe(event, direction, { source, repeated, message = chat
             }
         } catch (error) {
             console.warn(`Swipe failed, Swiping back. ${error}`);
+        }
+
+        if (isChatOutdated()) {
+            releaseSwipe();
+            return;
         }
 
         //Clamp Id between swipes.
@@ -10511,6 +10534,11 @@ export async function swipe(event, direction, { source, repeated, message = chat
                 await Promise.race([thisMesDiv.find('.swipes-counter').animate({ color: 'red' }, flashTime).animate({ color: '' }).promise(), createTimeout(flashTime * 4, `The shake animation did not end within ${flashTime * 4}ms`)].filter(Boolean));
             } catch (error) {
                 console.warn(error);
+            }
+
+            if (isChatOutdated()) {
+                releaseSwipe();
+                return;
             }
         }
 
@@ -10539,10 +10567,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
             saveChatDebounced();
         }
 
-        //Allow for another swipe.
-        swipeState = SWIPE_STATE.NONE;
-        delete document.body.dataset.swiping;
-        showSwipeButtons();
+        releaseSwipe();
     }
 
     async function standardSwipe(newSwipeId) {
@@ -10717,8 +10742,8 @@ export async function swipe(event, direction, { source, repeated, message = chat
         if (!skipSwipeOut) {
             //Swipe out.
             await animateSwipeTransition(mesId, { xEnd: `${swipeRange}px`, duration: swipeDuration });
+            if (isChatOutdated()) return;
         }
-
 
         if (run_generate) {
             await updateSwipeCounter(mesId);
@@ -10745,6 +10770,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
 
                 const tokenCountText = (chat[mesId]?.extra?.reasoning || '') + chat[mesId].mes;
                 const tokenCount = await getTokenCountAsync(tokenCountText, 0);
+                if (isChatOutdated()) return;
                 chat[mesId].extra.token_count = tokenCount;
                 thisMesDiv.find('.tokenCounterDisplay').text(`${tokenCount}t`);
             }
@@ -10759,6 +10785,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
         }
 
         await eventSource.emit(event_types.MESSAGE_SWIPED, (mesId));
+        if (isChatOutdated()) return;
 
         if (run_generate && !is_send_press) {
             is_send_press = true;
@@ -10777,6 +10804,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
     }
 
     if (isHordeGenerationNotAllowed()) {
+        releaseSwipe();
         return unblockGeneration();
     }
 
@@ -11559,6 +11587,8 @@ function initCharacterSearch() {
 
 // MARK: DOM Handlers Start
 jQuery(async function () {
+    eventSource.on(event_types.CHAT_CHANGED, chatId => chatElement.toggleClass('chat_opened', !!chatId));
+
     await waitForPageLoad();
 
     setTimeout(function () {

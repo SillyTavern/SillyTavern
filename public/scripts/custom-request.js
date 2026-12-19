@@ -550,6 +550,7 @@ export class ChatCompletionService {
     static async processRequest(requestData, options, extractData = true, signal = null) {
         const { presetName, tools, customConnection } = options;
         requestData = this.createRequestData(requestData);
+        let hasSettings = false;
 
         // Tool calling info if present in options
         const toolMap = this.buildCustomToolMap(tools);
@@ -562,6 +563,7 @@ export class ChatCompletionService {
                 if (preset) {
                     // Convert preset to payload and merge with custom parameters
                     requestData = await this.presetToGeneratePayload(preset, {}, requestData, toolMap, customConnection);
+                    hasSettings = true;
                 } else {
                     console.warn(`Preset "${presetName}" not found, continuing with default settings`);
                 }
@@ -569,6 +571,11 @@ export class ChatCompletionService {
                 if (customConnection) requestData = await this.presetToGeneratePayload({}, {}, requestData, customConnection);
                 console.warn('Preset manager not found, continuing with default settings');
             }
+        }
+
+        // Newer OpenAI models reject max_tokens. With a preset, this is already done.
+        if (!hasSettings) {
+            applyOpenAITokenLimit(requestData, oai_settings, requestData.max_completion_tokens ?? requestData.max_tokens);
         }
 
         return await this.sendRequest(requestData, extractData, signal, toolMap);

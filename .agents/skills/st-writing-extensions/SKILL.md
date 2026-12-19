@@ -99,6 +99,7 @@ Never store API keys in settings. Every extension can read them. Use `providerRe
 **Generating text.** `generateQuietPrompt()` uses the current chat. `generateRaw()` uses only what you pass. Both work with every API. `ConnectionManagerRequestService` uses a Connection Profile the user picks, for Chat Completion and Text Completion. Do not call a provider route directly.
 
 **Interface**
+- **Read [st-ui-text](../st-ui-text/SKILL.md) before you write any visible text**, even one tooltip or toast.
 - Put markup into templates: `renderExtensionTemplateAsync('third-party/My-Extension', 'settings')`. Settings go to `#extensions_settings` or `#extensions_settings2`.
 - Escape everything that comes from users, characters or models.
 - Translate with `t` and `data-i18n`, and ship languages through `i18n` in the manifest.
