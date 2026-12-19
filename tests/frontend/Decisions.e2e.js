@@ -42,6 +42,39 @@ test('a local server without a key answers through the SillyTavern server', asyn
     expect(await run(page, '/decide quiet=true profile=Local instruction="YES, is it?" text'), 'no answer once it is gone').toBe('');
 });
 
+test('OpenAI decides with the key of its connection, and the profile only refers to it', async ({ page }) => {
+    const requests = [];
+    await page.route('**/api/provider-request/send', async route => {
+        requests.push(route.request().postDataJSON());
+        const answers = [{ type: 'predicate', name: 'q0', probability: 0.9 }, { type: 'refusal', name: 'q1' }];
+        await route.fulfill({ status: 200, headers: { 'X-Provider-Status': '200', 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'gpt-6-luna', answers, usage: { input_tokens: 40, output_tokens: 0 } }) });
+    });
+    const setKeys = keys => page.evaluate(async keys => {
+        const { secret_state } = await import('./scripts/secrets.js');
+        if (keys) secret_state.api_key_openai = keys;
+        else delete secret_state.api_key_openai;
+    }, keys);
+    const ask = () => page.evaluate(() => SillyTavern.getContext().decisions.evaluate({ state: 'Rain falls.', questions: { rain: { type: 'boolean', instruction: 'Is it raining?' }, snow: { type: 'boolean', instruction: 'Is it snowing?' } } }));
+
+    expect(await run(page, '/profile-save kind=decision protocol=openai model=gpt-6-luna Luna | /decision-profile Luna')).toBe('Luna');
+    await setKeys(null);
+    expect((await ask()).error).toEqual({ code: 'auth', message: 'No API key is saved for api.openai.com.' });
+    expect(requests).toHaveLength(0);
+
+    await setKeys([{ id: 'chat-key', value: '****', label: 'Chat', active: true }, { id: 'decision-key', value: '****', label: 'Decisions', active: false }]);
+    expect(await ask()).toMatchObject({ status: 'partial', model: 'gpt-6-luna', answers: { rain: { value: true, probability: 0.9 }, snow: { status: 'error', error: { code: 'refused' } } } });
+    expect(requests[0]).toMatchObject({ url: 'https://api.openai.com/v1/decisions', auth: { optional: false }, body: { model: 'gpt-6-luna', input: 'Rain falls.' } });
+    expect(requests[0].secretId).toBeUndefined();
+
+    await run(page, '/profile-save data={"secret-id":"decision-key"} Luna');
+    await ask();
+    expect(requests[1].secretId).toBe('decision-key');
+
+    await setKeys([{ id: 'chat-key', value: '****', label: 'Chat', active: true }]);
+    expect((await ask()).error).toMatchObject({ code: 'auth' });
+    expect(requests, 'another key is not used instead').toHaveLength(2);
+});
+
 test('a failing server gives an error for each question, never a no', async ({ page }) => {
     await page.route('**/api/provider-request/send', route => route.fulfill({ status: 401, headers: { 'X-Provider-Status': '401' }, body: '{"error":"bad key sk-123"}' }));
     const result = await page.evaluate(() => SillyTavern.getContext().decisions.evaluate({ state: 'x', questions: { a: { type: 'boolean', instruction: 'Is it?' } } }));
@@ -81,6 +114,23 @@ test('a chat model answers through its own profile without changing the active c
     expect(result.answers.who).toEqual({ type: 'choice', status: 'unknown' });
     expect(result.usage).toEqual({ inputTokens: 80, outputTokens: 6 });
     expect(after).toBe(before);
+});
+
+test('a new OpenAI model gets the token limit under the name it accepts, also without a preset', async ({ page }) => {
+    const bodies = [];
+    await page.route('**/api/backends/chat-completions/generate', async route => {
+        bodies.push(route.request().postDataJSON());
+        await route.fulfill({ json: { choices: [{ message: { content: '{"q0":"yes"}' } }] } });
+    });
+    await page.evaluate(async () => {
+        const context = SillyTavern.getContext();
+        context.extensionSettings.connectionManager.profiles.push({ id: 'new', mode: 'cc', name: 'New', api: 'openai', model: 'gpt-6-luna' }, { id: 'old', mode: 'cc', name: 'Old', api: 'openai', model: 'gpt-4o-mini' });
+        for (const profileId of ['new', 'old']) await context.decisions.evaluate({ profileId, state: 'x', questions: { a: { type: 'boolean', instruction: 'Is it?' } } });
+    });
+    expect(bodies[0].max_completion_tokens).toBeGreaterThan(1000);
+    expect(bodies[0]).not.toHaveProperty('max_tokens');
+    expect(bodies[1].max_tokens).toBeGreaterThan(1000);
+    expect(bodies[1]).not.toHaveProperty('max_completion_tokens');
 });
 
 test('cancelling stops the request and reports it', async ({ page }) => {

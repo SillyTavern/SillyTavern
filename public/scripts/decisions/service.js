@@ -1,14 +1,15 @@
 import { extractJsonFromData, extractMessageFromData } from '../../script.js';
-import { getProfileKind, normalizeProfile, PROFILE_KINDS, DECISION_PROTOCOLS } from '../connection-profiles/model.js';
+import { getProfileKind, normalizeProfile, PROFILE_KINDS } from '../connection-profiles/model.js';
 import { getProfileById, getProfiles } from '../connection-profiles/store.js';
 import { ConnectionManagerRequestService } from '../extensions/shared.js';
 import { t } from '../i18n.js';
-import { sendProviderRequest } from '../provider-requests.js';
+import { getProviderKeyName, sendProviderRequest } from '../provider-requests.js';
+import { isHostSecretKey, secret_state } from '../secrets.js';
 import { textgen_types } from '../textgen-settings.js';
 import { uuidv4 } from '../utils.js';
 import { createErrorAnswer, DecisionError, getResultStatus, normalizeQuestions, normalizeState } from './contract.js';
 import { DecisionCoordinator } from './coordinator.js';
-import { buildDecisionMessages, buildDecisionSchema, buildSystemOneRequest, createHttpError, getCompletionCapabilities, getSystemOneCapabilities, parseDecisionCompletion, parseSystemOneResponse } from './protocols.js';
+import { buildDecisionMessages, buildDecisionSchema, createHttpError, getCompletionCapabilities, parseDecisionCompletion, SERVER_PROTOCOLS } from './protocols.js';
 import { getDecisionSettings } from './settings.js';
 
 /**
@@ -61,18 +62,43 @@ const coordinator = new DecisionCoordinator();
 const diagnostics = [];
 
 /**
+ * Only the server knows the keys. This tells what is missing before anything is sent.
+ * @param {string} url Address of the decision server
+ * @param {string} [secretId] Saved key the profile asks for
+ * @returns {boolean} Whether the server may be asked without a key, such as one on this computer
+ * @throws {DecisionError} If a key is needed and not saved
+ */
+function checkKey(url, secretId) {
+    const name = getProviderKeyName(url);
+    const saved = secret_state[name];
+    if (secretId && !(Array.isArray(saved) && saved.some(x => x.id === secretId))) {
+        throw new DecisionError('auth', t`The API key of the decision profile is not saved anymore.`);
+    }
+    if (!isHostSecretKey(name) && !saved) {
+        throw new DecisionError('auth', t`No API key is saved for ${new URL(url).host}.`);
+    }
+    return isHostSecretKey(name) && !secretId;
+}
+
+/**
  * @param {any} profile Copy of a decision profile
+ * @param {import('./protocols.js').ServerProtocol} protocol Protocol of the profile
  * @returns {import('./coordinator.js').DecisionAdapter} Adapter
  */
-function createSystemOneAdapter(profile) {
-    const { id, url, model, limits } = profile;
+function createServerAdapter(profile, protocol) {
+    const { id, url, model, limits, 'secret-id': secretId } = profile;
     return {
-        key: JSON.stringify([id, url, model]),
-        capabilities: getSystemOneCapabilities(limits),
+        key: JSON.stringify([id, profile.protocol, url, model, secretId]),
+        capabilities: protocol.getCapabilities(limits),
         send: async (state, questions, signal) => {
+            const body = protocol.buildRequest(model, state, questions);
+            if (Array.isArray(body.questions) && body.questions.length === 0) {
+                return protocol.parseResponse({ answers: [] }, questions);
+            }
+            const optional = checkKey(url, secretId);
             let response;
             try {
-                response = await sendProviderRequest({ url, body: buildSystemOneRequest(model, state, questions), auth: { mode: 'bearer', optional: true }, signal });
+                response = await sendProviderRequest({ url, body, auth: { mode: 'bearer', optional }, secretId, signal });
             } catch (error) {
                 if (signal.aborted) throw error;
                 throw new DecisionError('network', t`The decision server could not be reached.`, { cause: error });
@@ -88,7 +114,7 @@ function createSystemOneAdapter(profile) {
                 if (signal.aborted) throw error;
                 throw new DecisionError('invalid_response', t`The decision server did not reply with JSON.`);
             }
-            return parseSystemOneResponse(data, questions);
+            return protocol.parseResponse(data, questions);
         },
     };
 }
@@ -162,10 +188,10 @@ function resolveConnection(profileId) {
     const profile = normalizeProfile(saved);
     switch (getProfileKind(profile)) {
         case PROFILE_KINDS.DECISION:
-            if (profile.protocol !== DECISION_PROTOCOLS.SYSTEM_ONE) {
+            if (!Object.hasOwn(SERVER_PROTOCOLS, profile.protocol)) {
                 throw new DecisionError('unsupported_profile', t`The protocol of the profile "${profile.name}" is not known.`);
             }
-            return { profile, adapter: createSystemOneAdapter(profile) };
+            return { profile, adapter: createServerAdapter(profile, SERVER_PROTOCOLS[profile.protocol]) };
         case PROFILE_KINDS.COMPLETION:
             if (!ConnectionManagerRequestService.isProfileSupported(profile)) {
                 throw new DecisionError('unsupported_profile', t`The connection "${profile.name}" cannot be used in the background.`);

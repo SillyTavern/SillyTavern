@@ -99,7 +99,46 @@ describe('parseProviderRequest', () => {
     });
 });
 
+describe('built-in keys', () => {
+    const { secretKey } = parseProviderRequest({ url: 'https://api.openai.com/v1/decisions', body: {} });
+
+    test('the Decisions API of OpenAI uses the key of the OpenAI connection', () => {
+        expect(secretKey).toBe('api_key_openai');
+        expect(parseProviderRequest({ url: 'https://API.openai.com:443/v1/decisions?x=1', body: {} }).secretKey).toBe('api_key_openai');
+    });
+
+    test.each([
+        'http://api.openai.com/v1/decisions',
+        'https://api.openai.com/v1/files',
+        'https://api.openai.com/v1/decisions/../files',
+        'https://api.openai.com/v1/decisions/',
+        'https://api.openai.com:8443/v1/decisions',
+        'https://api.openai.com.example.com/v1/decisions',
+    ])('no other address gets it: %s', url => {
+        expect(parseProviderRequest({ url, body: {} }).secretKey).toMatch(HOST_SECRET_PREFIX);
+    });
+});
+
 describe('POST /send', () => {
+    test('uses the saved key that was asked for, and no other one if it is gone', async () => {
+        const manager = new SecretManager({ root: directory });
+        const name = getHostSecretKey(new URL(providerUrl).host);
+        const [{ id: first }] = manager.getSecretState()[name];
+        const second = manager.writeSecret(name, 'second-key', 'Second');
+        await send({ url: `${providerUrl}/audio`, body: {}, secretId: first });
+        expect(seen.at(-1).headers.authorization).toBe(`Bearer ${KEY}`);
+        await send({ url: `${providerUrl}/audio`, body: {} });
+        expect(seen.at(-1).headers.authorization).toBe('Bearer second-key');
+        manager.deleteSecret(name, second);
+        manager.rotateSecret(name, first);
+
+        const count = seen.length;
+        const response = await send({ url: `${providerUrl}/audio`, body: {}, secretId: second, auth: { mode: 'bearer', optional: true } });
+        expect((await response.json()).error).toMatch(/not saved anymore/);
+        expect(await (await send({ url: `${providerUrl}/audio`, body: {}, secretId: 5 })).json()).toMatchObject({ error: expect.stringMatching(/secretId/) });
+        expect(seen.length).toBe(count);
+    });
+
     test('adds the key saved for the host and passes the answer on', async () => {
         const response = await send({ url: `${providerUrl}/audio`, auth: { mode: 'header', name: 'x-api-key' }, headers: { 'X-Model': 'one' }, body: { text: 'hi' } });
         expect(response.status).toBe(200);

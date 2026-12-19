@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { ConditionChecks, DECISION_MODES } from '../../../public/scripts/decisions/conditions.js';
 import { DecisionError, getResultStatus, normalizeQuestions } from '../../../public/scripts/decisions/contract.js';
 import { DecisionCoordinator } from '../../../public/scripts/decisions/coordinator.js';
-import { buildDecisionMessages, buildDecisionSchema, buildSystemOneRequest, createHttpError, estimateTokens, getCompletionCapabilities, getSystemOneCapabilities, parseDecisionCompletion, parseSystemOneResponse } from '../../../public/scripts/decisions/protocols.js';
+import { buildDecisionMessages, buildDecisionSchema, createHttpError, estimateTokens, getCompletionCapabilities, parseDecisionCompletion, SERVER_PROTOCOLS } from '../../../public/scripts/decisions/protocols.js';
 import { compareThresholds, getReliability, scoreAnswers, summarizeTimes } from './metrics.js';
 import { startMockServer } from './mock-server.js';
 
@@ -15,7 +15,9 @@ const HELP = `Measures how World Info conditions are checked. Uses the same code
 Options
   --live                 Ask a real connection. Costs money with a paid provider.
   --url, --model         Address and model of the connection. Use a fixed model version, not an alias.
-  --protocol             systemone (default) or completion (chat completions with a JSON schema)
+  --protocol             systemone (default), openai (its Decisions API) or completion (chat completions with a JSON schema)
+  --body                 completion: fields to add to every request, as JSON. null removes a field.
+                         OpenAI: {"max_tokens":null,"max_completion_tokens":2048,"reasoning_effort":"none"}
   --price                USD for 1 million input tokens, to estimate the cost. Default: 0.042
   --max-cost             Most USD to spend. Required with --live. Nothing is sent if the estimate is above it.
   --yes                  Send the live requests. Without it, only the estimate is shown.
@@ -37,6 +39,7 @@ const { values: options, positionals: [command] } = parseArgs({
         url: { type: 'string' },
         model: { type: 'string' },
         protocol: { type: 'string', default: 'systemone' },
+        body: { type: 'string', default: '{}' },
         price: { type: 'string', default: '0.042' },
         'max-cost': { type: 'string' },
         runs: { type: 'string' },
@@ -61,16 +64,18 @@ const spend = { requests: 0, tokens: 0, limit: options.live ? Number(options['ma
  * @returns {import('../../../public/scripts/decisions/coordinator.js').DecisionAdapter} Connection
  */
 function createAdapter(url, model) {
-    const isNative = options.protocol === 'systemone';
+    const native = SERVER_PROTOCOLS[options.protocol];
     const key = options.live ? process.env.DECISION_API_KEY : undefined;
+    const extra = JSON.parse(options.body);
     const buildBody = (state, questions) => {
-        if (isNative) return buildSystemOneRequest(model, state, questions);
+        if (native) return native.buildRequest(model, state, questions);
         const { name, strict, value } = buildDecisionSchema(questions);
-        return { model, messages: buildDecisionMessages(state, questions), max_tokens: 1024 + 32 * questions.length, response_format: { type: 'json_schema', json_schema: { name, strict, schema: value } } };
+        const body = { model, messages: buildDecisionMessages(state, questions), max_tokens: 1024 + 32 * questions.length, response_format: { type: 'json_schema', json_schema: { name, strict, schema: value } }, ...extra };
+        return Object.fromEntries(Object.entries(body).filter(([, x]) => x !== null));
     };
     return {
         key: url,
-        capabilities: isNative ? getSystemOneCapabilities() : getCompletionCapabilities('schema'),
+        capabilities: native ? native.getCapabilities() : getCompletionCapabilities('schema'),
         send: async (state, questions, signal) => {
             const body = JSON.stringify(buildBody(state, questions));
             const tokens = estimateTokens(body);
@@ -84,7 +89,7 @@ function createAdapter(url, model) {
                 throw createHttpError(response.status, (await response.text()).slice(0, 2000), response.headers.get('Retry-After'));
             }
             const data = await response.json();
-            if (isNative) return parseSystemOneResponse(data, questions);
+            if (native) return native.parseResponse(data, questions);
             return { ...parseDecisionCompletion(data.choices?.[0]?.message?.content, questions), model: data.model, usage: { inputTokens: data.usage?.prompt_tokens, outputTokens: data.usage?.completion_tokens } };
         },
     };
@@ -232,7 +237,7 @@ async function runAccuracy(adapter) {
 
 async function main() {
     if (options.help || !['scale', 'accuracy'].includes(command)) return console.log(HELP);
-    if (!['systemone', 'completion'].includes(options.protocol)) throw new Error('--protocol is systemone or completion.');
+    if (!['systemone', 'openai', 'completion'].includes(options.protocol)) throw new Error('--protocol is systemone, openai or completion.');
     if (options.live && !(options.url && options.model && Number(options['max-cost']) > 0)) throw new Error('--live needs --url, --model and --max-cost.');
     if (!options.live && command === 'accuracy') throw new Error('accuracy needs a real model, see --live. The mock server does not understand text.');
     if (!options.live && options.protocol !== 'systemone') throw new Error('The mock server only speaks systemone.');
@@ -243,7 +248,7 @@ async function main() {
         console.log(mock ? 'MOCK SERVER: batching, requests and token counts are real. The answers and the time of the model are made up.' : 'LIVE');
         const result = await (command === 'scale' ? runScale(adapter) : runAccuracy(adapter));
         if (result && options.out) {
-            const { runs, conditions, states, context, threshold, price, protocol, model } = options;
+            const { runs, conditions, states, context, threshold, price, protocol, model, body } = options;
             await writeFile(options.out, JSON.stringify({
                 command,
                 isMock: Boolean(mock),
@@ -251,7 +256,7 @@ async function main() {
                 node: process.version,
                 platform: process.platform,
                 host: mock ? 'mock' : new URL(options.url).host,
-                settings: { runs, conditions, states, context, threshold, price, protocol, model },
+                settings: { runs, conditions, states, context, threshold, price, protocol, model, body },
                 spend: mock ? null : { requests: spend.requests, estimatedInputTokens: spend.tokens, estimatedUsd: toCost(spend.tokens) },
                 result,
             }, null, 2));

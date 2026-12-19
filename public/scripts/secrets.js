@@ -375,7 +375,7 @@ export function getHostSecretKey(host) {
  * @param {string} key Secret key name
  * @returns {boolean} True if it is a host key
  */
-function isHostSecretKey(key) {
+export function isHostSecretKey(key) {
     return typeof key === 'string' && key.startsWith(HOST_SECRET_PREFIX) && key.length > HOST_SECRET_PREFIX.length;
 }
 

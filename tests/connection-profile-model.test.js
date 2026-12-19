@@ -67,6 +67,23 @@ test('finds exact names only, and refuses one that is not unique', () => {
     expect(findProfileExact([fast], '')).toBeNull();
 });
 
+describe('decision profiles', () => {
+    test('a protocol that belongs to one provider knows its address', () => {
+        const luna = normalizeProfile({ id: 'luna', name: 'Luna', kind: 'decision', protocol: 'openai', model: 'gpt-6-luna' });
+        expect(luna.url).toBe('https://api.openai.com/v1/decisions');
+        expect(validateProfile(luna, [luna])).toEqual([]);
+        expect(normalizeProfile({ ...luna, url: 'http://127.0.0.1:1234/v1/decisions' }).url).toBe('http://127.0.0.1:1234/v1/decisions');
+        expect(validateProfile(normalizeProfile({ ...luna, protocol: 'systemone', url: '' }), [luna]).map(x => x.code)).toEqual(['url_invalid']);
+    });
+
+    test('the reference to a saved key stays here', () => {
+        const profile = normalizeProfile({ ...jev, 'secret-id': ' key-1 ' });
+        expect(profile['secret-id']).toBe('key-1');
+        expect(JSON.stringify(exportProfiles([profile]))).not.toContain('key-1');
+        expect(normalizeProfile({ ...jev, 'secret-id': '' })).not.toHaveProperty('secret-id');
+    });
+});
+
 describe('export and import', () => {
     const custom = {
         id: 'custom', name: 'Custom', mode: 'cc', api: 'custom', 'secret-id': 'secret-2',

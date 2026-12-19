@@ -126,12 +126,9 @@ describe('failures', () => {
 
     test('time runs out even if the connection ignores it', async () => {
         jest.useFakeTimers();
-        const connection = adapter(async (_state, questions) => {
-            await new Promise(resolve => setTimeout(resolve, 5000));
-            return yes(questions);
-        });
+        const connection = adapter(() => new Promise(() => { /* never answers */ }));
         const result = run(connection, 2, { timeout: 1000 });
-        await jest.advanceTimersByTimeAsync(5000);
+        await jest.advanceTimersByTimeAsync(1000);
         const { answers } = await result;
         expect([...answers.values()].map(x => [x.status, x.error.code])).toEqual([['error', 'timeout'], ['error', 'timeout']]);
     });
