@@ -38,8 +38,18 @@ const CHAT_TYPES = ['normal', 'regenerate', 'swipe', 'continue'];
  * @property {number} date When the request was sent
  */
 
-/** Requests this page waits for @type {Set<string>} */
-const active = new Set();
+/**
+ * @typedef {object} ActiveReply
+ * @property {string} id ID of the request. `/api/resumable/attach` answers to it until the page has the whole reply.
+ * @property {string} chatId Chat
+ * @property {string|null} groupId Group, if it's a group chat
+ * @property {string} avatar Avatar of the character that replies
+ * @property {'reply'|'swipe'|'continue'} kind What the reply is for
+ * @property {number} date When the request was sent
+ */
+
+/** Requests this page waits for, by ID @type {Map<string, ActiveReply>} */
+const active = new Map();
 /** @type {PendingReply|null} Picked up by the next request */
 let resuming = null;
 let isRecovering = false;
@@ -78,6 +88,18 @@ const getFormat = () => [main_api, main_api === 'openai' ? oai_settings.chat_com
 const getAnchor = (length, kind) => getStringHash(chat[kind === 'swipe' ? length - 2 : length - 1]?.mes ?? '');
 
 /**
+ * Lists the chat replies that this page waits for and the server would finish without it.
+ * An app around the page can ask the server for them while the page is suspended, for example to tell the user that a reply is ready.
+ * Empty while replies aren't recovered (see overrideReplyRecovery).
+ * @returns {ActiveReply[]} Replies, oldest first
+ */
+export function getPendingReplies() {
+    return [...active.values()].map(reply => ({ ...reply }));
+}
+
+const reportPendingReplies = () => { eventSource.emit(event_types.PENDING_REPLIES_CHANGED, getPendingReplies()); };
+
+/**
  * Notes the reply that is about to be requested, so it can be brought back if this page goes away.
  * @param {string} type Generation type
  * @param {AbortSignal} signal Signal of the request
@@ -88,6 +110,7 @@ export function trackReply(type, signal) {
     const resumed = resuming;
     resuming = null;
     const kind = type === 'swipe' || type === 'continue' ? type : 'reply';
+    const groupId = selected_group ?? null;
     const note = {
         chatId: getCurrentChatId(),
         owner: getOwner(),
@@ -103,12 +126,14 @@ export function trackReply(type, signal) {
     trackRequest(signal, {
         resumeId: resumed?.id,
         onSend: (id) => {
-            active.add(id);
+            active.set(id, { id, chatId: note.chatId, groupId, avatar: note.speaker, kind, date: resumed?.date ?? note.date });
             if (!resumed) changeNotes(notes => { notes[id] = { id, ...note }; });
+            reportPendingReplies();
         },
         onEnd: (id, isOver) => {
             active.delete(id);
             if (isOver) forget(id);
+            reportPendingReplies();
         },
     });
 }
