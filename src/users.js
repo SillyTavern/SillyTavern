@@ -1234,7 +1234,7 @@ export async function createBackupArchive(handle, response) {
 
     // Append files from a sub-directory, putting its contents at the root of archive
     const ignore = allowKeysExposure ? [] : [SECRETS_FILE, 'backups/secrets_migration_*.json'];
-    // A copy of a running database is of no use. The memories are learned again from the chats.
+    // A copy of a running database is of no use. The memories can be learned again from the chats.
     ignore.push(`${USER_DIRECTORY_TEMPLATE.memory}/hindsight/**`);
     archive.glob('**/*', {
         cwd: directories.root,

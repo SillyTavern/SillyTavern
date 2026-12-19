@@ -19,7 +19,7 @@ import { registerCommands } from './commands.js';
 import { openManager, refreshManager } from './manager.js';
 import {
     add, attempt, edit, forget, getChat, getLastRecall, getOpenChat, getPersona, getState, isInUse, KEY, list, loadStatus, needsSetup, request, search,
-    setChat, startRecall, status,
+    setChat, setRelearned, startRecall, status,
 } from './memories.js';
 
 const MODULE_NAME = 'long-term-memory';
@@ -199,6 +199,12 @@ function describeStatus() {
     if (status.deleting) {
         parts.push(t`Deleting ${status.deleting}`);
     }
+    if (status.lost) {
+        parts.push(t`${status.lost} missing`);
+    }
+    if (status.outdated) {
+        parts.push(t`${status.outdated} outdated`);
+    }
     if (status.unreadable) {
         parts.push(t`${status.unreadable} unreadable chats`);
     }
@@ -264,6 +270,8 @@ function showServerSettings() {
     $('#long_term_memory_new_chats').prop('disabled', !status).not(':focus').val(status?.settings.newChats ?? 'shared');
     $('#long_term_memory_deleted_chats').prop('disabled', !status).not(':focus').val(status?.settings.deletedChats ?? 'forget');
 
+    $('#long_term_memory_relearn').toggle(!!status?.settings.enabled && status.lost + status.outdated > 0);
+
     const { state, canInstall, canRemove } = status?.installation ?? {};
     $('#long_term_memory_install').toggle(!!canInstall && ['missing', 'outdated'].includes(state))
         .find('span').text(state === 'outdated' ? t`Update Hindsight` : t`Install Hindsight`);
@@ -313,7 +321,7 @@ async function saveServerSettings(changes) {
             t`Learned memories are not transferred. Added and edited memories are sent to the new server. The old server keeps its copy.`,
         );
         if (isConfirmed) {
-            ({ isSaved } = await request('settings', { ...changes, sendAgain: true }));
+            ({ isSaved } = await request('settings', { ...changes, canSwitch: true }));
         }
     }
     await refreshStatus();
@@ -400,6 +408,18 @@ async function clearAll() {
     }
 }
 
+async function relearn() {
+    const { lost, outdated } = status;
+    const isConfirmed = await Popup.show.confirm(
+        t`Relearn ${lost + outdated} exchanges?`,
+        `${t`Sends them to Hindsight and its language model. This may incur usage charges.`} ${outdated ? t`Replaces their current memories.` : ''}`,
+    );
+    if (isConfirmed) {
+        await setRelearned();
+        await refreshStatus();
+    }
+}
+
 async function openMemories() {
     if (!status?.settings.enabled) {
         toastr.info(t`Long-term Memory is disabled.`, t`Long-term Memory`);
@@ -469,6 +489,7 @@ export async function init() {
     }
     $('#long_term_memory_server').on('change', event => attempt(() => saveServerSettings({ local: $(event.currentTarget).trigger('blur').val() === 'local' })));
     $('#long_term_memory_new_chats').on('change', event => attempt(() => saveServerSettings({ newChats: String($(event.currentTarget).trigger('blur').val()) })));
+    $('#long_term_memory_relearn').on('click', () => attempt(relearn));
     $('#long_term_memory_clear').on('click', () => attempt(clearAll));
     $('#long_term_memory_open, #long_term_memory_wand').on('click', () => attempt(openMemories));
     $('.long_term_memory_settings .inline-drawer-toggle').on('click', () => void refreshStatus());

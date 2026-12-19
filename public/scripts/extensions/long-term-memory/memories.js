@@ -194,6 +194,19 @@ export async function restore(id) {
     return isFound;
 }
 
+/**
+ * Learns again what is missing in Hindsight, or was learned by an older version of SillyTavern.
+ * @returns {Promise<number>} Number of exchanges
+ */
+export async function setRelearned() {
+    if (!status?.settings.enabled) {
+        return 0;
+    }
+    const { count } = await request('relearn');
+    await loadStatus();
+    return count;
+}
+
 /** @returns {import('../../memory.js').ChatMemorySettings|null} How the open chat takes part, null if that is not known yet */
 export function getChat() {
     return isInUse() && status.chat ? { mode: status.chat.mode, learn: status.chat.learns } : null;

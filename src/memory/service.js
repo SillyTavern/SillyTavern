@@ -6,7 +6,7 @@ import { getChatData } from '../endpoints/chats.js';
 import { isPathUnderParent, tryParse } from '../util.js';
 import { getFactText, HindsightClient, HindsightError } from './hindsight.js';
 import { createBankId, MemoryStore } from './store.js';
-import { CHAT_MODE, getCharacterTag, getChatLearns, getChatMode, getChatTag, getChatUnits, getPersonaTag, getRelationshipTag, GLOBAL_TAG, shortHash } from './units.js';
+import { CHAT_MODE, getCharacterTag, getChatLearns, getChatMode, getChatTag, getChatUnits, getPersonaTag, getRelationshipTag, GLOBAL_TAG, LEARNING_VERSION, shortHash } from './units.js';
 
 /** @typedef {import('./store.js').ChatRef} ChatRef */
 /** @typedef {import('./store.js').SavedChat} SavedChat */
@@ -166,6 +166,8 @@ export class MemoryService {
     #textsTimer = null;
     /** @type {Promise<any>} */
     #loadingTexts = Promise.resolve();
+    /** Old versions are only given up while learning works. Otherwise all of them would be gone if the language model is. */
+    #relearning = { failures: 0, pausedUntil: 0 };
     /**
      * Brings back what was forgotten, by its id
      * @type {Map<string, () => void>}
@@ -180,8 +182,9 @@ export class MemoryService {
      * @param {(url: string, bank: string, key: string) => HindsightClient} [options.createClient] For tests
      * @param {number} [options.settleTime] For tests
      * @param {number} [options.pollTime] For tests
+     * @param {number} [options.learningVersion] For tests
      */
-    constructor(directories, { getApiKey = () => '', createLocalServer, createClient, settleTime = SETTLE_TIME, pollTime = POLL_TIME } = {}) {
+    constructor(directories, { getApiKey = () => '', createLocalServer, createClient, settleTime = SETTLE_TIME, pollTime = POLL_TIME, learningVersion = LEARNING_VERSION } = {}) {
         this.directories = directories;
         this.store = new MemoryStore(directories.memory);
         this.getApiKey = getApiKey;
@@ -189,6 +192,7 @@ export class MemoryService {
         this.createClient = createClient ?? ((url, bank, key) => new HindsightClient(url, bank, key));
         this.settleTime = settleTime;
         this.pollTime = pollTime;
+        this.learningVersion = learningVersion;
         /** What is wrong with the connection, empty if nothing is */
         this.problem = '';
         this.version = '';
@@ -202,7 +206,7 @@ export class MemoryService {
         return this.state.settings.enabled && !!this.#target;
     }
 
-    /** Where the memories are kept, empty if nothing is chosen. With another place, everything has to be learned again. */
+    /** Where the memories are kept, empty if nothing is chosen. Another place does not have what was learned here. */
     get #target() {
         return this.state.settings.local ? 'local' : this.state.settings.url;
     }
@@ -499,7 +503,7 @@ export class MemoryService {
      * @returns {boolean} Whether it was learned already, so that it stays if nothing new is learned from its chat
      */
     #isKnown({ key, source }) {
-        return !!this.state.corrections[source] || ['ready', 'retaining'].includes(this.state.documents[key]?.state);
+        return !!this.state.corrections[source] || ['ready', 'retaining', 'lost'].includes(this.state.documents[key]?.state);
     }
 
     /** @returns {Map<string, WantedMemory>} All memories that should exist, by document id */
@@ -696,14 +700,13 @@ export class MemoryService {
         await client.prepareBank();
         const existing = await client.listDocuments();
         // The server knows more than this file after a backup was restored. What is not wanted there is deleted later.
-        for (const id of existing) {
-            this.state.documents[id] ??= { state: 'ready', tag: '' };
-        }
-        for (const [id, document] of Object.entries(this.state.documents)) {
-            if (document.state === 'ready' && !existing.has(id)) {
-                delete this.state.documents[id];
+        const { documents } = this.state;
+        for (const [id, tag] of existing) {
+            if (!documents[id] || documents[id].state === 'lost') {
+                documents[id] = { state: 'ready', tag, version: documents[id]?.version };
             }
         }
+        this.#setLost(Object.keys(documents).filter(id => documents[id].state === 'ready' && !existing.has(id)));
         this.store.save();
         this.#prepared = target;
         // Done now, or the first reply would have to wait for it. It does not matter whether something is found.
@@ -711,13 +714,32 @@ export class MemoryService {
     }
 
     /**
+     * Marks what was learned, but is not in Hindsight any more. Only the user decides whether it is learned again.
+     * @param {string[]} ids Documents
+     */
+    #setLost(ids) {
+        for (const id of ids) {
+            this.state.documents[id] = { state: 'lost', tag: '', version: this.state.documents[id].version };
+        }
+    }
+
+    /** Like `#setLost()` for everything, because the place for the memories is another one now. */
+    #setAllLost() {
+        const { documents } = this.state;
+        Object.keys(documents).filter(id => documents[id].state === 'failed').forEach(id => delete documents[id]);
+        this.#setLost(Object.keys(documents));
+        this.state.unconsolidated = 0;
+    }
+
+    /**
      * One step of the work.
      * @returns {Promise<number|null>} Milliseconds until the next step, null if there is nothing left to do
      */
     async #compare() {
-        if (this.#isUsingLocal && this.local?.isEmpty && Object.keys(this.state.documents).length) {
-            // A backup does not contain the database. Everything is learned again.
-            Object.assign(this.state, { bank: createBankId(), documents: {}, unconsolidated: 0 });
+        if (this.#isUsingLocal && this.local?.isEmpty && Object.values(this.state.documents).some(x => x.state !== 'lost')) {
+            // For example after a backup was restored, because it does not contain the database.
+            this.state.bank = createBankId();
+            this.#setAllLost();
             this.store.save();
         }
         if (this.#isUsingLocal && this.local && !this.local.getConnection()) {
@@ -739,11 +761,13 @@ export class MemoryService {
         let room = MAX_LEARNING - learning;
         for (const [id, memory] of wanted) {
             const document = documents[id];
-            const isPaused = !this.state.settings.learn && !memory.note && !memory.fact;
-            if (isPaused || (document && document.state !== 'failed')) {
+            // What the user wrote is kept as it is, without the language model.
+            const isWritten = !!memory.note || !!memory.fact;
+            const isOpen = !document || document.state === 'failed' || (document.state === 'lost' && isWritten) || document.isRelearning;
+            if (!isOpen || (!this.state.settings.learn && !isWritten)) {
                 continue;
             }
-            const readyAt = Math.max(this.#getSettledAt(memory), document?.retryAt ?? 0);
+            const readyAt = Math.max(this.#getSettledAt(memory), document?.retryAt ?? 0, document?.isRelearning ? this.#relearning.pausedUntil : 0);
             if (readyAt > Date.now()) {
                 delays.push(readyAt - Date.now());
             } else {
@@ -822,8 +846,9 @@ export class MemoryService {
             const { status, error } = await client.getOperation(document.operation);
             // Hindsight forgets finished operations after some time. That must not make it learn the same again.
             if (status === 'completed' || (status === 'not_found' && await client.hasDocument(id))) {
-                this.state.documents[id] = { state: 'ready', tag: document.tag };
+                this.state.documents[id] = { state: 'ready', tag: document.tag, version: this.learningVersion };
                 this.state.unconsolidated++;
+                Object.assign(this.#relearning, { failures: 0, pausedUntil: 0 });
             } else if (status === 'not_found') {
                 // The request never arrived, so it can be sent again at once.
                 this.#setFailed(id, '');
@@ -847,6 +872,9 @@ export class MemoryService {
         const { tag, tries = 0 } = this.state.documents[id];
         const count = error ? tries + 1 : tries;
         this.state.documents[id] = { state: 'failed', tag, error, tries: count, retryAt: error ? Date.now() + delayAfter(count) : 0 };
+        if (error) {
+            this.#relearning.pausedUntil = Date.now() + delayAfter(++this.#relearning.failures);
+        }
     }
 
     /**
@@ -880,13 +908,22 @@ export class MemoryService {
         const holder = holders.find(x => this.#views.get(x.id).learns);
         const written = note ?? (fact && { text: fact.text, date: holders[0].unit.date });
         const source = written ?? (holder && getChatUnits(this.#readChat(this.state.chats[holder.id]).messages, this.#unitOptions).find(x => x.key === id));
+        const old = this.state.documents[id];
         if (!source) {
             // The chat has just changed. The next step sees that.
+            delete old?.isRelearning;
             return;
+        }
+        if (old?.isRelearning) {
+            // Hindsight would skip a text that it has already. See #removeAndMove() for why it has to wait.
+            if (await client.isConsolidating()) {
+                return;
+            }
+            await client.deleteDocument(id);
         }
         const operation = crypto.randomUUID();
         // Saved first. Otherwise nobody knows about the document if SillyTavern is closed now.
-        this.state.documents[id] = { state: 'retaining', tag, operation, tries: this.state.documents[id]?.tries ?? 0 };
+        this.state.documents[id] = { state: 'retaining', tag, operation, tries: old?.tries ?? 0 };
         this.store.save();
         try {
             await client.retain({ id, text: source.text, context: source.context, people: source.people, date: source.date, tag, isVerbatim: !!written || !this.state.settings.extract }, operation);
@@ -898,6 +935,37 @@ export class MemoryService {
             this.#setFailed(id, error.message);
             this.store.save();
         }
+    }
+
+    /**
+     * Finds what the user can decide to learn again.
+     * @param {Map<string, WantedMemory>} wanted All memories that should exist
+     * @returns {{ lost: string[], outdated: string[] }} Documents that Hindsight does not have any more, and those of an older version of SillyTavern
+     */
+    #getRelearnable(wanted) {
+        const { documents } = this.state;
+        // The messages of a deleted chat are gone, and nothing is sent from a private one.
+        const ids = [...wanted].filter(([, { note, fact, holders }]) => !note && !fact && holders.some(x => this.#views.get(x.id).learns)).map(([id]) => id);
+        return {
+            // Another server may still have it. That is not known before it was asked.
+            lost: this.#prepared ? ids.filter(x => documents[x]?.state === 'lost') : [],
+            outdated: ids.filter(x => documents[x]?.state === 'ready' && !documents[x].isRelearning && (documents[x].version ?? 1) < this.learningVersion),
+        };
+    }
+
+    /**
+     * Learns again what is lost or was learned by an older version.
+     * @returns {Promise<number>} Number of exchanges
+     */
+    async relearn() {
+        await this.#readChats();
+        const { lost, outdated } = this.#getRelearnable(this.#getWanted());
+        lost.forEach(x => delete this.state.documents[x]);
+        outdated.forEach(x => { this.state.documents[x].isRelearning = true; });
+        Object.assign(this.#relearning, { failures: 0, pausedUntil: 0 });
+        this.store.save();
+        this.wake();
+        return lost.length + outdated.length;
     }
 
     // What the interface asks for
@@ -1159,7 +1227,7 @@ export class MemoryService {
         // Only for what is returned, because there can be very many.
         const addIds = ({ facts, ...entry }) => ({ ...entry, facts: facts.map(({ memory, ...fact }) => ({ id: this.#getPublicId(memory, fact.text), ...fact })) });
         // Those where nothing was worth remembering are only of interest for someone who gets everything.
-        const isShown = entry => entry.facts.length > 0 || (!isFiltering && (limit === Infinity || entry.state !== 'ready'));
+        const isShown = entry => entry.facts.length > 0 || (!isFiltering && (limit === Infinity || !['ready', 'lost'].includes(entry.state)));
 
         let problem = '';
         let isComplete = true;
@@ -1244,6 +1312,7 @@ export class MemoryService {
         const id = ref ? this.#findChat(ref) : null;
         const view = id ? this.#views.get(id) : null;
         const learned = view?.units.map(x => this.#getDocumentIds(x)).filter(ids => ids.some(x => wanted.has(x))) ?? [];
+        const { lost, outdated } = this.#getRelearnable(wanted);
         return {
             // Without the connection of the model. It can contain headers that nobody else should see.
             settings: { ...settings, model: settings.model && { profile: settings.model.profile, name: settings.model.name } },
@@ -1253,7 +1322,9 @@ export class MemoryService {
             version: this.version,
             unreadable: [...this.#views.values()].filter(x => x.unreadable).length,
             ready: [...wanted.keys()].filter(isReady).length,
-            waiting: [...wanted.keys()].filter(x => !isReady(x)).length,
+            waiting: [...wanted].filter(([x, { note, fact }]) => documents[x]?.isRelearning || (!isReady(x) && (note || fact || documents[x]?.state !== 'lost'))).length,
+            lost: lost.length,
+            outdated: outdated.length,
             deleting: Object.keys(documents).filter(x => !wanted.has(x)).length,
             error: Object.values(documents).find(x => x.error)?.error ?? '',
             undecided: Object.entries(this.state.chats).filter(([, x]) => x.deleted?.isDecided === false)
@@ -1274,19 +1345,26 @@ export class MemoryService {
      * Changes the settings.
      * @param {Partial<import('./store.js').MemoryState['settings']>} settings New values
      * @param {object} [options]
-     * @param {boolean} [options.sendAgain] Whether it is fine to send the memories to another server
+     * @param {boolean} [options.canSwitch] Whether it is fine to use another server, which does not have what was learned
      * @returns {Promise<boolean>} False if the server is another one and the user has to decide first
      */
-    async updateSettings(settings, { sendAgain = false } = {}) {
+    async updateSettings(settings, { canSwitch = false } = {}) {
         const { local, url } = { ...this.state.settings, ...settings };
-        const isOtherServer = (local ? 'local' : url) !== this.#target;
-        if (isOtherServer && Object.keys(this.state.documents).length && !sendAgain) {
+        const target = local ? 'local' : url;
+        const isOtherServer = target !== this.#target;
+        if (isOtherServer && Object.keys(this.state.documents).length && !canSwitch) {
             return false;
         }
         await this.#changeStopped(async () => {
             if (isOtherServer) {
-                this.state.bank = createBankId();
-                this.state.documents = {};
+                // If the user comes back, the old memories are still there.
+                const { banks, bank } = this.state;
+                if (this.#target) {
+                    banks[this.#target] = bank;
+                }
+                this.state.bank = banks[target] ?? createBankId();
+                delete banks[target];
+                this.#setAllLost();
             }
             if (settings.enabled && !this.state.settings.enabled) {
                 this.state.startedAt = Date.now();
@@ -1316,6 +1394,7 @@ export class MemoryService {
         this.state.settings.model = model;
         // The old one may have been the reason.
         Object.values(this.state.documents).filter(x => x.state === 'failed').forEach(x => { x.retryAt = 0; });
+        this.#relearning.pausedUntil = 0;
         this.store.save();
         this.wake();
     }
@@ -1336,6 +1415,7 @@ export class MemoryService {
         delete this.state.chats[id].skipped;
         if (learn) {
             units.filter(x => !this.state.corrections[x.source]?.length).forEach(x => delete this.state.corrections[x.source]);
+            units.filter(x => this.state.documents[x.key]?.state === 'lost').forEach(x => delete this.state.documents[x.key]);
         }
         this.store.save();
         this.wake();
@@ -1569,7 +1649,7 @@ export class MemoryService {
                     chat.since = this.#getEnd(this.#views.get(id).units);
                 }
             }
-            Object.assign(this.state, { startedAt: Date.now(), bank: createBankId(), documents: {}, notes: {}, corrections: {}, unconsolidated: 0 });
+            Object.assign(this.state, { startedAt: Date.now(), bank: createBankId(), banks: {}, documents: {}, notes: {}, corrections: {}, unconsolidated: 0 });
             this.#restorable.clear();
             this.store.save();
         });

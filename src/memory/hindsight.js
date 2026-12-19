@@ -205,17 +205,17 @@ export class HindsightClient {
     }
 
     /**
-     * @returns {Promise<Set<string>>} Ids of all documents in the bank
+     * @returns {Promise<Map<string, string>>} Ids of all documents in the bank, with their scopes
      */
     async listDocuments() {
-        const ids = new Set();
-        // In an order that stays the same. If one was missing here, it would be learned again, which can cost money.
+        const documents = new Map();
+        // In an order that stays the same. If one was missing here, it would count as lost.
         const filter = new URLSearchParams({ limit: String(LIST_PAGE), time_field: 'created_at' });
         for (;;) {
             const page = await this.request('GET', `${this.bankPath}/documents?${filter}`, undefined, { timeout: LIST_TIMEOUT });
-            page?.items?.forEach(item => ids.add(item.id));
+            page?.items?.forEach(item => documents.set(item.id, item.tags?.[0] ?? ''));
             if (!page?.next_cursor) {
-                return ids;
+                return documents;
             }
             filter.set('cursor', page.next_cursor);
         }

@@ -107,6 +107,9 @@ const newChat = page => page.evaluate(async () => {
     await script.doNewChat();
 });
 
+/** Gets another address of the same server on this computer. For SillyTavern, it is another server. */
+const getOtherAddress = url => url.includes('localhost') ? url.replace('localhost', '127.0.0.1') : url.replace('127.0.0.1', 'localhost');
+
 /** Goes to the settings of the extension, or closes them again. */
 const toggleSettings = page => page.locator('#extensions-settings-button .drawer-toggle').click();
 
@@ -130,7 +133,7 @@ test('characters remember other chats, but not a swipe that is gone or a deleted
     await page.locator('#long_term_memory_server').selectOption('external');
     await page.locator('#long_term_memory_url').fill(HINDSIGHT_URL);
     await page.locator('#long_term_memory_connect').click();
-    await expect(page.locator('#long_term_memory_status')).toHaveText(/^Off/);
+    await expect(page.locator('#long_term_memory_status')).toHaveText('Disabled');
     await page.evaluate(() => $('#vectors_enabled_chats').prop('checked', true).trigger('input'));
     await page.locator('label[for="long_term_memory_enabled"]').click();
     // Both would bring back the same messages.
@@ -157,11 +160,11 @@ test('characters remember other chats, but not a swipe that is gone or a deleted
     await open('used');
     await expect(entry('lighthouse').first()).toContainText(firstChat);
     await open('chat');
-    await expect(list).toContainText('as soon as the chat goes on');
+    await expect(list).toContainText('Not learned yet');
     await manager.locator('[data-action="add"]').click();
     await manager.locator('textarea').fill('Sera is afraid of storms.');
     await manager.locator('textarea').press('Control+Enter');
-    await expect(entry('Sera is afraid of storms.')).toContainText('Written by you');
+    await expect(entry('Sera is afraid of storms.')).toContainText('Added manually');
     await closeManager(page);
 
     const avatar = await page.evaluate(() => {
@@ -223,25 +226,25 @@ test('the user can correct, pin, share and forget memories, and go to their mess
     // It does not fit to the search any more.
     await expect(manager.locator('.long_term_memory_fact')).toHaveCount(0);
     await manager.locator('[data-part="search"]').fill('');
-    await expect(fact('<b>Osaka</b>')).toContainText('corrected by you');
+    await expect(fact('<b>Osaka</b>')).toContainText('(edited)');
     await fact('Osaka').locator('[data-action="pin"]').click();
     await expect(fact('Osaka').locator('[data-action="pin"]')).toHaveAttribute('aria-pressed', 'true');
-    await expect(manager.locator('[data-part="summary"]')).toContainText(/Pinned: 1, about \d+ tokens/);
+    await expect(manager.locator('[data-part="summary"]')).toContainText(/Pinned: 1 \(~\d+ tokens\)/);
     await manager.locator('[data-action="only-pinned"]').click();
     await expect(manager.locator('.long_term_memory_fact')).toHaveCount(1);
     await manager.locator('[data-action="only-pinned"]').click();
 
     await fact('bridge').locator('[data-action="forget"]').click();
-    await expect(list).toContainText('Forgotten');
+    await expect(list).toContainText('Deleted');
     await page.keyboard.press('Enter');
     await expect(fact('bridge')).toHaveCount(1);
     await fact('bridge').locator('[data-action="forget"]').click();
     await fact('I like storms').locator('[data-action="edit"]').click();
     await manager.locator('[data-part="scope"]').selectOption('global');
-    await expect(manager.locator('.long_term_memory_editor')).toContainText('memory of its own');
+    await expect(manager.locator('.long_term_memory_editor')).toContainText('The memory is kept');
     await manager.locator('[data-action="save"]').click();
     await open('all');
-    await expect(entry('I like storms')).toContainText('Everyone');
+    await expect(entry('I like storms')).toContainText('All characters and personas');
     await expect(list).not.toContainText('bridge');
     await expect(entry('Osaka')).toContainText(`${name} with`);
     await closeManager(page);
@@ -451,7 +454,7 @@ test('scripts and other extensions can use memory, and a chat can be private', a
     expect(await run(page, '/memory-state')).toBe('ready');
     await page.locator('#extensions-settings-button .drawer-toggle').click();
     await page.locator('.long_term_memory_settings .inline-drawer-toggle').click();
-    await expect(page.locator('dialog[open]')).toContainText('Forget the deleted chats too?');
+    await expect(page.locator('dialog[open]')).toContainText('Delete memories of deleted chats?');
     await page.locator('dialog[open] .popup-button-ok').click();
     await waitForMemory(page, 0);
 
@@ -505,7 +508,7 @@ test('the settings decide what is learned and how memories get into the prompt',
     await toggleSettings(page);
     await page.locator('label[for="long_term_memory_recall"]').click();
     await page.locator('label[for="long_term_memory_learn"]').click();
-    await expect(page.locator('#long_term_memory_status')).toContainText('Learning is paused');
+    await expect(page.locator('#long_term_memory_status')).toContainText('Learning disabled');
     await page.locator('label[for="long_term_memory_extract"]').click();
     await expect(page.locator('#long_term_memory_summarize')).toBeDisabled();
     await page.locator('#long_term_memory_new_chats').selectOption('isolated');
@@ -518,6 +521,47 @@ test('the settings decide what is learned and how memories get into the prompt',
     expect(prompts.at(-1)).not.toContain('Kyoto');
 
     await call(page, '/api/memory/settings', { learn: true, extract: true, newChats: 'shared' });
+    await reset(page);
+});
+
+test('on another server, the user decides whether the chats are learned again', async ({ page }) => {
+    // eslint-disable-next-line playwright/no-skipped-test
+    test.skip(!HINDSIGHT_URL, 'Needs HINDSIGHT_TEST_URL');
+    test.setTimeout(120000);
+    const otherUrl = getOtherAddress(HINDSIGHT_URL);
+    await setup(page, []);
+    await reset(page);
+    await call(page, '/api/memory/settings', { local: false, url: HINDSIGHT_URL });
+    await run(page, '/memory on');
+    await openCharacter(page, `Ada ${Date.now()}`);
+    await say(page, 'My sister plays the cello in Kyoto.');
+    await newChat(page);
+    await waitForMemory(page, 1);
+
+    await toggleSettings(page);
+    await page.locator('.long_term_memory_settings .inline-drawer-toggle').click();
+    const status = page.locator('#long_term_memory_status');
+    const relearn = page.locator('#long_term_memory_relearn');
+    await expect(status).toHaveText('1 learned');
+    await expect(relearn).toBeHidden();
+    await page.locator('#long_term_memory_url').fill(otherUrl);
+    await page.locator('#long_term_memory_connect').click();
+    await expect(page.locator('dialog[open]')).toContainText('Change the Hindsight server?');
+    await page.locator('dialog[open] .popup-button-ok').click();
+    await expect(status).toHaveText('0 learned · 1 missing');
+    expect(await run(page, '/memory-search cello')).toBe('');
+
+    await relearn.click();
+    await expect(page.locator('dialog[open]')).toContainText('Relearn 1 exchanges?');
+    await page.locator('dialog[open] .popup-button-cancel').click();
+    await expect(status).toHaveText('0 learned · 1 missing');
+    await relearn.click();
+    await page.locator('dialog[open] .popup-button-ok').click();
+    await waitForMemory(page, 1);
+    await expect(status).toHaveText('1 learned');
+    await expect(relearn).toBeHidden();
+    expect(await run(page, '/memory-search cello')).toContain('Kyoto');
+    expect(await run(page, '/memory-relearn')).toBe('0');
     await reset(page);
 });
 
@@ -544,7 +588,7 @@ test('SillyTavern runs Hindsight and lets it use a saved connection', async ({ p
         await expect(page.locator('#long_term_memory_uninstall')).toBeVisible({ timeout: 600000 });
     }
     await page.locator('#long_term_memory_model').selectOption(profile.id);
-    await expect(page.locator('#long_term_memory_status')).toHaveText(/^Off/);
+    await expect(page.locator('#long_term_memory_status')).toHaveText('Disabled');
     await page.locator('label[for="long_term_memory_enabled"]').click();
     await expect(page.locator('#long_term_memory_status')).toContainText('Hindsight is starting');
     await expect(page.locator('#long_term_memory_status')).toHaveText('0 learned', { timeout: 300000 });

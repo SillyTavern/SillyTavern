@@ -30,6 +30,7 @@ export class FakeHindsight {
             if (document) {
                 bank.documents.set(document.id, {
                     tag: document.tag,
+                    text: document.text,
                     facts: document.text.split('\n').map((text, index) => ({ id: `${document.id}-${index}`, type: 'world', text, document_id: document.id, occurred_start: '2000-01-01T00:00:00Z', mentioned_at: document.date })),
                 });
                 bank.observations = bank.observations.filter(x => !x.documents.includes(document.id));
@@ -78,7 +79,10 @@ export class FakeHindsight {
             prepareBank: call('prepareBank', () => { }),
             deleteBank: call('deleteBank', () => { this.banks.delete(`${url} ${bankId}`); }),
             retain: call('retain', (bank, document, operation) => {
-                if (!bank.operations.has(operation)) {
+                // Like the real one, it does not learn the same text again
+                if (bank.documents.get(document.id)?.text === document.text) {
+                    bank.operations.set(operation, null);
+                } else if (!bank.operations.has(operation)) {
                     this.learned.push(document.text);
                     this.documents.push(document);
                     bank.operations.set(operation, document);
@@ -93,7 +97,7 @@ export class FakeHindsight {
             }),
             deleteDocument: call('deleteDocument', removeDocument),
             hasDocument: call('hasDocument', (bank, id) => bank.documents.has(id)),
-            listDocuments: call('listDocuments', bank => new Set(bank.documents.keys())),
+            listDocuments: call('listDocuments', bank => new Map([...bank.documents].map(([id, { tag }]) => [id, tag]))),
             consolidate: call('consolidate', bank => {
                 bank.consolidating = new Map();
                 for (const { tag, facts } of bank.documents.values()) {

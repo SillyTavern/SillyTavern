@@ -40,7 +40,7 @@
 /**
  * @typedef {object} MemoryEntry One exchange of a chat, or one thing that was added
  * @property {string} id Id of the exchange or note
- * @property {'ready'|'resting'|'waiting'|'retaining'|'failed'} state Whether it is learned already
+ * @property {'ready'|'resting'|'waiting'|'retaining'|'failed'|'lost'} state Whether it is learned already. Lost if Hindsight does not have it any more
  * @property {{ id: string, text: string, isPinned: boolean, isEdited: boolean }[]} facts What is remembered, with the ids for `edit()` and `forget()`
  * @property {MemorySource} source Where it comes from
  */

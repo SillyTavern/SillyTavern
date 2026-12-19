@@ -57,9 +57,9 @@ afterEach(async () => {
     fs.rmSync(root, { recursive: true, force: true });
 });
 
-async function start({ settleTime = 0, enable = true } = {}) {
+async function start({ settleTime = 0, enable = true, learningVersion = undefined } = {}) {
     const service = new MemoryService(/** @type {any} */ (directories), {
-        settleTime, pollTime: REAL_URL ? 200 : 5, ...(REAL_URL ? { getApiKey: () => KEY } : { createClient: /** @type {any} */ (server.createClient) }),
+        settleTime, learningVersion, pollTime: REAL_URL ? 200 : 5, ...(REAL_URL ? { getApiKey: () => KEY } : { createClient: /** @type {any} */ (server.createClient) }),
     });
     services.unshift(service);
     if (enable) {
@@ -1066,7 +1066,7 @@ describe('trouble with the server', () => {
         expect(server.banks.has(`${URL} ${bank}`)).toBe(false);
     });
 
-    onlyFake('everything is learned again if the database is gone', async () => {
+    onlyFake('if the database is gone, only the user decides whether the chats are learned again', async () => {
         const local = { isEmpty: false, isStarting: false, modelProblem: '', getConnection: () => ({ url: URL, key: '' }), stop: async () => { }, clear: async () => { local.isEmpty = true; } };
         const service = new MemoryService(/** @type {any} */ (directories), { settleTime: 0, pollTime: 5, createClient: /** @type {any} */ (server.createClient), createLocalServer: /** @type {any} */ (() => local) });
         services.unshift(service);
@@ -1074,8 +1074,10 @@ describe('trouble with the server', () => {
         save(sera('one'), exchange('I play the cello.', 'How nice.'));
         await service.open(sera('one'));
         await service.setChatLearned(sera('one'), true);
+        await service.addNote({ text: 'The tower is old.', scope: 'global' }, sera('one'), '');
         await finish(service);
         const { bank } = service.state;
+        server.learned = [];
         // For example after a backup was restored
         local.isEmpty = true;
         service.wake();
@@ -1083,21 +1085,120 @@ describe('trouble with the server', () => {
         local.isEmpty = false;
         await finish(service);
         expect(service.state.bank).not.toBe(bank);
-        expect(Object.values(service.state.documents)).toMatchObject([{ state: 'ready' }]);
+        // What the user wrote needs no language model.
+        expect(server.learned).toEqual(['The tower is old.']);
+        expect(await service.getStatus(sera('one'))).toMatchObject({ ready: 1, waiting: 0, lost: 1, chat: { total: 1, ready: 0 } });
+        expect(await service.relearn()).toBe(1);
+        await finish(service);
+        expect(await service.getStatus(sera('one'))).toMatchObject({ ready: 2, lost: 0, chat: { ready: 1 } });
         await service.clear();
         expect(local.isEmpty).toBe(true);
     });
 
-    onlyFake('memories are not sent to another server without a question', async () => {
+    onlyFake('another server starts without the memories, and the old one still has them', async () => {
         const service = await start();
-        save(sera('one'), exchange('I play the cello.', 'How nice.'));
+        const first = exchange('I play the cello.', 'How nice.');
+        save(sera('one'), first);
         await service.open(sera('one'));
         await finish(service);
         expect(await service.updateSettings({ url: 'http://elsewhere.test' })).toBe(false);
         expect(service.state.settings.url).toBe(URL);
-        expect(await service.updateSettings({ url: 'http://elsewhere.test' }, { sendAgain: true })).toBe(true);
+        expect(await service.updateSettings({ url: 'http://elsewhere.test' }, { canSwitch: true })).toBe(true);
         await finish(service);
-        expect(await recall(service, sera('one'))).toContain('cello');
+        await until(async () => (await service.getStatus(null)).lost === 1);
+        expect(await recall(service, sera('one'))).toBe('');
+        save(sera('one'), [...first, ...exchange('I lost my amulet.', 'Oh.')]);
+        await finish(service);
+        expect(await recall(service, sera('one'))).toMatch(/^(?=[^]*amulet)(?![^]*cello)/);
         expect(server.learned).toHaveLength(2);
+
+        expect(await service.updateSettings({ url: URL }, { canSwitch: true })).toBe(true);
+        await until(async () => (await service.getStatus(null)).lost === 1);
+        expect(await recall(service, sera('one'))).toMatch(/^(?=[^]*cello)(?![^]*amulet)/);
+        expect(await service.relearn()).toBe(1);
+        await finish(service);
+        expect(await recall(service, sera('one'))).toMatch(/(?=[^]*cello)(?=[^]*amulet)/);
+        expect(server.learned).toHaveLength(3);
+        expect(server.calls).not.toContain('setTag');
+    });
+});
+
+describe('a better way to learn', () => {
+    test('what was learned by an older version stays until the user wants to learn it again', async () => {
+        const chat = sera('one');
+        const first = exchange('I play the cello.', 'How nice.');
+        const second = exchange('I lost my amulet.', 'Oh.');
+        const old = await start({ learningVersion: 1 });
+        save(chat, [...first, ...second]);
+        await old.open(chat);
+        await old.setChatLearned(chat, true);
+        await finish(old);
+        await old.stop();
+
+        const service = await start({ learningVersion: 2, enable: false });
+        await service.open(chat);
+        const third = exchange('The harbor is closed.', 'Too bad.');
+        save(chat, [...first, ...second, ...third]);
+        await finish(service);
+        expect(await service.getStatus(chat)).toMatchObject({ ready: 3, lost: 0, outdated: 2 });
+        expect(await recall(service, chat)).toMatch(/(?=[^]*cello)(?=[^]*amulet)(?=[^]*harbor)/);
+
+        // It still follows the chat.
+        save(chat, [...first, ...third]);
+        await finish(service);
+        expect(await recall(service, chat)).not.toContain('amulet');
+        expect((await service.getStatus(chat)).outdated).toBe(1);
+
+        expect(await service.relearn()).toBe(1);
+        await finish(service);
+        expect(await recall(service, chat)).toContain('cello');
+        expect((await service.getStatus(chat)).outdated).toBe(0);
+        expect(await service.relearn()).toBe(0);
+    });
+
+    onlyFake('old versions are not given up while the language model does not work', async () => {
+        const chat = sera('one');
+        const messages = Array.from({ length: 20 }, (_, i) => exchange(`Number ${i} is a lantern.`, 'Oh.')).flat();
+        save(chat, messages);
+        const old = await start({ learningVersion: 1 });
+        await old.open(chat);
+        await old.setChatLearned(chat, true);
+        await finish(old);
+        await old.stop();
+
+        const service = await start({ learningVersion: 2, enable: false });
+        let isFailing = true;
+        service.createClient = /** @type {any} */ ((...args) => {
+            const client = server.createClient(...args);
+            return { ...client, getOperation: async id => isFailing ? { status: 'failed', error: 'No credits' } : client.getOperation(id) };
+        });
+        await service.open(chat);
+        expect(await service.relearn()).toBe(20);
+        await until(async () => !!(await service.getStatus(chat)).error);
+        await new Promise(resolve => setTimeout(resolve, 100));
+        const { ready, waiting } = await service.getStatus(chat);
+        expect(ready).toBeGreaterThan(10);
+        expect(waiting).toBe(20);
+
+        // It was asked for, so it goes on.
+        isFailing = false;
+        service.setModel(/** @type {any} */ ({ name: 'Another one' }));
+        await finish(service);
+        expect(await service.getStatus(chat)).toMatchObject({ ready: 20, outdated: 0, error: '' });
+    });
+
+    onlyFake('nothing of a private chat is learned again', async () => {
+        const chat = sera('one');
+        const messages = exchange('I play the cello.', 'How nice.');
+        save(chat, messages);
+        const old = await start({ learningVersion: 1 });
+        await old.open(chat);
+        await finish(old);
+        await old.stop();
+        const service = await start({ learningVersion: 2, enable: false });
+        save(chat, messages, { long_term_memory: { mode: 'shared', learn: false, chat: 'id-Sera.png-one' } });
+        await service.open(chat);
+        expect(await service.relearn()).toBe(0);
+        expect(await recall(service, chat)).toContain('cello');
     });
 });

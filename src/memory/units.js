@@ -9,8 +9,13 @@ import crypto from 'node:crypto';
  * message ids for this, and chats from any version work.
  */
 
-/** Change this when the text of a unit is built in another way, so that everything is learned again. */
-const UNIT_VERSION = 2;
+/**
+ * Raise this when units are learned in a better way. What was learned before stays in use, and the user is offered to
+ * learn it again, because that costs money.
+ */
+export const LEARNING_VERSION = 1;
+/** Part of every key. Never change it: all keys would be new, and everything would be learned again without asking. */
+const KEY_VERSION = 2;
 /** An exchange that gets longer than this is split between two messages. */
 const MAX_UNIT_LENGTH = 8000;
 /** How many exchanges before it are sent along, and how much of them. */
@@ -154,7 +159,7 @@ export function getChatUnits(messages, { includeHidden = false } = {}) {
         const time = Date.parse(String(last.message.send_date ?? ''));
         const toContent = list => list.map(({ message }) => [message.is_user ? 'user' : 'character', String(message.send_date ?? ''), message.mes]);
         units.push({
-            key: shortHash(JSON.stringify([UNIT_VERSION, toContent(before), toContent(story)])),
+            key: shortHash(JSON.stringify([KEY_VERSION, toContent(before), toContent(story)])),
             source: shortHash(JSON.stringify(toContent(story))),
             text: toText(story),
             context: toText(before).slice(-MAX_CONTEXT_LENGTH),

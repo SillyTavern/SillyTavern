@@ -13,7 +13,7 @@ let afterPage;
 beforeEach(async () => {
     requests = [];
     afterPage = () => { };
-    documents = Array.from({ length: 2500 }, (_, i) => ({ id: `document-${i}` }));
+    documents = Array.from({ length: 2500 }, (_, i) => ({ id: `document-${i}`, tags: [`scope-${i % 3}`] }));
     facts = Array.from({ length: 5500 }, (_, i) => ({ id: `fact-${i}`, document_id: i % 2 ? `document-${i}` : null }));
     server = http.createServer((request, response) => {
         const { pathname, searchParams } = new URL(request.url, 'http://localhost');
@@ -38,8 +38,8 @@ const createClient = () => new HindsightClient(`http://127.0.0.1:${server.addres
 
 describe('lists with many pages', () => {
     test('all documents are found, in an order that does not change', async () => {
-        const ids = await createClient().listDocuments();
-        expect([...ids]).toEqual(documents.map(x => x.id));
+        const found = await createClient().listDocuments();
+        expect([...found]).toEqual(documents.map(x => [x.id, x.tags[0]]));
         expect(requests).toHaveLength(3);
         expect(requests.every(x => x.includes('time_field=created_at'))).toBe(true);
     });

@@ -76,6 +76,6 @@ describe('the installation of Hindsight', () => {
         installation.install(async () => { }, () => { });
         await settle();
         expect(children).toHaveLength(1);
-        expect(console.warn).toHaveBeenCalledWith('Memory:', expect.stringContaining('HTTP proxy'));
+        expect(console.warn).toHaveBeenCalledWith('Memory:', expect.stringContaining('HTTP proxies'));
     });
 });

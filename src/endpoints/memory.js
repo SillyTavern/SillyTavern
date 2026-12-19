@@ -152,13 +152,13 @@ addRoute('/open', (service, { chat }) => service.open(parseChat(chat)));
 
 addRoute('/test', async (service, { url }) => ({ version: await service.testConnection(parseUrl(url)) }));
 
-addRoute('/settings', async (service, { url, newChats, deletedChats, sendAgain, ...others }) => {
+addRoute('/settings', async (service, { url, newChats, deletedChats, canSwitch, ...others }) => {
     const isSaved = await service.updateSettings({
         ...Object.fromEntries(SWITCHES.filter(x => typeof others[x] === 'boolean').map(x => [x, others[x]])),
         ...(MODES_OF_NEW_CHATS.includes(newChats) ? { newChats } : {}),
         ...(DELETED_CHATS.includes(deletedChats) ? { deletedChats } : {}),
         ...(url !== undefined ? { url: parseUrl(url) } : {}),
-    }, { sendAgain: sendAgain === true });
+    }, { canSwitch: canSwitch === true });
     return { isSaved };
 });
 
@@ -199,6 +199,8 @@ addRoute('/learn-chat', (service, { chat, learn }) => {
     }
     return service.setChatLearned(ref, learn);
 });
+
+addRoute('/relearn', async service => ({ count: await service.relearn() }));
 
 addRoute('/decide-deleted', (service, { ids, keep }) => {
     if (!Array.isArray(ids) || ids.length > MAX_DECISIONS || !ids.every(x => typeof x === 'string') || typeof keep !== 'boolean') {

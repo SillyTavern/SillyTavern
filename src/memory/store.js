@@ -45,9 +45,11 @@ const DEFAULT_SETTINGS = { enabled: false, local: true, url: '', model: null, le
 
 /**
  * @typedef {object} SavedDocument What was sent to Hindsight
- * @property {'retaining'|'ready'|'failed'} state
+ * @property {'retaining'|'ready'|'failed'|'lost'} state Lost if it was learned, but is not in this Hindsight
  * @property {string} tag Scope that it has in Hindsight
  * @property {string} [operation] Id of the operation while it is learned
+ * @property {number} [version] LEARNING_VERSION with which it was learned, 1 if it is missing
+ * @property {boolean} [isRelearning] Whether the user wants to learn it again. Until it is its turn, the old version is used
  * @property {string} [error] Why the last attempt failed
  * @property {number} [tries] Number of failed attempts
  * @property {number} [retryAt] When to try again
@@ -78,6 +80,7 @@ const DEFAULT_SETTINGS = { enabled: false, local: true, url: '', model: null, le
  * @property {MemorySettings} settings
  * @property {number} startedAt When memory was turned on or cleared the last time. A chat that began later is learned as a whole
  * @property {string} bank Id of the memory bank in Hindsight
+ * @property {Record<string, string>} banks Banks that were used before, by the server they are on
  * @property {Record<string, SavedChat>} chats
  * @property {Record<string, SavedDocument>} documents By document id: the key of a unit, or the id of something that the user wrote
  * @property {Record<string, MemoryNote>} notes
@@ -116,6 +119,7 @@ export class MemoryStore {
                 settings: { ...DEFAULT_SETTINGS },
                 startedAt: Date.now(),
                 bank: createBankId(),
+                banks: {},
                 chats: {}, documents: {}, notes: {}, corrections: {}, unconsolidated: 0,
             };
         }
@@ -126,6 +130,7 @@ export class MemoryStore {
         }
         state.settings = { ...DEFAULT_SETTINGS, ...state.settings };
         state.corrections ??= {};
+        state.banks ??= {};
         return state;
     }
 

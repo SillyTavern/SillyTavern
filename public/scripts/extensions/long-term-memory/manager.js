@@ -271,7 +271,7 @@ function focusAction(action, id) {
  * @returns {JQuery} Its sources and what is remembered from them
  */
 function createEntry(entry) {
-    const states = { resting: t`Not learned yet`, waiting: t`Queued`, retaining: t`Learning…`, failed: t`Learning failed. Retrying automatically.` };
+    const states = { resting: t`Not learned yet`, waiting: t`Queued`, retaining: t`Learning…`, failed: t`Learning failed. Retrying automatically.`, lost: t`Missing in Hindsight` };
     return $('<div class="long_term_memory_entry"></div>').append(
         entry.isSummary ? $('<small></small>').text(t`Summary`) : [],
         entry.sources.length > MAX_SOURCES
