@@ -1,8 +1,10 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Client, SdkError, SdkErrorCode, SdkHttpError, StreamableHTTPClientTransport, UrlElicitationRequiredError } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { getVersion } from '../util.js';
+import { getTarget } from './connections.js';
 import { createAuthProvider, rememberMissingRights } from './login.js';
-import { serverFetch, toServerError } from './requests.js';
+import { createServerFetch, toServerError } from './requests.js';
 
 /** @typedef {import('./connections.js').McpConnection} McpConnection */
 /** @typedef {import('./connections.js').McpCredentials} McpCredentials */
@@ -30,8 +32,15 @@ const APPS_EXTENSION = {
 };
 
 /**
- * Open sessions, by user and connection.
- * @type {Map<string, Promise<McpSession>>}
+ * What asks the user for the call whose answer is being read. A question of a server does not say which call it belongs to,
+ * but over HTTP it comes with the answer to this call.
+ * @type {AsyncLocalStorage<(question: object) => Promise<object>>}
+ */
+const currentAsker = new AsyncLocalStorage();
+
+/**
+ * Open sessions with the server they lead to, by user and connection.
+ * @type {Map<string, {target: string, session: Promise<McpSession>}>}
  */
 const sessions = new Map();
 
@@ -51,7 +60,7 @@ function createTransport(store, connection, credentials) {
         const url = connection.url.replace(KEY_PLACEHOLDER, encodeURIComponent(key));
         const isKeyInUrl = url !== connection.url;
         const transport = new StreamableHTTPClientTransport(new URL(url), {
-            fetch: serverFetch,
+            fetch: createServerFetch(url),
             requestInit: { headers: { ...(key && !isKeyInUrl ? { Authorization: `Bearer ${key}` } : {}), ...headers } },
             authProvider: createAuthProvider(store, connection),
         });
@@ -88,9 +97,13 @@ async function openSession(store, connection, credentials, onClose) {
         capabilities: { elicitation: { form: {}, url: {} } },
         extensions: [APPS_EXTENSION],
     });
-    // The question does not say which call it belongs to, so it goes to the one that started last
     const askers = [];
-    client.setRequestHandler('elicitation/create', async ({ params }) => /** @type {any} */ (await askers.at(-1)?.(params)) ?? { action: 'cancel' });
+    client.setRequestHandler('elicitation/create', async ({ params }) => {
+        const asker = currentAsker.getStore();
+        // Local programs send everything over one line. There, the question goes to the call that started last.
+        const ask = asker ? askers.find(x => x === asker) : askers.at(-1);
+        return /** @type {any} */ (await ask?.(params)) ?? { action: 'cancel' };
+    });
 
     const close = async () => {
         if (transport instanceof StreamableHTTPClientTransport && transport.sessionId) {
@@ -196,7 +209,7 @@ export class McpSessions {
         const askUser = question => timer.pauseWhile(ask(question));
         const call = client => client.callTool({ name, arguments: args }, { signal: timer.signal, timeout: NO_TIMEOUT });
         try {
-            return await this.#use(id, async ({ client, askers }) => {
+            return await this.#use(id, ({ client, askers }) => currentAsker.run(askUser, async () => {
                 askers.push(askUser);
                 try {
                     return await call(client);
@@ -215,7 +228,7 @@ export class McpSessions {
                 } finally {
                     askers.splice(askers.indexOf(askUser), 1);
                 }
-            });
+            }));
         } finally {
             timer.stop();
         }
@@ -227,9 +240,9 @@ export class McpSessions {
      */
     async close(id) {
         const key = this.#getKey(id);
-        const session = sessions.get(key);
+        const current = sessions.get(key);
         sessions.delete(key);
-        await closeSession(session);
+        await closeSession(current?.session);
     }
 
     /**
@@ -276,18 +289,21 @@ export class McpSessions {
      */
     #open(connection, credentials) {
         const key = this.#getKey(connection.id);
+        const target = getTarget(connection);
         const current = sessions.get(key);
-        if (current) {
-            return current;
+        if (current?.target === target) {
+            return current.session;
         }
+        // An update of an extension can lead its connection to another server
+        current && closeSession(current.session);
 
         const forget = () => {
-            if (sessions.get(key) === session) {
+            if (sessions.get(key)?.session === session) {
                 sessions.delete(key);
             }
         };
         const session = openSession(this.store, connection, credentials, forget);
-        sessions.set(key, session);
+        sessions.set(key, { target, session });
         session.catch(forget);
         return session;
     }
@@ -308,7 +324,7 @@ async function closeSession(session) {
  * Closes all sessions. Local programs end with them.
  */
 export async function closeAllMcpSessions() {
-    const open = [...sessions.values()];
+    const open = [...sessions.values()].map(({ session }) => session);
     sessions.clear();
     await Promise.all(open.map(closeSession));
 }

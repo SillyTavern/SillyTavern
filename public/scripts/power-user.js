@@ -348,6 +348,10 @@ export const power_user = {
         rules: {},
         /** @type {Record<string, string>} Whether the pages of a connection may load from other websites */
         pageRules: {},
+        /** @type {Record<string, Record<string, boolean>>} Websites that the user allowed or refused for the pages of a connection */
+        websites: {},
+        /** @type {Record<string, string>} State of a connection or skill for which the user allowed something */
+        versions: {},
         /** @type {import('./tool-access.js').ToolsProfile[]} */
         profiles: [],
         /** Id of the selected tools profile, empty for none */

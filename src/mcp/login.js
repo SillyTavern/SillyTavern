@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { auth, computeScopeUnion, createPrivateKeyJwtAuth, extractWWWAuthenticateParams, InsufficientScopeError } from '@modelcontextprotocol/client';
 import { McpInputError } from './connections.js';
-import { createLoginError, McpServerError, serverFetch, toServerError } from './requests.js';
+import { createLoginError, createServerFetch, McpServerError, toServerError } from './requests.js';
 
 /** @typedef {import('./connections.js').McpHttpConnection} McpHttpConnection */
 /** @typedef {import('./connections.js').McpConnectionStore} McpConnectionStore */
@@ -9,6 +9,7 @@ import { createLoginError, McpServerError, serverFetch, toServerError } from './
 const CALLBACK_PATH = '/api/mcp/callback';
 const SIGN_IN_TIME = 15 * 60 * 1000;
 const REQUEST_TIMEOUT = 30 * 1000;
+const NOT_VALID = 'This sign-in is not valid anymore. Start it again in SillyTavern.';
 const PRIVATE_KEY = /^-----BEGIN ([A-Z ]*PRIVATE KEY)-----([\s\S]+)-----END \1-----$/;
 
 /**
@@ -30,15 +31,44 @@ const pendingSignIns = new Map();
 const renewals = new Map();
 
 /**
- * Sends a request of the login. It never carries the headers or the key of the connection, since it may go to another server.
- * @param {string|URL} url Address
- * @param {RequestInit} [init] Request options
- * @returns {Promise<Response>} Response
+ * The connections of an extension have the same id for every user, so the id alone is not enough.
+ * @param {McpConnectionStore} store Connections of the user
+ * @param {string} id Id of the connection
+ * @returns {string} What identifies the connection of this user
  */
-function loginFetch(url, init = {}) {
-    // A redirect could pass the client secret or the tokens on to another server
-    const redirect = init.method === 'POST' ? 'error' : 'follow';
-    return serverFetch(url, { ...init, redirect, signal: AbortSignal.timeout(REQUEST_TIMEOUT) });
+const getLoginKey = (store, id) => JSON.stringify([store.filePath, id]);
+
+/**
+ * Number of the login that counts right now, by connection. Signing in or out starts a new one.
+ * What an older one still gets from the login server is not stored anymore.
+ * @type {Map<string, number>}
+ */
+const loginNumbers = new Map();
+
+const getLoginNumber = loginKey => loginNumbers.get(loginKey) ?? 0;
+
+/**
+ * Ends everything that still runs for the login of a connection.
+ * @param {string} loginKey What identifies the connection of this user
+ */
+function startNewLogin(loginKey) {
+    loginNumbers.set(loginKey, getLoginNumber(loginKey) + 1);
+    renewals.delete(loginKey);
+    pendingSignIns.forEach(({ login }, state) => login.key === loginKey && pendingSignIns.delete(state));
+}
+
+/**
+ * Creates what sends the requests of a login. They never carry the headers or the key of the connection, since they may go to another server.
+ * @param {McpHttpConnection} connection The connection
+ * @returns {(url: string|URL, init?: RequestInit) => Promise<Response>} Sends a request
+ */
+function createLoginFetch({ url: address }) {
+    const serverFetch = createServerFetch(address);
+    return (url, init = {}) => {
+        // A redirect could pass the client secret or the tokens on to another server
+        const redirect = init.method === 'POST' ? 'error' : 'follow';
+        return serverFetch(url, { ...init, redirect, signal: AbortSignal.timeout(REQUEST_TIMEOUT) });
+    };
 }
 
 /**
@@ -89,6 +119,8 @@ class McpLogin {
     constructor(store, connection, signIn = {}) {
         this.store = store;
         this.connection = connection;
+        this.key = getLoginKey(store, connection.id);
+        this.number = getLoginNumber(this.key);
         const { clientId = '' } = connection.auth;
         const { clientSecret = '', issuer, redirectUrl } = this.#stored;
         const isClient = connection.auth.mode === 'client';
@@ -110,9 +142,14 @@ class McpLogin {
         return this.store.getCredentials(this.connection.id).login;
     }
 
+    /** @returns {boolean} Whether the user did not sign in or out since this login started */
+    get isCurrent() {
+        return this.number === getLoginNumber(this.key);
+    }
+
     /** @param {Partial<import('./connections.js').McpLoginData>} changes Values to store */
     #save(changes) {
-        this.store.saveLogin(this.connection, changes);
+        this.isCurrent && this.store.saveLogin(this.connection, changes);
     }
 
     get clientMetadata() {
@@ -193,7 +230,7 @@ async function renewToken(store, connection) {
     }
     let result;
     try {
-        result = await auth(new McpLogin(store, connection), { serverUrl: connection.url, fetchFn: loginFetch, ...challenges.get(connection.id) });
+        result = await auth(new McpLogin(store, connection), { serverUrl: connection.url, fetchFn: createLoginFetch(connection), ...challenges.get(getLoginKey(store, connection.id)) });
     } catch (error) {
         throw toServerError(error, connection, credentials);
     }
@@ -212,15 +249,17 @@ export function createAuthProvider(store, connection) {
     if (connection.auth.mode === 'key') {
         return undefined;
     }
+    const loginKey = getLoginKey(store, connection.id);
     return {
         token: async () => store.getCredentials(connection.id).login.tokens?.access_token,
         onUnauthorized: async ({ response }) => {
             const { scope, resourceMetadataUrl } = extractWWWAuthenticateParams(response);
-            challenges.set(connection.id, { scope, resourceMetadataUrl });
-            if (!renewals.has(connection.id)) {
-                renewals.set(connection.id, renewToken(store, connection).finally(() => renewals.delete(connection.id)));
+            challenges.set(loginKey, { scope, resourceMetadataUrl });
+            if (!renewals.has(loginKey)) {
+                const renewal = renewToken(store, connection).finally(() => renewals.get(loginKey) === renewal && renewals.delete(loginKey));
+                renewals.set(loginKey, renewal);
             }
-            await renewals.get(connection.id);
+            await renewals.get(loginKey);
         },
     };
 }
@@ -234,7 +273,7 @@ export function createAuthProvider(store, connection) {
 export function rememberMissingRights(store, id, error) {
     if (error instanceof InsufficientScopeError) {
         const { tokens } = store.getCredentials(id).login;
-        challenges.set(id, { scope: computeScopeUnion(tokens?.scope, error.requiredScope), resourceMetadataUrl: error.resourceMetadataUrl });
+        challenges.set(getLoginKey(store, id), { scope: computeScopeUnion(tokens?.scope, error.requiredScope), resourceMetadataUrl: error.resourceMetadataUrl });
     }
 }
 
@@ -272,7 +311,7 @@ export async function startSignIn(store, id, user, origin) {
     const state = crypto.randomBytes(32).toString('base64url');
     const login = new McpLogin(store, connection, { redirectUrl, state });
     try {
-        await auth(login, { serverUrl: connection.url, fetchFn: loginFetch, forceReauthorization: true, ...challenges.get(id) });
+        await auth(login, { serverUrl: connection.url, fetchFn: createLoginFetch(connection), forceReauthorization: true, ...challenges.get(getLoginKey(store, id)) });
     } catch (error) {
         const server = login.discoveryState()?.authorizationServerMetadata;
         if (server && !server.registration_endpoint && !connection.auth.clientId) {
@@ -300,21 +339,37 @@ export async function finishSignIn(user, result) {
     const state = result.get('state') ?? '';
     const signIn = pendingSignIns.get(state);
     if (!signIn || signIn.user !== user || signIn.expires < Date.now()) {
-        throw new McpInputError('This sign-in is not valid anymore. Start it again in SillyTavern.');
+        throw new McpInputError(NOT_VALID);
     }
     pendingSignIns.delete(state);
 
-    const { store, connection } = signIn.login;
+    const { login } = signIn;
+    const { store, connection } = login;
     const code = result.get('code');
     if (!code) {
         const reason = result.get('error_description') || result.get('error') || 'the server gave no reason';
         throw new McpServerError(`You were not signed in: ${reason.slice(0, 200)}`);
     }
+    startNewLogin(login.key);
+    login.number = getLoginNumber(login.key);
     try {
-        await auth(signIn.login, { serverUrl: connection.url, authorizationCode: code, iss: result.get('iss') ?? undefined, fetchFn: loginFetch });
+        await auth(login, { serverUrl: connection.url, authorizationCode: code, iss: result.get('iss') ?? undefined, fetchFn: createLoginFetch(connection) });
     } catch (error) {
         throw toServerError(error, connection, store.getCredentials(connection.id));
     }
-    challenges.delete(connection.id);
+    if (!login.isCurrent) {
+        throw new McpInputError(NOT_VALID);
+    }
+    challenges.delete(login.key);
     return connection.id;
+}
+
+/**
+ * Signs out of a server. A sign-in or a renewal that still runs cannot undo it.
+ * @param {McpConnectionStore} store Connections of the user
+ * @param {McpHttpConnection} connection The connection
+ */
+export function signOut(store, connection) {
+    startNewLogin(getLoginKey(store, connection.id));
+    store.saveLogin(connection, { tokens: undefined });
 }

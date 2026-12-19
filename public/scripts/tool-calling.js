@@ -113,6 +113,7 @@ export class ToolResult {
  * @property {string} id - Id of the connection.
  * @property {string} name - Name of the connection.
  * @property {string} tool - Name of the tool on the server.
+ * @property {string} target - Identifies the server that the connection leads to.
  */
 
 /**
@@ -369,6 +370,12 @@ export class ToolManager {
      */
     static #tools = new Map();
 
+    /**
+     * What the tools of the last request to the model were, by their name. See #getIdentity().
+     * @type {ReadonlyMap<string, string>}
+     */
+    static #offeredTools = new Map();
+
     static #INPUT_DELTA_KEY = '__input_json_delta';
 
     /**
@@ -383,6 +390,14 @@ export class ToolManager {
      */
     static get tools() {
         return Array.from(this.#tools.values());
+    }
+
+    /**
+     * Gets what the model was offered with the last request. The calls of its reply belong to these tools.
+     * @type {ReadonlyMap<string, string>}
+     */
+    static get offeredTools() {
+        return this.#offeredTools;
     }
 
     /**
@@ -506,6 +521,36 @@ export class ToolManager {
     }
 
     /**
+     * Gets what a tool call depends on: the server it goes to, and what the model knows about the parameters.
+     * Tools of extensions have no such thing. If two have the same name, the last one counts.
+     * @param {ToolDefinition} tool The tool
+     * @returns {string} Text that changes when a call for the old tool must not go to the new one
+     */
+    static #getIdentity(tool) {
+        const { id, target, tool: name } = tool.connection ?? {};
+        return id ? JSON.stringify([id, target, name, tool.toFunctionOpenAI().function.parameters]) : '';
+    }
+
+    /**
+     * Checks whether a call still belongs to the tool that the model knew when it wrote the call.
+     * What it wrote for one server must not go to another one.
+     * @param {string} name The name of the tool
+     * @param {ReadonlyMap<string, string>?} offeredTools What the model was offered, null if that is not known
+     * @returns {string} Why the call must not run, for the model. Empty if it may.
+     */
+    static #getProblem(name, offeredTools) {
+        const tool = this.#tools.get(name);
+        if (!tool || !offeredTools) {
+            return '';
+        }
+        if (!offeredTools.has(name)) {
+            const isRestricted = tool.connection || tool.access.state === TOOL_STATE.DEMAND;
+            return isRestricted ? 'You did not have this tool when you wrote this call, so it was not run. You can use it once you have it.' : '';
+        }
+        return offeredTools.get(name) === this.#getIdentity(tool) ? '' : 'This tool was changed or replaced in the meantime, so this call was not run.';
+    }
+
+    /**
      * Checks if a tool is a stealth tool.
      * @param {string} name The name of the tool to check.
      * @returns {boolean} Whether the tool is a stealth tool.
@@ -566,9 +611,12 @@ export class ToolManager {
     /**
      * Register function tools for the next chat completion request.
      * @param {object} data Generation data
+     * @param {object} [options] Options
+     * @param {boolean} [options.isSent] Whether the data goes to the model, and is not only counted. Then its reply is for these tools.
      */
-    static async registerFunctionToolsOpenAI(data) {
+    static async registerFunctionToolsOpenAI(data, { isSent = false } = {}) {
         const tools = [];
+        const offeredTools = new Map();
 
         for (const tool of ToolManager.tools) {
             const register = await tool.isOffered();
@@ -577,6 +625,10 @@ export class ToolManager {
                 continue;
             }
             tools.push(tool.toFunctionOpenAI());
+            offeredTools.set(tool.name, this.#getIdentity(tool));
+        }
+        if (isSent) {
+            this.#offeredTools = offeredTools;
         }
 
         if (tools.length) {
@@ -964,10 +1016,11 @@ export class ToolManager {
      * @param {object} [options] Options
      * @param {string?} [options.reasoningText] Reasoning that came with the tool calls
      * @param {AbortSignal} [options.signal] Stops the running tool and skips the rest
+     * @param {ReadonlyMap<string, string>?} [options.offeredTools] What the model was offered for this reply, see offeredTools. Calls of other tools of servers do not run then.
      * @param {((calls: (ToolInvocation|PendingToolInvocation)[]) => void)?} [options.onProgress] Shows the calls made so far, with the running one last. Replaces the toasts, except for stealth tools.
      * @returns {Promise<ToolInvocationResult>} Successful tool invocations
      */
-    static async invokeFunctionTools(data, { reasoningText = null, signal = new AbortController().signal, onProgress = null } = {}) {
+    static async invokeFunctionTools(data, { reasoningText = null, signal = new AbortController().signal, offeredTools = null, onProgress = null } = {}) {
         /** @type {ToolInvocationResult} */
         const result = {
             invocations: [],
@@ -1010,10 +1063,13 @@ export class ToolManager {
             const updateProgress = () => showProgress && onProgress([...result.invocations, { ...baseInvocation, result: '', pending: true, message, questions }]);
             updateProgress();
             const toast = !showProgress && message && toastr.info(message, 'Tool Calling', { timeOut: 0 });
-            const toolResult = await ToolManager.#runTool(name, parameters, { signal, toolCallId: id }, question => {
-                questions.push(question);
-                updateProgress();
-            });
+            const problem = ToolManager.#getProblem(name, offeredTools);
+            const toolResult = problem
+                ? new ToolResult(problem, { isError: true })
+                : await ToolManager.#runTool(name, parameters, { signal, toolCallId: id }, question => {
+                    questions.push(question);
+                    updateProgress();
+                });
             toast && toastr.clear(toast);
             console.log('[ToolManager] Function tool result:', result);
             const asked = questions.length ? { questions } : {};
@@ -1104,7 +1160,9 @@ export class ToolManager {
             extra.swipe_tool_calls.push({
                 // '...' is the placeholder shown while nothing has been written yet
                 text: assistantMessage.mes === '...' ? '' : assistantMessage.mes,
+                ...(extra.display_text && { display_text: extra.display_text }),
                 ...(extra.reasoning && { reasoning: extra.reasoning }),
+                ...(extra.reasoning_display_text && { reasoning_display_text: extra.reasoning_display_text }),
                 ...(extra.reasoning_signature && { reasoning_signature: extra.reasoning_signature }),
                 tool_invocations: invocations,
                 api: getGeneratingApi(),
