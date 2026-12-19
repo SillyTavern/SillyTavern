@@ -260,6 +260,8 @@ export class ConnectionProfileManager {
      */
     async run(action) {
         if (this.busy) return false;
+        const focused = document.activeElement;
+        const focusedKey = focused instanceof HTMLElement && this.#root?.contains(focused) ? focused.dataset.key : undefined;
         this.busy = true;
         this.render();
         let succeeded = false;
@@ -272,8 +274,19 @@ export class ConnectionProfileManager {
         } finally {
             this.busy = false;
             await this.refresh();
+            this.#restoreFocus(focusedKey);
         }
         return succeeded;
+    }
+
+    /**
+     * A control is disabled while its action runs, and loses the focus by that.
+     * @param {string|undefined} key Control that had the focus
+     */
+    #restoreFocus(key) {
+        if (!key || !this.#root || this.#root.contains(document.activeElement)) return;
+        const control = /** @type {HTMLElement|null} */(this.#root.querySelector(`[data-key="${CSS.escape(key)}"]`));
+        (control ?? this.#root).focus({ preventScroll: true });
     }
 
     /**

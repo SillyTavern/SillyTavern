@@ -110,6 +110,14 @@ test('a switch is turned on once, even with a double click', async () => {
     expect(await calls()).toEqual([['setEnabled', 'a/s2', true]]);
 });
 
+test('the keyboard stays on a switch after it was toggled', async () => {
+    const box = page.locator('.cpm-detail').getByRole('switch', { name: 'No streaming' });
+    await box.focus();
+    await page.keyboard.press('Space');
+    await expect(box).toBeChecked();
+    await expect(box).toBeFocused();
+});
+
 test('a switch that fails goes back to what is in effect', async () => {
     await page.evaluate(() => { window.cpm.double.state.fail = true; });
     await page.locator('.cpm-detail').getByRole('switch', { name: 'Think more' }).click();

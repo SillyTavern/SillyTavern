@@ -67,6 +67,7 @@
 .cpm-hint,
 .cpm-empty {
     font-size: calc(var(--mainFontSize) * 0.9);
+    overflow-wrap: anywhere;
 }
 
 .cpm-header {
