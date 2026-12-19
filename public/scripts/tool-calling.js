@@ -857,18 +857,22 @@ export class ToolManager {
             const baseInvocation = { id, displayName, name, parameters: stringify(parameters), signature: toolCall.signature || null, reasoning: reasoningText || null, ...(extension && { extension }) };
 
             // The model needs a result for every call, also for those that never ran
+            const skipCall = () => isStealth
+                ? result.stealthCalls.push(name)
+                : result.invocations.push({ ...baseInvocation, result: 'The user stopped the reply, so this tool was not run.', error: true, stopped: true });
             if (signal.aborted) {
-                if (isStealth) {
-                    result.stealthCalls.push(name);
-                } else {
-                    result.invocations.push({ ...baseInvocation, result: 'The user stopped the reply, so this tool was not run.', error: true, stopped: true });
-                }
+                skipCall();
                 continue;
             }
 
             const message = await ToolManager.formatToolCallMessage(name, parameters);
             const showProgress = onProgress && !isStealth;
             showProgress && await onProgress([...result.invocations, { ...baseInvocation, result: '', pending: true, message }]);
+            // Saving the chat takes a moment, and the user may have stopped the reply meanwhile
+            if (signal.aborted) {
+                skipCall();
+                continue;
+            }
             const toast = !showProgress && message && toastr.info(message, 'Tool Calling', { timeOut: 0 });
             const toolResult = await Promise.race([ToolManager.invokeFunctionTool(name, parameters), whenStopped]);
             toast && toastr.clear(toast);
