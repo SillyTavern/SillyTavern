@@ -1,42 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { testSetup } from './frontent-test-utils.js';
+import { DECISION_URL, mockDecisionServer, run, setupDecisions } from './decision-test-utils.js';
 
-const DECISION_URL = 'https://decisions.example/v1/systemone';
-
-/**
- * Stands in for a System One server. Answers every question with `answer(question, name)`.
- * @param {import('@playwright/test').Page} page Page
- * @param {(question: any, name: string, body: any) => any} answer Answer for one question
- * @returns {Promise<any[]>} Requests as the browser sent them
- */
-async function mockDecisionServer(page, answer) {
-    const requests = [];
-    await page.route('**/api/provider-request/send', async route => {
-        const request = route.request().postDataJSON();
-        requests.push(request);
-        const answers = Object.fromEntries(Object.entries(request.body.questions).map(([name, question]) => [name, answer(question, name, request.body)]));
-        await route.fulfill({ status: 200, headers: { 'X-Provider-Status': '200', 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'jev-test', answers, usage: { input_tokens: 50, output_tokens: 3 } }) });
-    });
-    return requests;
-}
-
-/**
- * @param {import('@playwright/test').Page} page Page
- * @param {string} script STscript
- * @returns {Promise<string>} Pipe
- */
-const run = (page, script) => page.evaluate(async text => (await SillyTavern.getContext().executeSlashCommandsWithOptions(text)).pipe, script);
-
-test.beforeEach(async ({ page }) => {
-    await testSetup.awaitST({ page });
-    await page.evaluate(() => {
-        const context = SillyTavern.getContext();
-        context.extensionSettings.connectionManager.profiles.splice(0);
-        context.extensionSettings.connectionManager.selectedProfile = null;
-        delete context.powerUserSettings.decisions;
-    });
-    expect(await run(page, `/profile-save kind=decision url=${DECISION_URL} model=jev-test description="Fast decisions" Jev | /decision-profile Jev`)).toBe('Jev');
-});
+test.beforeEach(setupDecisions);
 
 test('asks the default decision profile and returns typed answers', async ({ page }) => {
     const requests = await mockDecisionServer(page, question => ({

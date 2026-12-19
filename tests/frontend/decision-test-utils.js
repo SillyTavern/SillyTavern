@@ -1,0 +1,116 @@
+import { expect } from '@playwright/test';
+import { testSetup } from './frontent-test-utils.js';
+
+export const DECISION_URL = 'https://decisions.example/v1/systemone';
+
+/**
+ * Runs STscript, like a user would in the chat input.
+ * @param {import('@playwright/test').Page} page Page
+ * @param {string} script STscript
+ * @returns {Promise<string>} Pipe
+ */
+export const run = (page, script) => page.evaluate(async text => (await SillyTavern.getContext().executeSlashCommandsWithOptions(text)).pipe, script);
+
+/**
+ * Loads SillyTavern without any saved connection, and with a decision profile as the default one.
+ * @param {{page: import('@playwright/test').Page}} params Test fixtures
+ */
+export async function setupDecisions({ page }) {
+    await testSetup.awaitST({ page });
+    await page.waitForFunction(() => document.querySelector('dialog[open] .onboarding') || SillyTavern.getContext().eventSource.autoFireLastArgs.has('app_ready'));
+    const welcome = page.locator('dialog[open]').filter({ has: page.locator('.onboarding') });
+    if (await welcome.count()) {
+        await welcome.getByRole('textbox').fill('User');
+        await welcome.locator('.popup-button-ok').click();
+    }
+    await page.waitForFunction(() => SillyTavern.getContext().eventSource.autoFireLastArgs.has('app_ready'));
+    await page.evaluate(() => {
+        const context = SillyTavern.getContext();
+        context.extensionSettings.connectionManager.profiles.splice(0);
+        context.extensionSettings.connectionManager.selectedProfile = null;
+        delete context.powerUserSettings.decisions;
+    });
+    expect(await run(page, `/profile-save kind=decision url=${DECISION_URL} model=jev-test description="Fast decisions" Jev | /decision-profile Jev`)).toBe('Jev');
+}
+
+/**
+ * Stands in for a System One server. Answers every question with `answer(question, name)`.
+ * @param {import('@playwright/test').Page} page Page
+ * @param {(question: any, name: string, body: any) => any} answer Answer for one question
+ * @returns {Promise<any[]>} Requests as the browser sent them
+ */
+export async function mockDecisionServer(page, answer) {
+    const requests = [];
+    await page.route('**/api/provider-request/send', async route => {
+        const request = route.request().postDataJSON();
+        requests.push(request);
+        const answers = Object.fromEntries(Object.entries(request.body.questions).map(([name, question]) => [name, answer(question, name, request.body)]));
+        await route.fulfill({ status: 200, headers: { 'X-Provider-Status': '200', 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'jev-test', answers, usage: { input_tokens: 50, output_tokens: 3 } }) });
+    });
+    return requests;
+}
+
+/**
+ * Connects a Chat Completion source that answers with `reply(body, index)`.
+ * @param {import('@playwright/test').Page} page Page
+ * @param {(body: any, index: number) => string} reply Text of each reply
+ * @returns {Promise<any[]>} Requests as the browser sent them
+ */
+export async function mockWriter(page, reply) {
+    const requests = [];
+    await page.route('**/api/backends/chat-completions/generate', async route => {
+        const body = route.request().postDataJSON();
+        const content = reply(body, requests.push(body) - 1);
+        if (body.stream) {
+            await route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content } }] })}\n\ndata: [DONE]\n\n` });
+        } else {
+            await route.fulfill({ json: { choices: [{ index: 0, message: { content } }] } });
+        }
+    });
+    await page.evaluate(async () => {
+        const { changeMainAPI, setOnlineStatus } = await import('./script.js');
+        const { oai_settings } = await import('./scripts/openai.js');
+        changeMainAPI('openai');
+        Object.assign(oai_settings, { chat_completion_source: 'custom', custom_model: 'writer-test-model', stream_openai: false });
+        setOnlineStatus('Valid');
+    });
+    return requests;
+}
+
+/**
+ * Creates characters on the server.
+ * @param {import('@playwright/test').Page} page Page
+ * @param {{name: string, description?: string}[]} cards Characters
+ * @returns {Promise<string[]>} Avatar files, in the same order
+ */
+export async function createCharacters(page, cards) {
+    return await page.evaluate(async cards => {
+        const { getCharacters, getRequestHeaders } = await import('./script.js');
+        const avatars = [];
+        for (const card of cards) {
+            const form = new FormData();
+            form.append('ch_name', card.name);
+            form.append('description', card.description ?? '');
+            form.append('first_mes', card.first_mes ?? '');
+            const response = await fetch('/api/characters/create', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body: form });
+            avatars.push(await response.text());
+        }
+        await getCharacters();
+        return avatars;
+    }, cards);
+}
+
+/**
+ * Deletes characters, and groups if given.
+ * @param {import('@playwright/test').Page} page Page
+ * @param {string[]} avatars Avatar files
+ * @param {string[]} [groupIds] Group ids
+ */
+export async function deleteTestData(page, avatars, groupIds = []) {
+    await page.evaluate(async ({ avatars, groupIds }) => {
+        const { getRequestHeaders } = await import('./script.js');
+        const post = (url, body) => fetch(url, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
+        for (const id of groupIds) await post('/api/groups/delete', { id });
+        for (const avatar of avatars) await post('/api/characters/delete', { avatar_url: avatar, delete_chats: true });
+    }, { avatars, groupIds });
+}

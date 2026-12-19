@@ -266,6 +266,7 @@ export class SlashCommandHandler {
             new SlashCommandNamedArgument('new', 'auto execute on new chat, e.g., new=true', [ARGUMENT_TYPE.BOOLEAN], false, false, 'false'),
             new SlashCommandNamedArgument('group', 'auto execute on group member selection, e.g., group=true', [ARGUMENT_TYPE.BOOLEAN], false, false, 'false'),
             new SlashCommandNamedArgument('generation', 'auto execute before message generation, e.g., generation=true', [ARGUMENT_TYPE.BOOLEAN], false, false, 'false'),
+            new SlashCommandNamedArgument('condition', 'question about the latest messages. The decision model answers it first, and auto execution only runs on a yes, e.g., condition="Did the scene move to another place?"', [ARGUMENT_TYPE.STRING], false),
             new SlashCommandNamedArgument('title', 'title / tooltip to be shown on button, e.g., title="My Fancy Button"', [ARGUMENT_TYPE.STRING], false),
         ];
         const qrUpdateArgs = [
@@ -871,6 +872,7 @@ export class SlashCommandHandler {
                     executeOnGroupMemberDraft: isTrueBoolean(args.group),
                     executeBeforeGeneration: isTrueBoolean(args.generation),
                     automationId: args.automationId ?? '',
+                    condition: args.condition,
                 },
             );
         } catch (ex) {
@@ -908,6 +910,7 @@ export class SlashCommandHandler {
                     executeOnNewChat: args.new === undefined ? undefined : isTrueBoolean(args.new),
                     executeBeforeGeneration: args.generation === undefined ? undefined : isTrueBoolean(args.generation),
                     automationId: args.automationId ?? '',
+                    condition: args.condition,
                 },
             );
         } catch (ex) {
