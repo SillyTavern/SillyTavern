@@ -132,7 +132,8 @@ test.describe('Login to an MCP server', () => {
         await drawer(page).getByLabel('Headers, one per line').fill('X-Team: harbour-team');
         await connect(page);
         await expect(entry(page)).toContainText('6 tools');
-        expect(server.requests.at(-1).headers).toMatchObject({ 'x-team': 'harbour-team' });
+        const toolRequests = server.requests.filter(({ method }) => method === 'POST');
+        expect(toolRequests.at(-1).headers).toMatchObject({ 'x-team': 'harbour-team' });
 
         await entry(page).getByRole('button', { name: 'Edit' }).click();
         await expect(drawer(page).getByLabel('Client ID', { exact: true })).toHaveValue('robot');
