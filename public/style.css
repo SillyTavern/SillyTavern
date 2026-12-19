@@ -1246,7 +1246,9 @@ body .panelControlBar {
 }
 
 .mes q:before,
-.mes q:after {
+.mes q:after,
+.tool_ask q:before,
+.tool_ask q:after {
     content: '';
 
 }
