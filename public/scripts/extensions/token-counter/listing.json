@@ -1,5 +1,5 @@
 {
-    "description": "Count the tokens of any text, and see how it is split.",
+    "description": "Count the tokens of a text.",
     "icon": "fa-calculator",
     "tags": [
         "prompt",
@@ -12,19 +12,18 @@
         "context size",
         "count"
     ],
-    "about": "Models do not count words, they count tokens. This shows how many tokens a text has, and colors each of them. Use it to check how much room a character description or a lorebook entry takes.",
+    "about": "Shows the number of tokens in a text and highlights each token.",
     "steps": [
-        "Choose **Token Counter** in the wand menu.",
-        "Type or paste a text. The number and the pieces appear below.",
-        "Send `/count` to count the whole chat."
+        "Select **Token Counter** in the wand menu and enter a text.",
+        "Send `/count` to count the tokens of the current chat."
     ],
     "notes": [
-        "It uses the tokenizer that SillyTavern uses for your current API. For some models this is only an estimate."
+        "Uses the tokenizer of the current API. For some models, the count is an estimate."
     ],
     "touches": {
         "network": {
             "answer": "depends",
-            "note": "Usually counted on your server. Some APIs count the text themselves and therefore get it."
+            "note": "Some APIs count tokens on their own server and receive the text."
         },
         "cost": "no",
         "data": "no",

@@ -1,5 +1,5 @@
 {
-    "description": "Add your own buttons above the message field, for texts and for scripts.",
+    "description": "Add buttons that send messages or run scripts.",
     "icon": "fa-comment-dots",
     "tags": [
         "scripting",
@@ -13,30 +13,29 @@
         "macro",
         "qr"
     ],
-    "about": "A quick reply is a button that writes a text or runs slash commands for you. Buttons come in sets, which can belong to everything, to a character or to a chat. A button can also run by itself, for example when a chat opens or after every reply.\n\nThis is also the easiest place to write longer scripts. The editor has highlighting and a debugger.",
+    "about": "Quick replies insert text or run slash commands. They are grouped in sets that apply globally, to a character or to a chat. They can run automatically, for example when a chat opens or after each reply.\n\nThe script editor has syntax highlighting and a debugger.",
     "steps": [
         "Expand **Quick Reply** in the Extensions panel and check **Enable Quick Replies**.",
-        "Create a new set under **Edit Quick Replies**, and add a quick reply to it.",
-        "Give it a label, such as `Roll`, and a message, such as `I rolled a {{roll:1d20}}.`",
+        "Create a set under **Edit Quick Replies** and add a quick reply.",
+        "Enter a label, such as `Roll`, and a message, such as `I rolled a {{roll:1d20}}.`",
         "Add the set under **Global Quick Reply Sets**. The button appears above the message field."
     ],
     "notes": [
-        "It has its own switch, and that one is off in a new installation.",
-        "A set only shows up after you added it to the global, chat or character sets.",
-        "Only import sets you trust. A script can read and change your chats."
+        "Sets are shown after they are added to the global, chat or character sets.",
+        "Import sets only from trusted sources. Scripts can read and change chats."
     ],
     "touches": {
         "network": {
             "answer": "depends",
-            "note": "Only if one of your scripts does, for example by asking a model."
+            "note": "Scripts can send requests, for example to a model."
         },
         "cost": {
             "answer": "depends",
-            "note": "Only if one of your scripts asks a model that costs money."
+            "note": "Scripts can send requests to a model."
         },
         "data": {
             "answer": "depends",
-            "note": "Buttons send messages. Scripts can change chats, characters and settings."
+            "note": "Quick replies send messages. Scripts can change chats, characters and settings."
         },
         "tools": "no",
         "code": "no",

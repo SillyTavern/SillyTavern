@@ -1,5 +1,5 @@
 {
-    "description": "Find and replace text in messages, on screen, in the prompt, or for good.",
+    "description": "Find and replace text in messages, the display or the prompt.",
     "icon": "fa-asterisk",
     "tags": [
         "scripting",
@@ -16,24 +16,24 @@
         "clean",
         "format"
     ],
-    "about": "A regex script looks for a pattern and replaces it with something else. Use it to remove phrases you are tired of, to hide parts of a reply from the model, or to show a block of text as a nice box. A script can work for all chats, for one character, or for one preset.",
+    "about": "Regex scripts replace text that matches a pattern. They can remove phrases, hide parts of a reply from the model, or format text. Scripts apply globally, to a character or to a preset.",
     "steps": [
-        "Expand **Regex** in the Extensions panel and press **+ Global**.",
-        "Give it a name. Enter `/suddenly, /gi` under **Find Regex** and leave **Replace With** empty.",
-        "Under **Affects**, check **AI Output**.",
-        "Press **Test Mode**, type an example, and see what comes out. Then save."
+        "Expand **Regex** in the Extensions panel and click **+ Global**.",
+        "Enter a name and `/suddenly, /gi` under **Find Regex**. Leave **Replace With** empty.",
+        "Check **AI Output** under **Affects**.",
+        "Click **Test Mode** to test the script, then save."
     ],
     "notes": [
-        "By default, a script changes the saved message. Check **Alter Chat Display** or **Alter Outgoing Prompt** to change only what you see or what the model gets.",
-        "Characters and presets can bring their own scripts. SillyTavern asks before it uses them.",
-        "A complicated pattern on a long message can make SillyTavern slow."
+        "Scripts change the saved message by default. **Alter Chat Display** and **Alter Outgoing Prompt** limit the change to the display or the prompt.",
+        "Scripts included in characters and presets require confirmation.",
+        "Complex patterns can slow down SillyTavern."
     ],
     "touches": {
         "network": "no",
         "cost": "no",
         "data": {
             "answer": "depends",
-            "note": "A script changes saved messages, unless you limit it to the display or the prompt."
+            "note": "Scripts change saved messages unless they are limited to the display or the prompt."
         },
         "tools": "no",
         "code": "no",
