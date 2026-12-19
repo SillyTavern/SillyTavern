@@ -13,6 +13,7 @@ export const MODULE_NAME = 'decision-models';
  * @property {number} timeout Time for one decision, in milliseconds
  * @property {WorldInfoDecisionSettings} worldInfo World Info entries with a condition
  * @property {RoutingSettings} routing Which connection writes the reply
+ * @property {{useGpu: boolean}} local How the local model runs
  */
 
 /**
@@ -41,6 +42,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     timeout: 30000,
     worldInfo: Object.freeze({ profileId: '', timeout: 60000, maxRequests: 50, threshold: 0.5, fallback: CONDITION_FALLBACKS.KEYWORDS, fallbackPrompt: '', unresolved: 'continue' }),
     routing: Object.freeze({ profileId: '', characters: {}, groups: {}, swipe: 'preserve', messages: 8 }),
+    local: Object.freeze({ useGpu: true }),
 });
 
 /**

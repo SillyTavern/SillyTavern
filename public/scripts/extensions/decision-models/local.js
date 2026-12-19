@@ -1,8 +1,10 @@
-import { event_types, eventSource, getRequestHeaders } from '../../../script.js';
+import { event_types, eventSource, getRequestHeaders, saveSettingsDebounced } from '../../../script.js';
+import { ActionLoaderToastMode, loader } from '../../action-loader.js';
 import { DECISION_PROTOCOLS, getProfileKind, PROFILE_KINDS } from '../../connection-profiles/model.js';
 import { t } from '../../i18n.js';
 import { POPUP_RESULT, Popup } from '../../popup.js';
 import { delay, humanFileSize } from '../../utils.js';
+import { getDecisionSettings } from './settings.js';
 
 /**
  * The decision model that runs on the SillyTavern server. Nothing is downloaded until the user asks for it.
@@ -11,6 +13,8 @@ import { delay, humanFileSize } from '../../utils.js';
  */
 
 const POLL_INTERVAL = 1000;
+const LOADING_TOAST_DELAY = 300;
+const LOADING_POLL_INTERVAL = 500;
 /** Memory that the model needs while it is loaded, at most. Measured with a full context. */
 const REQUIRED_MEMORY = '2 GB';
 
@@ -26,8 +30,47 @@ export const isLocalProfile = profile => !!profile && getProfileKind(profile) ==
  * @param {AbortSignal} [signal] Signal to cancel
  * @returns {Promise<Response>} Answer
  */
-export async function sendLocalRequest(route, body = {}, signal) {
+async function sendLocalRequest(route, body = {}, signal) {
     return await fetch(`/api/local-decisions/${route}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body), signal });
+}
+
+let isWatchingLoad = false;
+let refreshPanel = async () => { };
+
+/**
+ * Shows a toast while the server loads the model into memory. It does this on the first question, and again after a while without any.
+ * @param {Promise<any>} answer Pending answer. If it is fast, nothing is shown.
+ */
+async function showLoading(answer) {
+    if (isWatchingLoad) return;
+    isWatchingLoad = true;
+    /** @type {import('../../action-loader.js').ActionLoaderHandle|null} */
+    let toast = null;
+    try {
+        const isAnswered = await Promise.race([answer.then(() => true, () => true), delay(LOADING_TOAST_DELAY).then(() => false)]);
+        if (isAnswered) return;
+        while ((await manage('status')).loading) {
+            toast ??= loader.show({ blocking: false, toastMode: ActionLoaderToastMode.STATIC, title: t`Decision Models`, message: t`Loading local model...` });
+            await delay(LOADING_POLL_INTERVAL);
+        }
+    } catch (error) {
+        console.warn('Could not check if the local model is loading:', error);
+    } finally {
+        isWatchingLoad = false;
+        if (toast) await Promise.all([toast.hide(), refreshPanel()]);
+    }
+}
+
+/**
+ * Asks the local model.
+ * @param {object} body Request in the System One format
+ * @param {AbortSignal} [signal] Signal to cancel
+ * @returns {Promise<Response>} Answer
+ */
+export async function askLocalModel(body, signal) {
+    const answer = sendLocalRequest('ask', { request: body, useGpu: getDecisionSettings().local.useGpu }, signal);
+    void showLoading(answer);
+    return await answer;
 }
 
 /**
@@ -46,7 +89,7 @@ async function manage(route) {
 export const getLocalModelStatus = async () => await manage('status');
 
 /**
- * Downloads the model.
+ * Downloads the model, and loads it. The first start with a GPU can take longer than a question may, so this does not wait for one.
  * @param {(status: LocalModelStatus) => void} [onProgress] Gets the status from time to time
  * @returns {Promise<LocalModelStatus>} What is there afterwards. Not installed if it was canceled.
  * @throws {Error} If it failed
@@ -59,7 +102,19 @@ export async function downloadLocalModel(onProgress) {
         status = await manage('status');
     }
     if (status.error) throw new Error(status.error);
-    return status;
+    if (!status.installed) return status;
+    const response = await askLocalModel({ model: status.model, state: 'Rain is falling.', questions: { rain: { type: 'noul', instructions: 'Is it raining?' } } });
+    if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? t`The local model failed. Check the server console for details.`);
+    return await manage('status');
+}
+
+/**
+ * @param {boolean} useGpu Whether the local model may use the GPU. Used from the next question on.
+ */
+export function setLocalModelGpu(useGpu) {
+    getDecisionSettings().local.useGpu = useGpu;
+    $('#decision_models_local_gpu').prop('checked', useGpu);
+    saveSettingsDebounced();
 }
 
 /** @returns {Promise<LocalModelStatus>} What is there afterwards */
@@ -96,6 +151,8 @@ export function initLocalModelPanel(container, isSelected) {
                     : t`Local model not downloaded.`;
         text.textContent = supported && !progress && !memoryWarning ? `${state} ${t`Requires about ${REQUIRED_MEMORY} of memory.`}` : state;
         warning.textContent = memoryWarning;
+        part('gpu').style.display = supported && status.hasGpu && isSelected() ? '' : 'none';
+        part('gpu-failed').style.display = status.gpuFailed && getDecisionSettings().local.useGpu ? '' : 'none';
         part('size').textContent = humanFileSize(status.downloadSize, true, 0);
         download.style.display = isUnused && supported && canManage && isSelected() ? '' : 'none';
         cancel.style.display = progress && canManage ? '' : 'none';
@@ -130,12 +187,17 @@ export function initLocalModelPanel(container, isSelected) {
         }
         show(status);
     };
+    refreshPanel = refresh;
 
     download.addEventListener('click', async () => {
         const status = await getLocalModelStatus().catch(() => null);
         const message = status ? getMemoryWarning(status) : '';
         if (message && await Popup.show.confirm(t`Download the local model?`, message) !== POPUP_RESULT.AFFIRMATIVE) return;
         await watch();
+    });
+    $('#decision_models_local_gpu').prop('checked', getDecisionSettings().local.useGpu).on('input', function () {
+        setLocalModelGpu($(this).prop('checked'));
+        void refresh();
     });
     cancel.addEventListener('click', () => run(deleteLocalModel));
     remove.addEventListener('click', async () => {

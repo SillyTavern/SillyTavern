@@ -46,11 +46,12 @@ router.post('/remove', requireAdminMiddleware, route(async (request, response) =
 }));
 
 router.post('/ask', route(async (request, response) => {
-    if (!request.body || typeof request.body !== 'object' || !request.body.questions) {
+    const { request: body, useGpu } = request.body ?? {};
+    if (!body || typeof body !== 'object' || !body.questions) {
         throw new LocalModelError('questions are missing.', 400);
     }
     const controller = new AbortController();
     response.once('close', () => controller.abort());
-    const { status, text } = await getLocalModel().ask(request.body, controller.signal);
+    const { status, text } = await getLocalModel().ask(body, controller.signal, { useGpu: useGpu !== false });
     return response.status(status).type('application/json').send(text);
 }));

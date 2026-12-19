@@ -14,7 +14,7 @@ import { slashCommandReturnHelper } from '../../slash-commands/SlashCommandRetur
 import { isTrueBoolean } from '../../utils.js';
 import { QUESTION_TYPES } from './contract.js';
 import { DECISION_SERVICES, selectDecisionModel } from './connection.js';
-import { deleteLocalModel, downloadLocalModel, getLocalModelStatus, getMemoryWarning, isLocalProfile } from './local.js';
+import { deleteLocalModel, downloadLocalModel, getLocalModelStatus, getMemoryWarning, isLocalProfile, setLocalModelGpu } from './local.js';
 import { listModelsOfProfile } from './models.js';
 import { getActiveRoute, getPinnedProfileId, pinNextReply, ROUTE_OFF, ROUTE_SCOPES, setRoute, testRoute } from './routing.js';
 import { selectConnectionProfile } from './selection.js';
@@ -253,13 +253,18 @@ export function initDecisionSlashCommands() {
         callback: async (args, value) => await runCommand(args, async () => {
             const action = String(value ?? '').trim().toLowerCase();
             if (action && !Object.hasOwn(LOCAL_ACTIONS, action)) throw new Error(t`Unknown action. Use ${Object.keys(LOCAL_ACTIONS).join(', ')}.`);
+            const gpu = String(args.gpu ?? '').trim();
+            if (gpu) setLocalModelGpu(isTrueBoolean(gpu));
             const status = await (LOCAL_ACTIONS[action] ?? getLocalModelStatus)();
             const warning = action === 'download' ? getMemoryWarning(status) : '';
             if (warning && !isTrueBoolean(String(args.quiet ?? ''))) toastr.warning(warning, t`Decision`);
             return status.progress ? 'downloading' : status.installed ? 'downloaded' : status.supported ? 'missing' : 'unsupported';
         }),
         returns: 'downloaded | downloading | missing | unsupported',
-        namedArgumentList: [quietArgument()],
+        namedArgumentList: [
+            SlashCommandNamedArgument.fromProps({ name: 'gpu', description: t`run the local model on the GPU. Requires about 1.4 GB of video memory`, typeList: [ARGUMENT_TYPE.BOOLEAN], enumList: commonEnumProviders.boolean('trueFalse')() }),
+            quietArgument(),
+        ],
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({ description: t`action to run. Default: return the state`, typeList: [ARGUMENT_TYPE.STRING], enumList: Object.keys(LOCAL_ACTIONS), forceEnum: true }),
         ],

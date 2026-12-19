@@ -7,7 +7,7 @@ import { getProviderKeyName, sendProviderRequest } from '../../provider-requests
 import { isHostSecretKey, secret_state } from '../../secrets.js';
 import { textgen_types } from '../../textgen-settings.js';
 import { uuidv4 } from '../../utils.js';
-import { isLocalProfile, sendLocalRequest } from './local.js';
+import { askLocalModel, isLocalProfile } from './local.js';
 import { createErrorAnswer, DecisionError, getResultStatus, normalizeQuestions, normalizeState } from './contract.js';
 import { DecisionCoordinator } from './coordinator.js';
 import { buildDecisionMessages, buildDecisionSchema, createHttpError, getCompletionCapabilities, parseDecisionCompletion, SERVER_PROTOCOLS } from './protocols.js';
@@ -147,7 +147,7 @@ function createLocalAdapter({ id, model, limits }, protocol) {
         key: JSON.stringify([id, 'local', model]),
         capabilities: protocol.getCapabilities(limits),
         send: async (state, questions, signal) => {
-            const response = await sendLocalRequest('ask', protocol.buildRequest(model, state, questions), signal);
+            const response = await askLocalModel(protocol.buildRequest(model, state, questions), signal);
             const text = await response.text();
             if (response.ok) return protocol.parseResponse(JSON.parse(text), questions);
             if (response.status === 409) throw new DecisionError('unsupported_profile', t`The local model is not downloaded.`);

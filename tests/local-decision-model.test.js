@@ -11,13 +11,18 @@ import { LocalDecisionModel, LocalModelError } from '../src/local-decision-model
 const PROGRAM = `
 const http = require('node:http');
 const get = name => process.argv[process.argv.indexOf(name) + 1];
+const gpu = process.env.TEST_GPU;
+if (process.argv.includes('--list-devices')) { console.log('Available devices:' + (gpu === 'none' ? '' : '\\n  Vulkan0: Test GPU (8192 MiB, 8000 MiB free)')); process.exit(0); }
+const usesGpu = !process.argv.includes('--device');
+if (usesGpu && gpu === 'crash') process.exit(5);
+const answers = { rain: { type: 'noul', noul: gpu === 'wrong' ? NaN : 0.9 }, place: { type: 'choice', choice: 'roof' } };
 if (require('node:fs').readFileSync(get('--model'), 'utf8') === 'broken model') { console.error('bad file'); process.exit(3); }
 http.createServer((request, response) => {
     if (request.url === '/health') return response.end('{}');
     if (request.url === '/v1/systemone' && process.env.TEST_HANG) return;
     if (request.headers.authorization !== 'Bearer ' + process.env.LLAMA_API_KEY) { response.statusCode = 401; return response.end('{}'); }
     let body = '';
-    request.on('data', x => body += x).on('end', () => response.end(JSON.stringify({ pid: process.pid, asked: JSON.parse(body) })));
+    request.on('data', x => body += x).on('end', () => response.end(JSON.stringify({ pid: process.pid, usesGpu, answers, asked: JSON.parse(body) })));
 }).listen(Number(get('--port')), get('--host'));
 `;
 
@@ -51,7 +56,7 @@ describe('LocalDecisionModel', () => {
         models.push(model);
         return model;
     };
-    const ask = async (model, body = { questions: {} }) => JSON.parse((await model.ask(body, new AbortController().signal)).text);
+    const ask = async (model, body = { questions: {} }, options = {}) => JSON.parse((await model.ask(body, new AbortController().signal, options)).text);
 
     beforeAll(async () => {
         root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-local-model-'));
@@ -184,6 +189,16 @@ describe('LocalDecisionModel', () => {
         expect((await ask(model)).pid).not.toBe(pid);
     });
 
+    test('tells that it is loading until it can answer, or has failed', async () => {
+        const model = create();
+        await model.install();
+        expect(await model.getStatus()).toMatchObject({ running: false, loading: false });
+        const answer = ask(model);
+        expect(await model.getStatus()).toMatchObject({ running: true, loading: true });
+        await answer;
+        expect(await model.getStatus()).toMatchObject({ running: true, loading: false });
+    });
+
     test('reports a model that does not start, and tries again next time', async () => {
         const data = Buffer.from('broken model');
         files.model = response => response.end(data);
@@ -192,7 +207,45 @@ describe('LocalDecisionModel', () => {
         for (let i = 0; i < 2; i++) {
             await expect(ask(model)).rejects.toThrow('Could not start the local model.');
         }
-        expect((await model.getStatus()).running).toBe(false);
+        expect(await model.getStatus()).toMatchObject({ running: false, loading: false });
+    });
+
+    describe('with a build that can use a GPU', () => {
+        const createWithGpu = async () => {
+            const model = create({ build: { ...describeFile('build', archive), hasGpu: true } });
+            await model.install();
+            return model;
+        };
+
+        afterEach(() => {
+            delete process.env.TEST_GPU;
+        });
+
+        test('uses it, and loads the model again when this is changed', async () => {
+            process.env.TEST_GPU = 'ok';
+            const model = await createWithGpu();
+            const first = await ask(model);
+            expect(first.usesGpu).toBe(true);
+            expect((await ask(model)).pid).toBe(first.pid);
+            expect((await ask(model, undefined, { useGpu: false })).usesGpu).toBe(false);
+            expect(isAlive(first.pid)).toBe(false);
+            expect((await ask(model)).usesGpu).toBe(true);
+            expect(await model.getStatus()).toMatchObject({ hasGpu: true, gpuFailed: false });
+        });
+
+        test.each(['none', 'crash', 'wrong'])('runs without it if it does not work: %s', async problem => {
+            process.env.TEST_GPU = problem;
+            jest.spyOn(console, 'warn').mockImplementation(() => { });
+            const model = await createWithGpu();
+            const first = await ask(model);
+            expect(first.usesGpu).toBe(false);
+            expect(await model.getStatus()).toMatchObject({ loading: false, gpuFailed: true });
+            expect((await ask(model)).pid).toBe(first.pid);
+
+            process.env.TEST_GPU = 'ok';
+            await ask(model, undefined, { useGpu: false });
+            expect((await ask(model)).usesGpu).toBe(true);
+        });
     });
 
     test('has no build for some systems', async () => {

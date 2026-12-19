@@ -11,10 +11,14 @@ const GB = 1e9;
  */
 async function mockLocalModel(page, status = {}) {
     const server = {
-        status: { model: 'kev-0.8b', supported: true, installed: false, running: false, downloadSize: 840e6, diskSize: 0, memory: 32 * GB, lowMemory: false, progress: null, error: null, canManage: true, ...status },
+        status: { model: 'kev-0.8b', supported: true, installed: false, running: false, hasGpu: false, gpuFailed: false, downloadSize: 840e6, diskSize: 0, memory: 32 * GB, lowMemory: false, progress: null, error: null, canManage: true, ...status },
         asked: [],
+        /** @type {boolean[]} */
+        useGpu: [],
         calls: [],
         isPaused: false,
+        /** @type {Promise<any>|null} Ends when the model is loaded */
+        load: null,
     };
     await page.route('**/api/local-decisions/*', async route => {
         const name = new URL(route.request().url()).pathname.split('/').pop();
@@ -24,8 +28,13 @@ async function mockLocalModel(page, status = {}) {
         if (name === 'remove') Object.assign(state, { installed: false, progress: null, diskSize: 0 });
         if (name === 'ask') {
             if (!state.installed) return await route.fulfill({ status: 409, json: { error: 'The local model is not downloaded.' } });
-            const body = route.request().postDataJSON();
+            const { request: body, useGpu } = route.request().postDataJSON();
+            server.useGpu.push(useGpu);
             server.asked.push(body);
+            state.loading = !!server.load;
+            const hasFailed = await server.load === 'failed';
+            state.loading = false;
+            if (hasFailed) return await route.fulfill({ status: 500, json: { error: 'Could not start the local model.' } });
             const answers = Object.fromEntries(Object.entries(body.questions).map(([id]) => [id, { type: 'noul', noul: 0.9 }]));
             return await route.fulfill({ json: { model: 'kev-0.8b', answers, usage: { input_tokens: 10, output_tokens: 0 } } });
         }
@@ -67,7 +76,9 @@ test.describe('Local decision model', () => {
         await expect(panel(page)).toContainText('Downloading local model: 50%');
         await expect(panel(page)).toContainText('Local model: 880 MB on disk.');
         expect(await run(page, '/decide instruction="Is it raining?" Rain')).toBe('true');
-        expect(server.asked[0].questions.q0).toEqual({ type: 'noul', instructions: 'Is it raining?' });
+        // The download ends with a first question, which loads the model
+        expect(server.asked).toHaveLength(2);
+        expect(server.asked[1].questions.q0).toEqual({ type: 'noul', instructions: 'Is it raining?' });
 
         await panel(page).getByText('Delete Local Model').click();
         await page.locator('dialog[open] .popup-button-ok').click();
@@ -129,6 +140,49 @@ test.describe('Local decision model', () => {
         expect(await run(page, '/decision-model-local')).toBe('downloaded');
         expect(await run(page, '/decision-model-local delete')).toBe('missing');
         expect(await run(page, '/decision-model-local quiet=true nonsense')).toBe('');
+    });
+
+    for (const [result, answer] of [['loaded', 'true'], ['failed', '']]) {
+        test(`shows a toast until the model is ${result}`, async ({ page }) => {
+            const server = await mockLocalModel(page, { installed: true, diskSize: 1 });
+            await setupDecisions({ page });
+            await run(page, '/decision-model api=local');
+            const { promise, resolve } = Promise.withResolvers();
+            server.load = promise;
+            const decided = run(page, '/decide quiet=true instruction="Is it raining?" Rain');
+            const toast = page.locator('.toast').filter({ hasText: 'Loading local model...' });
+            await expect(toast).toBeVisible();
+            await toast.click();
+            for (let i = 0; i < 3; i++) await page.waitForResponse('**/api/local-decisions/status');
+            await expect(toast).toHaveCount(1);
+            resolve(result);
+            expect(await decided).toBe(answer);
+            await expect(toast).toHaveCount(0);
+
+            server.load = null;
+            await run(page, '/decide quiet=true instruction="Is it raining?" Rain');
+            await expect(toast).toHaveCount(0);
+        });
+    }
+
+    test('the GPU can be switched off where it can be chosen', async ({ page }) => {
+        const server = await mockLocalModel(page, { installed: true, diskSize: 1 });
+        await setupDecisions({ page });
+        await run(page, '/decision-model api=local');
+        await openPanel(page);
+        await expect(panel(page)).toContainText('Local model');
+        await expect(panel(page).getByLabel('Use GPU')).toBeHidden();
+
+        Object.assign(server.status, { hasGpu: true, gpuFailed: true });
+        await run(page, '/decision-model <None> || /decision-model api=local');
+        await expect(panel(page)).toContainText('No usable GPU found.');
+        await panel(page).getByLabel('Use GPU').uncheck();
+        await expect(panel(page).getByText('No usable GPU found.')).toBeHidden();
+        await run(page, '/decide instruction="Is it raining?" Rain');
+        await run(page, '/decision-model-local gpu=true');
+        await expect(panel(page).getByLabel('Use GPU')).toBeChecked();
+        await run(page, '/decide instruction="Is it raining?" Rain');
+        expect(server.useGpu).toEqual([false, true]);
     });
 
     test('keeps requests small enough for it', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
 import fetch from 'node-fetch';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 
@@ -17,13 +18,14 @@ import { sync as writeFileAtomicSync } from 'write-file-atomic';
  * @property {string} url Where to get it
  * @property {number} size Size in bytes
  * @property {string} sha256 Checksum
+ * @property {boolean} [hasGpu] Whether the program can use a GPU, and can be told not to
  */
 
 const LLAMA_CPP_VERSION = 'b13523';
 
-/** Builds of llama.cpp for the processor, by platform and architecture. On macOS it uses the GPU too. */
+/** Builds of llama.cpp by platform and architecture. The one for Windows on x64 has Vulkan, and also runs without a GPU. On macOS it always uses the GPU. */
 const LLAMA_CPP_BUILDS = Object.freeze({
-    'win32-x64': { file: 'bin-win-cpu-x64.zip', size: 27719470, sha256: '73b79955ad6f384718c9456752e745209f7ddf0fd1600aa29d550a12301aa43e' },
+    'win32-x64': { file: 'bin-win-vulkan-x64.zip', size: 31100698, sha256: '6f2583e64c182300175528b444c16830eb3badf535404263049080f6cf25440a', hasGpu: true },
     'win32-arm64': { file: 'bin-win-cpu-arm64.zip', size: 15551187, sha256: '4c33eb266c7714e06f956c74ceca5f5697fea3b7c141b64072db2e2dfe30c3e4' },
     'darwin-arm64': { file: 'bin-macos-arm64.tar.gz', size: 17858865, sha256: '66414682d9c2cc6815ece5b824d95eb7733ba0ef131e06caa1e7be7fa318efcb' },
     'linux-x64': { file: 'bin-ubuntu-x64.tar.gz', size: 24790571, sha256: '5f9addb8b9a310cffb33c0f6037d88a04e8be1cb11a530728758de58128c161c' },
@@ -129,6 +131,20 @@ function getMemory() {
     return Math.min(os.totalmem(), limit);
 }
 
+/**
+ * @param {string} url Address of the server
+ * @param {string} key Key for its requests
+ * @param {object} body Request in the System One format
+ * @param {AbortSignal} signal Signal to cancel
+ * @returns {Promise<import('node-fetch').Response>} Answer
+ */
+const postQuestions = async (url, key, body, signal) => await fetch(`${url}/v1/systemone`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
+    body: JSON.stringify(body),
+    signal,
+});
+
 /** @returns {Promise<number>} A port that is free right now */
 async function getFreePort() {
     const server = net.createServer();
@@ -143,7 +159,10 @@ async function getFreePort() {
  * @property {string} model Name of the model
  * @property {boolean} supported Whether there is a build for this computer
  * @property {boolean} installed Whether it can be used
- * @property {boolean} running Whether it is loaded
+ * @property {boolean} running Whether it is loaded, or about to be
+ * @property {boolean} loading Whether it is being loaded into memory
+ * @property {boolean} hasGpu Whether it can be chosen if it uses the GPU
+ * @property {boolean} gpuFailed Whether the GPU was tried, and did not work
  * @property {number} downloadSize Bytes to download
  * @property {number} diskSize Bytes on the disk
  * @property {number} memory Memory of this computer in bytes, or what a container may use of it
@@ -157,6 +176,8 @@ async function getFreePort() {
  * @property {import('node:child_process').ChildProcess|null} child Process, as soon as it is started
  * @property {Promise<string>} ready Gives the address when the model is loaded
  * @property {string} key Key for its requests
+ * @property {boolean} useGpu Whether it may use the GPU
+ * @property {boolean} isLoaded Whether the model is loaded
  * @property {AbortController} controller Ends the start
  */
 
@@ -177,6 +198,7 @@ export class LocalDecisionModel {
     /** @type {NodeJS.Timeout|undefined} */
     #idleTimer;
     #removing = false;
+    #gpuFailed = false;
 
     /**
      * @param {string} directory Folder for the files. It is deleted as a whole.
@@ -225,6 +247,9 @@ export class LocalDecisionModel {
             supported: !!this.#build,
             installed: !this.#installation && !!this.#getProgram(),
             running: !!this.#server,
+            loading: !!this.#server && !this.#server.isLoaded,
+            hasGpu: !!this.#build?.hasGpu,
+            gpuFailed: this.#gpuFailed,
             downloadSize: this.#downloadSize,
             diskSize: sizes.reduce((sum, size) => sum + size, 0),
             memory: this.#memory,
@@ -295,6 +320,7 @@ export class LocalDecisionModel {
             await this.#stop();
             await this.#deleteFiles();
             this.#installError = null;
+            this.#gpuFailed = false;
         } finally {
             this.#removing = false;
         }
@@ -316,48 +342,97 @@ export class LocalDecisionModel {
 
     /**
      * @param {string} program Path of the program
+     * @param {boolean} useGpu Whether it may use the GPU
      * @returns {LocalServer} Started server
      */
-    #start(program) {
+    #start(program, useGpu) {
         // Other programs, and pages in the browser, could reach the port as well
         const key = randomBytes(24).toString('hex');
         /** @type {LocalServer} */
-        const server = { child: null, key, controller: new AbortController(), ready: Promise.resolve('') };
+        const server = { child: null, key, useGpu, controller: new AbortController(), ready: Promise.resolve(''), isLoaded: false };
         server.ready = this.#launch(server, program);
         return server;
     }
 
     /**
+     * Loads the model. If that fails with the GPU, it is loaded without it.
      * @param {LocalServer} server Server to start
      * @param {string} program Path of the program
      * @returns {Promise<string>} Address, when the model is loaded
      */
     async #launch(server, program) {
-        const { controller, key } = server;
-        const { signal } = controller;
+        const { signal } = server.controller;
+        if (server.useGpu) {
+            try {
+                if (!await this.#hasGpu(program)) throw new Error('No GPU found.');
+                return await this.#run(server, program, true);
+            } catch (error) {
+                if (!signal.aborted) {
+                    console.warn('The local decision model uses the processor:', error.message);
+                    this.#gpuFailed = true;
+                    server.useGpu = false;
+                }
+            }
+        }
+        try {
+            signal.throwIfAborted();
+            return await this.#run(server, program, false);
+        } catch (error) {
+            // Not if it was stopped meanwhile
+            if (!signal.aborted) console.error('The local decision model could not be started:', error);
+            if (this.#server === server) this.#server = null;
+            throw new LocalModelError('Could not start the local model. Check the server console for details.');
+        }
+    }
+
+    /**
+     * @param {string} program Path of the program
+     * @returns {Promise<boolean>} Whether it finds a GPU
+     */
+    async #hasGpu(program) {
+        const [command, ...args] = this.#getCommand(program);
+        const { stdout, stderr } = await promisify(execFile)(command, [...args, '--list-devices'], { windowsHide: true, timeout: START_TIMEOUT, env: process.env });
+        return /^\s+\S+: .*MiB/m.test(stdout + stderr);
+    }
+
+    /**
+     * @param {LocalServer} server Server to start
+     * @param {string} program Path of the program
+     * @param {boolean} useGpu Whether it uses the GPU
+     * @returns {Promise<string>} Address, when it can answer
+     */
+    async #run(server, program, useGpu) {
+        const controller = new AbortController();
+        const signal = AbortSignal.any([server.controller.signal, controller.signal]);
         const timer = setTimeout(() => controller.abort(new Error('It took too long.')), START_TIMEOUT);
         let log = '';
+        /** @type {import('node:child_process').ChildProcess|null} */
+        let child = null;
         try {
             const port = await getFreePort();
             signal.throwIfAborted();
             const [command, ...args] = this.#getCommand(program);
-            const child = spawn(command, [
+            child = spawn(command, [
                 ...args,
                 '--model', this.#modelPath, '--alias', this.#model.id,
                 '--host', '127.0.0.1', '--port', String(port),
                 '--ctx-size', String(CONTEXT_SIZE), '--ubatch-size', String(BATCH_SIZE), '--parallel', '1', '--cache-ram', '0', '--offline',
-            ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, LLAMA_API_KEY: key } });
+                ...(this.#build?.hasGpu && !useGpu ? ['--device', 'none'] : []),
+            ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, LLAMA_API_KEY: server.key } });
             server.child = child;
             const onOutput = data => { log = (log + data).slice(-LOG_LENGTH); };
             child.stdout.on('data', onOutput);
             child.stderr.on('data', onOutput);
             child.once('error', error => controller.abort(error));
-            const onExit = () => child.kill();
+            const onExit = () => server.child?.kill();
             process.once('exit', onExit);
             child.once('exit', code => {
                 process.off('exit', onExit);
                 controller.abort(new Error(`It ended with the code ${code}.`));
-                if (this.#server === server) this.#server = null;
+                if (!server.isLoaded || this.#server !== server) return;
+                // It crashed, or somebody ended it
+                this.#server = null;
+                if (useGpu) this.#gpuFailed = true;
             });
 
             const url = `http://127.0.0.1:${port}`;
@@ -365,42 +440,60 @@ export class LocalDecisionModel {
                 signal.throwIfAborted();
                 await new Promise(resolve => setTimeout(resolve, 100));
             }
+            if (useGpu) await this.#warmUp(url, server.key, signal);
+            server.isLoaded = true;
             return url;
         } catch (error) {
-            // Not if it was stopped meanwhile
-            if (this.#server === server || signal.reason !== error) console.error('The local decision model could not be started:', error, log);
-            server.child?.kill();
-            if (this.#server === server) this.#server = null;
-            throw new LocalModelError('Could not start the local model. Check the server console for details.');
+            child?.kill();
+            const reason = signal.aborted ? signal.reason : error;
+            throw new Error(`${reason?.message}\n${log}`, { cause: error });
         } finally {
             clearTimeout(timer);
         }
     }
 
     /**
+     * Asks something with a known answer. With a GPU, the first question compiles shaders, which can take longer than a question may.
+     * A driver can also fail only now, or calculate wrong values.
+     * @param {string} url Address of the server
+     * @param {string} key Key for its requests
+     * @param {AbortSignal} signal Signal to cancel
+     */
+    async #warmUp(url, key, signal) {
+        const questions = {
+            rain: { type: 'noul', instructions: 'Is it raining?' },
+            place: { type: 'choice', instructions: 'Where does the rain fall?', criteria: { roof: null, desert: null } },
+        };
+        const response = await postQuestions(url, key, { model: this.#model.id, state: 'Rain is falling on the roof. '.repeat(100), questions }, signal);
+        const answers = response.ok ? (await response.json()).answers : null;
+        if (!(answers?.rain?.noul > 0.5) || answers.place?.choice !== 'roof') throw new Error('The GPU gives wrong answers.');
+    }
+
+    /**
      * Asks the model. Loads it first, if it is not loaded.
      * @param {object} body Request in the System One format
      * @param {AbortSignal} signal Signal to cancel
+     * @param {object} [options] Options
+     * @param {boolean} [options.useGpu] Whether it may use the GPU. A change unloads the model, as soon as it has no other question.
      * @returns {Promise<{status: number, text: string}>} Answer of the server
      */
-    async ask(body, signal) {
+    async ask(body, signal, { useGpu = true } = {}) {
         if (this.#removing) throw new LocalModelError('The local model is being deleted.', 409);
+        // Switching it off and on again is another try
+        if (!useGpu) this.#gpuFailed = false;
+        const canUseGpu = useGpu && !!this.#build?.hasGpu && !this.#gpuFailed;
+        if (this.#server && this.#server.useGpu !== canUseGpu && this.#active === 0) await this.#stop();
         if (!this.#server) {
             const program = this.#getProgram();
             if (!program || this.#installation) throw new LocalModelError('The local model is not downloaded.', 409);
-            this.#server = this.#start(program);
+            this.#server = this.#start(program, canUseGpu);
         }
         const { ready, key } = this.#server;
         clearTimeout(this.#idleTimer);
         this.#active++;
         try {
             const url = await ready;
-            const response = await fetch(`${url}/v1/systemone`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
-                body: JSON.stringify(body),
-                signal,
-            });
+            const response = await postQuestions(url, key, body, signal);
             return { status: response.status, text: await response.text() };
         } catch (error) {
             if (signal.aborted) throw error;
