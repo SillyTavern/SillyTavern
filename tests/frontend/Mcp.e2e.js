@@ -91,6 +91,39 @@ test.describe('Tools of an MCP server', () => {
         expect(server.mcp.seen.filter(x => x === 'tools/call files.read')).toHaveLength(2);
     });
 
+    test('ask again after the connection leads to another server', async ({ page }) => {
+        const id = await connect(page, { 'files.read': 'free', echo: 'blocked' });
+        const getRules = () => page.evaluate(async id => {
+            const { getToolAccess } = await import('./scripts/tool-access.js');
+            return ['files.read', 'echo'].map(tool => getToolAccess('', { id, name: '', tool, target: '' }).rule);
+        }, id);
+        const save = changes => page.evaluate(async ([id, changes]) => {
+            const { getMcpConnections, saveMcpConnection } = await import('./scripts/mcp.js');
+            const { name, type, url, auth } = getMcpConnections().find(x => x.id === id);
+            await saveMcpConnection({ id, name, type, url, auth, ...changes });
+        }, [id, changes]);
+        await save({ auth: { mode: 'auto' } });
+        expect(await getRules()).toEqual(['free', 'blocked']);
+        await save({ url: `${url}/other` });
+        expect(await getRules()).toEqual(['ask', 'blocked']);
+    });
+
+    test('do not run when the connection changes while the user is asked', async ({ page }) => {
+        const requests = await setupToolCallChat(page, true, [{ tool_calls: [toolCall('call_1', 'files_read')] }, { content: 'It did not work.' }]);
+        const id = await connect(page);
+        await send(page, 'Read the file.');
+        await expect(question(page)).toBeVisible();
+        await page.evaluate(async ([id, url]) => {
+            const { getMcpConnections, saveMcpConnection } = await import('./scripts/mcp.js');
+            const { name, type, auth } = getMcpConnections().find(x => x.id === id);
+            await saveMcpConnection({ id, name, type, url, auth });
+        }, [id, `${url}/other`]);
+        await question(page).getByText('Run once').click();
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('It did not work.');
+        expect(getPrompt(requests[1]).at(-1)).toContain('leads to another server now');
+        expect(server.mcp.seen).not.toContain('tools/call files.read');
+    });
+
     test('show their images in the chat and to the model', async ({ page }) => {
         const requests = await setupToolCallChat(page, true, [
             { tool_calls: [toolCall('call_1', 'map')] },

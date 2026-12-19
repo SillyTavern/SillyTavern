@@ -1,11 +1,14 @@
 import { Readable } from 'node:stream';
 import fetch from 'node-fetch';
 import { InsufficientScopeError, OAuthError, SdkError, SdkErrorCode, SdkHttpError, UnauthorizedError } from '@modelcontextprotocol/client';
+import { createAgentSelector } from '../private-request-filter.js';
 
 /** @typedef {import('./connections.js').McpConnection} McpConnection */
 /** @typedef {import('./connections.js').McpCredentials} McpCredentials */
 
 const ERROR_TEXT_LIMIT = 500;
+// Enough for large images. The answer of a server has to fit into the memory.
+const RESPONSE_SIZE_LIMIT = 50 * 1024 * 1024;
 const MIN_REDACTED_LENGTH = 8;
 
 const LOGIN_PROBLEMS = {
@@ -27,20 +30,36 @@ export class McpServerError extends Error {
 }
 
 /**
- * Sends the requests of the MCP client the same way as all other requests of the server.
- * The built-in fetch would go past the private request filter and the request proxy.
- * @param {string|URL} url Address
- * @param {RequestInit} [init] Request options
- * @returns {Promise<Response>} Response
+ * Creates a stream that stops when a server sends too much.
+ * @returns {TransformStream<Uint8Array, Uint8Array>} Stream for the answer
  */
-export async function serverFetch(url, init) {
-    const response = await fetch(url, /** @type {any} */ (init));
-    const hasBody = response.body && ![204, 205, 304].includes(response.status);
-    return new Response(hasBody ? /** @type {any} */ (Readable.toWeb(/** @type {Readable} */ (response.body))) : null, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: [...response.headers],
+function createSizeLimit() {
+    let size = 0;
+    return new TransformStream({
+        transform(chunk, controller) {
+            size += chunk.length;
+            size > RESPONSE_SIZE_LIMIT ? controller.error(new McpServerError('The answer of the server is too large.')) : controller.enqueue(chunk);
+        },
     });
+}
+
+/**
+ * Creates what sends the requests of the MCP client, the same way as all other requests of the server.
+ * The built-in fetch would go past the private request filter and the request proxy.
+ * @param {string} address Address of the server that the user entered. A server on the internet cannot lead into the private network.
+ * @returns {(url: string|URL, init?: RequestInit) => Promise<Response>} Sends a request
+ */
+export function createServerFetch(address) {
+    const agent = createAgentSelector(address);
+    return async (url, init) => {
+        const response = await fetch(url, /** @type {any} */ ({ ...init, agent }));
+        const hasBody = response.body && ![204, 205, 304].includes(response.status);
+        return new Response(hasBody ? /** @type {any} */ (Readable.toWeb(/** @type {Readable} */ (response.body))).pipeThrough(createSizeLimit()) : null, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: [...response.headers],
+        });
+    };
 }
 
 /**

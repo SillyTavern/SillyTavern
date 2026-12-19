@@ -1,8 +1,8 @@
 import { chat, Generate, getCurrentChatId, isGenerating, saveChatDebounced, scrollChatToBottom, sendMessageAsUser } from '../script.js';
 import { eventSource, event_types } from './events.js';
 import { t } from './i18n.js';
-import { callToolForApp, getMcpStatus, getUsableConnection, readMcpResource } from './mcp.js';
-import { getPageRule, setPageRule, toolEvents, TOOL_RULE } from './tool-access.js';
+import { callToolForApp, getMcpStatus, getUsableConnection, leadsTo, readMcpResource } from './mcp.js';
+import { getPageRule, getWebsiteAnswers, setWebsiteAnswers, toolEvents, TOOL_RULE } from './tool-access.js';
 import { askUser } from './tool-questions.js';
 import { delay, uuidv4 } from './utils.js';
 
@@ -20,6 +20,7 @@ import { delay, uuidv4 } from './utils.js';
  * @property {'app'} type Kind of block
  * @property {string} id Unique id
  * @property {string} connection Id of the connection
+ * @property {string} target Identifies the server that the result is from. The page gets it only from this server.
  * @property {string} source Name of the connection
  * @property {string} tool Name of the tool on the server
  * @property {string} title Name of the tool for the user
@@ -90,6 +91,7 @@ export function openNewApp(connection, tool, result) {
         type: 'app',
         id,
         connection: connection.id,
+        target: connection.target,
         source: connection.name,
         tool: tool.name,
         title: tool.title || tool.name,
@@ -150,8 +152,9 @@ function getTheme(element) {
  * @param {AbortSignal} signal Cancels the request
  * @returns {Promise<{html: string, csp: object, prefersBorder: boolean}>} The page
  */
-async function loadPage({ connection, uri }, signal) {
-    const { contents = [] } = await readMcpResource(connection, uri, signal);
+async function loadPage(block, signal) {
+    const { uri } = block;
+    const { contents = [] } = await readMcpResource(block, uri, signal);
     const page = contents.find(content => content.uri === uri) ?? contents[0];
     if (!PAGE_TYPE.test(page?.mimeType ?? '')) {
         throw new Error(t`The server did not send a page that can be shown.`);
@@ -162,15 +165,31 @@ async function loadPage({ connection, uri }, signal) {
 }
 
 /**
+ * @param {any} source Address that a server declared
+ * @returns {string} The website it belongs to, for example api.example.com
+ */
+const getWebsite = source => String(source).replace(/^\w+:\/\//, '').replace(/\/.*$/, '').toLowerCase();
+
+/**
  * Gets the websites a page wants to load something from.
  * @param {any} csp What the server declared
- * @returns {string[]} Websites, for example api.example.com
+ * @returns {string[]} Websites
  */
 function getWebsites(csp) {
-    const sources = [csp?.connectDomains, csp?.resourceDomains, csp?.frameDomains].flatMap(list => Array.isArray(list) ? list.map(String) : []);
-    const hosts = sources.map(source => source.replace(/^\w+:\/\//, '').replace(/\/.*$/, '').toLowerCase());
+    const websites = [csp?.connectDomains, csp?.resourceDomains, csp?.frameDomains, csp?.baseUriDomains].flatMap(list => Array.isArray(list) ? list.map(getWebsite) : []);
     // The server never lets a page load from SillyTavern itself, see src/mcp/app-frame.js
-    return [...new Set(hosts)].filter(host => host && host !== location.host);
+    return [...new Set(websites)].filter(website => website && website !== location.host);
+}
+
+/**
+ * Whether the user decided about a website for the pages of a connection.
+ * @param {string} connection Id of the connection
+ * @param {string} website The website
+ * @returns {boolean|undefined} Whether it is allowed, undefined if the user was not asked yet
+ */
+function isWebsiteAllowed(connection, website) {
+    const rule = getPageRule(connection);
+    return rule === TOOL_RULE.ASK ? getWebsiteAnswers(connection)[website] : rule === TOOL_RULE.FREE;
 }
 
 /**
@@ -216,7 +235,7 @@ class ToolCallApp extends HTMLElement {
         'ping': () => ({}),
         'ui/initialize': params => this.#initialize(params),
         'tools/call': params => this.#callTool(params),
-        'resources/read': ({ uri }) => readMcpResource(this.block.connection, String(uri), this.#controller.signal),
+        'resources/read': ({ uri }) => readMcpResource(this.block, String(uri), this.#controller.signal),
         'ui/open-link': params => this.#openLink(params),
         'ui/message': params => this.#sendMessage(params),
         'ui/update-model-context': params => this.#updateContext(params),
@@ -298,50 +317,60 @@ class ToolCallApp extends HTMLElement {
 
     async #open() {
         const { signal } = this.#controller = new AbortController();
+        const { connection, target, source, tool } = this.block;
+        toolEvents.addEventListener('change', () => {
+            if (!leadsTo(connection, target)) {
+                // Nothing of this page may go to the new server
+                this.#setDisplayMode('inline');
+                this.#stop();
+                this.#showProblem(t`The page was closed, because "${source}" was changed or removed.`);
+            }
+        }, { signal });
         this.#draw('loading', Object.assign(document.createElement('p'), { className: 'tool_app_loading', textContent: t`Loading…` }));
         try {
             const { html, csp, prefersBorder } = await loadPage(this.block, signal);
             signal.throwIfAborted();
-            const websites = getWebsites(csp);
-            const mayLoad = websites.length > 0 && await this.#askForWebsites(websites, signal);
-            this.#csp = mayLoad ? csp : {};
+            await this.#askForWebsites(getWebsites(csp), signal);
+            const isAllowed = source => isWebsiteAllowed(connection, getWebsite(source));
+            this.#csp = Object.fromEntries(Object.entries(csp).map(([name, list]) => [name, Array.isArray(list) ? list.filter(isAllowed) : []]));
             this.dataset.border = String(prefersBorder);
             this.#draw('open', this.#createFrame(html));
         } catch (error) {
             if (!signal.aborted) {
-                console.error(`[MCP] ${this.block.source}: Could not open the page of ${this.block.tool}:`, error);
+                console.error(`[MCP] ${source}: Could not open the page of ${tool}:`, error);
                 this.#showProblem(error.message);
             }
         }
     }
 
     /**
-     * Asks once for every connection whether its pages may load from other websites.
+     * Asks once for every website whether the pages of this connection may load from it.
      * @param {string[]} websites Where this page wants to load from
      * @param {AbortSignal} signal Stops to wait for the answer
-     * @returns {Promise<boolean>} Whether it may
      */
     async #askForWebsites(websites, signal) {
         const { connection, source } = this.block;
-        if (getPageRule(connection) === TOOL_RULE.ASK) {
-            const createText = (className, textContent) => Object.assign(document.createElement('p'), { className, textContent });
-            const createChoice = (textContent, rule) => Object.assign(document.createElement('button'), { type: 'button', className: 'menu_button', textContent, onclick: () => setPageRule(connection, rule) });
-            const choices = document.createElement('div');
-            choices.className = 'tool_app_choices';
-            choices.append(createChoice(t`Allow`, TOOL_RULE.FREE), createChoice(t`Open without them`, TOOL_RULE.BLOCKED));
-            this.#draw('asking',
-                createText('', t`This page wants to load from other websites:`),
-                createText('tool_app_websites', websites.join(', ')),
-                createText('tool_app_loading', t`They will see your IP address. You are asked only once for "${source}". You can change it in the Tools menu.`),
-                choices);
-            this.closest('.last_mes') && scrollChatToBottom({ waitForFrame: true });
-            // Another page of the same connection or the Tools menu can answer it too
-            await new Promise((resolve, reject) => {
-                toolEvents.addEventListener('change', () => getPageRule(connection) !== TOOL_RULE.ASK && resolve(), { signal });
-                signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-            });
+        const getUnknown = () => websites.filter(website => isWebsiteAllowed(connection, website) === undefined);
+        const unknown = getUnknown();
+        if (!unknown.length) {
+            return;
         }
-        return getPageRule(connection) === TOOL_RULE.FREE;
+        const createText = (className, textContent) => Object.assign(document.createElement('p'), { className, textContent });
+        const createChoice = (textContent, isAllowed) => Object.assign(document.createElement('button'), { type: 'button', className: 'menu_button', textContent, onclick: () => setWebsiteAnswers(connection, unknown, isAllowed) });
+        const choices = document.createElement('div');
+        choices.className = 'tool_app_choices';
+        choices.append(createChoice(t`Allow`, true), createChoice(t`Open without them`, false));
+        this.#draw('asking',
+            createText('', t`This page wants to load from other websites:`),
+            createText('tool_app_websites', unknown.join(', ')),
+            createText('tool_app_loading', t`They will see your IP address. "${source}" asks only once for each website. You can change it in the Tools menu.`),
+            choices);
+        this.closest('.last_mes') && scrollChatToBottom({ waitForFrame: true });
+        // Another page of the same connection or the Tools menu can answer it too
+        await new Promise((resolve, reject) => {
+            toolEvents.addEventListener('change', () => getUnknown().length || resolve(), { signal });
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
     }
 
     /**
@@ -479,7 +508,7 @@ class ToolCallApp extends HTMLElement {
             throw new Error('The user did not allow this call.');
         }
         this.#setDisplayMode('inline');
-        const result = await callToolForApp(this.block.connection, String(name), args, this.#controller.signal);
+        const result = await callToolForApp(this.block, String(name), args, this.#controller.signal);
         if (!result) {
             this.#refusedTools.add(name);
             throw new Error('The user did not allow this call.');
@@ -526,7 +555,7 @@ class ToolCallApp extends HTMLElement {
 
     /** Keeps what the page tells about its state. The model gets it with the result of the tool. */
     #updateContext({ content, structuredContent }) {
-        getUsableConnection(this.block.connection);
+        getUsableConnection(this.block.connection, this.block.target);
         const context = [getText(content), structuredContent && JSON.stringify(structuredContent)].filter(Boolean).join('\n\n');
         if (context.length > MAX_CONTEXT_LENGTH) {
             throw new Error(`Only ${MAX_CONTEXT_LENGTH} characters are possible.`);

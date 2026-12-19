@@ -23,6 +23,7 @@ export function createLoginServer() {
         if (url.pathname === '/authorize') return response.writeHead(302, { Location: login.authorize(url.searchParams) }).end();
         if (url.pathname === '/token' && login.redirectTokensTo) return response.writeHead(307, { Location: login.redirectTokensTo }).end();
         if (url.pathname === '/token') {
+            await login.waitBeforeToken;
             const tokens = login.createTokens(new URLSearchParams(body), request.headers.authorization, url.origin);
             return tokens ? json(200, tokens) : json(400, { error: 'invalid_grant' });
         }
@@ -44,13 +45,15 @@ function createLogin() {
         /** What the user did not want, instead of signing in */
         declined: '',
         redirectTokensTo: '',
+        /** What has to happen before the next tokens are given */
+        waitBeforeToken: null,
         /** Page to sign in, if it is not on this server */
         signInPage: '',
 
         reset() {
             [login.apps, login.accessTokens, login.refreshTokens, codes].forEach(x => x.clear());
             login.requests.length = 0;
-            Object.assign(login, { canRegister: true, declined: '', redirectTokensTo: '', signInPage: '' });
+            Object.assign(login, { canRegister: true, declined: '', redirectTokensTo: '', waitBeforeToken: null, signInPage: '' });
         },
 
         getMetadata: origin => ({
