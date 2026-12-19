@@ -13,6 +13,7 @@ import { getStringHash, timestampToMoment } from './utils.js';
  * The page notes every chat reply it waits for. When the chat is opened again, SillyTavern generates as usual,
  * but the request picks up the answer the server kept instead of asking the model again (see resumable-fetch.js).
  * So everything that belongs to a reply, such as formatting, tool calls and saving, works the same.
+ * Extensions can do the same for what they add to a chat, such as images (see trackPending and registerRecovery).
  */
 
 const STORAGE_KEY = 'PendingReplies';
@@ -39,22 +40,37 @@ const CHAT_TYPES = ['normal', 'regenerate', 'swipe', 'continue'];
  */
 
 /**
+ * @typedef {object} PendingExtra Something besides a reply, such as an image
+ * @property {string} id ID of the request
+ * @property {string} chatId Chat
+ * @property {string} owner Group ID or avatar of the character
+ * @property {string} [speaker] Avatar of the character, if it isn't a group chat
+ * @property {string} kind What it is, such as `image`
+ * @property {object} data What its recovery needs to know
+ * @property {number} date When the request was sent
+ */
+
+/**
  * @typedef {object} ActiveReply
  * @property {string} id ID of the request. `/api/resumable/attach` answers to it until the page has the whole reply.
  * @property {string} chatId Chat
  * @property {string|null} groupId Group, if it's a group chat
- * @property {string} avatar Avatar of the character that replies
- * @property {'reply'|'swipe'|'continue'} kind What the reply is for
+ * @property {string} [avatar] Avatar of the character that replies
+ * @property {string} kind `reply`, `swipe` or `continue`, or something an extension adds to the chat, such as `image`
  * @property {number} date When the request was sent
  */
 
 /** Requests this page waits for, by ID @type {Map<string, ActiveReply>} */
 const active = new Map();
+/** How to bring back what isn't a reply, by kind @type {Map<string, (note: PendingExtra) => Promise<boolean|void>>} */
+const recoveries = new Map();
+/** IDs of what is being brought back @type {Set<string>} */
+const starting = new Set();
 /** @type {PendingReply|null} Picked up by the next request */
 let resuming = null;
 let isRecovering = false;
 
-/** @returns {Record<string, PendingReply>} Noted replies by request ID */
+/** @returns {Record<string, PendingReply & PendingExtra>} Noted replies by request ID */
 function readNotes() {
     try {
         return JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? {};
@@ -63,7 +79,7 @@ function readNotes() {
     }
 }
 
-/** @param {(notes: Record<string, PendingReply>) => void} change Changes the noted replies */
+/** @param {(notes: Record<string, object>) => void} change Changes the noted replies */
 function changeNotes(change) {
     const notes = readNotes();
     change(notes);
@@ -88,7 +104,7 @@ const getFormat = () => [main_api, main_api === 'openai' ? oai_settings.chat_com
 const getAnchor = (length, kind) => getStringHash(chat[kind === 'swipe' ? length - 2 : length - 1]?.mes ?? '');
 
 /**
- * Lists the chat replies that this page waits for and the server would finish without it.
+ * Lists the chat replies, and what else will be added to a chat, that this page waits for and the server would finish without it.
  * An app around the page can ask the server for them while the page is suspended, for example to tell the user that a reply is ready.
  * Empty while replies aren't recovered (see overrideReplyRecovery).
  * @returns {ActiveReply[]} Replies, oldest first
@@ -110,8 +126,7 @@ export function trackReply(type, signal) {
     const resumed = resuming;
     resuming = null;
     const kind = type === 'swipe' || type === 'continue' ? type : 'reply';
-    const groupId = selected_group ?? null;
-    const note = {
+    track(signal, {
         chatId: getCurrentChatId(),
         owner: getOwner(),
         speaker: characters[this_chid]?.avatar,
@@ -121,12 +136,32 @@ export function trackReply(type, signal) {
         swipeId: kind === 'swipe' ? chat.at(-1)?.swipe_id : null,
         format: getFormat(),
         date: Date.now(),
-    };
+    }, resumed);
+}
 
+/**
+ * Notes something besides a reply that is about to be requested for the open chat, such as an image.
+ * If this page goes away, the recovery registered for its kind brings it back.
+ * @param {AbortSignal} signal Signal of the request, which has to be sent with fetchGeneration
+ * @param {string} kind What it is
+ * @param {object} data What its recovery needs to know. Has to survive JSON.
+ * @param {PendingExtra|null} resumed The note that is being brought back. The request then picks up its answer.
+ */
+export function trackPending(signal, kind, data, resumed = null) {
+    track(signal, { chatId: getCurrentChatId(), owner: getOwner(), speaker: characters[this_chid]?.avatar, kind, data, date: Date.now() }, resumed);
+}
+
+/**
+ * @param {AbortSignal} signal Signal of the request
+ * @param {Omit<PendingReply, 'id'>|Omit<PendingExtra, 'id'>} note What is requested
+ * @param {PendingReply|PendingExtra|null} resumed The note that is being brought back
+ */
+function track(signal, note, resumed) {
+    const groupId = selected_group ?? null;
     trackRequest(signal, {
         resumeId: resumed?.id,
         onSend: (id) => {
-            active.set(id, { id, chatId: note.chatId, groupId, avatar: note.speaker, kind, date: resumed?.date ?? note.date });
+            active.set(id, { id, chatId: note.chatId, groupId, avatar: note.speaker, kind: note.kind, date: resumed?.date ?? note.date });
             if (!resumed) changeNotes(notes => { notes[id] = { id, ...note }; });
             reportPendingReplies();
         },
@@ -162,6 +197,27 @@ async function isActiveElsewhere(id) {
  * @returns {Promise<Response>} Response
  */
 const askServer = (action, id) => fetch(`/api/resumable/${action}`, { method: 'POST', headers: getRequestHeaders(), cache: 'no-store', body: JSON.stringify({ id }) });
+
+/**
+ * Looks for an answer that nobody waits for.
+ * @param {string} id ID of the request
+ * @returns {Promise<boolean>} Whether the server has it. If it never will again, the note goes away.
+ */
+async function isAnswerWaiting(id) {
+    if (await isActiveElsewhere(id)) return false;
+    const response = await askServer('status', id);
+    const isGone = response.status === 404 || (response.ok && !(await response.json()).known);
+    if (isGone) forget(id);
+    return response.ok && !isGone;
+}
+
+/** @param {{id: string}} note What isn't wanted any longer */
+async function drop(note) {
+    forget(note.id);
+    await askServer('release', note.id);
+}
+
+const isOpen = (/** @type {{chatId: string, owner: string}} */ note) => note.chatId === getCurrentChatId() && note.owner === getOwner();
 
 /**
  * @param {ChatMessage} message Message
@@ -227,22 +283,17 @@ async function generateFrom(note) {
 async function recoverReply() {
     const isReady = () => getCurrentChatId() && online_status !== 'no_connection' && !isGenerating();
     if (isRecovering || !isReady()) return;
-    const isOpen = (/** @type {PendingReply} */ note) => note.chatId === getCurrentChatId() && note.owner === getOwner();
-    const note = Object.values(readNotes()).filter(x => isOpen(x) && !active.has(x.id)).sort((a, b) => b.date - a.date)[0];
+    const note = Object.values(readNotes()).filter(x => !x.data && isOpen(x) && !active.has(x.id)).sort((a, b) => b.date - a.date)[0];
     if (!note) return;
 
     isRecovering = true;
     try {
-        if (await isActiveElsewhere(note.id)) return;
-        const response = await askServer('status', note.id);
-        if (response.status === 404 || (response.ok && !(await response.json()).known)) return forget(note.id);
-        if (!response.ok || !isReady() || !isOpen(note)) return;
+        if (!await isAnswerWaiting(note.id) || !isReady() || !isOpen(note)) return;
 
         const hasSpeaker = characters.some(character => character.avatar === note.speaker);
         if (!hasSpeaker || !isStillWanted(note)) {
             console.info('The chat went on without a reply that was interrupted. Dropping the reply.', note);
-            forget(note.id);
-            await askServer('release', note.id);
+            await drop(note);
             return;
         }
         if (note.format !== getFormat()) {
@@ -261,6 +312,43 @@ async function recoverReply() {
     }
 }
 
+/**
+ * Brings back something besides a reply. Unlike replies, several can be on their way at once, and the API isn't needed.
+ * @param {PendingExtra} note What to bring back
+ */
+async function recoverExtra(note) {
+    if (active.has(note.id) || starting.has(note.id)) return;
+    starting.add(note.id);
+    try {
+        if (!await isAnswerWaiting(note.id) || !isOpen(note)) return;
+        console.info('Bringing back something that was interrupted', note);
+        if (await recoveries.get(note.kind)(note) === false) await drop(note);
+    } catch (error) {
+        console.error('Could not bring back what was interrupted', note, error);
+    } finally {
+        starting.delete(note.id);
+    }
+}
+
+function recoverAll() {
+    recoverReply();
+    if (!getCurrentChatId()) return;
+    Object.values(readNotes()).filter(note => note.data && recoveries.has(note.kind) && isOpen(note)).forEach(recoverExtra);
+}
+
+// Both the chat and the API have to be there, in either order. Opening a chat doesn't wait for this.
+const recoverSoon = () => { setTimeout(recoverAll, 200); };
+
+/**
+ * Says how to bring back what trackPending noted, once its chat is open again and the server still has the answer.
+ * @param {string} kind What it is
+ * @param {(note: PendingExtra) => Promise<boolean|void>} recover Does the same as the first time, but calls trackPending with the note. False if the chat has no place for it any longer.
+ */
+export function registerRecovery(kind, recover) {
+    recoveries.set(kind, recover);
+    recoverSoon();
+}
+
 export function initReplyRecovery() {
     if (typeof BroadcastChannel === 'function') {
         const channel = new BroadcastChannel(CHANNEL);
@@ -269,8 +357,6 @@ export function initReplyRecovery() {
     changeNotes(notes => {
         for (const note of Object.values(notes)) if (Date.now() - note.date > MAX_AGE) delete notes[note.id];
     });
-    // Both the chat and the API have to be there, in either order. Opening a chat doesn't wait for this.
-    const recoverSoon = () => { setTimeout(recoverReply, 200); };
     eventSource.on(event_types.CHAT_CHANGED, recoverSoon);
     eventSource.on(event_types.ONLINE_STATUS_CHANGED, recoverSoon);
 }

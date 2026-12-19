@@ -35,6 +35,7 @@ import {
     escapeHtml,
     getBase64Async,
     getCharaFilename,
+    getStringHash,
     initScrollHeight,
     isFalseBoolean,
     isTrueBoolean,
@@ -60,6 +61,8 @@ import { commonEnumProviders } from '../../slash-commands/SlashCommandCommonEnum
 import { ToolManager } from '../../tool-calling.js';
 import { macros, MacroCategory } from '../../macros/macro-system.js';
 import { t, translate } from '../../i18n.js';
+import { fetchGeneration } from '../../resumable-fetch.js';
+import { registerRecovery, trackPending } from '../../reply-recovery.js';
 import { oai_settings } from '../../openai.js';
 import { power_user } from '/scripts/power-user.js';
 import { MacrosParser } from '/scripts/macros.js';
@@ -3085,6 +3088,8 @@ async function generatePicture(initiator, args, trigger, message, callback) {
 
     trigger = trigger.trim();
     const generationType = getGenerationType(trigger);
+    // Otherwise only the caller knows what becomes of the image
+    const landsInChat = !callback && !isTrueBoolean(args?.quiet);
     const generationTypeKey = Object.keys(generationMode).find(key => generationMode[key] === generationType);
     console.log(`Image generation mode ${generationTypeKey} triggered with "${trigger}"`);
 
@@ -3098,8 +3103,7 @@ async function generatePicture(initiator, args, trigger, message, callback) {
     if (generationType === generationMode.BACKGROUND) {
         const callbackOriginal = callback;
         callback = async function (prompt, imagePath, generationType, _negativePromptPrefix, _initiator, prefixedPrompt, format) {
-            const imgUrl = `url("${encodeURI(imagePath)}")`;
-            await eventSource.emit(event_types.FORCE_SET_BACKGROUND, { url: imgUrl, path: imagePath });
+            await setBackgroundImage(imagePath);
 
             if (typeof callbackOriginal === 'function') {
                 await callbackOriginal(prompt, imagePath, generationType, negativePromptPrefix, initiator, prefixedPrompt, format);
@@ -3142,14 +3146,11 @@ async function generatePicture(initiator, args, trigger, message, callback) {
             args._abortController.addEventListener('abort', stopListener);
         }
 
-        // Show non-blocking stoppable toast for this generation
-        loaderHandle = loader.show({
-            blocking: false,
-            slug: `${MODULE_NAME}-image-generation`,
-            title: t`Image Generation`,
-            message: t`Generating an image...`,
-            onStop: stopListener,
-        });
+        loaderHandle = showGenerationLoader(stopListener);
+
+        if (landsInChat) {
+            trackImage(abortController.signal, { prompt, negative: negativePromptPrefix, generationType, initiator, characterName });
+        }
 
         // generate the image
         imagePath = await sendGenerationRequest(generationType, prompt, negativePromptPrefix, characterName, callback, initiator, abortController.signal);
@@ -3174,6 +3175,100 @@ async function generatePicture(initiator, args, trigger, message, callback) {
     }
 
     return imagePath;
+}
+
+/**
+ * Shows a non-blocking toast for a generation, with a button that stops it.
+ * @param {() => void} onStop Stops the generation
+ * @returns {ActionLoaderHandle} Handle to hide the toast
+ */
+function showGenerationLoader(onStop) {
+    return loader.show({
+        blocking: false,
+        slug: `${MODULE_NAME}-image-generation`,
+        title: t`Image Generation`,
+        message: t`Generating an image...`,
+        onStop,
+    });
+}
+
+/**
+ * Sets an image as the chat background.
+ * @param {string} imagePath Path of the image
+ */
+async function setBackgroundImage(imagePath) {
+    await eventSource.emit(event_types.FORCE_SET_BACKGROUND, { url: `url("${encodeURI(imagePath)}")`, path: imagePath });
+}
+
+/**
+ * What is needed to add an image to the chat whose page was gone while the image was generated.
+ * @typedef {object} PendingImage
+ * @property {string} format Source and model, which decide how the answer is read
+ * @property {string} prompt Prompt without prefixes
+ * @property {string} negative Additional negative prompt
+ * @property {number} generationType Type of image generation
+ * @property {string} initiator The initiator of the image generation
+ * @property {string} [characterName] Name of the folder for the image
+ * @property {{index: number, hash: number, width?: number, height?: number}} [target] The message that gets the image. A new one if missing.
+ */
+
+const getImageFormat = () => [extension_settings.sd.source, extension_settings.sd.model].join('|');
+
+/**
+ * Notes an image that is about to be requested, so it can be brought back if this page goes away.
+ * @param {AbortSignal} signal Signal of the request
+ * @param {Omit<PendingImage, 'format'>} image What is needed to add it to the chat
+ */
+function trackImage(signal, image) {
+    trackPending(signal, 'image', { format: getImageFormat(), ...image });
+}
+
+/**
+ * Adds an image to the open chat that was requested before the page was gone. The request picks up the kept answer.
+ * @param {import('../../reply-recovery.js').PendingExtra} note What was noted about it
+ * @returns {Promise<boolean|void>} False if the chat has no place for it any longer
+ */
+async function recoverImage(note) {
+    const { format, prompt, negative, generationType, initiator, characterName, target } = /** @type {PendingImage} */ (note.data);
+    const message = target ? getContext().chat[target.index] : null;
+
+    if (target && (!message || getStringHash(message.mes) !== target.hash)) {
+        return false;
+    }
+
+    if (format !== getImageFormat()) {
+        toastr.info(t`The image was interrupted. Select the source and model it was generated with, then reopen the chat to recover it.`, t`Image Generation`, { preventDuplicates: true });
+        return;
+    }
+
+    const abortController = new AbortController();
+    const loaderHandle = showGenerationLoader(() => abortController.abort('Aborted by user'));
+    trackPending(abortController.signal, 'image', note.data, note);
+
+    try {
+        let type = MEDIA_TYPE.IMAGE;
+        let callback = null;
+        if (target) {
+            callback = (_a, _b, _c, _d, _e, _f, format) => { type = isVideo(format) ? MEDIA_TYPE.VIDEO : MEDIA_TYPE.IMAGE; };
+        } else if (generationType === generationMode.BACKGROUND) {
+            callback = async (prompt, imagePath, ...rest) => {
+                await setBackgroundImage(imagePath);
+                await sendMessage(prompt, imagePath, ...rest);
+            };
+        }
+
+        const url = await sendGenerationRequest(generationType, prompt, negative, characterName, callback, initiator, abortController.signal);
+
+        if (url && target) {
+            const { width, height } = target;
+            const size = width && height ? { width, height } : {};
+            await addMediaToMessage(message, $(`#chat .mes[mesid="${target.index}"]`), {
+                url, type, source: MEDIA_SOURCE.GENERATED, generation_type: generationType, title: prompt, negative, ...size,
+            });
+        }
+    } finally {
+        await loaderHandle.hide();
+    }
 }
 
 /**
@@ -3546,7 +3641,7 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateTogetherAIImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/sd/together/generate', {
+    const result = await fetchGeneration('/api/sd/together/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -3577,7 +3672,7 @@ async function generateTogetherAIImage(prompt, negativePrompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generatePollinationsImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/sd/pollinations/generate', {
+    const result = await fetchGeneration('/api/sd/pollinations/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -3812,7 +3907,7 @@ async function generateStabilityImage(prompt, negativePrompt, signal) {
     const PROMPT_LIMIT = 10000;
 
     try {
-        const response = await fetch('/api/sd/stability/generate', {
+        const response = await fetchGeneration('/api/sd/stability/generate', {
             method: 'POST',
             headers: getRequestHeaders(),
             signal: signal,
@@ -3854,7 +3949,7 @@ async function generateStabilityImage(prompt, negativePrompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateHordeImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/horde/generate-image', {
+    const result = await fetchGeneration('/api/horde/generate-image', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -3944,7 +4039,7 @@ async function generateAutoImage(prompt, negativePrompt, signal) {
     }
 
     // Make the fetch call with the payload
-    const result = await fetch('/api/sd/generate', {
+    const result = await fetchGeneration('/api/sd/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -3994,7 +4089,7 @@ async function generateSdcppImage(prompt, negativePrompt, signal) {
         payload.clip_skip = extension_settings.sd.clip_skip;
     }
 
-    const result = await fetch('/api/sd/sdcpp/generate', {
+    const result = await fetchGeneration('/api/sd/sdcpp/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4019,7 +4114,7 @@ async function generateSdcppImage(prompt, negativePrompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateDrawthingsImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/sd/drawthings/generate', {
+    const result = await fetchGeneration('/api/sd/drawthings/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4062,7 +4157,7 @@ async function generateDrawthingsImage(prompt, negativePrompt, signal) {
 async function generateNovelImage(prompt, negativePrompt, signal) {
     const { steps, width, height, sm, sm_dyn } = getNovelParams();
 
-    const result = await fetch('/api/novelai/generate-image', {
+    const result = await fetchGeneration('/api/novelai/generate-image', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4220,7 +4315,7 @@ async function generateOpenAiImage(prompt, signal) {
         width = aspectRatio >= 1 ? 1280 : 720;
         height = aspectRatio >= 1 ? 720 : 1280;
 
-        const videoResult = await fetch('/api/openai/generate-video', {
+        const videoResult = await fetchGeneration('/api/openai/generate-video', {
             method: 'POST',
             headers: getRequestHeaders(),
             signal: signal,
@@ -4240,7 +4335,7 @@ async function generateOpenAiImage(prompt, signal) {
         return { format, data };
     }
 
-    const result = await fetch('/api/openai/generate-image', {
+    const result = await fetchGeneration('/api/openai/generate-image', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4294,7 +4389,7 @@ async function generateAimlapiImage(prompt, signal) {
         body.style = extension_settings.sd.openai_style;
     }
 
-    const res = await fetch('/api/sd/aimlapi/generate-image', {
+    const res = await fetchGeneration('/api/sd/aimlapi/generate-image', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal,
@@ -4320,7 +4415,7 @@ async function generateCustomImage(prompt, signal) {
         custom_params: extension_settings.sd.custom_params,
     };
 
-    const res = await fetch('/api/sd/custom-openai/generate', {
+    const res = await fetchGeneration('/api/sd/custom-openai/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal,
@@ -4398,7 +4493,7 @@ async function generateComfyImageCommon(prompt, negativePrompt, signal, basePath
     console.log(`{
         "prompt": ${workflow}
     }`);
-    const promptResult = await fetch(`${basePath}/generate`, {
+    const promptResult = await fetchGeneration(`${basePath}/generate`, {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4465,7 +4560,7 @@ async function generateComfyRunPodImage(prompt, negativePrompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateHuggingFaceImage(prompt, signal) {
-    const result = await fetch('/api/sd/huggingface/generate', {
+    const result = await fetchGeneration('/api/sd/huggingface/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4492,7 +4587,7 @@ async function generateHuggingFaceImage(prompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateChutesImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/sd/chutes/generate', {
+    const result = await fetchGeneration('/api/sd/chutes/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4525,7 +4620,7 @@ async function generateChutesImage(prompt, negativePrompt, signal) {
 async function generateElectronHubImage(prompt, signal) {
     const size = await getClosestSize(extension_settings.sd.width, extension_settings.sd.height);
 
-    const result = await fetch('/api/sd/electronhub/generate', {
+    const result = await fetchGeneration('/api/sd/electronhub/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4554,7 +4649,7 @@ async function generateElectronHubImage(prompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateNanoGPTImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/sd/nanogpt/generate', {
+    const result = await fetchGeneration('/api/sd/nanogpt/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4588,7 +4683,7 @@ async function generateNanoGPTImage(prompt, negativePrompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateBflImage(prompt, signal) {
-    const result = await fetch('/api/sd/bfl/generate', {
+    const result = await fetchGeneration('/api/sd/bfl/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4636,7 +4731,7 @@ async function generateMinimaxImage(prompt, signal) {
         body.style_type = extension_settings.sd.minimax_style_type;
     }
 
-    const result = await fetch('/api/sd/minimax/generate', {
+    const result = await fetchGeneration('/api/sd/minimax/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4670,7 +4765,7 @@ async function generateXAIImage(prompt, _negativePrompt, signal) {
         resolution = use2kResolution ? '2k' : '1k';
     }
 
-    const result = await fetch('/api/sd/xai/generate', {
+    const result = await fetchGeneration('/api/sd/xai/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4699,7 +4794,7 @@ async function generateXAIImage(prompt, _negativePrompt, signal) {
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
 async function generateFalaiImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/sd/falai/generate', {
+    const result = await fetchGeneration('/api/sd/falai/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4737,7 +4832,7 @@ async function generateGoogleImage(prompt, negativePrompt, signal) {
     if (isVeo) {
         const aspectRatio = extension_settings.sd.width / extension_settings.sd.height;
         const maxPromptLength = 3000; // 1024 tokens approx.
-        const videoResult = await fetch('/api/google/generate-video', {
+        const videoResult = await fetchGeneration('/api/google/generate-video', {
             method: 'POST',
             headers: getRequestHeaders(),
             signal: signal,
@@ -4764,7 +4859,7 @@ async function generateGoogleImage(prompt, negativePrompt, signal) {
         return { format: 'mp4', data: data.video };
     }
 
-    const result = await fetch('/api/google/generate-image', {
+    const result = await fetchGeneration('/api/google/generate-image', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4810,7 +4905,7 @@ async function generateZaiImage(prompt, signal) {
             videoParams.aspect_ratio = getClosestAspectRatio(extension_settings.sd.width, extension_settings.sd.height, 'zai');
         }
 
-        const videoResult = await fetch('/api/sd/zai/generate-video', {
+        const videoResult = await fetchGeneration('/api/sd/zai/generate-video', {
             method: 'POST',
             headers: getRequestHeaders(),
             signal: signal,
@@ -4849,7 +4944,7 @@ async function generateZaiImage(prompt, signal) {
             }
         }
 
-        const result = await fetch('/api/sd/zai/generate', {
+        const result = await fetchGeneration('/api/sd/zai/generate', {
             method: 'POST',
             headers: getRequestHeaders(),
             signal: signal,
@@ -4878,7 +4973,7 @@ async function generateZaiImage(prompt, signal) {
  * @returns {Promise<{format: string, data: string}>}
  */
 async function generateOpenRouterImage(prompt, signal) {
-    const result = await fetch('/api/openrouter/image/generate', {
+    const result = await fetchGeneration('/api/openrouter/image/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -4899,7 +4994,7 @@ async function generateOpenRouterImage(prompt, signal) {
 }
 
 async function generateWorkersAIImage(prompt, negativePrompt, signal) {
-    const result = await fetch('/api/sd/workersai/generate', {
+    const result = await fetchGeneration('/api/sd/workersai/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
@@ -5357,17 +5452,7 @@ async function sdMessageButton($icon, { animate } = {}) {
         return;
     }
 
-    if (!message.extra || typeof message.extra !== 'object') {
-        message.extra = {};
-    }
-
-    if (!Array.isArray(message.extra.media)) {
-        message.extra.media = [];
-    }
-
-    if (!message.extra.media.length && !message.extra.media_display) {
-        message.extra.media_display = MEDIA_DISPLAY.GALLERY;
-    }
+    ensureMessageMedia(message);
 
     /** @type {MediaAttachment} */
     const selectedMedia = message.extra.media.length > 0
@@ -5391,14 +5476,46 @@ async function sdMessageButton($icon, { animate } = {}) {
         return;
     }
 
+    await addMediaToMessage(message, messageElement, newMediaAttachment);
+}
+
+/**
+ * Gives a message a place for media, if it has none.
+ * @param {ChatMessage} message Message
+ */
+function ensureMessageMedia(message) {
+    if (!message.extra || typeof message.extra !== 'object') {
+        message.extra = {};
+    }
+
+    if (!Array.isArray(message.extra.media)) {
+        message.extra.media = [];
+    }
+
+    if (!message.extra.media.length && !message.extra.media_display) {
+        message.extra.media_display = MEDIA_DISPLAY.GALLERY;
+    }
+}
+
+/**
+ * Adds generated media to a message, shows it and saves the chat.
+ * @param {ChatMessage} message Message
+ * @param {JQuery<HTMLElement>} messageElement Element of the message. Empty if it isn't shown.
+ * @param {MediaAttachment} mediaAttachment Generated media
+ */
+async function addMediaToMessage(message, messageElement, mediaAttachment) {
+    ensureMessageMedia(message);
+
     // If already contains an image and it's not inline - leave it as is
     message.extra.inline_image = !(message.extra.media.length && !message.extra.inline_image);
-    message.extra.media.push(newMediaAttachment);
+    message.extra.media.push(mediaAttachment);
     message.extra.media_index = message.extra.media.length - 1;
 
-    appendMediaToMessage(message, messageElement, SCROLL_BEHAVIOR.KEEP);
+    if (messageElement.length) {
+        appendMediaToMessage(message, messageElement, SCROLL_BEHAVIOR.KEEP);
+    }
 
-    await context.saveChat();
+    await getContext().saveChat();
 }
 
 async function onCharacterPromptShareInput() {
@@ -5468,16 +5585,13 @@ async function generateMediaSwipe(mediaAttachment, message, onStart, onComplete,
             ? context.groups[Object.keys(context.groups).filter(x => context.groups[x].id === context.groupId)[0]]?.id?.toString()
             : context.characters[context.characterId]?.name;
 
-        // Show non-blocking stoppable toast for this generation
-        loaderHandle = loader.show({
-            blocking: false,
-            slug: `${MODULE_NAME}-image-generation`,
-            title: t`Image Generation`,
-            message: t`Generating an image...`,
-            onStop: stopListener,
-        });
+        loaderHandle = showGenerationLoader(stopListener);
 
         onStart();
+
+        const size = refineArgs.resolution ? { width: mediaAttachment.width, height: mediaAttachment.height } : {};
+        const target = { index: context.chat.indexOf(message), hash: getStringHash(message.mes), ...size };
+        trackImage(abortController.signal, { prompt, negative: refineArgs.negative, generationType, initiator: initiators.swipe, characterName, target });
         result.url = await sendGenerationRequest(generationType, prompt, refineArgs.negative, characterName, callback, initiators.swipe, abortController.signal);
         result.generation_type = generationType;
         result.title = prompt;
@@ -6181,4 +6295,6 @@ export async function init() {
             t`Character's negative Image Generation prompt prefix`,
         );
     }
+
+    registerRecovery('image', recoverImage);
 }
