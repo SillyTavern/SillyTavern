@@ -113,11 +113,13 @@ export async function createCharacters(page, cards) {
  */
 export async function deleteTestData(page, avatars, groupIds = []) {
     await page.evaluate(async ({ avatars, groupIds }) => {
+        // Settings are saved a moment after a change. While the page closes, the route of the test does not stop that anymore.
+        const { fetch } = window;
+        window.fetch = (url, options) => String(url).includes('/api/settings/save') ? new Promise(() => { }) : fetch(url, options);
         const { getRequestHeaders } = await import('./script.js');
         const post = (url, body) => fetch(url, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
         for (const id of groupIds) await post('/api/groups/delete', { id });
         for (const avatar of avatars) await post('/api/characters/delete', { avatar_url: avatar, delete_chats: true });
     }, { avatars, groupIds });
-    // Settings are saved a moment after a change. By then, the test is over and would not stop it from reaching the server anymore.
     await page.goto('about:blank');
 }

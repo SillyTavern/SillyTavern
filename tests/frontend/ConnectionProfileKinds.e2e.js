@@ -62,7 +62,8 @@ test.beforeEach(async () => {
 });
 
 test.afterEach(async () => {
-    while (await page.locator('dialog.popup[open]:not(.cpm-popup)').count()) await page.keyboard.press('Escape');
+    // Escape would close the manager while a smaller dialog is still fading out
+    while (await page.locator('dialog.popup[open]:not(.cpm-popup):not([closing])').count()) await page.keyboard.press('Escape');
     if (await page.locator('.cpm-popup').count()) await closeManager();
 });
 
@@ -127,9 +128,12 @@ test('a profile with a stack shows its parts, and every setting names where it c
     await expect(detail.locator('.cpm-usage')).toContainText('Scene');
 });
 
-test('a plain profile has no stack, and a kind of a newer version cannot be used or lost', async () => {
+test('a plain profile can get a stack, and a kind of a newer version cannot be used or lost', async () => {
     await row('Fast').click();
     await expect(page.getByRole('tab')).toHaveText(['Stack', 'Settings', 'Compare', 'Usage']);
+    await page.getByRole('tab', { name: 'Stack' }).click();
+    await expect(page.locator('.cpm-stack .cpm-row-name')).toHaveText(['Own settings']);
+    await expect(page.getByRole('button', { name: 'Put a profile on top' })).toBeVisible();
     await row('From tomorrow').click();
     await expect(page.getByRole('tab')).toHaveText(['Usage']);
     await expect(page.getByRole('button', { name: 'Use profile' })).toHaveCount(0);
