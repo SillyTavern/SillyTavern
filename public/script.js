@@ -4708,7 +4708,8 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         const isLast = i === chat.length - 1;
         const isToolMessage = message.is_system && Array.isArray(message.extra?.tool_invocations);
         const isSwipeTarget = writesToSwipe && isLast;
-        const swipeToolCalls = !isSwipeTarget || depth ? expandSwipeToolCalls(message, canUseTools) : [];
+        // A new swipe only has tool calls that it already made, or that the user kept from the swipe before
+        const swipeToolCalls = expandSwipeToolCalls(message, canUseTools);
         // A reply that stopped after its tool calls has no text of its own
         const isOnlyToolCalls = !message.mes && !message.extra?.reasoning && !message.extra?.media?.length && getSwipeToolCalls(message).length > 0 && !(type === 'continue' && isLast);
         if (isSwipeTarget) {
@@ -10457,8 +10458,9 @@ function formatSwipeCounter(current, total) {
  * @param {number} [params.forceMesId] The message id to swipe.
  * @param {number} [params.forceSwipeId] The target swipe_id. When out of range, it will be looped or clamped.
  * @param {number} [params.forceDuration] Overwrites the default swipe duration.
+ * @param {boolean} [params.keepToolCalls=false] Whether to write a new reply that goes on after the last tool call of the current one. Without it, a new reply starts from the beginning.
  */
-export async function swipe(event, direction, { source, repeated, message = chat[chat.length - 1], forceMesId, forceSwipeId, forceDuration } = {}) {
+export async function swipe(event, direction, { source, repeated, message = chat[chat.length - 1], forceMesId, forceSwipeId, forceDuration, keepToolCalls = false } = {}) {
     if (chat.length === 0) {
         console.warn('Swipe was called on an empty chat.');
         return;
@@ -10511,6 +10513,10 @@ export async function swipe(event, direction, { source, repeated, message = chat
         return;
     }
     const originalSwipeId = Number(chat[mesId]?.swipe_id ?? 0);
+    const keptToolCalls = keepToolCalls ? structuredClone(getSwipeToolCalls(chat[mesId])) : [];
+    if (keptToolCalls.length) {
+        forceSwipeId = Math.max(1, chat[mesId].swipes?.length ?? 1);
+    }
     let newSwipeId = Number(forceSwipeId ?? originalSwipeId);
 
     /**
@@ -10919,6 +10925,9 @@ export async function swipe(event, direction, { source, repeated, message = chat
             } else if (overswipe == OVERSWIPE_BEHAVIOR.REGENERATE) {
                 //Regenerate the message
                 clearMessageData(chat[mesId]);
+                if (keptToolCalls.length) {
+                    chat[mesId].extra.swipe_tool_calls = keptToolCalls;
+                }
                 let run_generate = true;
                 //Generate.
                 await animateSwipe(run_generate);
@@ -11669,6 +11678,7 @@ jQuery(async function () {
 
     //limit swiping to only last message clicks
     $(document).on('click', '.last_mes .swipe_right', async (e, data) => await swipe(e, SWIPE_DIRECTION.RIGHT, data));
+    $(document).on('click', '.mes_swipe_after_tools', async e => await swipe(e, SWIPE_DIRECTION.RIGHT, { keepToolCalls: true }));
     $(document).on('click', '.last_mes .swipe_left', async (e, data) => await swipe(e, SWIPE_DIRECTION.LEFT, data));
 
     initCharacterSearch();

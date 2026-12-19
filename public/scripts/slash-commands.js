@@ -1579,6 +1579,14 @@ export function initDefaultSlashCommands() {
                 false,
                 'false',
             ),
+            new SlashCommandNamedArgument(
+                'keepTools',
+                t`Whether to write a new reply that keeps the tool calls of the current one`,
+                [ARGUMENT_TYPE.BOOLEAN],
+                false,
+                false,
+                'false',
+            ),
         ],
         helpString: `
         <div>
@@ -1586,6 +1594,9 @@ export function initDefaultSlashCommands() {
         </div>
         <div>
             ${t`If <code>await=true</code> named argument is passed, the command will await for the swipe action before proceeding.`}
+        </div>
+        <div>
+            ${t`With <code>keepTools=true</code>, a new reply goes on after the last tool call of the current one, so no tool runs again.`}
         </div>
     `,
     }));
@@ -5910,6 +5921,7 @@ async function regenerateChatCallback(args) {
 async function swipeChatCallback(args) {
     const shouldAwait = isTrueBoolean(args?.await);
     const direction = args?.direction === SWIPE_DIRECTION.LEFT ? SWIPE_DIRECTION.LEFT : SWIPE_DIRECTION.RIGHT;
+    const keepToolCalls = isTrueBoolean(args?.keepTools);
 
     const outerPromise = new Promise((outerResolve) => setTimeout(async () => {
         try {
@@ -5921,7 +5933,7 @@ async function swipeChatCallback(args) {
             return '';
         }
 
-        outerResolve(Promise.resolve(swipe(null, direction, { source: SWIPE_SOURCE.SLASH_COMMAND, repeated: false })));
+        outerResolve(Promise.resolve(swipe(null, keepToolCalls ? SWIPE_DIRECTION.RIGHT : direction, { source: SWIPE_SOURCE.SLASH_COMMAND, repeated: false, keepToolCalls })));
         return '';
     }, 1));
 
