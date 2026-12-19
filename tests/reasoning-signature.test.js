@@ -9,7 +9,7 @@ for (const [mod, exports] of [
     ['../public/scripts/extensions/regex/engine.js', { getRegexedString: fn(), regex_placement: {} }],
     ['../public/scripts/i18n.js', stub(['getCurrentLocale', 't', 'translate'])],
     ['../public/scripts/macros/macro-system.js', { macros: {}, MacroCategory: {} }],
-    ['../public/scripts/openai.js', { chat_completion_sources: { MAKERSUITE: 'makersuite', VERTEXAI: 'vertexai', OPENROUTER: 'openrouter' }, getChatCompletionModel: fn(), oai_settings: { chat_completion_source: 'makersuite' } }],
+    ['../public/scripts/openai.js', { chat_completion_sources: { MAKERSUITE: 'makersuite', VERTEXAI: 'vertexai', OPENROUTER: 'openrouter' }, getChatCompletionModel: fn(), oai_settings: { chat_completion_source: 'makersuite' }, selectedConnection: {} }],
     ['../public/scripts/popup.js', { Popup: {} }],
     ['../public/scripts/power-user.js', { performFuzzySearch: fn(), power_user: {} }],
     ['../public/scripts/preset-manager.js', stub(['getPresetManager'])],

@@ -79,7 +79,7 @@ describe('parseProviderRequest', () => {
         expect(parsed.method).toBe('POST');
         expect(parsed.headers['Content-Type']).toBe('application/json');
         expect(parsed.body).toBe('{"text":"hi"}');
-        expect(parsed.auth).toEqual({ mode: 'bearer', name: 'Authorization', prefix: 'Bearer ' });
+        expect(parsed.auth).toEqual({ mode: 'bearer', name: 'Authorization', prefix: 'Bearer ', optional: false });
     });
 
     test.each([
@@ -124,6 +124,24 @@ describe('POST /send', () => {
         expect(response.headers.get('x-provider-status')).toBeNull();
         expect((await response.json()).error).toMatch(/No key is saved/);
         expect(seen.length).toBe(count);
+    });
+
+    test('sends a JSON request without a key only if the key is optional', async () => {
+        const response = await send({ url: `${otherUrl}/audio`, auth: { mode: 'bearer', optional: true }, body: { text: 'hi' } });
+        expect(response.headers.get('x-provider-status')).toBe('200');
+        expect(seen.at(-1).headers.authorization).toBeUndefined();
+
+        const count = seen.length;
+        for (const request of [{ method: 'GET' }, { body: 'text' }, {}]) {
+            const refused = await send({ url: `${otherUrl}/audio`, auth: { mode: 'bearer', optional: true }, ...request });
+            expect((await refused.json()).error).toMatch(/No key is saved/);
+        }
+        expect(seen.length).toBe(count);
+    });
+
+    test('uses a saved key even if it is optional', async () => {
+        await send({ url: `${providerUrl}/audio`, auth: { mode: 'bearer', optional: true }, body: {} });
+        expect(seen.at(-1).headers.authorization).toBe(`Bearer ${KEY}`);
     });
 
     test('reports an error of the provider without its status and without the key', async () => {

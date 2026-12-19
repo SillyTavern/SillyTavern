@@ -25,6 +25,7 @@ It is more than 1300 lines, every feature runs through it, and most of its order
 
 - First ask if you need to change it. These already run in it: `GENERATION_STARTED`, `GENERATION_AFTER_COMMANDS`, `GENERATE_BEFORE_COMBINE_PROMPTS`, `GENERATE_AFTER_COMBINE_PROMPTS`, `CHAT_COMPLETION_PROMPT_READY`, `GENERATE_AFTER_DATA`, the interceptors, and `setExtensionPrompt()`.
 - Put new logic in its own function, and add only the call.
+- A reply can be written by another connection than the selected one (`connection` in `Generate()`, built by `generation-connection.js`). Read settings, the tokenizer and the API from `connection`, not from `oai_settings` or `main_api`.
 - Do not restructure it on the side. Do not move existing steps.
 - A **dry run** builds the prompt to count tokens. It must not change the chat, send anything, use up timed effects or start interceptors.
 - Every early exit has to release the interface with `unblockGeneration(type)`.

@@ -1,7 +1,7 @@
 import { localforage } from '../lib.js';
 import { characters, event_types, eventSource, main_api, nai_settings, online_status, this_chid } from '../script.js';
 import { power_user, registerDebugFunction } from './power-user.js';
-import { chat_completion_sources, model_list, oai_settings } from './openai.js';
+import { chat_completion_sources, getModelList, oai_settings } from './openai.js';
 import { groups, selected_group } from './group-chats.js';
 import { getStringHash } from './utils.js';
 import { kai_flags, kai_settings } from './kai-settings.js';
@@ -238,9 +238,10 @@ export function selectTokenizer(tokenizerId) {
 /**
  * Gets the friendly name of the current tokenizer.
  * @param {string} forApi API to get the tokenizer for. Defaults to the main API.
+ * @param {ChatCompletionSettings} [settings] Chat Completion settings with the model, defaults to the selected ones
  * @returns {Tokenizer} Tokenizer info
  */
-export function getFriendlyTokenizerName(forApi) {
+export function getFriendlyTokenizerName(forApi, settings = oai_settings) {
     if (!forApi) {
         forApi = main_api;
     }
@@ -266,7 +267,7 @@ export function getFriendlyTokenizerName(forApi) {
     }
 
     tokenizerName = forApi == 'openai'
-        ? getTokenizerModel()
+        ? getTokenizerModel(settings)
         : tokenizerName;
 
     tokenizerId = forApi == 'openai'
@@ -439,9 +440,10 @@ function callTokenizerAsync(type, str) {
  * Gets the token count for a string using the current model tokenizer.
  * @param {string} str String to tokenize
  * @param {number | undefined} padding Optional padding tokens. Defaults to 0.
+ * @param {ChatCompletionSettings|null} [settings] Count for the Chat Completion model of these settings instead of the selected API
  * @returns {Promise<number>} Token count.
  */
-export async function getTokenCountAsync(str, padding = undefined) {
+export async function getTokenCountAsync(str, padding = undefined, settings = null) {
     if (typeof str !== 'string' || !str?.length) {
         return 0;
     }
@@ -449,13 +451,13 @@ export async function getTokenCountAsync(str, padding = undefined) {
     let tokenizerType = power_user.tokenizer;
     let modelHash = '';
 
-    if (main_api === 'openai') {
+    if (main_api === 'openai' || settings) {
         if (padding === power_user.token_padding) {
             // For main "shadow" prompt building
             tokenizerType = tokenizers.NONE;
         } else {
             // For extensions and WI
-            return counterWrapperOpenAIAsync(str);
+            return counterWrapperOpenAIAsync(str, settings ?? oai_settings);
         }
     }
 
@@ -562,15 +564,20 @@ function counterWrapperOpenAI(text) {
  * @param {string} text Text to tokenize.
  * @returns {Promise<number>} Token count.
  */
-function counterWrapperOpenAIAsync(text) {
+function counterWrapperOpenAIAsync(text, settings = oai_settings) {
     const message = { content: text };
-    return countTokensOpenAIAsync(message, true);
+    return countTokensOpenAIAsync(message, true, settings);
 }
 
-export function getTokenizerModel() {
+/**
+ * Gets the name of the tokenizer used for a Chat Completion model.
+ * @param {ChatCompletionSettings} [settings] Settings with the source and the model, defaults to the selected ones
+ * @returns {string} Model name for the tokenizer endpoint
+ */
+export function getTokenizerModel(settings = oai_settings) {
     // OpenAI models always provide their own tokenizer
-    if (oai_settings.chat_completion_source == chat_completion_sources.OPENAI) {
-        return oai_settings.openai_model;
+    if (settings.chat_completion_source == chat_completion_sources.OPENAI) {
+        return settings.openai_model;
     }
 
     const turboTokenizer = 'gpt-3.5-turbo';
@@ -590,19 +597,20 @@ export function getTokenizerModel() {
     const nemoTokenizer = 'nemo';
     const deepseekTokenizer = 'deepseek';
 
-    if (oai_settings.chat_completion_source == chat_completion_sources.AZURE_OPENAI) {
-        return oai_settings.azure_openai_model || turboTokenizer;
+    if (settings.chat_completion_source == chat_completion_sources.AZURE_OPENAI) {
+        return settings.azure_openai_model || turboTokenizer;
     }
 
-    if (oai_settings.chat_completion_source == chat_completion_sources.DEEPSEEK) {
+    if (settings.chat_completion_source == chat_completion_sources.DEEPSEEK) {
         return deepseekTokenizer;
     }
 
     // And for OpenRouter (if not a site model, then it's impossible to determine the tokenizer)
-    if (main_api == 'openai' && oai_settings.chat_completion_source == chat_completion_sources.OPENROUTER && oai_settings.openrouter_model ||
-        main_api == 'textgenerationwebui' && textgen_settings.type === textgen_types.OPENROUTER && textgen_settings.openrouter_model) {
-        const model = main_api == 'openai'
-            ? model_list.find(x => x.id === oai_settings.openrouter_model)
+    const isChatCompletion = main_api == 'openai' || settings !== oai_settings;
+    if (isChatCompletion && settings.chat_completion_source == chat_completion_sources.OPENROUTER && settings.openrouter_model ||
+        !isChatCompletion && main_api == 'textgenerationwebui' && textgen_settings.type === textgen_types.OPENROUTER && textgen_settings.openrouter_model) {
+        const model = isChatCompletion
+            ? getModelList(settings).find(x => x.id === settings.openrouter_model)
             : openRouterModels.find(x => x.id === textgen_settings.openrouter_model);
 
         if (model?.architecture?.tokenizer === 'Llama2') {
@@ -622,61 +630,61 @@ export function getTokenizerModel() {
                 return commandATokenizer;
             }
             return commandRTokenizer;
-        } else if (oai_settings.openrouter_model.includes('gpt-4o')) {
+        } else if (settings.openrouter_model.includes('gpt-4o')) {
             return gpt4oTokenizer;
-        } else if (oai_settings.openrouter_model.includes('gpt-4')) {
+        } else if (settings.openrouter_model.includes('gpt-4')) {
             return gpt4Tokenizer;
-        } else if (oai_settings.openrouter_model.includes('gpt-3.5-turbo')) {
+        } else if (settings.openrouter_model.includes('gpt-3.5-turbo')) {
             return turboTokenizer;
-        } else if (oai_settings.openrouter_model.includes('claude')) {
+        } else if (settings.openrouter_model.includes('claude')) {
             return claudeTokenizer;
-        } else if (oai_settings.openrouter_model.includes('GPT-NeoXT')) {
+        } else if (settings.openrouter_model.includes('GPT-NeoXT')) {
             return gpt2Tokenizer;
-        } else if (oai_settings.openrouter_model.includes('jamba')) {
+        } else if (settings.openrouter_model.includes('jamba')) {
             return jambaTokenizer;
-        } else if (oai_settings.openrouter_model.includes('deepseek')) {
+        } else if (settings.openrouter_model.includes('deepseek')) {
             return deepseekTokenizer;
         }
     }
 
-    if (oai_settings.chat_completion_source == chat_completion_sources.ELECTRONHUB && oai_settings.electronhub_model) {
-        if (oai_settings.electronhub_model.includes('gpt-4o') || oai_settings.electronhub_model.includes('gpt-5') || /gpt-6(?:\.\d+)?-/.test(oai_settings.electronhub_model)) {
+    if (settings.chat_completion_source == chat_completion_sources.ELECTRONHUB && settings.electronhub_model) {
+        if (settings.electronhub_model.includes('gpt-4o') || settings.electronhub_model.includes('gpt-5') || /gpt-6(?:\.\d+)?-/.test(settings.electronhub_model)) {
             return gpt4oTokenizer;
-        } else if (oai_settings.electronhub_model.includes('gpt-4.1') || oai_settings.electronhub_model.includes('gpt-4.5')) {
+        } else if (settings.electronhub_model.includes('gpt-4.1') || settings.electronhub_model.includes('gpt-4.5')) {
             return gpt4oTokenizer;
-        } else if (oai_settings.electronhub_model.includes('gpt-4')) {
+        } else if (settings.electronhub_model.includes('gpt-4')) {
             return gpt4Tokenizer;
-        } else if (oai_settings.electronhub_model.includes('gpt-3.5-turbo')) {
+        } else if (settings.electronhub_model.includes('gpt-3.5-turbo')) {
             return turboTokenizer;
-        } else if (oai_settings.electronhub_model.includes('claude')) {
+        } else if (settings.electronhub_model.includes('claude')) {
             return claudeTokenizer;
-        } else if (oai_settings.electronhub_model.includes('jamba')) {
+        } else if (settings.electronhub_model.includes('jamba')) {
             return jambaTokenizer;
-        } else if (oai_settings.electronhub_model.includes('deepseek') || oai_settings.electronhub_model.includes('sonar-reasoning') || oai_settings.electronhub_model.includes('r1')) {
+        } else if (settings.electronhub_model.includes('deepseek') || settings.electronhub_model.includes('sonar-reasoning') || settings.electronhub_model.includes('r1')) {
             return deepseekTokenizer;
-        } else if (oai_settings.electronhub_model.includes('qwen')) {
+        } else if (settings.electronhub_model.includes('qwen')) {
             return qwen2Tokenizer;
-        } else if (oai_settings.electronhub_model.includes('gemma')) {
+        } else if (settings.electronhub_model.includes('gemma')) {
             return gemmaTokenizer;
-        } else if (oai_settings.electronhub_model.includes('mistral')) {
+        } else if (settings.electronhub_model.includes('mistral')) {
             return mistralTokenizer;
-        } else if (oai_settings.electronhub_model.includes('yi')) {
+        } else if (settings.electronhub_model.includes('yi')) {
             return yiTokenizer;
-        } else if (oai_settings.electronhub_model.includes('llama3') || oai_settings.electronhub_model.includes('llama-3') || oai_settings.electronhub_model.startsWith('l3')) {
+        } else if (settings.electronhub_model.includes('llama3') || settings.electronhub_model.includes('llama-3') || settings.electronhub_model.startsWith('l3')) {
             return llama3Tokenizer;
-        } else if (oai_settings.electronhub_model.includes('llama')) {
+        } else if (settings.electronhub_model.includes('llama')) {
             return llamaTokenizer;
-        } else if (oai_settings.electronhub_model.includes('command-a')) {
+        } else if (settings.electronhub_model.includes('command-a')) {
             return commandATokenizer;
-        } else if (oai_settings.electronhub_model.includes('command-r')) {
+        } else if (settings.electronhub_model.includes('command-r')) {
             return commandRTokenizer;
-        } else if (oai_settings.electronhub_model.includes('nemo')) {
+        } else if (settings.electronhub_model.includes('nemo')) {
             return nemoTokenizer;
         }
     }
 
-    if (oai_settings.chat_completion_source == chat_completion_sources.CHUTES && oai_settings.chutes_model) {
-        const model = oai_settings.chutes_model.toLowerCase();
+    if (settings.chat_completion_source == chat_completion_sources.CHUTES && settings.chutes_model) {
+        const model = settings.chutes_model.toLowerCase();
 
         if (model.includes('deepseek') || model.includes('mai-ds')) {
             return deepseekTokenizer;
@@ -695,13 +703,13 @@ export function getTokenizerModel() {
         }
     }
 
-    if (oai_settings.chat_completion_source == chat_completion_sources.MINIMAX) {
+    if (settings.chat_completion_source == chat_completion_sources.MINIMAX) {
         // MiniMax uses a proprietary tokenizer; fall back to a coarse OpenAI estimation.
         return 'gpt-3.5-turbo';
     }
 
-    if (oai_settings.chat_completion_source == chat_completion_sources.WORKERS_AI && oai_settings.workers_ai_model) {
-        const model = oai_settings.workers_ai_model.toLowerCase();
+    if (settings.chat_completion_source == chat_completion_sources.WORKERS_AI && settings.workers_ai_model) {
+        const model = settings.workers_ai_model.toLowerCase();
 
         if (model.includes('deepseek')) {
             return deepseekTokenizer;
@@ -722,66 +730,66 @@ export function getTokenizerModel() {
         }
     }
 
-    if (oai_settings.chat_completion_source == chat_completion_sources.COHERE) {
-        if (oai_settings.cohere_model.includes('command-a')) {
+    if (settings.chat_completion_source == chat_completion_sources.COHERE) {
+        if (settings.cohere_model.includes('command-a')) {
             return commandATokenizer;
         }
         return commandRTokenizer;
     }
 
-    if (oai_settings.chat_completion_source == chat_completion_sources.MAKERSUITE) {
+    if (settings.chat_completion_source == chat_completion_sources.MAKERSUITE) {
         return gemmaTokenizer;
     }
 
-    if (oai_settings.chat_completion_source == chat_completion_sources.VERTEXAI) {
+    if (settings.chat_completion_source == chat_completion_sources.VERTEXAI) {
         return gemmaTokenizer;
     }
 
-    if (oai_settings.chat_completion_source == chat_completion_sources.AI21) {
+    if (settings.chat_completion_source == chat_completion_sources.AI21) {
         return jambaTokenizer;
     }
 
-    if (oai_settings.chat_completion_source == chat_completion_sources.CLAUDE) {
+    if (settings.chat_completion_source == chat_completion_sources.CLAUDE) {
         return claudeTokenizer;
     }
 
-    if (oai_settings.chat_completion_source == chat_completion_sources.MISTRALAI) {
-        if (oai_settings.mistralai_model.includes('nemo') || oai_settings.mistralai_model.includes('pixtral')) {
+    if (settings.chat_completion_source == chat_completion_sources.MISTRALAI) {
+        if (settings.mistralai_model.includes('nemo') || settings.mistralai_model.includes('pixtral')) {
             return nemoTokenizer;
         }
         return mistralTokenizer;
     }
 
-    if (oai_settings.chat_completion_source == chat_completion_sources.CUSTOM) {
-        return oai_settings.custom_model;
+    if (settings.chat_completion_source == chat_completion_sources.CUSTOM) {
+        return settings.custom_model;
     }
 
-    if (oai_settings.chat_completion_source === chat_completion_sources.PERPLEXITY) {
-        if (oai_settings.perplexity_model.includes('sonar-reasoning') || oai_settings.perplexity_model.includes('r1-1776')) {
+    if (settings.chat_completion_source === chat_completion_sources.PERPLEXITY) {
+        if (settings.perplexity_model.includes('sonar-reasoning') || settings.perplexity_model.includes('r1-1776')) {
             return deepseekTokenizer;
         }
-        if (oai_settings.perplexity_model.includes('llama-3') || oai_settings.perplexity_model.includes('llama3')) {
+        if (settings.perplexity_model.includes('llama-3') || settings.perplexity_model.includes('llama3')) {
             return llama3Tokenizer;
         }
-        if (oai_settings.perplexity_model.includes('llama')) {
+        if (settings.perplexity_model.includes('llama')) {
             return llamaTokenizer;
         }
-        if (oai_settings.perplexity_model.includes('mistral') || oai_settings.perplexity_model.includes('mixtral')) {
+        if (settings.perplexity_model.includes('mistral') || settings.perplexity_model.includes('mixtral')) {
             return mistralTokenizer;
         }
     }
 
-    if (oai_settings.chat_completion_source === chat_completion_sources.GROQ) {
-        if (oai_settings.groq_model.includes('qwen')) {
+    if (settings.chat_completion_source === chat_completion_sources.GROQ) {
+        if (settings.groq_model.includes('qwen')) {
             return qwen2Tokenizer;
         }
-        if (oai_settings.groq_model.includes('llama-3') || oai_settings.groq_model.includes('llama3')) {
+        if (settings.groq_model.includes('llama-3') || settings.groq_model.includes('llama3')) {
             return llama3Tokenizer;
         }
-        if (oai_settings.groq_model.includes('mistral') || oai_settings.groq_model.includes('mixtral')) {
+        if (settings.groq_model.includes('mistral') || settings.groq_model.includes('mixtral')) {
             return mistralTokenizer;
         }
-        if (oai_settings.groq_model.includes('gemma')) {
+        if (settings.groq_model.includes('gemma')) {
             return gemmaTokenizer;
         }
     }
@@ -842,10 +850,11 @@ export function countTokensOpenAI(messages, full = false) {
  * Returns the token count for a message using the OpenAI tokenizer.
  * @param {object[]|object} messages
  * @param {boolean} full
+ * @param {ChatCompletionSettings} [settings] Settings with the model, defaults to the selected ones
  * @returns {Promise<number>} Token count.
  */
-export async function countTokensOpenAIAsync(messages, full = false) {
-    const tokenizerEndpoint = `/api/tokenizers/openai/count?model=${getTokenizerModel()}`;
+export async function countTokensOpenAIAsync(messages, full = false, settings = oai_settings) {
+    const tokenizerEndpoint = `/api/tokenizers/openai/count?model=${getTokenizerModel(settings)}`;
     const cacheObject = getTokenCacheObject();
 
     if (!Array.isArray(messages)) {
@@ -855,7 +864,7 @@ export async function countTokensOpenAIAsync(messages, full = false) {
     let token_count = 0;
 
     for (const message of messages) {
-        const model = getTokenizerModel();
+        const model = getTokenizerModel(settings);
 
         if (model === 'claude') {
             full = true;

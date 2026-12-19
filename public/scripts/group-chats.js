@@ -94,6 +94,9 @@ import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { compressRequest } from './request-compression.js';
+import { initDecisionProfileSelect } from './decisions/profile-select.js';
+import { hasGenerationRoute } from './decisions/routing.js';
+import { decideNextSpeaker } from './decisions/speakers.js';
 
 export {
     selected_group,
@@ -131,6 +134,7 @@ export const group_activation_strategy = {
     LIST: 1,
     MANUAL: 2,
     POOLED: 3,
+    DECISION: 4,
 };
 
 export const group_generation_mode = {
@@ -140,6 +144,10 @@ export const group_generation_mode = {
 };
 
 export const DEFAULT_AUTO_MODE_DELAY = 5;
+
+/** Most replies in a row the decision model can give, before it is the turn of the user again */
+const MAX_DECISION_REPLIES = 10;
+let refreshDecisionProfileSelect = () => { };
 
 export const groupCandidatesFilter = new FilterHelper(debounce(printGroupCandidates, debounce_timeout.quick));
 export const groupMembersFilter = new FilterHelper(debounce(printGroupMembers, debounce_timeout.quick));
@@ -1047,7 +1055,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         }
     }
 
-    if (online_status === 'no_connection') {
+    if (online_status === 'no_connection' && !hasGenerationRoute(type)) {
         is_group_generating = false;
         setSendButtonState(false);
         return Promise.resolve();
@@ -1100,6 +1108,20 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         const activationStrategy = Number(group.activation_strategy ?? group_activation_strategy.NATURAL);
         const enabledMembers = group.members.filter(x => !group.disabled_members.includes(x));
         let activatedMembers = [];
+        let decidesSpeakers = false;
+
+        /**
+         * Gets the members that are activated without a decision.
+         * @param {number} strategy Activation strategy
+         * @returns {number[]} Array of character ids
+         */
+        function activateByOrder(strategy) {
+            switch (strategy) {
+                case group_activation_strategy.LIST: return activateListOrder(enabledMembers);
+                case group_activation_strategy.POOLED: return activatePooledOrder(enabledMembers, lastMessage, isUserInput);
+                default: return activateNaturalOrder(enabledMembers, activationText, lastMessage, group.allow_self_responses, isUserInput);
+            }
+        }
 
         if (params && typeof params.force_chid == 'number') {
             activatedMembers = [params.force_chid];
@@ -1118,12 +1140,17 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             }
         } else if (type === 'impersonate') {
             activatedMembers = activateImpersonate(group.members);
-        } else if (activationStrategy === group_activation_strategy.NATURAL) {
-            activatedMembers = activateNaturalOrder(enabledMembers, activationText, lastMessage, group.allow_self_responses, isUserInput);
-        } else if (activationStrategy === group_activation_strategy.LIST) {
-            activatedMembers = activateListOrder(enabledMembers);
-        } else if (activationStrategy === group_activation_strategy.POOLED) {
-            activatedMembers = activatePooledOrder(enabledMembers, lastMessage, isUserInput);
+        } else if ([group_activation_strategy.NATURAL, group_activation_strategy.LIST, group_activation_strategy.POOLED].includes(activationStrategy)) {
+            activatedMembers = activateByOrder(activationStrategy);
+        } else if (activationStrategy === group_activation_strategy.DECISION) {
+            deactivateSendButtons();
+            const decision = await activateByDecision(group, { userInput: isUserInput ? userInput : '', signal: params.signal });
+            throwIfAborted();
+            decidesSpeakers = decision.activated.length > 0;
+            activatedMembers = decidesSpeakers ? decision.activated : activateByOrder(Number(group.decision_fallback ?? group_activation_strategy.NATURAL));
+            if (!decidesSpeakers && enabledMembers.length > 0) {
+                toastr.warning(decision.message || t`The decision model could not choose who replies.`, t`The fallback order is used`, { preventDuplicates: true });
+            }
         } else if (activationStrategy === group_activation_strategy.MANUAL && !isUserInput) {
             activatedMembers = shuffle(enabledMembers).slice(0, 1).map(x => characters.findIndex(y => y.avatar === x)).filter(x => x !== -1);
         }
@@ -1162,7 +1189,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             let messageChunk = textResult?.messageChunk;
 
             if (messageChunk) {
-                while (shouldAutoContinue(messageChunk, type === 'impersonate')) {
+                while (shouldAutoContinue(messageChunk, type === 'impersonate', chat[chat.length - 1]?.extra?.route ? 'openai' : undefined)) {
                     textResult = await Generate('continue', { automatic_trigger: byAutoMode, ...(params || {}) });
                     messageChunk = textResult?.messageChunk;
                 }
@@ -1170,6 +1197,20 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             if (power_user.show_group_chat_queue) {
                 groupChatQueueOrder.delete(characters[chId].avatar);
                 groupChatQueueOrder.forEach((value, key, map) => map.set(key, value - 1));
+            }
+
+            // Each reply can change who speaks next, so the next one is decided only now. The loop also goes over members added here.
+            if (decidesSpeakers && activatedMembers.length < getMaxDecisionReplies(group)) {
+                throwIfAborted();
+                const next = await activateByDecision(group, { canEnd: true, signal: params.signal });
+                throwIfAborted();
+                if (next.message) {
+                    toastr.warning(next.message, t`The decision model could not choose who replies.`, { preventDuplicates: true });
+                }
+                activatedMembers.push(...next.activated);
+                if (power_user.show_group_chat_queue) {
+                    next.activated.forEach(x => groupChatQueueOrder.set(characters[x].avatar, 1));
+                }
             }
         }
     } finally {
@@ -1187,6 +1228,36 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
     }
 
     return Promise.resolve(textResult);
+}
+
+/**
+ * @param {Group|undefined} group Group
+ * @returns {number} How many members may reply in a row, if the decision model chooses them
+ */
+function getMaxDecisionReplies(group) {
+    return Math.min(Math.max(Math.trunc(Number(group?.decision_max_replies)) || 1, 1), MAX_DECISION_REPLIES);
+}
+
+/**
+ * Lets the decision model choose the next speaker out of the enabled group members.
+ * @param {Group} group Group
+ * @param {object} [options] Options
+ * @param {string} [options.userInput] Message the user is about to send
+ * @param {boolean} [options.canEnd] Whether it can also be the turn of the user
+ * @param {AbortSignal} [options.signal] Signal to cancel
+ * @returns {Promise<{activated: number[], message?: string}>} Character id of the chosen member. Empty if there is none, with the reason if it failed.
+ */
+async function activateByDecision(group, { userInput = '', canEnd = false, signal } = {}) {
+    const lastMessage = chat.findLast(x => !x.is_system);
+    const enabled = activateListOrder(group.members.filter(x => !group.disabled_members.includes(x))).map(x => characters[x]);
+    // Like in the natural order, nobody answers themselves unless it is allowed.
+    const hasSpoken = avatar => !userInput && !group.allow_self_responses && lastMessage && !lastMessage.is_user && lastMessage.original_avatar === avatar;
+    const others = enabled.filter(x => !hasSpoken(x.avatar));
+    const candidates = others.length > 0 || canEnd ? others : enabled;
+
+    const decision = await decideNextSpeaker({ candidates, canEnd, pendingInput: userInput, profileId: group.decision_profile, signal });
+    console.debug('Group speaker decision', decision.status, decision.avatar);
+    return { activated: decision.status === 'speaker' ? activateListOrder([decision.avatar]) : [], message: decision.message };
 }
 
 /**
@@ -1592,6 +1663,27 @@ async function onGroupActivationStrategyInput(e) {
         _thisGroup.activation_strategy = Number(e.target.value);
         await editGroup(openGroupId, false, false);
     }
+    toggleDecisionControls();
+}
+
+/**
+ * Saves a setting of the decision model strategy. A new group takes them from the controls when it is created.
+ * @param {'decision_profile'|'decision_max_replies'|'decision_fallback'} key Setting
+ * @param {string|number} value Value
+ */
+async function saveDecisionSetting(key, value) {
+    if (openGroupId) {
+        const group = groups.find((x) => x.id == openGroupId);
+        Object.assign(group, { [key]: value });
+        await editGroup(openGroupId, false, false);
+    }
+}
+
+/**
+ * Shows the settings of the decision model only if it is the selected strategy.
+ */
+function toggleDecisionControls() {
+    $('#rm_group_decision_controls').toggle(Number($('#rm_group_activation_strategy').val()) === group_activation_strategy.DECISION);
 }
 
 async function onGroupGenerationModeInput(e) {
@@ -1912,6 +2004,10 @@ function select_group_chats(groupId, skipAnimation) {
     $('#rm_group_members_filter').val('').trigger('input');
     $('#rm_group_activation_strategy').val(replyStrategy);
     $(`#rm_group_activation_strategy option[value="${replyStrategy}"]`).prop('selected', true);
+    $('#rm_group_decision_max_replies').val(getMaxDecisionReplies(group || undefined));
+    $('#rm_group_decision_fallback').val(Number(group?.decision_fallback ?? group_activation_strategy.NATURAL));
+    refreshDecisionProfileSelect();
+    toggleDecisionControls();
     $('#rm_group_generation_mode').val(generationMode);
     $(`#rm_group_generation_mode option[value="${generationMode}"]`).prop('selected', true);
     $('#rm_group_chat_name').val(groupName);
@@ -2217,6 +2313,9 @@ async function createGroup() {
         chat_id: chatName,
         chats: chats,
         auto_mode_delay: autoModeDelay,
+        decision_profile: String($('#rm_group_decision_profile').val() ?? ''),
+        decision_max_replies: getMaxDecisionReplies(/** @type {any} */ ({ decision_max_replies: $('#rm_group_decision_max_replies').val() })),
+        decision_fallback: Number($('#rm_group_decision_fallback').val()),
     };
 
     const createGroupResponse = await fetch('/api/groups/create', {
@@ -2607,6 +2706,16 @@ jQuery(() => {
     $('#group_favorite_button').on('click', onFavoriteGroupClick);
     $('#rm_group_allow_self_responses').on('input', onGroupSelfResponsesClick);
     $('#rm_group_activation_strategy').on('change', onGroupActivationStrategyInput);
+    refreshDecisionProfileSelect = initDecisionProfileSelect(document.querySelector('#rm_group_decision_profile'), {
+        getValue: () => groups.find(x => x.id == openGroupId)?.decision_profile,
+        setValue: value => saveDecisionSetting('decision_profile', value),
+    });
+    $('#rm_group_decision_max_replies').on('input', function () {
+        saveDecisionSetting('decision_max_replies', getMaxDecisionReplies(/** @type {any} */ ({ decision_max_replies: $(this).val() })));
+    });
+    $('#rm_group_decision_fallback').on('change', function () {
+        saveDecisionSetting('decision_fallback', Number($(this).val()));
+    });
     $('#rm_group_generation_mode').on('change', onGroupGenerationModeInput);
     $('#rm_group_automode_delay').on('input', onGroupAutoModeDelayInput);
     $('#rm_group_generation_mode_join_prefix').on('input', onGroupGenerationModeTemplateInput);
