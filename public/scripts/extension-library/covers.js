@@ -134,15 +134,13 @@ const createFallback = (item, tags) => getPurposes(item).length
     : createNameplate(item);
 
 /**
- * A picture from a list. It is loaded without cookies, and without telling the server where it is shown.
+ * A picture of an extension.
  * @param {string} src
  * @param {string} alt
  * @param {(image: HTMLElement) => void} onFail
  */
 export function createPicture(src, alt, onFail) {
-    const image = h('img', { alt, loading: 'lazy', decoding: 'async', crossorigin: 'anonymous', referrerpolicy: 'no-referrer', onerror: () => onFail(image) });
-    // Last, so that everything above already applies to the request
-    image.setAttribute('src', src);
+    const image = h('img', { src, alt, decoding: 'async', onerror: () => onFail(image) });
     return image;
 }
 
@@ -150,7 +148,7 @@ export function createPicture(src, alt, onFail) {
  * A 16:9 cover.
  * @param {LibraryItem} item
  * @param {Record<string, LibraryTag>} tags
- * @param {boolean} pictures Whether pictures may be loaded
+ * @param {boolean} pictures Whether pictures are wanted
  */
 export function createCover(item, tags, pictures) {
     if (!item.cover || !pictures) return createFallback(item, tags);
