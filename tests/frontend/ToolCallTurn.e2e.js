@@ -326,6 +326,30 @@ test.describe('Assistant reply with tool calls', () => {
         expect(await page.evaluate(() => window.ran)).toEqual(['same']);
     });
 
+    test('only runs the tools that went out with its own request', async ({ page }) => {
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('first', 'taken_out'), { ...toolCall('second', 'kept'), index: 1 }] }, { content: 'Done.' },
+        ]);
+        await page.evaluate(async () => {
+            const { ToolManager } = await import('./scripts/tool-calling.js');
+            const { power_user } = await import('./scripts/power-user.js');
+            power_user.tools.states.harbour = 'always';
+            power_user.tools.rules.harbour = { taken_out: 'free', kept: 'free' };
+            window.ran = [];
+            ['taken_out', 'kept'].forEach(name => ToolManager.registerFunctionTool({
+                name, description: 'Test', parameters: { type: 'object', properties: {} }, action: () => window.ran.push(name) && 'Ran', connection: { id: 'harbour', name: 'Harbour', tool: name },
+            }));
+            const { eventSource, event_types } = await import('./scripts/events.js');
+            eventSource.once(event_types.CHAT_COMPLETION_SETTINGS_READY, data => { data.tools = data.tools.filter(tool => tool.function.name !== 'taken_out'); });
+        });
+        await send(page, 'What is the weather?');
+        await expect(lastMessage(page).locator('.mes_text')).toHaveText('Done.');
+        expect(await page.evaluate(() => window.ran)).toEqual(['kept']);
+        expect(getPrompt(requests[1]).join('\n')).toContain('result first: You did not have this tool');
+        await lastMessage(page).locator('.tool_call_line > summary').last().click();
+        await expect(lastMessage(page).locator('.tool_call_source').last()).toHaveText('Harbour');
+    });
+
     test('is shown again from a saved chat without running its tools', async ({ page }) => {
         await setupToolCallChat(page, false, [{ content: '', tool_calls: [toolCall('first'), toolCall('second'), toolCall('third', 'missing')] }, { content: 'Sunny.' }]);
         await send(page, 'What is the weather?');
@@ -397,5 +421,51 @@ test.describe('Assistant reply with tool calls', () => {
         await expect(lastMessage(page).locator('.mes_text')).toHaveText('Done.');
         await lastMessage(page).locator('.tool_call_line > summary').click();
         await expect(lastMessage(page).locator('.tool_call_source')).toHaveText('weather-kit');
+
+        await page.evaluate(() => SillyTavern.getContext().ToolManager.unregisterFunctionTool('kit_tool'));
+        await lastMessage(page).evaluate(async element => (await import('./script.js')).updateMessageElement(SillyTavern.getContext().chat.at(-1), { messageElement: $(element) }));
+        await lastMessage(page).locator('.tool_call_line > summary').click();
+        await expect(lastMessage(page).locator('.tool_call_source'), 'an old call stays from this extension').toHaveText('weather-kit');
     });
+
+    for (const isGroup of [false, true]) {
+        test(`is in the chat before a tool runs, in case the page is closed meanwhile (group: ${isGroup})`, async ({ page }) => {
+            const name = `Harbour ${Date.now()}`;
+            const post = (route, body) => page.evaluate(async ({ route, body }) => {
+                const { getCharacters, getRequestHeaders } = await import('./script.js');
+                const response = await fetch(route, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
+                const result = await response.text();
+                await getCharacters();
+                return result;
+            }, { route, body });
+            const open = id => page.evaluate(async ({ id, isGroup }) => {
+                const { characters, selectCharacterById } = await import('./script.js');
+                const { openGroupById } = await import('./scripts/group-chats.js');
+                await (isGroup ? openGroupById(id) : selectCharacterById(characters.findIndex(x => x.avatar === id)));
+            }, { id, isGroup });
+
+            await setupToolCallChat(page, true, [{ content: 'Let me look.', tool_calls: [toolCall('done'), { ...toolCall('running', 'never_done'), index: 1 }] }]);
+            const avatar = await post('/api/characters/create', { ch_name: name, first_mes: '' });
+            const group = isGroup && JSON.parse(await post('/api/groups/create', { name, members: [avatar], avatar_url: '', allow_self_responses: false, activation_strategy: 0, generation_mode: 0, disabled_members: [], fav: false, chat_id: name, chats: [name] }));
+            await open(group ? group.id : avatar);
+            await page.evaluate(() => SillyTavern.getContext().registerFunctionTool({
+                name: 'never_done', description: 'Takes long.', parameters: { type: 'object', properties: {} },
+                action: () => new Promise(() => { window.isToolStarted = true; }),
+            }));
+            await send(page, 'What is the weather?');
+            await page.waitForFunction(() => window.isToolStarted);
+
+            await page.goto('/');
+            await page.waitForFunction(() => window.SillyTavern?.getContext().eventSource.autoFireLastArgs.has('app_ready'));
+            await open(group ? group.id : avatar);
+            await expect(lastMessage(page).locator('.tool_call_text')).toHaveText('Let me look.');
+            await expect(lastMessage(page).locator('.tool_call_line')).toHaveCount(2);
+            await expect(lastMessage(page).locator('.tool_call_line[data-state=stopped]')).toHaveCount(1);
+            await expect(lastMessage(page).locator('.tool_call_line[data-state=stopped] .tool_call_result')).toContainText('It may have taken effect.');
+
+            await page.evaluate(async () => (await import('./script.js')).closeCurrentChat());
+            group && await post('/api/groups/delete', { id: group.id });
+            await post('/api/characters/delete', { avatar_url: avatar, delete_chats: true });
+        });
+    }
 });
