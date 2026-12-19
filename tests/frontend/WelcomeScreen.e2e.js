@@ -1,9 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { testSetup } from './frontent-test-utils.js';
 
 test.describe('Welcome screen', () => {
-    test.beforeEach(testSetup.awaitST);
-
     for (const address of ['**/api/chats/recent', '**/templates/welcomePanel.html*']) {
         test(`stays out of a temporary chat that is opened while it loads (${address})`, async ({ page }) => {
             let release;
@@ -14,7 +11,7 @@ test.describe('Welcome screen', () => {
                 await released;
                 await route.continue();
             });
-            await page.reload();
+            await page.goto('/');
             await expect.poll(async () => {
                 // A new account is asked for a name first
                 const onboarding = page.locator('dialog[open] .popup-button-ok');
