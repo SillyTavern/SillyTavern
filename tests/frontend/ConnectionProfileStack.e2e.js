@@ -157,7 +157,8 @@ const on = (...ids) => ids.map(id => ({ id: `on-${id}`, profileId: id }));
 
 test.afterEach(async () => {
     await page.evaluate(() => window.toastr.clear());
-    while (await page.locator('dialog.popup[open]:not(.cpm-popup)').count()) await page.keyboard.press('Escape');
+    // Escape would close the manager while a smaller dialog is still fading out
+    while (await page.locator('dialog.popup[open]:not(.cpm-popup):not([closing])').count()) await page.keyboard.press('Escape');
     await page.locator('.cpm-popup .popup-button-close').first().click();
     await expect(page.locator('.cpm-popup')).toHaveCount(0);
 });
