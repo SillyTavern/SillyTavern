@@ -22,7 +22,7 @@ async function createProfiles(page) {
             prompts: oai_settings.prompts.map(x => x.identifier === 'main' ? { ...x, content: text } : x),
             prompt_order: structuredClone(oai_settings.prompt_order),
         });
-        addPreset('Fast preset', { temperature: 0.3, openai_max_context: 16000, openai_max_tokens: 111, stream_openai: true, ...prompts('FAST MAIN PROMPT') });
+        addPreset('Fast preset', { temperature: 0.3, openai_max_context: 16000, openai_max_tokens: 111, stream_openai: true, function_calling: false, ...prompts('FAST MAIN PROMPT') });
         addPreset('Quality preset', { temperature: 0.9, openai_max_context: 64000, openai_max_tokens: 2222, stream_openai: false, function_calling: true, ...prompts('QUALITY MAIN PROMPT') });
         proxies.push({ name: 'My proxy', url: 'https://proxy.example/v1', password: 'proxy-password' });
         secret_state.api_key_openai = [{ id: 'openai-key', value: '***', label: 'A', active: true }];
