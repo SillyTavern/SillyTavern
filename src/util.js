@@ -1674,35 +1674,23 @@ export function tryDeleteFile(filePath) {
 }
 
 /**
- * Reads the first line of a file asynchronously.
+ * Reads the first line of a file asynchronously. The file is closed again when the promise settles, because Windows
+ * can't replace a file that is still open.
  * @param {string} filePath Path to the file
- * @returns {Promise<string>} The first line of the file
+ * @returns {Promise<string>} The first line of the file, empty if the file is empty
  */
-export function readFirstLine(filePath) {
+export async function readFirstLine(filePath) {
     const stream = fs.createReadStream(filePath, { encoding: 'utf8' });
-    const rl = readline.createInterface({ input: stream });
-    return new Promise((resolve, reject) => {
-        let resolved = false;
-        rl.on('line', line => {
-            resolved = true;
-            rl.close();
-            stream.close();
-            resolve(line);
-        });
-
-        rl.on('error', error => {
-            resolved = true;
-            reject(error);
-        });
-
-        // Handle empty files
-        stream.on('end', () => {
-            if (!resolved) {
-                resolved = true;
-                resolve('');
-            }
-        });
-    });
+    const closed = new Promise(resolve => stream.once('close', resolve));
+    try {
+        for await (const line of readline.createInterface({ input: stream })) {
+            return line;
+        }
+        return '';
+    } finally {
+        stream.destroy();
+        await closed;
+    }
 }
 
 /** Types that a browser opens as a document of its own, with scripts. */
