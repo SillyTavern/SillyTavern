@@ -7,7 +7,7 @@ import { getFieldEffect, getProfileFields, isSameValue, toComparable } from './f
  */
 
 /** Settings that decide where a request goes and with which key. All of them have to match. */
-const CONNECTION_IDENTITY = ['api', 'api-url', 'secret-id', 'proxy', 'additional-parameters'];
+const CONNECTION_IDENTITY = ['api', 'api-url', 'secret-id', 'proxy', 'openrouter-providers', 'additional-parameters'];
 
 /** A variant differs in no more settings than this */
 const MAX_VARIANT_DIFFERENCES = 3;
@@ -34,15 +34,16 @@ const MAX_VARIANT_DIFFERENCES = 3;
  * @returns {Record<string, any>|null} Values by field key, or null if the profile does not choose a connection
  */
 function getConnectionIdentity(profile) {
+    const identity = Object.fromEntries(CONNECTION_IDENTITY.map(key => [key, toDefinite(profile, key)]));
     if (Object.hasOwn(profile, 'custom-connection')) {
         if (getFieldEffect(profile, 'custom-connection') !== 'set') return null;
         const connection = structuredClone(profile['custom-connection']);
         delete connection.models;
         delete connection.settings?.custom_model;
-        return { 'custom-connection': connection };
+        return { ...identity, 'custom-connection': connection };
     }
     if (getFieldEffect(profile, 'api') !== 'set') return null;
-    return Object.fromEntries(CONNECTION_IDENTITY.map(key => [key, toDefinite(profile, key)]));
+    return identity;
 }
 
 /**

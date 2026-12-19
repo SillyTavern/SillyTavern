@@ -88,6 +88,8 @@ function renderHeader(manager, profile) {
     const isPartial = presentation === 'partial';
     const stackActions = isPartial ? renderStackActions(manager, profile) : [];
     const isPinned = operations.routing?.getPinned() === profile.id;
+    const couldWriteOnce = !isSelected && operations.routing && presentation === 'completion' && !isPartlyUsed(operations, profile);
+    const canWriteOnce = couldWriteOnce && getProfileMode(profile) === 'cc';
     const chip = isSelected ? t`In use` : isWriter ? t`Preview` : getSubtitle(profile);
 
     return create('header', { class: 'cpm-hero' }, [
@@ -116,12 +118,13 @@ function renderHeader(manager, profile) {
         isWriter && create('div', { class: 'cpm-hero-actions' }, [
             ...stackActions,
             !isSelected && !stackActions.length && button({ key: 'use', icon: 'fa-check', text: isPartial ? t`Apply to current setup` : t`Use profile`, class: 'menu_button_default', disabled: manager.busy, onClick: () => manager.use(profile.id) }),
-            !isSelected && operations.routing && presentation === 'completion' && !isPartlyUsed(operations, profile) && getProfileMode(profile) === 'cc' && button({
+            canWriteOnce && button({
                 key: 'pin', icon: 'fa-thumbtack', text: t`Next reply only`, title: t`Let this profile write the next reply, without selecting it`,
                 attributes: { 'aria-pressed': String(isPinned) }, disabled: manager.busy, onClick: () => isPinned ? manager.run(async () => operations.routing.pin('')) : manager.pin(profile),
             }),
             isSelected && button({ key: 'save', icon: 'fa-save', text: t`Save current setup`, title: t`Save the current settings into this profile`, disabled: manager.busy, onClick: () => manager.update() }),
             isSelected && button({ key: 'reload', icon: 'fa-recycle', text: t`Load again`, title: t`Set everything back to what this profile has saved`, disabled: manager.busy, onClick: () => manager.restore() }),
+            couldWriteOnce && !canWriteOnce && create('small', { class: 'cpm-hint', text: t`Only Chat Completion profiles can write a single reply. To use this one, select it.` }),
             isPartlyUsed(operations, profile) && create('small', { class: 'cpm-hint', text: t`This version only loads the own settings of this profile, not its stack, shared connection and generation settings.` }),
             isSelected && create('small', { class: 'cpm-hint', text: changes ? t`Changed since loading: ${changes}` : t`The current setup matches this profile.` }),
         ]),

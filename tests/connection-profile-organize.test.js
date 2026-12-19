@@ -50,6 +50,15 @@ test('a custom connection is shared only if everything but the model is equal', 
     expect(group.separate).toEqual([{ id: '3', because: ['custom-connection'] }]);
 });
 
+test('a connection is not suggested if sharing it would be refused', () => {
+    const unit = { version: 1, settings: { custom_url: 'https://one.example/v1', custom_model: 'a' } };
+    const custom = (id, more) => ({ id, mode: 'cc', api: 'custom', model: 'a', 'custom-connection': unit, ...more });
+    const router = (id, providers) => ({ id, mode: 'cc', api: 'openrouter', model: 'a', 'openrouter-providers': providers });
+    // One clears the additional parameters, the other one was saved by a version that did not know them
+    expect(findConnectionGroups([custom('new', { 'additional-parameters': '' }), custom('old')])).toEqual([]);
+    expect(findConnectionGroups([router('1', '["One"]'), router('2', '["Two"]')])).toEqual([]);
+});
+
 test('profiles that differ in a few settings are variants of one of them', () => {
     const profiles = [local('base'), local('big', { model: 'qwen-32b' }), local('wild', { preset: 'Climax', 'start-reply-with': 'So,' }), { id: 'cloud', mode: 'cc', api: 'openai', model: 'gpt-4o' }];
     expect(findVariants(profiles)).toEqual([{
