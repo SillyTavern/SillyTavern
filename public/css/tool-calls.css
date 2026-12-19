@@ -187,3 +187,8 @@
         transition: none !important;
     }
 }
+
+/* Only the last reply can be written again, and only if it has tool calls to keep. */
+.mes:not(.last_mes:has(.mes_swipe_tool_calls > *)) .mes_swipe_after_tools {
+    display: none;
+}
