@@ -37,7 +37,8 @@ test.describe('AI Horde replies', () => {
         await mockHorde(page, Array(40).fill('offline'));
 
         expect(await generate(page, { stopAfter: 10000 })).toBe('Error: Request aborted');
-        expect(cancelled).toBe(1);
+        // The cancel request is sent without waiting for it
+        await expect.poll(() => cancelled).toBe(1);
     });
 });
 
