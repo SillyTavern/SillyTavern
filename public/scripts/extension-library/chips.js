@@ -8,9 +8,9 @@ import { h, icon } from './dom.js';
 
 /** Where an extension comes from, marked like slash commands and macros. */
 export const getOrigins = () => ({
-    core: { label: t`Built-in`, title: t`Built-in: comes with SillyTavern`, logo: true },
-    official: { label: t`Official`, title: t`Official: made by the SillyTavern organization`, logo: true },
-    third: { label: t`Third-party`, title: t`Third-party: made by somebody else`, logo: false },
+    core: { label: t`Built-in`, title: t`Built-in extension`, logo: true },
+    official: { label: t`Official`, title: t`Official extension, maintained by the SillyTavern team`, logo: true },
+    third: { label: t`Third-party`, title: t`Third-party extension`, logo: false },
 });
 
 /** @param {LibraryItem} item */

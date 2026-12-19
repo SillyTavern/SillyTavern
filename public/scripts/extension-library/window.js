@@ -68,15 +68,15 @@ const pictureUrls = new Map();
 /** Elements of the window while it is open */
 let root, rows, pane, count, filters, search, order, listName;
 
-const getScopes = () => ({ all: t`All`, core: t`Built-in`, official: t`Official`, third: t`Third-party`, installed: t`Added by you`, saved: t`Saved` });
-const getOrders = () => ({ stars: t`Most stars`, trend: t`Rising`, changed: t`Recently updated`, release: t`Newest release`, name: t`Name` });
+const getScopes = () => ({ all: t`All`, core: t`Built-in`, official: t`Official`, third: t`Third-party`, installed: t`Installed`, saved: t`Saved` });
+const getOrders = () => ({ stars: t`Most stars`, trend: t`Trending`, changed: t`Recently updated`, release: t`Newest release`, name: t`A-Z` });
 const getItem = id => state.items.find(x => x.id === id);
 
 function getSourceName() {
     const { source, url } = getLibrarySettings();
     if (source === 'none') return t`No list`;
-    if (source === 'official') return t`SillyTavern’s list`;
-    return state.copy?.list.name || (url ? getListName(url) : t`Another list`);
+    if (source === 'official') return t`Official list`;
+    return state.copy?.list.name || (url ? getListName(url) : t`Custom list`);
 }
 
 /* Data */
@@ -166,7 +166,7 @@ async function refreshList() {
         copy = await downloadList();
     } catch (reason) {
         console.error('Extension library: the list could not be downloaded', reason);
-        error = String(reason.message || reason);
+        error = translate(String(reason.message || reason));
     }
     state.loading = false;
     // Somebody may have chosen another list in the meantime
@@ -215,9 +215,9 @@ const getActiveOrder = () => getPossibleOrders(state.items).includes(state.order
 function createMetric(item) {
     const { installed, signals } = item;
     if (installed?.error) return h('span', { class: 'extlib-state extlib-warn' }, t`Not loaded`);
-    if (installed && !installed.enabled) return h('span', { class: 'extlib-state' }, t`Turned off`);
+    if (installed && !installed.enabled) return h('span', { class: 'extlib-state' }, t`Disabled`);
     if (item.origin === 'core') return null;
-    if (installed) return h('span', { class: 'extlib-state' }, icon('fa-check'), ' ', t`Added`);
+    if (installed) return h('span', { class: 'extlib-state' }, icon('fa-check'), ' ', t`Installed`);
     if (signals.stars === undefined) return null;
     const second = {
         trend: () => signals.trend > 0 ? t`+${formatNumber(signals.trend)} in 30 days` : '',
@@ -273,7 +273,7 @@ const drawRowsAnimated = () => glide(() => {
 
 function drawRows() {
     const groups = findItems(state.items, { ...state, order: getActiveOrder() }, state.tags);
-    const titles = { unranked: getActiveOrder() === 'release' ? t`No release published` : t`No numbers yet`, core: t`Comes with SillyTavern` };
+    const titles = { unranked: getActiveOrder() === 'release' ? t`No releases` : t`No data`, core: t`Built-in` };
     const total = groups.reduce((sum, x) => sum + x.items.length, 0);
     const isGallery = state.view === 'gallery';
     const createGroup = ({ kind, items }) => [
@@ -289,16 +289,16 @@ function drawRows() {
 }
 
 function createEmpty() {
-    if (state.scope === 'saved' && !state.query) return h('p', { class: 'extlib-empty' }, t`Press Save on an extension to keep it here. Only you can see this.`);
-    if (state.scope === 'installed' && !state.query) return h('p', { class: 'extlib-empty' }, t`You have not added an extension yet.`);
+    if (state.scope === 'saved' && !state.query) return h('p', { class: 'extlib-empty' }, t`No saved extensions.`);
+    if (state.scope === 'installed' && !state.query) return h('p', { class: 'extlib-empty' }, t`No installed extensions.`);
     const isMissing = !state.copy && Boolean(getListUrl());
     const clear = () => {
         clearFilters();
         draw();
     };
     return h('div', { class: 'extlib-empty' },
-        h('p', {}, isMissing ? t`None of the extensions you have match. The downloadable ones are not here yet.` : t`Nothing matches.`),
-        isMissing ? button(t`Get the list`, refreshList, { class: 'extlib-primary' }) : button(t`Clear search and filters`, clear));
+        h('p', {}, isMissing ? t`No matching extensions. The extension list is not downloaded.` : t`No matching extensions.`),
+        isMissing ? button(t`Download list`, refreshList, { class: 'extlib-primary' }) : button(t`Clear search and filters`, clear));
 }
 
 function clearFilters() {
@@ -368,19 +368,19 @@ function showPane(name, id = null) {
     for (const element of pane.children) fadeIn(element, 140);
 }
 
-const createError = () => state.error ? h('p', { class: 'extlib-warn', role: 'alert' }, t`The list could not be downloaded: ${state.error}`) : null;
-const createRefreshButton = () => button(state.loading ? t`Getting the list` : state.copy ? t`Refresh now` : t`Get the list`, refreshList, { class: 'extlib-primary', disabled: state.loading });
+const createError = () => state.error ? h('p', { class: 'extlib-warn', role: 'alert' }, t`Could not download the list: ${state.error}`) : null;
+const createRefreshButton = () => button(state.loading ? t`Downloading...` : state.copy ? t`Refresh` : t`Download list`, refreshList, { class: 'extlib-primary', disabled: state.loading });
 
 /** Invites to download the list, and says what that means. */
 function createOffer() {
     const url = getListUrl();
     if (state.copy || !url) return null;
     return h('section', { class: 'extlib-offer' },
-        h('h3', {}, t`There are more extensions in ${getSourceName()}`),
+        h('h3', {}, t`Download more extensions`),
         createError(),
-        h('p', {}, t`These ${state.items.length} are already here. To see the others, SillyTavern gets the list, its pictures and its star counts from the address below. It sends nothing about your chats or what you have installed. The site that hosts the list sees normal downloads.`),
+        h('p', {}, t`Downloads the extension list, pictures and star counts from this address. The server receives your IP address.`),
         h('p', { class: 'extlib-url' }, url),
-        h('div', { class: 'extlib-actions' }, createRefreshButton(), button(t`Use another list`, () => showPane('list'))));
+        h('div', { class: 'extlib-actions' }, createRefreshButton(), button(t`Change list`, () => showPane('list'))));
 }
 
 function createStart() {
@@ -392,7 +392,7 @@ function createStart() {
             h('span', { class: 'extlib-names' }, found.slice(0, 3).map(x => x.name).join(', ')))) : null;
     };
     const purposes = Object.entries(state.tags).filter(([, tag]) => tag.group === 'purpose').map(createPurpose);
-    return [createOffer(), h('h3', {}, t`What do you want to do?`), h('ul', { class: 'extlib-purposes' }, purposes)];
+    return [createOffer(), h('h3', {}, t`Browse by purpose`), h('ul', { class: 'extlib-purposes' }, purposes)];
 }
 
 function createListSettings() {
@@ -403,18 +403,18 @@ function createListSettings() {
             // The old list stays until there is an address
             pane.querySelector(`input[value=${source}]`).checked = true;
             address.focus();
-            toastr.info(t`Enter the web address of the list first.`);
+            toastr.info(t`Only valid HTTP and HTTPS URLs are allowed.`);
             return;
         }
         state.suggestedUrl = '';
         changeSource({ source: 'custom', url: new URL(value).href });
     };
-    const address = h('input', { class: 'text_pole', type: 'url', 'aria-label': t`Address of the list`, placeholder: 'https://', value: state.suggestedUrl || url, onchange: useAddress });
+    const address = h('input', { class: 'text_pole', type: 'url', 'aria-label': t`List URL`, placeholder: 'https://', value: state.suggestedUrl || url, onchange: useAddress });
     const useSuggestion = state.suggestedUrl ? button(t`Use this list`, useAddress) : null;
 
     const createChoice = (value, title, note, onchange, extra) => h('div', { class: 'extlib-choice' },
         h('label', { class: 'checkbox_label' }, h('input', { type: 'radio', name: 'extlib-source', value, checked: source === value, onchange }), h('strong', {}, title)),
-        h('p', {}, note), extra);
+        note ? h('p', {}, note) : null, extra);
     const createToggle = (key, checked, label) => {
         const onchange = event => {
             updateLibrarySettings({ [key]: event.target.checked });
@@ -425,16 +425,15 @@ function createListSettings() {
     };
 
     return [
-        h('h3', {}, t`Where downloadable extensions come from`),
-        h('p', {}, t`A list is one file that somebody publishes. You can use any list, or none. Extensions you already have stay installed when you change it.`),
-        createChoice('official', t`SillyTavern’s list`, t`Kept by the SillyTavern team.`, () => changeSource({ source: 'official' })),
-        createChoice('custom', t`Another list`, t`SillyTavern’s list is then not contacted at all.`, useAddress, [address, useSuggestion]),
-        createChoice('none', t`No list`, t`Only the extensions that are already here.`, () => changeSource({ source: 'none' })),
+        h('h3', {}, t`Extension list`),
+        createChoice('official', t`Official list`, t`Maintained by the SillyTavern team.`, () => changeSource({ source: 'official' })),
+        createChoice('custom', t`Custom list`, '', useAddress, [address, useSuggestion]),
+        createChoice('none', t`No list`, t`Show only built-in and installed extensions.`, () => changeSource({ source: 'none' })),
         h('div', {},
-            createToggle('daily', daily, t`Get a new copy when I open the library, at most once a day`),
+            createToggle('daily', daily, t`Refresh the list once a day when the library is opened`),
             createToggle('pictures', pictures, t`Show pictures from the list`)),
         createError(),
-        h('div', { class: 'extlib-actions' }, source === 'none' ? null : createRefreshButton(), button(t`Install from an address`, installFromAddress)),
+        h('div', { class: 'extlib-actions' }, source === 'none' ? null : createRefreshButton(), button(t`Install from URL`, installFromAddress)),
     ];
 }
 
@@ -479,7 +478,7 @@ function createPageActions() {
                 await installExtension(item.url, forAll, '', { riskAcknowledged: true });
             } catch (error) {
                 console.error(`Extension library: ${item.url} could not be installed`, error);
-                toastr.error(t`The extension could not be installed. See the browser console for details.`);
+                toastr.error(t`Could not install the extension. See the browser console for details.`);
             }
             await onExtensionsChanged();
         },
@@ -555,7 +554,7 @@ function drawFilters() {
         const keys = used.filter(x => state.tags[x].group === name);
         return keys.length ? h('div', { role: 'group', 'aria-label': label }, h('small', {}, label), createChips(keys, state.tags, { onToggle, chosen: state.chosenTags })) : null;
     };
-    filters.replaceChildren(...[createGroup(t`Purpose`, 'purpose'), createGroup(t`Adds or uses`, 'uses')].filter(Boolean));
+    filters.replaceChildren(...[createGroup(t`Purpose`, 'purpose'), createGroup(t`Features`, 'uses')].filter(Boolean));
     if (focused) document.getElementById(focused)?.focus();
 }
 
@@ -571,9 +570,9 @@ function drawScopes() {
 
 function getListNote() {
     if (!getListUrl()) return '';
-    if (state.loading) return t`getting a new copy`;
-    if (state.error) return state.copy ? t`could not refresh, this copy is from ${formatAge(state.copy.time)}` : t`could not be downloaded`;
-    return state.copy ? t`copy from ${formatAge(state.copy.time)}` : t`not downloaded`;
+    if (state.loading) return t`downloading...`;
+    if (state.error) return state.copy ? t`refresh failed, last updated ${formatAge(state.copy.time)}` : t`download failed`;
+    return state.copy ? t`updated ${formatAge(state.copy.time)}` : t`not downloaded`;
 }
 
 function draw({ animated = false } = {}) {
@@ -614,8 +613,8 @@ function createWindow() {
     };
     const createViewButton = (name, symbol, label) => h('button', { type: 'button', 'data-view': name, title: label, 'aria-label': label, onclick: () => setView(name) }, icon(symbol));
 
-    search = h('input', { class: 'text_pole', type: 'search', placeholder: t`Search by name, purpose or /command`, 'aria-label': t`Search extensions`, oninput: onSearch });
-    order = h('select', { class: 'text_pole', 'aria-label': t`Order`, onchange: onOrder });
+    search = h('input', { class: 'text_pole', type: 'search', placeholder: t`Search by name, tag or /command`, 'aria-label': t`Search extensions`, oninput: onSearch });
+    order = h('select', { class: 'text_pole', 'aria-label': t`Sort extensions`, onchange: onOrder });
     count = h('span', { class: 'extlib-count', role: 'status' });
     filters = h('div', { class: 'extlib-filters' });
     listName = h('div', { class: 'extlib-list' });
@@ -627,7 +626,7 @@ function createWindow() {
             h('div', { class: 'extlib-find' }, search, order,
                 h('div', { class: 'extlib-views', role: 'group', 'aria-label': t`View` }, createViewButton('gallery', 'fa-grip', t`Gallery`), createViewButton('list', 'fa-list', t`List`))),
             h('div', { class: 'extlib-scopebar' },
-                h('div', { class: 'extlib-scopes', role: 'group', 'aria-label': t`Show` },
+                h('div', { class: 'extlib-scopes', role: 'group', 'aria-label': t`Filter` },
                     Object.entries(getScopes()).map(([scope, label]) => h('button', { type: 'button', 'data-scope': scope, onclick: () => onScope(scope) }, label, h('span', {})))),
                 count),
             filters),
@@ -678,6 +677,6 @@ export async function openExtensionLibrary({ listUrl = '' } = {}) {
         pictureUrls.clear();
     }
     if (getExtensionStates().some(isPending)) {
-        toastr.info(t`Click here to reload SillyTavern now.`, t`Some extensions change with the next reload`, { timeOut: 10_000, onclick: () => location.reload() });
+        toastr.info(t`Click to reload the page and apply the changes.`, t`Extensions state changed`, { timeOut: 10_000, onclick: () => location.reload() });
     }
 }
