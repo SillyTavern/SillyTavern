@@ -1,12 +1,13 @@
 import { t } from './i18n.js';
 import { isForModel } from './mcp-apps.js';
 import { getMcpConnections, getMcpStatus, refreshMcpTools, showConnectionError } from './mcp.js';
+import { getSkills } from './skills.js';
 import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
 import { enumIcons } from './slash-commands/SlashCommandCommonEnumsProvider.js';
 import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
-import { FIND_TOOLS, getToolAccess, setToolState, TOOL_STATE } from './tool-access.js';
+import { getSkillAccess, getToolAccess, isInternalTool, setToolState, TOOL_STATE } from './tool-access.js';
 import { ToolManager } from './tool-calling.js';
 
 /**
@@ -18,19 +19,20 @@ import { ToolManager } from './tool-calling.js';
  */
 
 /**
- * @typedef {object} ToolEntry What can be turned on or off: a connection with all its tools, or a tool of an extension.
+ * @typedef {object} ToolEntry What can be turned on or off: a connection with all its tools, a skill, or a tool of an extension.
  * @property {string} id Id of the entry
  * @property {string} title Name shown to the user
  * @property {string} icon Font Awesome icon name
  * @property {string} state One of TOOL_STATE
  * @property {ToolRow[]} tools Tools of the entry
  * @property {import('./mcp.js').McpConnection} [connection] The connection
+ * @property {import('./skills.js').Skill} [skill] The skill
  * @property {import('./utils.js').ExtensionSource?} [extension] The extension that added the tool
  */
 
 /**
  * Gets everything that can be turned on or off.
- * @returns {ToolEntry[]} Connections first, then the tools of extensions
+ * @returns {ToolEntry[]} Connections first, then skills, then the tools of extensions
  */
 export function getToolEntries() {
     const connections = getMcpConnections().map(connection => {
@@ -49,12 +51,16 @@ export function getToolEntries() {
             connection,
         };
     });
-    const tools = ToolManager.tools.filter(tool => !tool.connection && tool.name !== FIND_TOOLS).map(tool => {
+    const skills = getSkills().map(skill => {
+        const { entry, state } = getSkillAccess(skill);
+        return { id: entry, title: skill.name, icon: 'fa-book', state, tools: [], skill };
+    });
+    const tools = ToolManager.tools.filter(tool => !tool.connection && !isInternalTool(tool.name)).map(tool => {
         const { entry, state, rule } = tool.access;
         const title = tool.displayName || tool.name;
         return { id: entry, title, icon: 'fa-wrench', state, extension: tool.extension, tools: [{ tool: tool.name, title, about: tool.description ?? '', rule }] };
     });
-    return [...connections, ...tools];
+    return [...connections, ...skills, ...tools];
 }
 
 /**
@@ -86,15 +92,15 @@ export function registerToolStateCommand() {
         ],
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({
-                description: t`name of an MCP connection or a tool of an extension`,
+                description: t`name of an MCP connection, a skill or a tool of an extension`,
                 typeList: [ARGUMENT_TYPE.STRING],
                 isRequired: true,
-                enumProvider: () => getToolEntries().map(entry => new SlashCommandEnumValue(entry.title, entry.state, enumTypes.enum, entry.connection ? enumIcons.server : enumIcons.closure)),
+                enumProvider: () => getToolEntries().map(entry => new SlashCommandEnumValue(entry.title, entry.state, enumTypes.enum, entry.connection ? enumIcons.server : entry.skill ? enumIcons.file : enumIcons.closure)),
                 forceEnum: true,
             }),
         ],
         helpString: `
-            <div>${t`Gets or sets when the model gets a tool, or all tools of an MCP connection. With "demand", it has to look them up first, which keeps the prompt short.`}</div>
+            <div>${t`Gets or sets when the model gets a tool, a skill, or all tools of an MCP connection. With "demand", it has to look them up first, which keeps the prompt short.`}</div>
             <div>
                 <strong>${t`Example:`}</strong>
                 <ul><li><pre><code class="language-stscript">/tools-state state=off Story notes</code></pre></li></ul>
@@ -102,9 +108,9 @@ export function registerToolStateCommand() {
         `,
         callback: async (args, value) => {
             const name = String(value).trim().toLowerCase();
-            const entry = getToolEntries().find(x => x.title.toLowerCase() === name || (!x.connection && x.tools[0].tool.toLowerCase() === name));
+            const entry = getToolEntries().find(x => x.title.toLowerCase() === name || (!x.connection && !x.skill && x.tools[0].tool.toLowerCase() === name));
             if (!entry) {
-                toastr.warning(t`There is no connection or tool with the name "${value}".`);
+                toastr.warning(t`There is no connection, skill or tool with the name "${value}".`);
                 return '';
             }
             if (args.state === undefined) {

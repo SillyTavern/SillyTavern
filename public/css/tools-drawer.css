@@ -284,6 +284,64 @@
     }
 }
 
+/* Skills */
+.skill_active {
+    color: var(--SmartThemeQuoteColor);
+    font-size: 0.93em;
+}
+
+.skill_about {
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+}
+
+.skill_choices {
+    max-height: 45vh;
+    overflow-y: auto;
+    border-block: 1px solid var(--tools-line);
+}
+
+.skill_choice {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 8px 2px;
+    cursor: pointer;
+}
+
+.skill_choice + .skill_choice {
+    border-top: 1px solid var(--tools-line);
+}
+
+.skill_choice:has(:disabled) {
+    cursor: default;
+}
+
+.skill_choice .tools_tool_text > span {
+    display: block;
+}
+
+.skill_choice .tools_tool_text > .tools_about {
+    display: -webkit-box;
+}
+
+.skill_choice_name {
+    font-weight: 600;
+}
+
+.skill_permission {
+    overflow-wrap: anywhere;
+}
+
+.skill_text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.skill_view li {
+    overflow-wrap: anywhere;
+}
+
 /* Ten icons have to fit where nine did. */
 @media (max-width: 400px) {
     #top-settings-holder .drawer-icon {

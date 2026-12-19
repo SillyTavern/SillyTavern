@@ -350,7 +350,7 @@ export const power_user = {
         pageRules: {},
         /** @type {Record<string, Record<string, boolean>>} Websites that the user allowed or refused for the pages of a connection */
         websites: {},
-        /** @type {Record<string, string>} State of a connection for which the user allowed something */
+        /** @type {Record<string, string>} State of a connection or skill for which the user allowed something */
         versions: {},
         /** @type {import('./tool-access.js').ToolsProfile[]} */
         profiles: [],
