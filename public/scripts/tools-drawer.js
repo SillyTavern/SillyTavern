@@ -17,7 +17,7 @@ import { createToolsProfile, deleteToolsProfile, findToolsProfile, isToolsProfil
 /** @typedef {import('./tool-entries.js').ToolRow} ToolRow */
 
 const getStateLabels = () => ({ [TOOL_STATE.ALWAYS]: t`Always on`, [TOOL_STATE.DEMAND]: t`On demand`, [TOOL_STATE.OFF]: t`Off` });
-const getRuleLabels = () => ({ [TOOL_RULE.FREE]: t`Runs freely`, [TOOL_RULE.ASK]: t`Asks first`, [TOOL_RULE.BLOCKED]: t`Blocked` });
+const getRuleLabels = () => ({ [TOOL_RULE.FREE]: t`Always allow`, [TOOL_RULE.ASK]: t`Ask first`, [TOOL_RULE.BLOCKED]: t`Blocked` });
 
 const openEntries = new Set();
 let search = '';
@@ -78,7 +78,7 @@ function focusControl(key) {
  * @returns {HTMLElement} Select for how the tool may run
  */
 function createRuleSelect(entry, tool) {
-    return createSelect(getRuleLabels(), tool.rule, t`How ${tool.title} may run`, `rule ${entry.id} ${tool.tool}`, rule => setToolRule(entry.id, tool.tool, rule));
+    return createSelect(getRuleLabels(), tool.rule, t`Permission for ${tool.title}`, `rule ${entry.id} ${tool.tool}`, rule => setToolRule(entry.id, tool.tool, rule));
 }
 
 /**
@@ -92,7 +92,7 @@ function createStatusText(entry) {
         return null;
     }
     if (error) {
-        return create('span', { class: 'tools_problem' }, error.needsLogin ? t`Login not accepted` : t`Not connected`);
+        return create('span', { class: 'tools_problem' }, error.needsLogin ? t`Login failed` : t`Not connected`);
     }
     const usable = entry.tools.filter(tool => tool.rule !== TOOL_RULE.BLOCKED).length;
     return create('span', { class: 'tools_quiet' }, isLoading ? t`Connecting…` : usable === 1 ? t`1 tool` : t`${usable} tools`);
@@ -116,7 +116,7 @@ function createConnectionDetails(entry) {
     return [
         create('p', { class: 'tools_where' }, connection.type === 'stdio' ? [connection.command, ...connection.args].join(' ') : connection.url),
         error && create('p', { class: 'tools_problem tools_error' }, error.message),
-        isOff && create('p', { class: 'tools_quiet' }, t`Turn it on to see its tools.`),
+        isOff && create('p', { class: 'tools_quiet' }, t`Turn on to load the tools.`),
         ...entry.tools.map(tool => create('div', { class: 'tools_tool' },
             create('div', { class: 'tools_tool_text' },
                 create('div', {}, tool.title),
@@ -156,7 +156,7 @@ function createEntry(entry) {
     return create('div', { class: 'tools_entry', 'data-state': entry.state },
         create('div', { class: 'tools_entry_head' },
             toggle,
-            createSelect(getStateLabels(), entry.state, t`When ${entry.title} is active`, `state ${entry.id}`, state => changeToolState(entry, state))),
+            createSelect(getStateLabels(), entry.state, t`State of ${entry.title}`, `state ${entry.id}`, state => changeToolState(entry, state))),
         create('div', { class: 'tools_fold' }, details));
 }
 
@@ -205,7 +205,7 @@ function createProfileLine() {
     const options = { '': t`None`, ...Object.fromEntries(power_user.tools.profiles.map(({ id, name }) => [id, name])) };
     const createAction = (icon, label, key, onclick) => create('button', { type: 'button', class: 'menu_button', title: label, 'aria-label': label, 'data-key': key, onclick }, createIcon(icon));
     const remove = async () => {
-        const answer = await Popup.show.confirm(t`Delete the tools profile "${profile.name}"?`, t`Your tools stay like they are now.`);
+        const answer = await Popup.show.confirm(t`Delete the tools profile "${profile.name}"?`, t`This action cannot be undone.`);
         answer === POPUP_RESULT.AFFIRMATIVE && deleteToolsProfile(profile);
     };
     return [
@@ -215,7 +215,7 @@ function createProfileLine() {
             profile && createAction('fa-pencil', t`Rename the tools profile`, 'profile rename', () => askForName(t`New name of the tools profile`, profile.name, name => renameToolsProfile(profile, name))),
             profile && createAction('fa-trash-can', t`Delete the tools profile`, 'profile delete', remove)),
         profile && isToolsProfileChanged(profile) && create('div', { class: 'tools_profile_note', role: 'status' },
-            create('span', {}, t`You changed the tools.`),
+            create('span', {}, t`Unsaved changes`),
             createButton(t`Save`, () => updateToolsProfile(profile), 'profile save'),
             createButton(t`Undo`, () => selectToolsProfile(profile), 'profile undo')),
     ].filter(Boolean);
@@ -233,9 +233,9 @@ function draw() {
     elements.useTools.checked = oai_settings.function_calling;
     elements.list.classList.toggle('tools_disabled', !oai_settings.function_calling);
     elements.list.replaceChildren(...[
-        createSection(t`Connections`, entries.filter(entry => entry.connection), t`Connect to an MCP server to give the model its tools.`, addButton),
-        createSection(t`Tools`, entries.filter(entry => !entry.connection), t`Extensions can add tools here.`),
-        !entries.length && search && create('p', { class: 'tools_quiet' }, t`Nothing matches "${search}".`),
+        createSection(t`Connections`, entries.filter(entry => entry.connection), t`MCP servers provide tools for the model.`, addButton),
+        createSection(t`Tools`, entries.filter(entry => !entry.connection), t`No tools from extensions.`),
+        !entries.length && search && create('p', { class: 'tools_quiet' }, t`No results for "${search}".`),
     ].filter(Boolean));
     focusKey && focusControl(focusKey);
     drawTotals();
@@ -247,10 +247,10 @@ function draw() {
  */
 async function getTotalsText() {
     if (!oai_settings.function_calling) {
-        return t`The model gets no tools.`;
+        return t`No tools are sent to the model.`;
     }
     if (main_api !== 'openai') {
-        return t`Tools only work with Chat Completion.`;
+        return t`Tools require a Chat Completion API.`;
     }
     if (!ToolManager.isToolCallingSupported()) {
         return t`The current model or its settings do not support tools.`;
@@ -262,14 +262,14 @@ async function getTotalsText() {
         }
     }
     if (!offered.length) {
-        return t`The model gets no tools.`;
+        return t`No tools are sent to the model.`;
     }
     const tokens = (await getTokenCountAsync(JSON.stringify(offered))).toLocaleString();
     const now = offered.length === 1
-        ? t`Every message carries 1 tool, about ${tokens} tokens.`
-        : t`Every message carries ${offered.length} tools, about ${tokens} tokens.`;
+        ? t`1 tool sent with each request, about ${tokens} tokens.`
+        : t`${offered.length} tools sent with each request, about ${tokens} tokens.`;
     const { length: more } = await getToolsToLookUp();
-    return more ? `${now} ${t`The model can look up ${more} more.`}` : now;
+    return more ? `${now} ${t`${more} more on demand.`}` : now;
 }
 
 /** Updates the text with the totals. A slower, older count does not replace a newer one. */
@@ -298,11 +298,11 @@ function createKindFields(connection) {
                 createField(t`Header for the key`, createInput('header', headerName, { placeholder: 'Authorization' }), t`Leave empty unless the server asks for a different header.`),
                 connection?.hasKey && create('label', { class: 'checkbox_label' }, create('input', { type: 'checkbox', name: 'forgetKey' }), create('span', {}, t`Delete the saved key`)))),
         stdio: create('div', { class: 'tools_fields' },
-            create('p', { class: 'tools_quiet' }, t`This starts a program on the computer that runs SillyTavern. Only add programs you trust.`),
+            create('p', { class: 'tools_quiet' }, t`Runs a program on the SillyTavern server. Only add programs you trust.`),
             createField(t`Program`, createInput('command', connection?.command, { placeholder: 'npx' })),
             createField(t`Arguments, one per line`, createArea('args', connection?.args ?? [], '-y\nsome-mcp-server')),
-            createField(t`Folder`, createInput('cwd', connection?.cwd), t`Optional. The folder the program starts in.`),
-            createField(t`Environment variables, one per line`, createArea('env', env, 'API_KEY=…'), t`Saved values are not shown. An empty value keeps the saved one.`)),
+            createField(t`Working directory`, createInput('cwd', connection?.cwd), t`Optional`),
+            createField(t`Environment variables, one per line`, createArea('env', env, 'API_KEY=…'), t`Leave a value empty to keep the saved one.`)),
     };
 }
 
@@ -322,7 +322,7 @@ function showForm(connection = null) {
         Object.entries(fields).forEach(([name, element]) => element.hidden = name !== value);
     };
     const kind = !connection && areLocalProgramsAllowed()
-        && createField(t`Kind`, createSelect({ http: t`Web address`, stdio: t`Program on the server` }, type, t`Kind of connection`, 'kind', showType));
+        && createField(t`Type`, createSelect({ http: t`Web address`, stdio: t`Program on the server` }, type, t`Connection type`, 'kind', showType));
     const problem = create('p', { class: 'tools_problem', role: 'alert' });
     const submit = create('button', { type: 'submit', class: 'menu_button' }, connection ? t`Save` : t`Connect`);
     const close = () => {
@@ -345,7 +345,7 @@ function showForm(connection = null) {
     };
 
     const form = create('form', { class: 'tools_form', novalidate: true, onsubmit: onSubmit },
-        create('h4', {}, connection ? t`Change "${connection.name}"` : t`Add connection`),
+        create('h4', {}, connection ? t`Edit "${connection.name}"` : t`Add connection`),
         kind,
         fields.http,
         fields.stdio,
@@ -413,7 +413,7 @@ export function initToolsDrawer() {
         list: create('div'),
     };
     elements.root.append(
-        create('div', { class: 'tools_head' }, create('h3', {}, t`Tools`), create('label', { class: 'checkbox_label' }, useTools, create('span', {}, t`Use in replies`))),
+        create('div', { class: 'tools_head' }, create('h3', {}, t`Tools`), create('label', { class: 'checkbox_label' }, useTools, create('span', {}, t`Enable function calling`))),
         elements.totals,
         elements.profile,
         searchInput,

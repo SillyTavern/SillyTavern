@@ -129,9 +129,9 @@ test.describe('Tools drawer', () => {
         ]);
         await openDrawer(page);
         await addConnection(page, KEY);
-        await entry(page, name).getByLabel('How echo may run').selectOption('Runs freely');
-        await page.getByLabel(`When ${name} is active`).selectOption('On demand');
-        await expect(page.locator('.tools_totals')).toHaveText(/^Every message carries 2 tools, .* The model can look up 6 more\.$/);
+        await entry(page, name).getByLabel('Permission for echo').selectOption('Always allow');
+        await page.getByLabel(`State of ${name}`).selectOption('On demand');
+        await expect(page.locator('.tools_totals')).toHaveText(/^2 tools sent with each request, .* 6 more on demand\.$/);
         await expect(page.locator('.tools_name')).not.toContainText(['Find tools']);
         await page.locator('#tools-settings-button .drawer-toggle').click();
 

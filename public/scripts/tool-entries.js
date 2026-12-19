@@ -68,11 +68,11 @@ export function registerToolStateCommand() {
     const states = Object.values(TOOL_STATE);
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'tools-state',
-        returns: t`the state: always, demand or off`,
+        returns: t`state: always, demand or off`,
         namedArgumentList: [
             SlashCommandNamedArgument.fromProps({
                 name: 'state',
-                description: t`when the model gets the tools`,
+                description: t`new state`,
                 typeList: [ARGUMENT_TYPE.STRING],
                 enumList: states,
                 forceEnum: true,
