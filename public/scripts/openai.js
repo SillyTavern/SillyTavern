@@ -2875,8 +2875,9 @@ export async function createGenerationParameters(settings, model, type, messages
         }
     }
 
+    let offeredTools = new Map();
     if (!canMultiSwipe && ToolManager.canPerformToolCalls(type, settings, model)) {
-        await ToolManager.registerFunctionToolsOpenAI(generate_data);
+        offeredTools = await ToolManager.registerFunctionToolsOpenAI(generate_data);
     }
 
     // Empty array will produce a validation error
@@ -3172,7 +3173,7 @@ export async function createGenerationParameters(settings, model, type, messages
         generate_data.json_schema = jsonSchema;
     }
 
-    return { generate_data, stream, canMultiSwipe, customProviderId };
+    return { generate_data, stream, canMultiSwipe, customProviderId, offeredTools };
 }
 
 /**
@@ -3184,16 +3185,17 @@ export async function createGenerationParameters(settings, model, type, messages
  * @returns {Promise<unknown>}
  * @throws {Error}
  */
-async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } = {}) {
+async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, onToolsOffered = null } = {}) {
     // Provide default abort signal
     if (!signal) {
         signal = new AbortController().signal;
     }
 
     const model = getChatCompletionModel(oai_settings);
-    const { generate_data, stream, canMultiSwipe, customProviderId } = await createGenerationParameters(oai_settings, model, type, messages, { jsonSchema });
+    const { generate_data, stream, canMultiSwipe, customProviderId, offeredTools } = await createGenerationParameters(oai_settings, model, type, messages, { jsonSchema });
     // The second argument tells a provider extension whose request this is. The selected provider may have changed since.
     await eventSource.emit(event_types.CHAT_COMPLETION_SETTINGS_READY, generate_data, { customProviderId });
+    onToolsOffered?.(ToolManager.getSentTools(generate_data, offeredTools));
 
     const generate_url = '/api/backends/chat-completions/generate';
     const response = await fetch(generate_url, {

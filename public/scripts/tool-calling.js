@@ -12,6 +12,7 @@ import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { slashCommandReturnHelper } from './slash-commands/SlashCommandReturnHelper.js';
 import { getCallingExtension, isTrueBoolean } from './utils.js';
 import { t } from './i18n.js';
+import { getToolAccess, isAllowedToRun, TOOL_RULE, TOOL_STATE } from './tool-access.js';
 
 /**
  * @typedef {object} ToolInvocation
@@ -25,6 +26,7 @@ import { t } from './i18n.js';
  * @property {boolean} [error] - Whether the tool invocation failed.
  * @property {boolean} [stopped] - Whether the reply ended before the tool was done.
  * @property {import('./utils.js').ExtensionSource} [extension] - The extension that the tool was from.
+ * @property {string} [connection] - Name of the connection that the tool was from.
  * @property {ToolResultBlock[]} [blocks] - What the user sees of the result. The model only gets the result itself.
  */
 
@@ -79,6 +81,15 @@ export class ToolResult {
  * @property {function} [formatMessage] - A function to format the tool call message.
  * @property {function} [shouldRegister] - A function to determine if the tool should be registered.
  * @property {boolean} [stealth] - A tool call result will not be shown in the chat. No follow-up generation will be performed.
+ * @property {ToolConnection} [connection] - The MCP connection that offers the tool. Extensions do not set this.
+ */
+
+/**
+ * @typedef {object} ToolConnection
+ * @property {string} id - Id of the connection.
+ * @property {string} name - Name of the connection.
+ * @property {string} tool - Name of the tool on the server.
+ * @property {string} target - Identifies the server that the connection leads to.
  */
 
 /**
@@ -206,6 +217,12 @@ class ToolDefinition {
     #extension;
 
     /**
+     * The MCP connection that offers the tool. Null for all other tools.
+     * @type {ToolConnection?}
+     */
+    #connection;
+
+    /**
      * Creates a new ToolDefinition.
      * @param {string} name A unique name for the tool.
      * @param {string} displayName A user-friendly display name for the tool.
@@ -216,8 +233,9 @@ class ToolDefinition {
      * @param {function} shouldRegister A function that will be called to determine if the tool should be registered.
      * @param {boolean} stealth A tool call result will not be shown in the chat. No follow-up generation will be performed.
      * @param {import('./utils.js').ExtensionSource?} extension The extension that registered the tool. Null if no extension did.
+     * @param {ToolConnection?} connection The MCP connection that offers the tool. Null for all other tools.
      */
-    constructor(name, displayName, description, parameters, action, formatMessage, shouldRegister, stealth, extension = null) {
+    constructor(name, displayName, description, parameters, action, formatMessage, shouldRegister, stealth, extension = null, connection = null) {
         this.#name = name;
         this.#displayName = displayName;
         this.#description = description;
@@ -227,6 +245,7 @@ class ToolDefinition {
         this.#shouldRegister = shouldRegister;
         this.#stealth = stealth;
         this.#extension = extension;
+        this.#connection = connection;
     }
 
     /**
@@ -274,8 +293,37 @@ class ToolDefinition {
             : true;
     }
 
+    get name() {
+        return this.#name;
+    }
+
     get displayName() {
         return this.#displayName;
+    }
+
+    get description() {
+        return this.#description;
+    }
+
+    get connection() {
+        return this.#connection;
+    }
+
+    /**
+     * What the user set for this tool.
+     * @returns {import('./tool-access.js').ToolAccess} Access
+     */
+    get access() {
+        return getToolAccess(this.#name, this.#connection);
+    }
+
+    /**
+     * Whether the model gets this tool with the current settings.
+     * @returns {Promise<boolean>} Whether the tool is offered
+     */
+    async isOffered() {
+        const { state, rule } = this.access;
+        return state !== TOOL_STATE.OFF && rule !== TOOL_RULE.BLOCKED && await this.shouldRegister();
     }
 
     get stealth() {
@@ -317,7 +365,7 @@ export class ToolManager {
      * Registers a new tool with the tool registry.
      * @param {ToolRegistration} tool The tool to register.
      */
-    static registerFunctionTool({ name, displayName, description, parameters, action, formatMessage, shouldRegister, stealth }) {
+    static registerFunctionTool({ name, displayName, description, parameters, action, formatMessage, shouldRegister, stealth, connection }) {
         // Convert WIP arguments
         if (typeof arguments[0] !== 'object') {
             [name, description, parameters, action] = arguments;
@@ -337,6 +385,7 @@ export class ToolManager {
             shouldRegister,
             stealth,
             getCallingExtension(),
+            connection,
         );
         this.#tools.set(name, definition);
         console.log('[ToolManager] Registered function tool:', definition);
@@ -403,7 +452,13 @@ export class ToolManager {
 
             const invokeParameters = this.#parseParameters(parameters);
             const tool = this.#tools.get(name);
-            const result = await Promise.race([tool.invoke(invokeParameters, context), stopped]);
+            const run = async () => {
+                const details = { title: tool.displayName || name, source: tool.connection?.name, parameters: invokeParameters };
+                return await isAllowedToRun(tool.access, details, context.signal)
+                    ? await tool.invoke(invokeParameters, context)
+                    : new ToolResult('The user did not allow this tool to run. It was not run.', { isError: true });
+            };
+            const result = await Promise.race([run(), stopped]);
             return result instanceof ToolResult ? result : new ToolResult(result);
         } catch (error) {
             console.error(`[ToolManager] An error occurred while invoking the tool "${name}":`, error);
@@ -417,6 +472,35 @@ export class ToolManager {
         } finally {
             waiting.abort();
         }
+    }
+
+    /**
+     * Gets what a tool call depends on: the server it goes to, and what the model knows about the parameters.
+     * Tools of extensions have no such thing. If two have the same name, the last one counts.
+     * @param {ToolDefinition} tool The tool
+     * @returns {string} Text that changes when a call for the old tool must not go to the new one
+     */
+    static #getIdentity(tool) {
+        const { id, target, tool: name } = tool.connection ?? {};
+        return id ? JSON.stringify([id, target, name, tool.toFunctionOpenAI().function.parameters]) : '';
+    }
+
+    /**
+     * Checks whether a call still belongs to the tool that the model knew when it wrote the call.
+     * What it wrote for one server must not go to another one.
+     * @param {string} name The name of the tool
+     * @param {ReadonlyMap<string, string>?} offeredTools What the model was offered, null if that is not known
+     * @returns {string} Why the call must not run, for the model. Empty if it may.
+     */
+    static #getProblem(name, offeredTools) {
+        const tool = this.#tools.get(name);
+        if (!tool || !offeredTools) {
+            return '';
+        }
+        if (!offeredTools.has(name)) {
+            return tool.connection ? 'You did not have this tool when you wrote this call, so it was not run. You can use it once you have it.' : '';
+        }
+        return offeredTools.get(name) === this.#getIdentity(tool) ? '' : 'This tool was changed or replaced in the meantime, so this call was not run.';
     }
 
     /**
@@ -480,25 +564,39 @@ export class ToolManager {
     /**
      * Register function tools for the next chat completion request.
      * @param {object} data Generation data
+     * @returns {Promise<ReadonlyMap<string, string>>} What was registered, by the names of the tools. See getSentTools().
      */
     static async registerFunctionToolsOpenAI(data) {
         const tools = [];
+        const offeredTools = new Map();
 
         for (const tool of ToolManager.tools) {
-            const register = await tool.shouldRegister();
+            const register = await tool.isOffered();
             if (!register) {
                 console.log('[ToolManager] Skipping tool registration:', tool);
                 continue;
             }
             tools.push(tool.toFunctionOpenAI());
+            offeredTools.set(tool.name, this.#getIdentity(tool));
         }
-
         if (tools.length) {
             console.log('[ToolManager] Registered function tools:', tools);
 
             data.tools = tools;
             data.tool_choice = 'auto';
         }
+        return offeredTools;
+    }
+
+    /**
+     * Gets which tools a request offers to the model, after extensions could change it. The calls of its reply belong to these tools.
+     * @param {{tools?: any[]}} data Generation data as it is sent
+     * @param {ReadonlyMap<string, string>} registered What registerFunctionToolsOpenAI() registered for it
+     * @returns {ReadonlyMap<string, string>} What the tools were, by their names. Those that something else added have no identity.
+     */
+    static getSentTools({ tools }, registered) {
+        const names = Array.isArray(tools) ? tools.map(tool => tool?.function?.name).filter(Boolean) : [];
+        return new Map(names.map(name => [name, registered.get(name) ?? '']));
     }
 
     /**
@@ -878,10 +976,11 @@ export class ToolManager {
      * @param {object} [options] Options
      * @param {string?} [options.reasoningText] Reasoning that came with the tool calls
      * @param {AbortSignal} [options.signal] Stops the running tool and skips the rest
+     * @param {ReadonlyMap<string, string>?} [options.offeredTools] What the model was offered for this reply, see getSentTools(). Calls of other tools of servers do not run then.
      * @param {((calls: (ToolInvocation|PendingToolInvocation)[]) => any)?} [options.onProgress] Shows the calls made so far, with the running one last. That one starts when this is done. Replaces the toasts, except for stealth tools.
      * @returns {Promise<ToolInvocationResult>} Successful tool invocations
      */
-    static async invokeFunctionTools(data, { reasoningText = null, signal = new AbortController().signal, onProgress = null } = {}) {
+    static async invokeFunctionTools(data, { reasoningText = null, signal = new AbortController().signal, offeredTools = null, onProgress = null } = {}) {
         /** @type {ToolInvocationResult} */
         const result = {
             invocations: [],
@@ -906,7 +1005,8 @@ export class ToolManager {
             const displayName = ToolManager.getDisplayName(name);
             const isStealth = ToolManager.isStealthTool(name);
             const extension = ToolManager.getToolExtension(name);
-            const baseInvocation = { id, displayName, name, parameters: stringify(parameters), signature: toolCall.signature || null, reasoning: reasoningText || null, ...(extension && { extension }) };
+            const connection = this.#tools.get(name)?.connection?.name;
+            const baseInvocation = { id, displayName, name, parameters: stringify(parameters), signature: toolCall.signature || null, reasoning: reasoningText || null, ...(extension && { extension }), ...(connection && { connection }) };
 
             // The model needs a result for every call, also for those that never ran
             const skipCall = () => isStealth
@@ -926,7 +1026,10 @@ export class ToolManager {
                 continue;
             }
             const toast = !showProgress && message && toastr.info(message, 'Tool Calling', { timeOut: 0 });
-            const toolResult = await ToolManager.#runTool(name, parameters, { signal, toolCallId: id });
+            const problem = ToolManager.#getProblem(name, offeredTools);
+            const toolResult = problem
+                ? new ToolResult(problem, { isError: true })
+                : await ToolManager.#runTool(name, parameters, { signal, toolCallId: id });
             toast && toastr.clear(toast);
             console.log('[ToolManager] Function tool result:', result);
 
@@ -988,6 +1091,7 @@ export class ToolManager {
         data.forEach(i => {
             delete i.blocks;
             delete i.extension;
+            delete i.connection;
             i.parameters = tryParse(i.parameters);
             i.result = tryParse(i.result);
         });
@@ -1038,8 +1142,10 @@ export class ToolManager {
             if (!('pending' in call)) {
                 return call;
             }
-            const { id, displayName, name, parameters, signature, reasoning, extension } = call;
-            return { id, displayName, name, parameters, signature, reasoning, ...(extension && { extension }), result: 'SillyTavern was closed before this tool was done, so its result is not known. It may have taken effect.', error: true, stopped: true };
+            const interrupted = { ...call, result: 'SillyTavern was closed before this tool was done, so its result is not known. It may have taken effect.', error: true, stopped: true };
+            delete interrupted.pending;
+            delete interrupted.message;
+            return interrupted;
         }));
         const swipeInfo = copy.swipe_info?.[copy.swipe_id];
         if (swipeInfo && typeof copy.swipes?.[copy.swipe_id] === 'string') {
