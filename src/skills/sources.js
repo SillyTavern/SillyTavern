@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import fetch from 'node-fetch';
-import { isArchive, unpack } from './archives.js';
+import { createAgentSelector } from '../private-request-filter.js';
+import { isArchive, MAX_UNPACKED_SIZE, unpack } from './archives.js';
 import { SKILL_FILE, SkillError } from './skill-file.js';
 
 /** @typedef {import('./archives.js').PackageFiles} PackageFiles */
@@ -16,6 +17,8 @@ import { SKILL_FILE, SkillError } from './skill-file.js';
 
 const DOWNLOAD_TIMEOUT = 2 * 60 * 1000;
 const MAX_DOWNLOAD_SIZE = 100 * 1024 * 1024;
+const MAX_DOWNLOADS = 1000;
+const MAX_LISTED_SKILLS = 500;
 const INDEX_SCHEMA = 'https://schemas.agentskills.io/discovery/0.2.0/schema.json';
 const INDEX_PATHS = ['/.well-known/agent-skills/index.json', '/.well-known/skills/index.json'];
 const COMMIT = /^[0-9a-f]{40}$/;
@@ -24,16 +27,43 @@ const getDigest = data => createHash('sha256').update(data).digest('hex');
 const describeHost = url => new URL(url).host;
 
 /**
- * Loads something from the web.
+ * @callback Download Loads something from the web.
  * @param {string|URL} url Address
  * @param {{headers?: Record<string, string>, optional?: boolean}} [options] Headers to send, and whether a missing file is fine
  * @returns {Promise<{data: Buffer, type: string}|null>} Content, or null if it is not there
  */
-async function download(url, { headers = {}, optional = false } = {}) {
+
+/**
+ * Creates what loads everything for one address that the user entered. All downloads together have a limit.
+ * @param {URL} address The address. A website cannot lead into the private network, see createAgentSelector().
+ * @returns {Download} Loads something
+ */
+function createDownload(address) {
+    const agent = createAgentSelector(address);
+    let remainingSize = MAX_DOWNLOAD_SIZE;
+    let remainingCount = MAX_DOWNLOADS;
+    return async (url, options) => {
+        if (remainingSize <= 0 || remainingCount-- <= 0) {
+            throw new SkillError('The download is too large.');
+        }
+        const result = await download(url, agent, remainingSize, options);
+        remainingSize -= result?.data.length ?? 0;
+        return result;
+    };
+}
+
+/**
+ * @param {string|URL} url Address
+ * @param {ReturnType<typeof createAgentSelector>} agent Gets the agent for an address
+ * @param {number} size How much may be loaded
+ * @param {{headers?: Record<string, string>, optional?: boolean}} [options] Headers to send, and whether a missing file is fine
+ * @returns {Promise<{data: Buffer, type: string}|null>} Content, or null if it is not there
+ */
+async function download(url, agent, size, { headers = {}, optional = false } = {}) {
     let response;
     let data;
     try {
-        response = await fetch(url, { headers: { 'User-Agent': 'SillyTavern', ...headers }, signal: /** @type {any} */ (AbortSignal.timeout(DOWNLOAD_TIMEOUT)), size: MAX_DOWNLOAD_SIZE });
+        response = await fetch(url, { headers: { 'User-Agent': 'SillyTavern', ...headers }, signal: /** @type {any} */ (AbortSignal.timeout(DOWNLOAD_TIMEOUT)), size, agent });
         data = Buffer.from(await response.arrayBuffer());
     } catch (error) {
         if (error.type === 'max-size') {
@@ -80,9 +110,10 @@ function parseGitHubUrl(url) {
 /**
  * Loads a folder of a GitHub repository, at the commit that is there now.
  * @param {{repository: string, rest: string[], isFile: boolean}} source What to load
+ * @param {Download} download Loads something
  * @returns {Promise<WebPackage>} Files
  */
-async function loadFromGitHub({ repository, rest, isFile }) {
+async function loadFromGitHub({ repository, rest, isFile }, download) {
     // The name of a branch can have slashes too, and nothing in the address tells where it ends
     let commit = '';
     let folder = [];
@@ -117,9 +148,10 @@ function withoutTopFolder(files) {
 /**
  * Loads the skills that a website offers in its index.
  * @param {URL} url Address of the website or its index
+ * @param {Download} download Loads something
  * @returns {Promise<WebPackage|null>} Files, or null if there is no index
  */
-async function loadFromIndex(url) {
+async function loadFromIndex(url, download) {
     const addresses = url.pathname.endsWith('/index.json') ? [url] : INDEX_PATHS.map(path => new URL(path, url));
     for (const address of addresses) {
         const answer = await download(address, { optional: true });
@@ -132,12 +164,17 @@ async function loadFromIndex(url) {
         }
         const files = new Map();
         const skipped = [];
-        for (const skill of index.skills) {
+        let size = 0;
+        for (const skill of index.skills.slice(0, MAX_LISTED_SKILLS)) {
             try {
-                const content = index.$schema ? await loadIndexedSkill(skill, address) : await loadListedSkill(skill, address);
+                const content = index.$schema ? await loadIndexedSkill(skill, address, download) : await loadListedSkill(skill, address, download);
                 content.forEach((data, name) => files.set(`${getFolderName(skill.name)}/${name}`, data));
+                size += [...content.values()].reduce((sum, data) => sum + data.length, 0);
             } catch (error) {
                 skipped.push(`${skill?.name}: ${error.message}`);
+            }
+            if (size > MAX_UNPACKED_SIZE) {
+                throw new SkillError('The skills of this website are too large together.');
             }
         }
         if (!files.size) {
@@ -164,9 +201,10 @@ function parseJson(data) {
  * Loads a skill of an index in the current format.
  * @param {{type: string, url: string, digest: string}} skill Entry of the index
  * @param {URL} base Address of the index
+ * @param {Download} download Loads something
  * @returns {Promise<PackageFiles>} Files of the skill
  */
-async function loadIndexedSkill({ type, url, digest }, base) {
+async function loadIndexedSkill({ type, url, digest }, base, download) {
     if (!['skill-md', 'archive'].includes(type)) {
         throw new SkillError(`The type "${type}" is not known.`);
     }
@@ -181,9 +219,10 @@ async function loadIndexedSkill({ type, url, digest }, base) {
  * Loads a skill of an index in the first format, which only lists the names of the files.
  * @param {{name: string, files: string[]}} skill Entry of the index
  * @param {URL} base Address of the index
+ * @param {Download} download Loads something
  * @returns {Promise<PackageFiles>} Files of the skill
  */
-async function loadListedSkill({ name, files }, base) {
+async function loadListedSkill({ name, files }, base, download) {
     const content = new Map();
     for (const file of Array.isArray(files) ? files : [SKILL_FILE]) {
         const address = new URL(`${encodeURIComponent(name)}/${file.split('/').map(encodeURIComponent).join('/')}`, base);
@@ -229,12 +268,13 @@ export async function loadFromWeb(address) {
     if (url.username || url.password) {
         throw new SkillError('The address must not have a password in it. Only public addresses work.');
     }
+    const download = createDownload(url);
     const repository = parseGitHubUrl(url);
     if (repository) {
-        return loadFromGitHub(repository);
+        return loadFromGitHub(repository, download);
     }
     const isPage = !path.posix.extname(url.pathname) || url.pathname.endsWith('/index.json');
-    const offered = isPage && await loadFromIndex(url);
+    const offered = isPage && await loadFromIndex(url, download);
     if (offered) {
         return offered;
     }
