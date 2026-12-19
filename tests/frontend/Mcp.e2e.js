@@ -102,7 +102,7 @@ test.describe('Tools of an MCP server', () => {
             const { name, type, url, auth } = getMcpConnections().find(x => x.id === id);
             await saveMcpConnection({ id, name, type, url, auth, ...changes });
         }, [id, changes]);
-        await save({ auth: { mode: 'none' } });
+        await save({ auth: { mode: 'auto' } });
         expect(await getRules()).toEqual(['free', 'blocked']);
         await save({ url: `${url}/other` });
         expect(await getRules()).toEqual(['ask', 'blocked']);

@@ -92,6 +92,13 @@ function createRuleSelect(entry, tool) {
 const canSignIn = (connection, error) => connection.auth?.mode === 'auto' && !!error?.needsLogin;
 
 /**
+ * Some servers list their tools without a login, for example those of Google. Who entered the client ID of an own app wants to sign in right away.
+ * @param {McpConnection} connection The connection
+ * @returns {boolean} Whether the sign-in is offered although the server did not ask for it yet
+ */
+const canSignInEarly = connection => connection.auth?.mode === 'auto' && !!connection.auth.clientId && !connection.isSignedIn;
+
+/**
  * Opens the page of a server where the user signs in. The connection is loaded again when the user comes back.
  * @param {McpConnection} connection The connection
  */
@@ -161,7 +168,7 @@ function createConnectionDetails(entry) {
                 tool.about && create('div', { class: 'tools_quiet tools_about', title: tool.about }, tool.about)),
             createRuleSelect(entry, tool))),
         create('div', { class: 'tools_actions' },
-            !isOff && !isLoading && canSignIn(connection, error) && createButton(t`Sign in`, () => signIn(connection), `login ${entry.id}`),
+            !isOff && !isLoading && (canSignIn(connection, error) || canSignInEarly(connection)) && createButton(t`Sign in`, () => signIn(connection), `login ${entry.id}`),
             !isOff && !isLoading && createButton(error ? t`Try again` : t`Refresh tools`, () => changeToolState(entry, entry.state), `refresh ${entry.id}`),
             !error && connection.isSignedIn && createButton(t`Sign out`, () => signOutOfMcp(entry.id).catch(error => showConnectionError(connection, error)), `login ${entry.id}`),
             createButton(t`Edit`, () => showForm(connection), `edit ${entry.id}`),

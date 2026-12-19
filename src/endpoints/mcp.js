@@ -1,7 +1,7 @@
 import express from 'express';
 import _ from 'lodash';
 import { McpConnectionStore, McpInputError } from '../mcp/connections.js';
-import { finishSignIn, getRedirectUrl, startSignIn } from '../mcp/login.js';
+import { finishSignIn, getRedirectUrl, signOut, startSignIn } from '../mcp/login.js';
 import { McpServerError } from '../mcp/requests.js';
 import { McpSessions } from '../mcp/sessions.js';
 import { getConfigValue } from '../util.js';
@@ -121,7 +121,7 @@ router.post('/sign-in/finish', handle(async ({ request, sessions }) => {
 router.post('/sign-out', handle(async ({ request, store, sessions }) => {
     const connection = store.get(request.body.id);
     if (connection.type === 'http') {
-        store.saveLogin(connection, { tokens: undefined });
+        signOut(store, connection);
     }
     await sessions.close(connection.id);
     return store.describe(connection);
@@ -140,7 +140,7 @@ router.get('/callback', async (request, response) => {
         message = isKnown ? error.message : 'Something went wrong. The server console has the details.';
         isKnown || console.error('MCP sign-in failed:', error);
     }
-    const script = id ? `<script>new BroadcastChannel('mcp-sign-in').postMessage(${JSON.stringify(id)}); window.close();</script>` : '';
+    const script = id ? `<script>new BroadcastChannel('mcp-sign-in').postMessage(${JSON.stringify(id).replaceAll('<', '\\u003c')}); window.close();</script>` : '';
     response.status(id ? 200 : 400).set('Cache-Control', 'no-store').send(`<!DOCTYPE html>
 <html lang="en">
 <meta charset="utf-8">
