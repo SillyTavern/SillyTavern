@@ -2,12 +2,16 @@
  * Cover pictures. A picture from the author wins. Without one there is a drawing,
  * made from the purpose, the name and the icon of an extension.
  */
+import { lodash, seedrandom } from '../../lib.js';
+import { srgbToOklch } from '../util/ThemeGenerator.js';
 import { h, icon } from './dom.js';
 
 /** @typedef {import('./inventory.js').LibraryItem} LibraryItem */
 /** @typedef {import('./catalog.js').LibraryTag} LibraryTag */
 
 const DEFAULT_HUE = 250;
+
+const { range } = lodash;
 
 function s(tag, props = {}, ...children) {
     const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -20,7 +24,6 @@ const dot = (cx, cy, r, fill, opacity = 1) => s('circle', { cx, cy, r, fill, opa
 const line = (d, stroke, width = 2, opacity = 1) => s('path', { d, stroke, 'stroke-width': width, fill: 'none', opacity, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
 const shape = (d, fill, opacity = 1) => s('path', { d, fill, opacity });
 const person = (x, y, size, fill, opacity) => s('g', { opacity }, dot(x, y, size * .42, fill), shape(`M${x - size} ${y + size * 2}a${size} ${size * 1.35} 0 0 1 ${size * 2} 0z`, fill));
-const range = n => Array.from({ length: n }, (_, i) => i);
 
 /**
  * Random numbers that are always the same for the same text, so a drawing does not change.
@@ -28,12 +31,8 @@ const range = n => Array.from({ length: n }, (_, i) => i);
  * @returns {(min: number, max: number) => number}
  */
 function createDice(text) {
-    let seed = 2166136261;
-    for (const char of text) seed = Math.imul(seed ^ char.charCodeAt(0), 16777619);
-    return (min, max) => {
-        seed = Math.imul(seed ^ (seed >>> 15), 2246822507) + 0x6D2B79F5 | 0;
-        return min + ((seed >>> 0) % 1000) / 1000 * (max - min);
-    };
+    const random = seedrandom(text);
+    return (min, max) => min + random() * (max - min);
 }
 
 /**
@@ -42,11 +41,8 @@ function createDice(text) {
  */
 function getHue(color) {
     if (!color) return DEFAULT_HUE;
-    const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
-    const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b);
-    const m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b);
-    const k = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
-    const hue = Math.atan2(.0259040371 * l + .7827717662 * m - .8086757660 * k, 1.9779984951 * l - 2.4285922050 * m + .4505937099 * k);
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
+    const { h: hue } = srgbToOklch(r, g, b);
     return Math.round((hue * 180 / Math.PI + 360) % 360);
 }
 

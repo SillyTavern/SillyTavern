@@ -3,7 +3,7 @@ import { t } from '../i18n.js';
 import { getRepositoryKey, TOUCHES_QUESTIONS } from './catalog.js';
 import { createChips, createMarker, getOrigins, sortTags } from './chips.js';
 import { createCover, createPicture, createTile } from './covers.js';
-import { button, formatAge, formatDate, formatNumber, h, icon, link, prose } from './dom.js';
+import { button, formatAge, formatDate, formatNumber, h, icon, isOwnFile, link, prose } from './dom.js';
 
 /** @typedef {import('./inventory.js').LibraryItem} LibraryItem */
 
@@ -120,7 +120,7 @@ export function createPage(item, actions) {
     }, { 'aria-pressed': String(actions.isSaved(item)) });
 
     // Pictures of an installed extension are always fine, the others belong to the list
-    const images = item.images.filter(x => pictures || x.src.startsWith(`${location.origin}/`));
+    const images = item.images.filter(x => pictures || isOwnFile(x.src));
     const figures = images.map(({ src, caption }) => {
         const figure = h('figure', {});
         figure.append(createPicture(src, caption, () => figure.remove()), ...caption ? [h('figcaption', { class: 'extlib-quiet' }, caption)] : []);

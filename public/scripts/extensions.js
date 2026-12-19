@@ -263,7 +263,7 @@ function getExtensionType(externalId) {
  * @param {string} name Extension name, with or without the leading 'third-party/' or '/'
  * @returns {string} Folder name
  */
-function getExtensionFolder(name) {
+export function getExtensionFolder(name) {
     return name.replace(/^third-party(?=\/)/, '').replace(/^\//, '');
 }
 

@@ -16,10 +16,6 @@
     height: 100%;
 }
 
-.extlib-popup .popup-controls {
-    display: none !important;
-}
-
 .extlib-popup .popup-button-close {
     top: 12px;
     right: 14px;
@@ -72,6 +68,10 @@
     white-space: nowrap;
     font-size: 1em;
     font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
 }
 
 .extlib button:not(.menu_button) {
@@ -86,13 +86,6 @@
 .extlib :is(button, a, select, input):focus-visible {
     outline: 2px solid var(--interactable-outline-color, currentColor);
     outline-offset: -2px;
-}
-
-.extlib .menu_button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
 }
 
 .extlib .extlib-primary {
@@ -548,9 +541,6 @@
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--extlib-quiet);
-}
-
-.extlib-rank {
     line-height: 38px;
 }
 
