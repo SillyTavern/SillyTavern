@@ -1,15 +1,14 @@
 import path from 'node:path';
 import fs from 'node:fs';
-import { finished } from 'node:stream/promises';
+import { pipeline } from 'node:stream/promises';
 
 import mime from 'mime-types';
 import express from 'express';
 import sanitize from 'sanitize-filename';
-import fetch from 'node-fetch';
 
 import { UNSAFE_EXTENSIONS } from '../constants.js';
-import { clientRelativePath, isValidUrl } from '../util.js';
-import { getHostFromUrl, isHostWhitelisted } from './content-manager.js';
+import { clientRelativePath, clientRelativeUrl, isValidUrl } from '../util.js';
+import { fetchFromWhitelistedHost, getHostFromUrl, isHostWhitelisted } from './content-manager.js';
 
 const VALID_CATEGORIES = ['bgm', 'ambient', 'blip', 'live2d', 'vrm', 'character', 'temp'];
 
@@ -19,6 +18,13 @@ const VALID_CATEGORIES = ['bgm', 'ambient', 'blip', 'live2d', 'vrm', 'character'
  * @returns {{error: boolean, message?: string}} Whether validation failed, and why if so
  */
 export function validateAssetFileName(inputFilename) {
+    if (typeof inputFilename !== 'string') {
+        return {
+            error: true,
+            message: 'Filename is required.',
+        };
+    }
+
     if (!/^[a-zA-Z0-9_\-.]+$/.test(inputFilename)) {
         return {
             error: true,
@@ -225,7 +231,7 @@ router.post('/download', async (request, response) => {
         console.info('Request received to download', url, 'to', file_path);
 
         // Download to temp
-        const res = await fetch(url);
+        const res = await fetchFromWhitelistedHost(url);
         if (!res.ok || res.body === null) {
             throw new Error(`Unexpected response ${res.statusText}`);
         }
@@ -236,7 +242,7 @@ router.post('/download', async (request, response) => {
         }
         const fileStream = fs.createWriteStream(destination, { flags: 'wx' });
         // @ts-ignore
-        await finished(res.body.pipe(fileStream));
+        await pipeline(res.body, fileStream);
 
         if (category === 'character') {
             const fileContent = fs.readFileSync(temp_path);
@@ -359,7 +365,7 @@ router.post('/character', async (request, response) => {
                 });
 
             for (let i of files)
-                output.push(`/characters/${name}/${category}/${i}`);
+                output.push(clientRelativeUrl(request.user.directories.root, path.join(folderPath, i)));
         }
         return response.send(output);
     } catch (err) {

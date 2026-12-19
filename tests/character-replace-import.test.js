@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
 
 import { DEFAULT_AVATAR_PATH } from '../src/constants.js';
@@ -10,8 +11,9 @@ import { DEFAULT_AVATAR_PATH } from '../src/constants.js';
 process.env.SILLYTAVERN_PERFORMANCE_USEDISKCACHE = 'false';
 
 // The default avatar and the config file are resolved relative to the repo root
+const repoRoot = path.resolve(fileURLToPath(import.meta.url), '..', '..');
 const originalCwd = process.cwd();
-beforeAll(() => process.chdir(path.resolve(originalCwd, '..')));
+beforeAll(() => process.chdir(repoRoot));
 afterAll(() => process.chdir(originalCwd));
 
 describe('character import', () => {
@@ -34,7 +36,7 @@ describe('character import', () => {
         // Jimp loads its WASM codecs from file URLs, which the server's fetch patch allows
         await import('../src/fetch-patch.js');
         const { setConfigFilePath } = await import('../src/util.js');
-        setConfigFilePath(path.resolve('default/config.yaml'));
+        setConfigFilePath(path.join(repoRoot, 'default', 'config.yaml'));
         ({ Jimp } = await import('../src/jimp.js'));
         ({ read: readCard, write: writeCard } = await import('../src/character-card-parser.js'));
 

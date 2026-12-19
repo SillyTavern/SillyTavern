@@ -31,33 +31,155 @@ export function getIpFromRequest(req) {
 }
 
 /**
- * Get the client IP address from the request headers.
- * @param {import('express').Request} req Express request object
- * @returns {string|undefined} The client IP address
+ * Checks if an IP address matches any of the given patterns.
+ * @param {string} ip IP address to check
+ * @param {string[]} patterns IP addresses, wildcards or CIDR ranges
+ * @returns {boolean} True if the address matches a pattern. False for anything that is not an IP address.
  */
-export function getRealOrForwardedIp(req) {
-    const xRealIpEnabled = !!getConfigValue('forwardedHeaders.xRealIp', true, 'boolean');
-    const cfConnectingIpEnabled = !!getConfigValue('forwardedHeaders.cfConnectingIp', false, 'boolean');
-    const xForwardedForEnabled = !!getConfigValue('forwardedHeaders.xForwardedFor', true, 'boolean');
+export function ipMatchesAny(ip, patterns) {
+    try {
+        return patterns.some(pattern => ipMatching.matches(ip, ipMatching.getMatch(pattern)));
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * @typedef {object} ForwardedIpOptions
+ * @property {boolean} xRealIp Read the X-Real-IP header
+ * @property {boolean} cfConnectingIp Read the CF-Connecting-IP header
+ * @property {boolean} xForwardedFor Read the X-Forwarded-For header
+ * @property {boolean} requireTrustedProxy Only read the headers of a request that a trusted proxy sent
+ * @property {string[]} trustedProxies IP patterns of the trusted proxies. A single '*' trusts everyone.
+ */
+
+/**
+ * Checks if an address is one of the trusted proxies.
+ * @param {string} ip IP address to check
+ * @param {string[]} trustedProxies IP patterns of the trusted proxies
+ * @returns {boolean} True if the address is a trusted proxy
+ */
+function isTrustedProxy(ip, trustedProxies) {
+    return trustedProxies.includes('*') || ipMatchesAny(ip, trustedProxies);
+}
+
+/**
+ * Reads the client IP address from the forwarding headers of a request.
+ * @param {import('node:http').IncomingHttpHeaders} headers Request headers
+ * @param {string} peerIp Address the request was received from
+ * @param {ForwardedIpOptions} options Which headers to read, and from whom
+ * @returns {string|undefined} The client IP address, if a header names one
+ */
+export function readForwardedIp(headers, peerIp, options) {
+    // Anyone can send these headers. They only mean something when a known proxy has written them.
+    if (options.requireTrustedProxy && !isTrustedProxy(peerIp, options.trustedProxies)) {
+        return undefined;
+    }
 
     // Check if X-Real-IP is available
-    if (req.headers['x-real-ip'] && xRealIpEnabled) {
-        return req.headers['x-real-ip'].toString();
+    if (headers['x-real-ip'] && options.xRealIp) {
+        return headers['x-real-ip'].toString();
     }
 
     // Check for CF-Connecting-IP (Cloudflare) if available
-    if (req.headers['cf-connecting-ip'] && cfConnectingIpEnabled) {
-        return req.headers['cf-connecting-ip'].toString();
+    if (headers['cf-connecting-ip'] && options.cfConnectingIp) {
+        return headers['cf-connecting-ip'].toString();
     }
 
     // Check for X-Forwarded-For and parse if available
-    if (req.headers['x-forwarded-for'] && xForwardedForEnabled) {
-        const ipList = req.headers['x-forwarded-for'].toString().split(',').map(ip => ip.trim());
-        return ipList[0];
+    if (headers['x-forwarded-for'] && options.xForwardedFor) {
+        const ipList = headers['x-forwarded-for'].toString().split(',').map(ip => ip.trim()).filter(Boolean);
+        if (!options.requireTrustedProxy) {
+            return ipList[0];
+        }
+        // Every proxy appends the address it received the request from, so the list is read from the end.
+        // The client is the last address that is not a proxy of ours. Entries before it are whatever the client sent.
+        return ipList.findLast(ip => !isTrustedProxy(ip, options.trustedProxies)) ?? ipList[0];
     }
 
     // If none of the headers are available, return undefined
     return undefined;
+}
+
+/**
+ * Gets the forwarded header options from the config.
+ * @param {Partial<ForwardedIpOptions>} [overrides] Values to use instead of the configured ones
+ * @returns {ForwardedIpOptions} Options for reading the forwarding headers
+ */
+function getForwardedIpOptions(overrides = {}) {
+    return {
+        xRealIp: !!getConfigValue('forwardedHeaders.xRealIp', true, 'boolean'),
+        cfConnectingIp: !!getConfigValue('forwardedHeaders.cfConnectingIp', false, 'boolean'),
+        xForwardedFor: !!getConfigValue('forwardedHeaders.xForwardedFor', true, 'boolean'),
+        requireTrustedProxy: !!getConfigValue('forwardedHeaders.requireTrustedProxy', true, 'boolean'),
+        trustedProxies: getTrustedProxies(),
+        ...overrides,
+    };
+}
+
+/** @type {string[]|undefined} */
+let trustedProxies;
+
+/**
+ * Gets the valid entries of the configured trusted proxies.
+ * @returns {string[]} IP patterns of the trusted proxies
+ */
+function getTrustedProxies() {
+    if (!trustedProxies) {
+        const configured = getConfigValue('forwardedHeaders.trustedProxies', ['127.0.0.1', '::1']);
+        const entries = Array.isArray(configured) ? configured : [];
+        trustedProxies = entries.includes('*')
+            ? ['*']
+            : filterValidIpPatterns(entries, (entry, message) => `Warning: Ignoring invalid forwardedHeaders.trustedProxies entry ${entry} - ${message}`);
+    }
+    return trustedProxies;
+}
+
+/** Peers that were already told about, so the hint below is printed once for each. */
+const ignoredHeaderPeers = new Set();
+const MAX_IGNORED_HEADER_HINTS = 50;
+
+/**
+ * Prints a hint when forwarding headers were sent by someone who is not a trusted proxy.
+ * @param {import('express').Request} req Express request object
+ * @param {string} peerIp Address the request was received from
+ * @param {ForwardedIpOptions} options Options the headers were read with
+ */
+function hintAtIgnoredHeaders(req, peerIp, options) {
+    if (ignoredHeaderPeers.has(peerIp) || ignoredHeaderPeers.size >= MAX_IGNORED_HEADER_HINTS) {
+        return;
+    }
+    if (readForwardedIp(req.headers, peerIp, { ...options, requireTrustedProxy: false }) === undefined) {
+        return;
+    }
+    ignoredHeaderPeers.add(peerIp);
+    console.warn(`Ignored the forwarded client address in a request from ${peerIp}, which is not a trusted proxy. If this is your reverse proxy, add it to forwardedHeaders.trustedProxies in config.yaml.`);
+}
+
+/**
+ * Get the client IP address from the request headers.
+ * With `forwardedHeaders.requireTrustedProxy` enabled, the headers are only read if a trusted proxy sent the request.
+ * @param {import('express').Request} req Express request object
+ * @returns {string|undefined} The client IP address
+ */
+export function getRealOrForwardedIp(req) {
+    const peerIp = getIpFromRequest(req);
+    const options = getForwardedIpOptions();
+    const forwardedIp = readForwardedIp(req.headers, peerIp, options);
+    if (forwardedIp === undefined && options.requireTrustedProxy) {
+        hintAtIgnoredHeaders(req, peerIp, options);
+    }
+    return forwardedIp;
+}
+
+/**
+ * Get the address the request headers name as the client, no matter who sent the request.
+ * This is a claim, not a fact. Only use it to reject a request, never to allow something.
+ * @param {import('express').Request} req Express request object
+ * @returns {string|undefined} The claimed client IP address
+ */
+export function getClaimedForwardedIp(req) {
+    return getRealOrForwardedIp(req) ?? readForwardedIp(req.headers, getIpFromRequest(req), getForwardedIpOptions({ requireTrustedProxy: false }));
 }
 
 /**

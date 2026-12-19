@@ -61,6 +61,11 @@ export const DEFAULT_USER = Object.freeze({
     salt: '',
 });
 
+/**
+ * Extensions of the image files that are stored from imported archives (character cards, sprite packs).
+ */
+export const IMPORT_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'apng', 'avif', 'bmp', 'jfif']);
+
 export const UNSAFE_EXTENSIONS = [
     '.php',
     '.exe',
@@ -331,7 +336,6 @@ export const OLLAMA_KEYS = [
     'top_k',
     'top_p',
     'tfs_z',
-    'typical_p',
     'seed',
     'repeat_last_n',
     'min_p',
@@ -358,6 +362,15 @@ export const OPENAI_KEYS = [
 export const AVATAR_WIDTH = 512;
 export const AVATAR_HEIGHT = 768;
 export const DEFAULT_AVATAR_PATH = './public/img/ai4.png';
+
+/**
+ * Names the client to OpenAI-compatible and text completion backends that log or
+ * route by it. Only the app's name: nothing about the user, their setup or version.
+ */
+export const CLIENT_NAME_HEADERS = {
+    'User-Agent': 'SillyTavern',
+    'X-Title': 'SillyTavern',
+};
 
 export const OPENROUTER_HEADERS = {
     'HTTP-Referer': 'https://sillytavern.app',

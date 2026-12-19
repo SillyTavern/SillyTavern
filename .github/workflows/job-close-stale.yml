@@ -6,16 +6,30 @@ on:
   schedule:
     - cron: '0 0 * * *' # Runs every day at midnight UTC
 
-permissions:
-  contents: read
-  issues: write
-  pull-requests: write
+# All writes use the app token, which is scoped to this repository (no `owner`/`repositories` input)
+# and to issue and pull request write access.
+permissions: {}
+
+# DRY RUN: without the repository variable `ST_STALE_LIVE`, every job only logs what it would do.
+# Review the run logs, then set the variable to go live. No commit is needed, and deleting it stops all changes again.
+# - `response`: the jobs for '🚏 Awaiting User Response' and '🚧 Alternative Exists'
+# - `inactivity`: the job for everything without activity in 6 months
+# - `response,inactivity`: all of them
+#
+# A live run is limited to 100 API operations per job, which is about 25 newly marked items.
+# A dry run only reads, so it goes through all open items.
+#
+# Exemptions shared by all jobs: anything in a milestone, and items labeled
+# '📌 Keep Open', '🪲 Confirmed', '👍 Approved' or '⚠️ High Priority'.
+# The inactivity job also leaves out items that are planned, in progress or waiting for a release.
 
 jobs:
   mark-inactivity:
     name: ⏳ Mark Issues/PRs without Activity
     runs-on: ubuntu-latest
-    if: always()
+    if: always() && github.repository == 'SillyTavern/SillyTavern'
+
+    permissions: {}
 
     steps:
       - name: Mint App Token
@@ -26,7 +40,8 @@ jobs:
         with:
           app-id: ${{ vars.ST_BOT_APP_ID }}
           private-key: ${{ secrets.ST_BOT_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          permission-issues: write
+          permission-pull-requests: write
 
       - name: Mark Issues/PRs without Activity
         # Close Stale Issues and PRs
@@ -34,9 +49,10 @@ jobs:
         uses: actions/stale@5bef64f19d7facfb25b37b414482c7164d639639 # v9.1.0
         with:
           repo-token: ${{ steps.app.outputs.token }}
+          debug-only: ${{ !contains(vars.ST_STALE_LIVE, 'inactivity') }}
           days-before-stale: 183
           days-before-close: 7
-          operations-per-run: 30
+          operations-per-run: ${{ contains(vars.ST_STALE_LIVE, 'inactivity') && 100 || 2000 }}
           remove-stale-when-updated: true
           enable-statistics: true
           stale-issue-message: >
@@ -53,14 +69,19 @@ jobs:
           close-issue-label: '🕸️ Inactive'
           stale-pr-label: '⚰️ Stale'
           close-pr-label: '🕸️ Inactive'
-          exempt-issue-labels: '📌 Keep Open'
-          exempt-pr-labels: '📌 Keep Open'
+          exempt-issue-labels: '📌 Keep Open,🪲 Confirmed,👍 Approved,⚠️ High Priority,👩‍💻 Good First Issue,🙏 Help Wanted,🧑‍💻 In Progress,✅ Done (staging)'
+          exempt-pr-labels: '📌 Keep Open,🪲 Confirmed,👍 Approved,⚠️ High Priority,👩‍💻 Good First Issue,🙏 Help Wanted,🧑‍💻 In Progress,✅ Done (staging)'
+          exempt-all-milestones: true
+          # Draft PRs go stale like any other PR
+          exempt-draft-pr: false
 
   await-user-response:
-    name: ⚠️ Mark Issues/PRs Awaiting User Response
+    name: ⚠️ Mark Issues Awaiting User Response
     needs: [mark-inactivity]
     runs-on: ubuntu-latest
-    if: always()
+    if: always() && github.repository == 'SillyTavern/SillyTavern'
+
+    permissions: {}
 
     steps:
       - name: Mint App Token
@@ -71,17 +92,22 @@ jobs:
         with:
           app-id: ${{ vars.ST_BOT_APP_ID }}
           private-key: ${{ secrets.ST_BOT_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          permission-issues: write
+          permission-pull-requests: write
 
-      - name: Mark Issues/PRs Awaiting User Response
+      - name: Mark Issues Awaiting User Response
         # Close Stale Issues and PRs
         # https://github.com/marketplace/actions/close-stale-issues
         uses: actions/stale@5bef64f19d7facfb25b37b414482c7164d639639 # v9.1.0
         with:
           repo-token: ${{ steps.app.outputs.token }}
+          debug-only: ${{ !contains(vars.ST_STALE_LIVE, 'response') }}
           days-before-stale: 7
           days-before-close: 7
-          operations-per-run: 30
+          # Issues only. A PR author answers with commits or review replies, which do not remove the label
+          days-before-pr-stale: -1
+          days-before-pr-close: -1
+          operations-per-run: ${{ contains(vars.ST_STALE_LIVE, 'response') && 100 || 2000 }}
           remove-stale-when-updated: true
           stale-issue-message: >
             ⚠️ Hey! We need some more info to move forward with this issue.
@@ -92,13 +118,16 @@ jobs:
           labels-to-remove-when-unstale: '🚏 Awaiting User Response'
           stale-issue-label: '🛑 No Response'
           close-issue-label: '🕸️ Inactive'
-          exempt-issue-labels: '🚧 Alternative Exists'
+          exempt-issue-labels: '🚧 Alternative Exists,📌 Keep Open,🪲 Confirmed,👍 Approved,⚠️ High Priority'
+          exempt-all-milestones: true
 
   alternative-exists:
     name: 🔄 Mark Issues with Alternative Exists
     needs: [mark-inactivity, await-user-response]
     runs-on: ubuntu-latest
-    if: always()
+    if: always() && github.repository == 'SillyTavern/SillyTavern'
+
+    permissions: {}
 
     steps:
       - name: Mint App Token
@@ -109,7 +138,8 @@ jobs:
         with:
           app-id: ${{ vars.ST_BOT_APP_ID }}
           private-key: ${{ secrets.ST_BOT_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          permission-issues: write
+          permission-pull-requests: write
 
       - name: Mark Issues with Alternative Exists
         # Close Stale Issues and PRs
@@ -117,9 +147,13 @@ jobs:
         uses: actions/stale@5bef64f19d7facfb25b37b414482c7164d639639 # v9.1.0
         with:
           repo-token: ${{ steps.app.outputs.token }}
+          debug-only: ${{ !contains(vars.ST_STALE_LIVE, 'response') }}
           days-before-stale: 7
           days-before-close: 7
-          operations-per-run: 30
+          # Issues only
+          days-before-pr-stale: -1
+          days-before-pr-close: -1
+          operations-per-run: ${{ contains(vars.ST_STALE_LIVE, 'response') && 100 || 2000 }}
           remove-stale-when-updated: true
           stale-issue-message: >
             🔄 An alternative solution has been provided for this issue.
@@ -128,6 +162,9 @@ jobs:
           close-issue-message: >
             ✅ Closing this issue due to no confirmation on the alternative solution.
           only-labels: '🚧 Alternative Exists'
+          # An answer means the alternative did not settle it, so do not ask again
+          labels-to-remove-when-unstale: '🚧 Alternative Exists'
           stale-issue-label: '🚏 Awaiting User Response'
           close-issue-label: '🕸️ Inactive'
-          exempt-issue-labels: '📌 Keep Open'
+          exempt-issue-labels: '📌 Keep Open,🪲 Confirmed,👍 Approved,⚠️ High Priority'
+          exempt-all-milestones: true
