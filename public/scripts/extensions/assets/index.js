@@ -5,7 +5,7 @@ TODO:
 
 import { DOMPurify } from '../../../lib.js';
 import { getRequestHeaders, processDroppedFiles, eventSource, event_types } from '../../../script.js';
-import { deleteExtension, EMPTY_AUTHOR, extensionNames, getAuthorFromUrl, getContext, installExtension, renderExtensionTemplateAsync, isOfficialExtension } from '../../extensions.js';
+import { getContext, openExtensionLibrary, renderExtensionTemplateAsync } from '../../extensions.js';
 import { POPUP_TYPE, Popup, callGenericPopup } from '../../popup.js';
 import { accountStorage } from '../../util/AccountStorage.js';
 import { escapeHtml, flashHighlight, getStringHash, isValidUrl } from '../../utils.js';
@@ -24,6 +24,8 @@ let ASSETS_JSON_URL = 'https://raw.githubusercontent.com/SillyTavern/SillyTavern
 //    ASSETS_JSON_URL = "https://raw.githubusercontent.com/Tony-sama/SillyTavern-Content/main/index.json"
 let availableAssets = {};
 let currentAssets = {};
+/** Address of the loaded list, if it has extensions that the extension library may not know */
+let libraryListUrl = '';
 
 //#############################//
 //  Extension UI and Settings  //
@@ -53,7 +55,6 @@ function filterAssets() {
 }
 
 const KNOWN_TYPES = {
-    'extension': t`Extensions`,
     'character': t`Characters`,
     'ambient': t`Ambient sounds`,
     'bgm': t`Background music`,
@@ -63,7 +64,7 @@ const KNOWN_TYPES = {
 /**
  * Creates the download/delete button element for a single asset, with all interaction handlers attached.
  * @param {object} asset The asset data object, containing at least id, name, description and url fields
- * @param {string} assetType Asset type, e.g. 'extension', 'character', 'ambient', 'bgm', 'blip'
+ * @param {string} assetType Asset type, e.g. 'character', 'ambient', 'bgm', 'blip'
  * @param {number} index Index of the asset in the list of available assets of the same type, used to create a unique element ID
  * @returns {JQuery} The button element
  */
@@ -144,7 +145,7 @@ function createAssetButton(asset, assetType, index) {
 /**
  * Creates the full visual block element for a single asset.
  * @param {object} asset The asset data object, containing at least id, name, description and url fields
- * @param {string} assetType Asset type, e.g. 'extension', 'character', 'ambient', 'bgm', 'blip'
+ * @param {string} assetType Asset type, e.g. 'character', 'ambient', 'bgm', 'blip'
  * @param {JQuery} element The button element from createAssetButton
  * @returns {JQuery} The asset block element
  */
@@ -154,43 +155,20 @@ function createAssetBlock(asset, assetType, element) {
     const displayName = DOMPurify.sanitize(asset.name || asset.id);
     const description = DOMPurify.sanitize(asset.description || '');
     const url = isValidUrl(asset.url) ? asset.url : '';
-    const title = assetType === 'extension' ? t`Extension repo/guide:` + ` ${url}` : t`Preview in browser`;
-    const previewIcon = (assetType === 'extension' || assetType === 'character') ? 'fa-arrow-up-right-from-square' : 'fa-headphones-simple';
-    const toolTag = assetType === 'extension' && asset.tool;
-    const author = url && assetType === 'extension' ? getAuthorFromUrl(url) : EMPTY_AUTHOR;
+    const previewIcon = assetType === 'character' ? 'fa-arrow-up-right-from-square' : 'fa-headphones-simple';
 
     const nameSpan = $('<span>', { class: 'asset-name flex-container alignitemscenter' })
         .append($('<b>').text(displayName))
-        .append($('<a>', { class: 'asset_preview', href: url, target: '_blank', title: title })
+        .append($('<a>', { class: 'asset_preview', href: url, target: '_blank', title: t`Preview in browser` })
             .append($('<i>', { class: `fa-solid fa-sm ${previewIcon}` })));
 
-    if (toolTag) {
-        const tagSpan = $('<span>', { class: 'tag', title: t`Adds a function tool` })
-            .append($('<i>', { class: 'fa-solid fa-sm fa-wrench' }))
-            .append(document.createTextNode(` ${t`Tool`}`));
-        nameSpan.append(tagSpan);
-    }
-
     nameSpan.append($('<span>', { class: 'expander' }));
-
-    if (author.name) {
-        nameSpan.append($('<a>', { href: author.url, target: '_blank', class: 'asset-author-info' })
-            .append($('<i>', { class: 'fa-solid fa-at fa-xs' }))
-            .append($('<span>').text(author.name)));
-    }
 
     const infoDiv = $('<div>', { class: 'flex-container flexFlowColumn flexNoGap wide100p overflowHidden' })
         .append(nameSpan)
         .append($('<small>', { class: 'asset-description' }).text(description));
 
     const assetBlock = $('<i></i>').append(element).append(infoDiv);
-
-    assetBlock.find('.tag').on('click', function (e) {
-        const a = document.createElement('a');
-        a.href = 'https://docs.sillytavern.app/for-contributors/function-calling/';
-        a.target = '_blank';
-        a.click();
-    });
 
     if (assetType === 'character') {
         if (asset.highlight) {
@@ -205,31 +183,17 @@ function createAssetBlock(asset, assetType, element) {
 
 /**
  * Builds and appends the menu section for a single asset type.
- * @param {string} assetType Asset type, e.g. 'extension', 'character', 'ambient', 'bgm', 'blip'
- * @returns {Promise<void>}
+ * @param {string} assetType Asset type, e.g. 'character', 'ambient', 'bgm', 'blip'
  */
-async function buildAssetTypeSection(assetType) {
+function buildAssetTypeSection(assetType) {
     const assetTypeMenu = $('<div />', { id: `assets_${assetType}_div`, class: 'assets-list-div' });
     assetTypeMenu.attr('data-type', assetType);
     assetTypeMenu.append($('<h3>').text(KNOWN_TYPES[assetType] || assetType)).hide();
 
-    if (assetType == 'extension') {
-        assetTypeMenu.append(await renderExtensionTemplateAsync('assets', 'installation'));
-    }
-
     for (const asset of availableAssets[assetType].sort((a, b) => a?.name && b?.name && a.name.localeCompare(b.name))) {
         const i = availableAssets[assetType].indexOf(asset);
         const element = createAssetButton(asset, assetType, i);
-        const assetBlock = createAssetBlock(asset, assetType, element);
-
-        if (assetType === 'extension') {
-            const extensionBlockList = isOfficialExtension(asset.url)
-                ? assetTypeMenu.find('.assets-list-extensions-official .assets-list-extensions')
-                : assetTypeMenu.find('.assets-list-extensions-community .assets-list-extensions');
-            extensionBlockList.append(assetBlock);
-        } else {
-            assetTypeMenu.append(assetBlock);
-        }
+        assetTypeMenu.append(createAssetBlock(asset, assetType, element));
     }
 
     assetTypeMenu.appendTo('#assets_menu');
@@ -239,22 +203,28 @@ async function buildAssetTypeSection(assetType) {
 /**
  * Parses the fetched assets JSON and renders the full assets menu.
  * @param {object[]} json Array of asset objects, each containing at least id, name, description, url and type fields
+ * @param {string} url Address the list came from
  */
-async function populateAssetsMenu(json) {
+function populateAssetsMenu(json, url) {
     availableAssets = {};
+    libraryListUrl = '';
     $('#assets_menu').empty();
 
     console.debug(DEBUG_PREFIX, 'Received assets dictionary', json);
 
     for (const i of json) {
+        // The extension library shows these. The official list is there already, any other one is suggested
+        if (i.type === 'extension') {
+            if (url !== ASSETS_JSON_URL) libraryListUrl = url;
+            continue;
+        }
         if (availableAssets[i.type] === undefined)
             availableAssets[i.type] = [];
         availableAssets[i.type].push(i);
     }
 
     console.debug(DEBUG_PREFIX, 'Updated available assets to', availableAssets);
-    // First extensions, then everything else
-    const assetTypes = Object.keys(availableAssets).sort((a, b) => (a === 'extension') ? -1 : (b === 'extension') ? 1 : 0);
+    const assetTypes = Object.keys(availableAssets);
 
     $('#assets_type_select').empty();
     $('#assets_search').val('');
@@ -266,20 +236,18 @@ async function populateAssetsMenu(json) {
         $('#assets_type_select').append(option);
     }
 
-    if (assetTypes.includes('extension')) {
-        $('#assets_type_select').val('extension');
-    }
-
     $('#assets_type_select').off('change').on('change', filterAssets);
     $('#assets_search').off('input').on('input', filterAssets);
 
     for (const assetType of assetTypes) {
-        await buildAssetTypeSection(assetType);
+        buildAssetTypeSection(assetType);
     }
 
     filterAssets();
-    $('#assets_filters').show();
+    $('#assets_filters').toggle(assetTypes.length > 0);
     $('#assets_menu').show();
+    $('#assets_ui .assets-library-hint').toggleClass('warning', Boolean(libraryListUrl)).find('> span')
+        .text(libraryListUrl ? t`This list also has extensions. You find them in the extension library.` : t`Extensions are in the extension library now.`);
 }
 
 /**
@@ -297,7 +265,7 @@ async function downloadAssetsList(url) {
         if (!Array.isArray(json)) {
             throw new Error('Assets list is not an array');
         }
-        await populateAssetsMenu(json);
+        populateAssetsMenu(json, url.href);
     } catch (error) {
         // Info hint if the user maybe... likely accidentally was trying to install an extension and we wanna help guide them? uwu :3
         const installButton = $('#third_party_extension_button');
@@ -340,20 +308,14 @@ function previewAsset(e) {
 
 /**
  * Checks if the asset is already installed.
- * For extensions, it checks if the extension name is in the list of installed extensions.
  * For characters, it checks if any character has the same avatar URL.
  * For other asset types, it checks if any installed asset of the same type has a URL that includes the filename.
- * @param {string} assetType Type of the asset, e.g. 'extension', 'character', 'ambient', 'bgm', 'blip'
+ * @param {string} assetType Type of the asset, e.g. 'character', 'ambient', 'bgm', 'blip'
  * @param {string} filename Name or ID of the asset
  * @returns {boolean} True if the asset is installed, false otherwise
  */
 function isAssetInstalled(assetType, filename) {
     let assetList = currentAssets[assetType];
-
-    if (assetType == 'extension') {
-        const thirdPartyMarker = 'third-party/';
-        assetList = extensionNames.filter(x => x.startsWith(thirdPartyMarker)).map(x => x.replace(thirdPartyMarker, ''));
-    }
 
     if (assetType == 'character') {
         assetList = getContext().characters.map(x => x.avatar);
@@ -369,9 +331,9 @@ function isAssetInstalled(assetType, filename) {
 }
 
 /**
- * Installs the asset by sending a request to the server to download it. If it's an extension, it uses the existing installExtension function.
+ * Installs the asset by sending a request to the server to download it.
  * @param {string} url URL of the asset to download
- * @param {string} assetType Type of the asset, e.g. 'extension', 'character', 'ambient', 'bgm', 'blip'
+ * @param {string} assetType Type of the asset, e.g. 'character', 'ambient', 'bgm', 'blip'
  * @param {string} filename Name or ID of the asset
  * @returns {Promise<boolean>} True if the asset was successfully installed, false otherwise
  */
@@ -379,13 +341,6 @@ async function installAsset(url, assetType, filename) {
     console.debug(DEBUG_PREFIX, 'Downloading ', url);
     const category = assetType;
     try {
-        if (category === 'extension') {
-            console.debug(DEBUG_PREFIX, 'Installing extension ', url);
-            const result = await installExtension(url, false);
-            console.debug(DEBUG_PREFIX, 'Extension installed.');
-            return result;
-        }
-
         const body = { url, category, filename };
         const result = await fetch('/api/assets/download', {
             method: 'POST',
@@ -413,8 +368,8 @@ async function installAsset(url, assetType, filename) {
 }
 
 /**
- * Deletes the asset by sending a request to the server to delete it. If it's an extension, it uses the existing deleteExtension function.
- * @param {string} assetType Type of the asset, e.g. 'extension', 'character', 'ambient', 'bgm', 'blip'
+ * Deletes the asset by sending a request to the server to delete it.
+ * @param {string} assetType Type of the asset, e.g. 'character', 'ambient', 'bgm', 'blip'
  * @param {string} filename Name or ID of the asset
  * @returns {Promise<boolean>} True if the asset was successfully deleted, false otherwise
  */
@@ -422,13 +377,6 @@ async function deleteAsset(assetType, filename) {
     console.debug(DEBUG_PREFIX, 'Deleting ', assetType, filename);
     const category = assetType;
     try {
-        if (category === 'extension') {
-            console.debug(DEBUG_PREFIX, 'Deleting extension ', filename);
-            await deleteExtension(filename);
-            console.debug(DEBUG_PREFIX, 'Extension deleted.');
-            return true;
-        }
-
         const body = { category, filename };
         const result = await fetch('/api/assets/delete', {
             method: 'POST',
@@ -542,12 +490,7 @@ export async function init() {
         openCharacterBrowser(false);
     });
 
-    const installHintButton = windowHtml.find('.assets-install-hint-link');
-    installHintButton.on('click', async function () {
-        const installButton = $('#third_party_extension_button');
-        flashHighlight(installButton, 5000);
-        toastr.info(t`Click the flashing button to install extensions.`, t`How to install extensions?`);
-    });
+    windowHtml.find('#assets-library-button').on('click', () => openExtensionLibrary({ listUrl: libraryListUrl }));
 
     const connectButton = windowHtml.find('#assets-connect-button');
     connectButton.on('click', async function () {
