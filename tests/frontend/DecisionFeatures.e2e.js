@@ -221,6 +221,7 @@ test.describe('Quick Reply conditions', () => {
         await addReply(page, 'They arrive at the harbor.');
         expect(requests).toHaveLength(1);
         expect(Object.keys(requests[0].body.questions)).toHaveLength(2);
+        expect(requests[0].body.state, 'the model knows which message is new').toMatchObject({ earlierMessages: [], latestMessage: { speaker: 'Mira', text: 'They arrive at the harbor.' } });
         expect([await getVar(page, 'always'), await getVar(page, 'moved'), await getVar(page, 'fight')]).toEqual(['1', '1', '']);
     });
 

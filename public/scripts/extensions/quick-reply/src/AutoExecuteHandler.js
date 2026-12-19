@@ -8,6 +8,12 @@ import { QuickReplySettings } from './QuickReplySettings.js';
 
 /** How many messages a condition is checked against */
 const CONDITION_MESSAGES = 8;
+/**
+ * Put before each condition. Without it, models still see an event of an earlier message as happening, and the quick reply runs again and again.
+ * Compared with real models: naming only the latest message makes them miss what is still the case, such as the time of day.
+ */
+const CONDITION_INSTRUCTION = 'Is this met as of `latestMessage`? What is still the case since `earlierMessages` counts, such as the place, the time of day or who has something. '
+    + 'An event counts only if it happens in `latestMessage`, not if it already happened before.';
 
 export class AutoExecuteHandler {
     /** @type {QuickReplySettings} */ settings;
@@ -37,14 +43,15 @@ export class AutoExecuteHandler {
         if (conditional.length === 0) return qrList;
 
         const chatId = getCurrentChatId();
+        const messages = getMessages();
         const controller = new AbortController();
         const onStop = () => controller.abort();
         eventSource.on(event_types.GENERATION_STOPPED, onStop);
         let result;
         try {
             result = await evaluateDecisions({
-                state: { messages: getMessages(), ...(name2 ? { character: name2 } : {}) },
-                questions: Object.fromEntries(conditional.map((qr, index) => [String(index), { type: 'boolean', instruction: substituteParams(qr.condition) }])),
+                state: { earlierMessages: messages.slice(0, -1), latestMessage: messages.at(-1) ?? null, ...(name2 ? { character: name2 } : {}) },
+                questions: Object.fromEntries(conditional.map((qr, index) => [String(index), { type: 'boolean', instruction: `${CONDITION_INSTRUCTION} ${substituteParams(qr.condition)}` }])),
                 signal: controller.signal,
                 consumer: 'quick-reply',
             });
