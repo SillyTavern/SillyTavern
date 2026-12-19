@@ -3237,7 +3237,7 @@ async function recoverImage(note) {
     }
 
     if (format !== getImageFormat()) {
-        toastr.info(t`An image for this chat was interrupted. To get it, go back to the source and model it was generated with and open the chat again.`, t`Image Generation`, { preventDuplicates: true });
+        toastr.info(t`The image was interrupted. Select the source and model it was generated with, then reopen the chat to recover it.`, t`Image Generation`, { preventDuplicates: true });
         return;
     }
 
