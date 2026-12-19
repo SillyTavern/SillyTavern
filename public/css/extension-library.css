@@ -519,12 +519,16 @@
 
 .extlib .extlib-row {
     display: grid;
-    grid-template-columns: 1.7em auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 0 10px;
     width: 100%;
     padding: 9px 10px;
     border-radius: 8px;
     align-items: start;
+}
+
+.extlib .extlib-row:has(.extlib-rank) {
+    grid-template-columns: 1.7em auto minmax(0, 1fr) auto;
 }
 
 .extlib .extlib-row:hover {
