@@ -202,8 +202,18 @@ export function validateProfile(profile, profiles) {
     if (profiles.some(x => x.id !== profile.id && x.name === profile.name)) add('name_taken', 'A profile with the same name already exists.');
 
     switch (getProfileKind(profile)) {
-        case PROFILE_KINDS.COMPLETION:
+        case PROFILE_KINDS.COMPLETION: {
+            const check = (id, what, kinds) => {
+                const target = profiles.find(x => x.id === id);
+                if (!target) add('profile_missing', `${what} does not exist.`, id);
+                else if (!kinds.includes(getProfileKind(target))) add('profile_kind', `"${target.name}" cannot be used as a part of another profile.`, id);
+            };
+            if (profile.connectionProfileId) check(profile.connectionProfileId, 'The profile with the shared connection', [PROFILE_KINDS.COMPLETION]);
+            for (const { profileId } of Array.isArray(profile.stack) ? profile.stack : []) {
+                check(profileId, 'A profile of the stack', [PROFILE_KINDS.COMPLETION, PROFILE_KINDS.ADAPTIVE]);
+            }
             break;
+        }
         case PROFILE_KINDS.DECISION:
             if (!Object.values(DECISION_PROTOCOLS).includes(profile.protocol)) add('protocol_unknown', `The protocol "${profile.protocol}" is not known.`);
             if (!isRequestUrl(profile.url)) add('url_invalid', 'The address must be a full http or https address.');
@@ -300,6 +310,7 @@ export function exportProfiles(profiles) {
 /**
  * Prepares imported profiles. Every profile gets a new id, and references within the file follow it.
  * References to profiles outside of the file only stay if the same id exists here. They are never matched by name.
+ * Adaptive profiles in a stack are imported as off: otherwise the next reply would send the chat to a decision model without the user having asked for it.
  * @param {any} data Content of an export file
  * @param {any[]} existing Saved profiles
  * @param {{createId: () => string, getUniqueName: (name: string, taken: string[]) => string}} tools Helpers of the page
@@ -332,10 +343,15 @@ export function importProfiles(data, existing, { createId, getUniqueName }) {
             profile.candidates.forEach(x => { x.profileId = resolve(x.profileId); });
             profile.classes.forEach(x => { x.profileIds = x.profileIds.map(resolve); });
         }
+        if (profile.connectionProfileId) profile.connectionProfileId = resolve(profile.connectionProfileId);
+        if (Array.isArray(profile.onlyFor)) profile.onlyFor = profile.onlyFor.map(resolve);
+        if (Array.isArray(profile.stack)) profile.stack = profile.stack.map(x => ({ ...x, profileId: resolve(x?.profileId) }));
         return profile;
     });
 
     const all = [...existing, ...profiles];
+    const isAdaptive = id => getProfileKind(all.find(x => x.id === id)) === PROFILE_KINDS.ADAPTIVE;
+    profiles.filter(x => Array.isArray(x.stack)).flatMap(x => x.stack).filter(x => isAdaptive(x.profileId)).forEach(x => { x.enabled = false; });
     return { profiles, issues: profiles.map(x => ({ profile: x.name, issues: validateProfile(x, all) })).filter(x => x.issues.length) };
 }
 

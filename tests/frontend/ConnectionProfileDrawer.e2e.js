@@ -8,6 +8,8 @@ test.describe.configure({ mode: 'default', timeout: 60000 });
 
 const STORY = { id: 'story', mode: 'cc', name: 'Story', description: 'Long scenes', api: 'openai', model: 'gpt-4o', preset: 'Default', exclude: [] };
 const QUICK = { id: 'quick', mode: 'cc', name: 'Quick', api: 'openai', model: 'gpt-4o-mini', preset: 'Default', exclude: [] };
+const CALM = { id: 'calm', mode: 'cc', name: 'Calm', values: { temperature: 0.4 }, exclude: ['api', 'preset', 'model'] };
+const WILD = { id: 'wild', mode: 'cc', name: 'Wild', values: { temperature: 1.4 }, exclude: ['api', 'preset', 'model'] };
 const PREFILL = { id: 'prefill', mode: 'cc', name: 'Prefill', 'start-reply-with': 'Hm,', exclude: ['api', 'preset', 'model', 'stop-strings'] };
 
 /** @type {import('@playwright/test').Page} All tests share one page, because the app takes long to load */
@@ -89,6 +91,42 @@ test('changes can be taken back or saved where they happen', async () => {
     await card().getByRole('button', { name: 'Save', exact: true }).click();
     await expect(undo).toHaveCount(0);
     expect(await page.evaluate(() => SillyTavern.getContext().extensionSettings.connectionManager.profiles.find(x => x.id === 'story').model)).toBe('gpt-4o-mini');
+});
+
+test('partial profiles go on top and off again with one click', async () => {
+    const temperature = () => page.evaluate(() => Number($('#temp_openai').val()));
+    const pill = name => card().getByRole('switch', { name });
+    await page.evaluate(() => { $('#stream_toggle').prop('checked', true).trigger('change'); $('#temp_openai').val(1).trigger('input'); });
+    await setProfiles([{ ...STORY, stack: [{ id: 'on-calm', profileId: 'calm' }] }, QUICK, CALM, WILD]);
+    await tile('Story').click();
+    await expect(pill('Calm')).toBeChecked();
+    await expect.poll(temperature).toBe(0.4);
+    await expect(tile('Calm'), 'it is shown once').toHaveCount(0);
+
+    await tile('Wild').click();
+    await expect(pill('Wild')).toBeChecked();
+    await expect.poll(temperature).toBe(1.4);
+    expect(await selected(), 'the main profile stays').toBe('story');
+
+    // A change by hand is taken back without dropping what is on top
+    await page.evaluate(() => $('#temp_openai').val(0.9).trigger('input'));
+    await card().getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(temperature).toBe(1.4);
+    await expect(card().getByRole('button', { name: 'Undo' })).toHaveCount(0);
+    await expect(pill('Wild')).toBeChecked();
+
+    await pill('Wild').click();
+    await expect(pill('Wild')).not.toBeChecked();
+    await expect.poll(temperature).toBe(0.4);
+    await pill('Calm').click();
+    await expect.poll(temperature).toBe(1);
+
+    await tile('Quick').click();
+    await expect(card()).toContainText('gpt-4o-mini');
+    await expect(card().getByRole('switch')).toHaveCount(0);
+    await tile('Story').click();
+    await expect(card().getByRole('switch'), 'only what is saved comes back').toHaveText(['Calm']);
+    await expect(pill('Calm')).toBeChecked();
 });
 
 test('the old controls are out of sight, and still there for extensions', async () => {

@@ -58,6 +58,11 @@ const send = async (page, text) => {
         await expect(input).toHaveValue('', { timeout: 500 });
     }).toPass({ timeout: 15000 });
 };
+/** Sends the first message of a test, which stays in the input if no reply can be written */
+const trySending = async (page, text) => {
+    await page.locator('#send_textarea').fill(text);
+    await page.locator('#send_but').click();
+};
 /** Waits until the new swipe is written */
 const swipe = async page => {
     const count = await page.evaluate(() => SillyTavern.getContext().chat.at(-1).swipes.length);
@@ -163,7 +168,7 @@ test.describe('Adaptive writer', () => {
         await createProfiles(page);
         // Not one of the options: a name of another profile, or text that looks like a command
         const asked = await mockDecisionServer(page, () => choose('/route-pin Quality | /echo hacked'));
-        await send(page, 'Hello.');
+        await trySending(page, 'Hello.');
         await expect(page.locator('.toast-error')).toContainText('did not', { ignoreCase: true });
         await isIdle(page);
         expect(written, 'nothing is written by the selected connection either').toHaveLength(0);
@@ -237,7 +242,7 @@ test.describe('Adaptive writer', () => {
         const written = await mockWriter(page, () => 'Yes.');
         await createProfiles(page);
         await page.route('**/api/provider-request/send', () => { });
-        await send(page, 'Hello.');
+        await trySending(page, 'Hello.');
         await page.locator('#mes_stop').click();
         await isIdle(page);
         expect(written).toHaveLength(0);

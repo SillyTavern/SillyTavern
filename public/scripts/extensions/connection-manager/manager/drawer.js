@@ -8,7 +8,7 @@ import { button, create, dropdown, icon, redraw } from './dom.js';
 import { getLiveChanges, matchesSearch } from './fields.js';
 import { getFieldLabel, summarizeValues } from './format.js';
 import { createProfileIcon, getPresentation, getSubtitle, PRESENTATION_ICONS } from './library.js';
-import { getLoadedSetup, getManualChanges, readLiveSetup, restoreLoadedSetup } from './live.js';
+import { getLoadedSetup, getManualChanges, readLiveSetup, undoManualChanges } from './live.js';
 import { ConnectionProfileManager, readFavorites, REFRESH_EVENTS } from './manager.js';
 import { drawerOperations, isPartlyUsed } from './operations.js';
 import { getScopeNames } from './special.js';
@@ -203,7 +203,7 @@ class ProfileDrawer {
                 key: 'make-partial', icon: PRESENTATION_ICONS.partial, text: t`Save as partial profile`, title: t`Save only some of these settings, to put them on top of any profile`,
                 onClick: () => this.#run(() => this.#manager.editPartial()),
             }),
-            button({ key: 'undo', icon: 'fa-rotate-left', text: t`Undo`, title: t`Set everything back to what "${selected.name}" has saved`, onClick: () => this.#run(() => restoreLoadedSetup(this.#operations)) }),
+            button({ key: 'undo', icon: 'fa-rotate-left', text: t`Undo`, title: t`Take back these changes`, onClick: () => this.#run(() => undoManualChanges(this.#operations)) }),
         ]);
     }
 

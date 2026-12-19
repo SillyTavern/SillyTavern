@@ -116,10 +116,18 @@ test('sharing a connection and taking it back leaves every profile as it was', a
     expect(await getSaved()).toEqual(before);
 });
 
-test('loading a stack is not offered before it can be loaded, and the manager says so', async () => {
+test('a stacked profile of the selected profile is turned on and off in the manager', async () => {
     const calm = await getByName('Save Calm');
     await setProfiles([{ ...STORY, stack: [{ id: 'on-calm', profileId: calm.id }] }, calm]);
+    await page.evaluate(() => { $('#temp_openai').val(0.9).trigger('input'); });
+    await page.evaluate(async id => {
+        const { drawerOperations } = await import('./scripts/extensions/connection-manager/manager/operations.js');
+        await drawerOperations.use(id);
+    }, STORY.id);
+    await expect(page.locator('#temp_openai')).toHaveValue('0.4');
     await row('Save Story').click();
-    await expect(detail()).toContainText('own settings');
-    await expect(detail().getByRole('switch', { name: 'Save Calm' })).toHaveCount(0);
+    await detail().getByRole('switch', { name: 'Save Calm' }).click();
+    await expect(page.locator('#temp_openai'), 'the value from before is back').toHaveValue('0.9');
+    await detail().getByRole('switch', { name: 'Save Calm' }).click();
+    await expect(page.locator('#temp_openai')).toHaveValue('0.4');
 });

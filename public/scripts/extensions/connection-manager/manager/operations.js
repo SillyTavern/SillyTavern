@@ -1,7 +1,7 @@
-import { characters, getCurrentChatId, this_chid } from '../../../../script.js';
+import { characters, event_types, eventSource, getCurrentChatId, this_chid } from '../../../../script.js';
 import { resolveComposition } from '../../../connection-profiles/composition.js';
 import {
-    addToStack, addVariantAsPartial, clearLiveLayers, deleteUnselectedProfile, getLiveLayers, keepEntry, moveEntry, removeEntry,
+    addToStack, addVariantAsPartial, deleteUnselectedProfile, getLiveLayers, keepEntry, moveEntry, removeEntry,
     saveEnabled, savePartialProfile, setLiveChoice, setLiveEnabled, setSharedConnection, shareConnection, stackForNow,
 } from '../../../connection-profiles/composition-store.js';
 import { isCompletionProfile } from '../../../connection-profiles/model.js';
@@ -13,6 +13,7 @@ import { selected_group } from '../../../group-chats.js';
 import { t } from '../../../i18n.js';
 import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
 import { waitUntilCondition } from '../../../utils.js';
+import { loadStack } from '../live-stack.js';
 import { isSameValue } from './fields.js';
 
 /**
@@ -210,15 +211,15 @@ export const drawerOperations = {
         }
         // The command finds the first profile with a name. Names are unique in the interface, but not in edited files.
         const isFound = !profile || profiles.find(x => x.name === profile.name) === profile;
-        clearLiveLayers();
         if (isFound) {
             await SlashCommandParser.commands.profile.callback({ await: 'true', timeout: '0' }, profile?.name ?? '<None>');
         } else {
             // The dropdown of the API drawer knows the id. It goes back to the earlier choice if that one fails.
             const dropdown = /** @type {HTMLSelectElement} */ (document.getElementById('connection_profiles'));
+            const loaded = new Promise(resolve => eventSource.once(event_types.CONNECTION_PROFILE_LOADED, resolve));
             dropdown.value = id;
             dropdown.dispatchEvent(new Event('change'));
-            await waitUntilCondition(() => dropdown.value !== id || extension_settings.connectionManager.selectedProfile === id, 30000, 50, { rejectOnTimeout: false });
+            await Promise.race([loaded, waitUntilCondition(() => dropdown.value !== id, 30000, 50, { rejectOnTimeout: false })]);
         }
         if ((extension_settings.connectionManager.selectedProfile ?? null) !== (id ?? null)) {
             throw new Error(t`The profile could not be loaded.`);
@@ -248,6 +249,6 @@ export const drawerOperations = {
         return result;
     },
     listDeciders: listDecisionProfiles,
-    ...createStackOperations(),
+    ...createStackOperations(loadStack),
     routing: { getActive: getActiveRoute, getScopes, set: setRoute, getPinned: getPinnedProfileId, pin: pinNextReply, test: testRoute },
 };
