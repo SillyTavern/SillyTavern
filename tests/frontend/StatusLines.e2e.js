@@ -80,8 +80,8 @@ test.describe('Status lines', () => {
         expect(errors).toEqual([
             'A status line needs an ID.',
             'A status line needs a label.',
-            'A status line needs a text. Remove it to show nothing.',
-            'The run of a status line has to be a function.',
+            'A status line needs a text.',
+            'The run option of a status line must be a function.',
         ]);
     });
 });

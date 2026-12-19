@@ -25,8 +25,8 @@ const statusLines = new Map();
 export function setStatusLine(id, { label, text, icon = 'fa-puzzle-piece', run = null }) {
     if (!id || typeof id !== 'string') throw new Error('A status line needs an ID.');
     if (!label || typeof label !== 'string') throw new Error('A status line needs a label.');
-    if (!text || typeof text !== 'string') throw new Error('A status line needs a text. Remove it to show nothing.');
-    if (run !== null && typeof run !== 'function') throw new Error('The run of a status line has to be a function.');
+    if (!text || typeof text !== 'string') throw new Error('A status line needs a text.');
+    if (run !== null && typeof run !== 'function') throw new Error('The run option of a status line must be a function.');
 
     const line = { id, label, text, icon, run };
     const shown = statusLines.get(id);
