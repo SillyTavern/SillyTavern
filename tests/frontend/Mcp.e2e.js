@@ -36,7 +36,7 @@ test.describe('Tools of an MCP server', () => {
     const connect = (page, rules = {}) => page.evaluate(async ({ url, key, rules, name }) => {
         const { refreshMcpTools, saveMcpConnection } = await import('./scripts/mcp.js');
         const { setToolRule } = await import('./scripts/tool-access.js');
-        const { id } = await saveMcpConnection({ name, type: 'http', url, auth: { mode: 'bearer' }, key });
+        const { id } = await saveMcpConnection({ name, type: 'http', url, auth: { mode: 'key' }, key });
         Object.entries(rules).forEach(([tool, rule]) => setToolRule(id, tool, rule));
         await refreshMcpTools(id);
         return id;
@@ -102,7 +102,7 @@ test.describe('Tools of an MCP server', () => {
             const { name, type, url, auth } = getMcpConnections().find(x => x.id === id);
             await saveMcpConnection({ id, name, type, url, auth, ...changes });
         }, [id, changes]);
-        await save({ auth: { mode: 'none' } });
+        await save({ auth: { mode: 'auto' } });
         expect(await getRules()).toEqual(['free', 'blocked']);
         await save({ url: `${url}/other` });
         expect(await getRules()).toEqual(['ask', 'blocked']);
