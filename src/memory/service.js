@@ -41,6 +41,8 @@ const MAX_LEARNING = 4;
 /** Observations are updated after this many changes, or when the chat rests. */
 const CONSOLIDATE_AFTER = 5;
 const RECALL_TIMEOUT = 8000;
+/** The first search after Hindsight was started also loads its search model. */
+const FIRST_RECALL_TIMEOUT = 60 * 1000;
 /** Part of what Hindsight finds is not for this chat, so ask for more than needed. */
 const RECALL_RESERVE = 4;
 const CHARACTERS_PER_TOKEN = 3.5;
@@ -493,6 +495,8 @@ export class MemoryService {
         }
         this.store.save();
         this.#prepared = target;
+        // Done now, or the first reply would have to wait for it. It does not matter whether something is found.
+        await client.recall('hello', [GLOBAL_TAG], { maxTokens: 100, timeout: FIRST_RECALL_TIMEOUT }).catch(error => console.debug('Memory:', error.message));
     }
 
     /**
