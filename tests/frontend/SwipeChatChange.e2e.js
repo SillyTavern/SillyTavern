@@ -60,6 +60,44 @@ test.describe('Sending after a swipe that could not finish normally', () => {
     });
 });
 
+test.describe('Swiping while the last reply is still being saved', () => {
+    test.beforeEach(testSetup.goST);
+
+    test('keeps the new reply when both are streamed', async ({ page }) => {
+        const requests = await setupChat(page, true);
+        const save = Promise.withResolvers();
+        const reply = Promise.withResolvers();
+        let isSaving = false;
+        await page.route('**/api/chats/save', async route => {
+            if (!isSaving && route.request().postData().includes('"mes":"Reply 1"')) {
+                isSaving = true;
+                await save.promise;
+            }
+            await route.fallback();
+        });
+        await openChatWithReply(page);
+        await expect.poll(() => isSaving, 'the first reply is being saved').toBe(true);
+
+        await page.route('**/api/backends/chat-completions/generate', async route => {
+            await reply.promise;
+            await route.fallback();
+        });
+        const request = page.waitForRequest('**/api/backends/chat-completions/generate');
+        await page.locator('.last_mes .swipe_right').click();
+        await request;
+        const saved = page.waitForResponse('**/api/chats/save');
+        save.resolve();
+        await saved;
+        // The first generation ends right after the save
+        await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 200)));
+        reply.resolve();
+
+        await expect(page.locator('.last_mes .mes_text')).toHaveText('Reply 2');
+        await expect.poll(() => page.evaluate(() => SillyTavern.getContext().chat.at(-1).swipes)).toEqual(['Reply 1', 'Reply 2']);
+        expect(requests).toHaveLength(2);
+    });
+});
+
 /** Connects to an API that answers with "Reply 1", "Reply 2" and so on. */
 async function setupChat(page, stream = false) {
     const requests = [];
