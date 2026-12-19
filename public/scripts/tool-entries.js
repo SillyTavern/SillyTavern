@@ -43,7 +43,7 @@ export function getToolEntries() {
             tools: getMcpStatus(connection.id).tools.map(tool => ({
                 tool: tool.name,
                 title: tool.title || tool.name,
-                about: [isForModel(tool) ? '' : t`Only for the pages of this server.`, tool.description].filter(Boolean).join(' '),
+                about: [isForModel(tool) ? '' : t`Used by the pages of this server.`, tool.description].filter(Boolean).join(' '),
                 rule: getAccess(tool.name).rule,
             })),
             connection,

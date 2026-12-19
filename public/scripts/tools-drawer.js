@@ -19,9 +19,9 @@ import { escapeHtml } from './utils.js';
 /** @typedef {import('./tool-entries.js').ToolRow} ToolRow */
 
 const getStateLabels = () => ({ [TOOL_STATE.ALWAYS]: t`Always on`, [TOOL_STATE.DEMAND]: t`On demand`, [TOOL_STATE.OFF]: t`Off` });
-const getRuleLabels = () => ({ [TOOL_RULE.FREE]: t`Runs freely`, [TOOL_RULE.ASK]: t`Asks first`, [TOOL_RULE.BLOCKED]: t`Blocked` });
+const getRuleLabels = () => ({ [TOOL_RULE.FREE]: t`Always allow`, [TOOL_RULE.ASK]: t`Ask first`, [TOOL_RULE.BLOCKED]: t`Blocked` });
 
-const getPageRuleLabels = () => ({ [TOOL_RULE.FREE]: t`Allowed`, [TOOL_RULE.ASK]: t`Asks once for each`, [TOOL_RULE.BLOCKED]: t`Blocked` });
+const getPageRuleLabels = () => ({ [TOOL_RULE.FREE]: t`Always allow`, [TOOL_RULE.ASK]: t`Ask once per website`, [TOOL_RULE.BLOCKED]: t`Block` });
 
 const getLoginLabels = () => ({ auto: t`Automatic`, key: t`Key`, client: t`Client ID and secret` });
 
@@ -84,7 +84,7 @@ function focusControl(key) {
  * @returns {HTMLElement} Select for how the tool may run
  */
 function createRuleSelect(entry, tool) {
-    return createSelect(getRuleLabels(), tool.rule, t`How ${tool.title} may run`, `rule ${entry.id} ${tool.tool}`, rule => setToolRule(entry.id, tool.tool, rule));
+    return createSelect(getRuleLabels(), tool.rule, t`Permission for ${tool.title}`, `rule ${entry.id} ${tool.tool}`, rule => setToolRule(entry.id, tool.tool, rule));
 }
 
 /**
@@ -118,7 +118,7 @@ async function signIn(connection) {
         const title = t`Sign in to "${escapeHtml(connection.name)}"`;
         const link = `<p><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${t`Open the sign-in page`}</a></p>`;
         if (needsAddress) {
-            const address = await Popup.show.input(title, `${link}<p>${t`The last page will not load, because this device is not the one that runs SillyTavern. Copy its full address and paste it here.`}</p>`);
+            const address = await Popup.show.input(title, `${link}<p>${t`The last page fails to load on this device. Copy its full address and paste it here.`}</p>`);
             address && await finishMcpSignIn(address);
         } else if (!page) {
             await Popup.show.text(title, link);
@@ -140,7 +140,7 @@ function createStatusText(entry) {
         return null;
     }
     if (error) {
-        return create('span', { class: 'tools_problem' }, canSignIn(entry.connection, error) ? t`Sign-in needed` : error.needsLogin ? t`Login not accepted` : t`Not connected`);
+        return create('span', { class: 'tools_problem' }, canSignIn(entry.connection, error) ? t`Sign-in needed` : error.needsLogin ? t`Login failed` : t`Not connected`);
     }
     const usable = entry.tools.filter(tool => tool.rule !== TOOL_RULE.BLOCKED).length;
     return create('span', { class: 'tools_quiet' }, isLoading ? t`Connecting…` : usable === 1 ? t`1 tool` : t`${usable} tools`);
@@ -156,7 +156,7 @@ function createConnectionDetails(entry) {
     const { error, isLoading } = getMcpStatus(entry.id);
     const isOff = entry.state === TOOL_STATE.OFF;
     const remove = async () => {
-        const answer = await Popup.show.confirm(t`Remove "${escapeHtml(connection.name)}"?`, t`Its address, login and tool settings are deleted.`);
+        const answer = await Popup.show.confirm(t`Remove "${escapeHtml(connection.name)}"?`, t`The address, login and tool settings will be deleted.`);
         if (answer === POPUP_RESULT.AFFIRMATIVE) {
             await deleteMcpConnection(entry.id).catch(error => showConnectionError(connection, error));
         }
@@ -166,16 +166,16 @@ function createConnectionDetails(entry) {
     return [
         create('p', { class: 'tools_where' }, connection.type === 'stdio' ? [connection.command, ...connection.args].join(' ') : connection.url),
         error && create('p', { class: 'tools_problem tools_error' }, error.message),
-        isOff && create('p', { class: 'tools_quiet' }, t`Turn it on to see its tools.`),
+        isOff && create('p', { class: 'tools_quiet' }, t`Turn on to load the tools.`),
         ...entry.tools.map(tool => createToolRow(entry, tool)),
         getMcpStatus(entry.id).tools.some(getAppAddress) && createRow(
             t`Load from other websites`,
-            t`For the pages of this server.`,
-            createSelect(getPageRuleLabels(), getPageRule(entry.id), t`Whether the pages of ${connection.name} may load from other websites`, `pages ${entry.id}`, rule => setPageRule(entry.id, rule))),
+            t`Applies to the pages of this server`,
+            createSelect(getPageRuleLabels(), getPageRule(entry.id), t`Load from other websites: ${connection.name}`, `pages ${entry.id}`, rule => setPageRule(entry.id, rule))),
         answers.length > 0 && createRow(
-            t`Your answers for these websites`,
+            t`Saved answers`,
             [getWebsites(true) && t`Allowed: ${getWebsites(true)}`, getWebsites(false) && t`Not allowed: ${getWebsites(false)}`].filter(Boolean).join(' · '),
-            createButton(t`Ask again`, () => setPageRule(entry.id, TOOL_RULE.ASK), `websites ${entry.id}`)),
+            createButton(t`Reset`, () => setPageRule(entry.id, TOOL_RULE.ASK), `websites ${entry.id}`)),
         create('div', { class: 'tools_actions' },
             !isOff && !isLoading && (canSignIn(connection, error) || canSignInEarly(connection)) && createButton(t`Sign in`, () => signIn(connection), `login ${entry.id}`),
             !isOff && !isLoading && createButton(error ? t`Try again` : t`Refresh tools`, () => changeToolState(entry, entry.state), `refresh ${entry.id}`),
@@ -233,7 +233,7 @@ function createEntry(entry) {
     return create('div', { class: 'tools_entry', 'data-state': entry.state },
         create('div', { class: 'tools_entry_head' },
             toggle,
-            createSelect(getStateLabels(), entry.state, t`When ${entry.title} is active`, `state ${entry.id}`, state => changeToolState(entry, state))),
+            createSelect(getStateLabels(), entry.state, t`State of ${entry.title}`, `state ${entry.id}`, state => changeToolState(entry, state))),
         create('div', { class: 'tools_fold' }, details));
 }
 
@@ -282,7 +282,7 @@ function createProfileLine() {
     const options = { '': t`None`, ...Object.fromEntries(power_user.tools.profiles.map(({ id, name }) => [id, name])) };
     const createAction = (icon, label, key, onclick) => create('button', { type: 'button', class: 'menu_button', title: label, 'aria-label': label, 'data-key': key, onclick }, createIcon(icon));
     const remove = async () => {
-        const answer = await Popup.show.confirm(t`Delete the tools profile "${escapeHtml(profile.name)}"?`, t`Your tools stay like they are now.`);
+        const answer = await Popup.show.confirm(t`Delete the tools profile "${escapeHtml(profile.name)}"?`, t`This action cannot be undone.`);
         answer === POPUP_RESULT.AFFIRMATIVE && deleteToolsProfile(profile);
     };
     return [
@@ -292,7 +292,7 @@ function createProfileLine() {
             profile && createAction('fa-pencil', t`Rename the tools profile`, 'profile rename', () => askForName(t`New name of the tools profile`, profile.name, name => renameToolsProfile(profile, name))),
             profile && createAction('fa-trash-can', t`Delete the tools profile`, 'profile delete', remove)),
         profile && isToolsProfileChanged(profile) && create('div', { class: 'tools_profile_note', role: 'status' },
-            create('span', {}, t`You changed the tools.`),
+            create('span', {}, t`Unsaved changes`),
             createButton(t`Save`, () => updateToolsProfile(profile), 'profile save'),
             createButton(t`Undo`, () => selectToolsProfile(profile), 'profile undo')),
     ].filter(Boolean);
@@ -310,9 +310,9 @@ function draw() {
     elements.useTools.checked = oai_settings.function_calling;
     elements.list.classList.toggle('tools_disabled', !oai_settings.function_calling);
     elements.list.replaceChildren(...[
-        createSection(t`Connections`, entries.filter(entry => entry.connection), t`Connect to an MCP server to give the model its tools.`, addButton),
-        createSection(t`Tools`, entries.filter(entry => !entry.connection), t`Extensions can add tools here.`),
-        !entries.length && search && create('p', { class: 'tools_quiet' }, t`Nothing matches "${search}".`),
+        createSection(t`Connections`, entries.filter(entry => entry.connection), t`MCP servers provide tools for the model.`, addButton),
+        createSection(t`Tools`, entries.filter(entry => !entry.connection), t`No tools from extensions.`),
+        !entries.length && search && create('p', { class: 'tools_quiet' }, t`No results for "${search}".`),
     ].filter(Boolean));
     focusKey && focusControl(focusKey);
     drawTotals();
@@ -324,10 +324,10 @@ function draw() {
  */
 async function getTotalsText() {
     if (!oai_settings.function_calling) {
-        return t`The model gets no tools.`;
+        return t`No tools are sent to the model.`;
     }
     if (main_api !== 'openai') {
-        return t`Tools only work with Chat Completion.`;
+        return t`Tools require a Chat Completion API.`;
     }
     if (!ToolManager.isToolCallingSupported()) {
         return t`The current model or its settings do not support tools.`;
@@ -339,14 +339,14 @@ async function getTotalsText() {
         }
     }
     if (!offered.length) {
-        return t`The model gets no tools.`;
+        return t`No tools are sent to the model.`;
     }
     const tokens = (await getTokenCountAsync(JSON.stringify(offered))).toLocaleString();
     const now = offered.length === 1
-        ? t`Every message carries 1 tool, about ${tokens} tokens.`
-        : t`Every message carries ${offered.length} tools, about ${tokens} tokens.`;
+        ? t`1 tool sent with each request, about ${tokens} tokens.`
+        : t`${offered.length} tools sent with each request, about ${tokens} tokens.`;
     const { length: more } = await getToolsToLookUp();
-    return more ? `${now} ${t`The model can look up ${more} more.`}` : now;
+    return more ? `${now} ${t`${more} more on demand.`}` : now;
 }
 
 /** Updates the text with the totals. A slower, older count does not replace a newer one. */
@@ -370,11 +370,11 @@ function createKindFields(connection) {
             createField(t`Address`, createInput('url', connection?.url, { placeholder: 'https://example.com/mcp', inputmode: 'url' })),
             ...createLoginFields(connection, getNames(connection?.headers, ':'))),
         stdio: create('div', { class: 'tools_fields' },
-            create('p', { class: 'tools_quiet' }, t`This starts a program on the computer that runs SillyTavern. Only add programs you trust.`),
+            create('p', { class: 'tools_quiet' }, t`Runs a program on the SillyTavern server. Only add programs you trust.`),
             createField(t`Program`, createInput('command', connection?.command, { placeholder: 'npx' })),
             createField(t`Arguments, one per line`, createArea('args', connection?.args ?? [], '-y\nsome-mcp-server')),
-            createField(t`Folder`, createInput('cwd', connection?.cwd), t`Optional. The folder the program starts in.`),
-            createField(t`Environment variables, one per line`, createArea('env', getNames(connection?.env, '='), 'API_KEY=…'), t`Saved values are not shown. An empty value keeps the saved one.`)),
+            createField(t`Working directory`, createInput('cwd', connection?.cwd), t`Optional`),
+            createField(t`Environment variables, one per line`, createArea('env', getNames(connection?.env, '='), 'API_KEY=…'), t`Leave a value empty to keep the saved one.`)),
     };
 }
 
@@ -386,19 +386,19 @@ function createKindFields(connection) {
  */
 function createLoginFields(connection, headers) {
     const { mode = 'auto', clientId = '', scope = '' } = connection?.auth ?? {};
-    const getSecretAttributes = isSaved => ({ type: 'password', autocomplete: 'new-password', placeholder: isSaved ? t`Saved. Leave empty to keep it.` : '' });
+    const getSecretAttributes = isSaved => ({ type: 'password', autocomplete: 'new-password', placeholder: isSaved ? t`Saved. Leave empty to keep.` : '' });
     const hint = create('span', { class: 'tools_quiet' });
     const hints = {
-        auto: t`If the server wants a login, you sign in with your browser.`,
-        key: t`Also called token or API key. If it belongs in the address, write {key} in its place.`,
-        client: t`For servers that SillyTavern logs in to by itself. The secret can also be a private key.`,
+        auto: t`Sign in with the browser if the server requires it.`,
+        key: t`API key or token. Use {key} in the address to insert it there.`,
+        client: t`OAuth client credentials. The secret can also be a private key.`,
     };
     const key = createField(t`Key`, createInput('key', '', getSecretAttributes(connection?.hasKey)));
     const app = create('div', { class: 'tools_fields' },
         createField(t`Client ID`, createInput('clientId', clientId)),
         createField(t`Client secret`, createInput('clientSecret', '', getSecretAttributes(connection?.hasClientSecret))));
-    const appHint = create('p', { class: 'tools_quiet' }, t`Only if the server does not let SillyTavern sign you in without them. The redirect address for your app is ${getMcpRedirectUrl()}`);
-    const scopeField = createField(t`Scope`, createInput('scope', scope), t`Only if the server asks for a certain one.`);
+    const appHint = create('p', { class: 'tools_quiet' }, t`Required if the server does not register apps automatically. Redirect address: ${getMcpRedirectUrl()}`);
+    const scopeField = createField(t`Scope`, createInput('scope', scope), t`OAuth scope, if the server requires one`);
     const main = create('div', { class: 'tools_fields' });
     const more = create('div', { class: 'tools_fields' });
 
@@ -409,7 +409,7 @@ function createLoginFields(connection, headers) {
             ...{ auto: [app, appHint, scopeField], key: [], client: [scopeField] }[value],
             headersField);
     };
-    const headersField = createField(t`Headers, one per line`, createArea('headers', headers, 'X-Team: …'), t`Sent with every request. Saved values are not shown. An empty value keeps the saved one.`);
+    const headersField = createField(t`Headers, one per line`, createArea('headers', headers, 'X-Team: …'), t`Sent with every request. Leave a value empty to keep the saved one.`);
     const login = createSelect(getLoginLabels(), mode, t`Login`, 'login', showMode);
     login.name = 'login';
     showMode(mode);
@@ -436,7 +436,7 @@ function showForm(connection = null) {
         Object.entries(fields).forEach(([name, element]) => element.hidden = name !== value);
     };
     const kind = !connection && areLocalProgramsAllowed()
-        && createField(t`Kind`, createSelect({ http: t`Web address`, stdio: t`Program on the server` }, type, t`Kind of connection`, 'kind', showType));
+        && createField(t`Type`, createSelect({ http: t`Web address`, stdio: t`Program on the server` }, type, t`Connection type`, 'kind', showType));
     const problem = create('p', { class: 'tools_problem', role: 'alert' });
     const submit = create('button', { type: 'submit', class: 'menu_button' }, connection ? t`Save` : t`Connect`);
     const close = () => {
@@ -460,7 +460,7 @@ function showForm(connection = null) {
     };
 
     const form = create('form', { class: 'tools_form', novalidate: true, onsubmit: onSubmit },
-        create('h4', {}, connection ? t`Change "${connection.name}"` : t`Add connection`),
+        create('h4', {}, connection ? t`Edit "${connection.name}"` : t`Add connection`),
         kind,
         fields.http,
         fields.stdio,
@@ -532,7 +532,7 @@ export function initToolsDrawer() {
         list: create('div'),
     };
     elements.root.append(
-        create('div', { class: 'tools_head' }, create('h3', {}, t`Tools`), create('label', { class: 'checkbox_label' }, useTools, create('span', {}, t`Use in replies`))),
+        create('div', { class: 'tools_head' }, create('h3', {}, t`Tools`), create('label', { class: 'checkbox_label' }, useTools, create('span', {}, t`Enable function calling`))),
         elements.totals,
         elements.profile,
         searchInput,
