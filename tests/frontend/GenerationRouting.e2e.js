@@ -395,6 +395,7 @@ test.describe('Adaptive writer', () => {
             const { oai_settings } = await import('./scripts/openai.js');
             const { changeMainAPI } = await import('./script.js');
             const { getStringHash } = await import('./scripts/utils.js');
+            $('#main_api').val('openai');
             changeMainAPI('openai');
             Object.assign(oai_settings, { chat_completion_source: 'openai', reverse_proxy: 'https://selected.example/v1', proxy_password: 'selected-password' });
             SillyTavern.getContext().accountStorage.setItem(`Proxy_SkipConfirm_${getStringHash('https://selected.example/v1')}`, 'true');

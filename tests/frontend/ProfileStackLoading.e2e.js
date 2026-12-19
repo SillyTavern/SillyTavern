@@ -63,7 +63,10 @@ test.afterEach(async ({ page }) => {
 
 test.describe('The settings in use', () => {
     test.beforeEach(async ({ page }) => {
-        await page.evaluate(async () => (await import('./script.js')).changeMainAPI('openai'));
+        await page.evaluate(async () => {
+            $('#main_api').val('openai');
+            (await import('./script.js')).changeMainAPI('openai');
+        });
     });
 
     test('a profile is loaded with its stack, and a part can be turned off and on again', async ({ page }) => {

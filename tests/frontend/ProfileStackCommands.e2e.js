@@ -23,6 +23,7 @@ test.beforeEach(async ({ page }) => {
     await setupDecisions({ page });
     await page.route('**/api/backends/chat-completions/status', route => route.fulfill({ json: { data: [] } }));
     await page.evaluate(async profiles => {
+        $('#main_api').val('openai');
         (await import('./script.js')).changeMainAPI('openai');
         SillyTavern.getContext().extensionSettings.connectionManager.profiles.push(...profiles);
         $('#connection_profiles').append(profiles.filter(x => !x.kind).map(x => new Option(x.name, x.id)));
