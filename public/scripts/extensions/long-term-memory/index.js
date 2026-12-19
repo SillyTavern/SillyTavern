@@ -139,19 +139,19 @@ const syncDebounced = debounce(sync, debounce_timeout.relaxed);
 function getSetupProblem() {
     const { state, problem, canInstall } = status.installation;
     if (!status.settings.local) {
-        return t`Not set up yet. Enter the address of Hindsight and connect.`;
+        return t`No Hindsight server connected.`;
     }
     if (state === 'installed') {
-        return t`Not set up yet. Choose a connection for the language model.`;
+        return t`No Connection Profile selected.`;
     }
     if (state === 'busy') {
         return describeInstallation();
     }
     if (state === 'unavailable') {
-        return `${problem} ${t`You can use Hindsight on another server.`}`;
+        return `${problem} ${t`Use an external server instead.`}`;
     }
-    const text = state === 'outdated' ? t`Hindsight has to be updated. Your memories stay.` : t`Hindsight is not installed on this computer yet.`;
-    const help = problem ? t`It did not work: ${problem}` : canInstall ? '' : t`An administrator of SillyTavern can do that. You can also use another server.`;
+    const text = state === 'outdated' ? t`Hindsight update required.` : t`Hindsight is not installed.`;
+    const help = problem ? t`Last attempt failed: ${problem}` : canInstall ? '' : t`Installation requires an administrator.`;
     return `${text} ${help}`.trim();
 }
 
@@ -162,11 +162,11 @@ function describeInstallation() {
         return t`Please wait…`;
     }
     const steps = {
-        tool: t`Getting the installer`,
+        tool: t`Downloading installer`,
         python: t`Downloading Python`,
         packages: t`Downloading Hindsight`,
-        model: t`Downloading the search model`,
-        check: t`Preparing the database`,
+        model: t`Downloading search model`,
+        check: t`Preparing database`,
     };
     const percent = typeof progress.percent === 'number' ? ` ${progress.percent}%` : '';
     return `${t`Step ${progress.number} of ${progress.steps}`}: ${steps[progress.step] ?? progress.step}${percent}`;
@@ -175,38 +175,38 @@ function describeInstallation() {
 /** @returns {{ text: string, isProblem: boolean }} What to tell the user about the connection and the progress */
 function describeStatus() {
     if (!status) {
-        return { text: t`The state of the memory could not be loaded.`, isProblem: true };
+        return { text: t`Could not load memory status.`, isProblem: true };
     }
     if (needsSetup()) {
         return { text: getSetupProblem(), isProblem: status.settings.local && !!status.installation.problem };
     }
     if (!status.settings.enabled) {
-        return { text: t`Off. Nothing is learned or recalled.`, isProblem: false };
+        return { text: t`Disabled`, isProblem: false };
     }
     if (status.problem) {
-        return { text: t`Waiting for Hindsight: ${status.problem}`, isProblem: true };
+        return { text: t`Hindsight error: ${status.problem}`, isProblem: true };
     }
     if (status.isStarting) {
-        return { text: t`Hindsight is starting. The first time, this can take a few minutes.`, isProblem: false };
+        return { text: t`Hindsight is starting. The first start can take a few minutes.`, isProblem: false };
     }
     const parts = [t`${status.ready} learned`];
     if (!status.settings.learn) {
-        parts.push(t`Learning is paused`);
+        parts.push(t`Learning disabled`);
     }
     if (status.waiting) {
-        parts.push(t`${status.waiting} waiting`);
+        parts.push(t`${status.waiting} queued`);
     }
     if (status.deleting) {
-        parts.push(t`${status.deleting} being deleted`);
+        parts.push(t`Deleting ${status.deleting}`);
     }
     if (status.unreadable) {
-        parts.push(t`${status.unreadable} chats can't be read`);
+        parts.push(t`${status.unreadable} unreadable chats`);
     }
     if (status.error) {
-        parts.push(t`Hindsight could not learn something and tries again: ${status.error}`);
+        parts.push(t`Learning failed, retrying: ${status.error}`);
     }
     if (status.modelProblem) {
-        parts.push(t`The language model did not answer: ${status.modelProblem}`);
+        parts.push(t`Language model error: ${status.modelProblem}`);
     }
     return { text: parts.join(' · '), isProblem: !!status.error || !!status.unreadable || !!status.modelProblem };
 }
@@ -237,9 +237,9 @@ async function askAboutDeleted() {
     const names = chats.slice(0, MAX_NAMES).map(x => `<li>${escapeHtml(x.file)} <small>(${t`${x.count} exchanges`})</small></li>`);
     const more = chats.length > MAX_NAMES ? `<li>${t`and ${chats.length - MAX_NAMES} more`}</li>` : '';
     const answer = await Popup.show.confirm(
-        t`Forget the deleted chats too?`,
-        `${t`Your characters still remember what happened there.`}<ul class="justifyLeft">${names.join('')}${more}</ul>`,
-        { okButton: t`Forget`, cancelButton: t`Keep the memories` },
+        t`Delete memories of deleted chats?`,
+        `${t`This action cannot be undone.`}<ul class="justifyLeft">${names.join('')}${more}</ul>`,
+        { okButton: t`Delete`, cancelButton: t`Keep` },
     );
     // Closed without an answer. The question comes back when the page is loaded again.
     if (answer === POPUP_RESULT.CANCELLED) {
@@ -274,12 +274,11 @@ function showServerSettings() {
 async function installHindsight() {
     const isUpdate = status.installation.state === 'outdated';
     const texts = [
-        t`Hindsight is the program that keeps the memories. SillyTavern downloads it and everything that it needs from PyPI, GitHub and Hugging Face. That is about 900 MB and takes a few minutes.`,
-        t`It needs about 2 GB on the disk. While memory is on, it runs next to SillyTavern and needs more than 1 GB of memory.`,
-        t`Everything stays in the data folder of SillyTavern, and you can remove it here again. Only this computer can reach it, and it does not contact anyone by itself.`,
+        t`Downloads about 900 MB from PyPI, GitHub and Hugging Face.`,
+        t`Requires about 2 GB of disk space, and more than 1 GB of RAM while running.`,
     ];
     const isConfirmed = await Popup.show.confirm(
-        isUpdate ? t`Update Hindsight?` : t`Install Hindsight on this computer?`,
+        isUpdate ? t`Update Hindsight?` : t`Install Hindsight?`,
         texts.map(x => `<p>${x}</p>`).join(''),
         { okButton: isUpdate ? t`Update` : t`Install`, cancelButton: t`Cancel` },
     );
@@ -291,8 +290,8 @@ async function installHindsight() {
 
 async function uninstallHindsight() {
     const isConfirmed = await Popup.show.confirm(
-        t`Remove Hindsight from this computer?`,
-        t`The memories of all users stay on the disk, but nobody can use them until Hindsight is installed again.`,
+        t`Remove Hindsight?`,
+        t`Memories are unavailable for all users until Hindsight is installed again.`,
         { okButton: t`Remove`, cancelButton: t`Cancel` },
     );
     if (isConfirmed) {
@@ -310,8 +309,8 @@ async function saveServerSettings(changes) {
     let { isSaved } = await request('settings', changes);
     if (!isSaved) {
         const isConfirmed = await Popup.show.confirm(
-            t`Use another server?`,
-            t`Everything that is remembered is sent to the other server and learned again there. This can take a while and cost money. The old server keeps its copy.`,
+            t`Change the Hindsight server?`,
+            t`Learned memories are not transferred. Added and edited memories are sent to the new server. The old server keeps its copy.`,
         );
         if (isConfirmed) {
             ({ isSaved } = await request('settings', { ...changes, sendAgain: true }));
@@ -328,9 +327,9 @@ async function offerToReplaceVectors() {
         return;
     }
     const isConfirmed = await Popup.show.confirm(
-        t`Turn off Vector Storage for chat messages?`,
-        t`It also looks for old messages of a chat, so the same things would be in the prompt twice. Vector Storage for files, Data Bank and World Info stays as it is.`,
-        { okButton: t`Turn off`, cancelButton: t`Keep both` },
+        t`Disable Vector Storage for chat messages?`,
+        t`Both extensions add the same messages to the prompt.`,
+        { okButton: t`Disable`, cancelButton: t`Keep` },
     );
     if (isConfirmed) {
         $('#vectors_enabled_chats').prop('checked', false).trigger('input');
@@ -340,7 +339,7 @@ async function offerToReplaceVectors() {
 async function connect() {
     const url = String($('#long_term_memory_url').val()).trim();
     if (!url) {
-        toastr.info(t`Enter the address of Hindsight first.`, t`Long-term Memory`);
+        toastr.info(t`No server URL entered.`, t`Long-term Memory`);
         return;
     }
     const { version } = await request('test', { url });
@@ -382,7 +381,7 @@ async function setupModels() {
         ConnectionManagerRequestService.handleDropdown('#long_term_memory_model', chosenId, profile => attempt(() => saveModel(profile)));
     } catch (error) {
         console.warn('Long-term Memory:', error);
-        $('#long_term_memory_model').prop('disabled', true).append($('<option></option>').text(t`Turn on the extension Connection Profiles first`));
+        $('#long_term_memory_model').prop('disabled', true).append($('<option></option>').text(t`Requires the Connection Profiles extension`));
         return;
     }
     if (chosenId) {
@@ -393,7 +392,7 @@ async function setupModels() {
 async function clearAll() {
     const isConfirmed = await Popup.show.confirm(
         t`Delete all memories?`,
-        t`This also deletes what you wrote yourself. Your chats stay. It can't be undone, but SillyTavern can learn a chat again.`,
+        t`Includes added and edited memories. This action cannot be undone.`,
     );
     if (isConfirmed) {
         await request('clear');
@@ -403,7 +402,7 @@ async function clearAll() {
 
 async function openMemories() {
     if (!status?.settings.enabled) {
-        toastr.info(t`Long-term Memory is off. You can turn it on in the Extensions menu.`, t`Long-term Memory`);
+        toastr.info(t`Long-term Memory is disabled.`, t`Long-term Memory`);
         return;
     }
     await openManager(refreshStatus);

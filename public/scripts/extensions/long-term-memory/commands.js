@@ -23,7 +23,7 @@ function parseSwitch(value, current) {
 const toLines = texts => texts.map(x => x.replace(/\s+/g, ' ')).join('\n');
 
 const createSwitchArgument = () => SlashCommandArgument.fromProps({
-    description: t`on, off or toggle. Without it, the current state is returned`,
+    description: t`on, off or toggle`,
     typeList: [ARGUMENT_TYPE.STRING],
     enumList: commonEnumProviders.boolean('onOffToggle')(),
 });
@@ -39,7 +39,7 @@ const createReturnArgument = () => SlashCommandNamedArgument.fromProps({
 
 const createIdArgument = () => SlashCommandNamedArgument.fromProps({
     name: 'id',
-    description: t`id from /memory-list or /memory-add`,
+    description: t`memory id from /memory-list or /memory-add`,
     typeList: [ARGUMENT_TYPE.STRING],
     isRequired: true,
 });
@@ -47,7 +47,7 @@ const createIdArgument = () => SlashCommandNamedArgument.fromProps({
 /** @param {string} [defaultValue] Scope without this argument */
 const createScopeArgument = defaultValue => SlashCommandNamedArgument.fromProps({
     name: 'scope',
-    description: t`who knows it`,
+    description: t`where the memory is available`,
     typeList: [ARGUMENT_TYPE.STRING],
     defaultValue,
     enumList: [
@@ -55,7 +55,7 @@ const createScopeArgument = defaultValue => SlashCommandNamedArgument.fromProps(
         new SlashCommandEnumValue('character', t`This character with every persona`),
         new SlashCommandEnumValue('persona', t`Every character with this persona`),
         new SlashCommandEnumValue('chat', t`Only this chat`),
-        new SlashCommandEnumValue('global', t`Everyone`),
+        new SlashCommandEnumValue('global', t`All characters and personas`),
     ],
     forceEnum: true,
 });
@@ -88,8 +88,8 @@ function addCommand({ callback, help, ...props }) {
 export function registerCommands({ setEnabled, openMemories }) {
     addCommand({
         name: 'memory',
-        returns: t`true if memory is on, or else false`,
-        help: t`Turns the long-term memory on or off.`,
+        returns: t`true or false`,
+        help: t`Turns long-term memory on or off. Returns the current state if no argument is given.`,
         unnamedArgumentList: [createSwitchArgument()],
         callback: async (_, value) => {
             await loadStatus();
@@ -105,7 +105,7 @@ export function registerCommands({ setEnabled, openMemories }) {
     addCommand({
         name: 'memory-state',
         returns: 'setup, off, starting, problem, ready',
-        help: t`Returns whether the long-term memory works right now.`,
+        help: t`Returns the state of long-term memory.`,
         callback: async () => {
             await loadStatus();
             return getState();
@@ -115,18 +115,18 @@ export function registerCommands({ setEnabled, openMemories }) {
     addCommand({
         name: 'memory-search',
         returns: t`the memories, one per line`,
-        help: t`Finds what this chat may know about something. Returns the memories from the oldest to the newest.`,
+        help: t`Finds memories available in this chat. Returns them from oldest to newest.`,
         namedArgumentList: [
             SlashCommandNamedArgument.fromProps({
                 name: 'tokens',
-                description: t`how much to return at most`,
+                description: t`maximum size of the result in tokens`,
                 typeList: [ARGUMENT_TYPE.NUMBER],
                 defaultValue: '400',
             }),
             createReturnArgument(),
         ],
         unnamedArgumentList: [
-            SlashCommandArgument.fromProps({ description: t`what to look for`, typeList: [ARGUMENT_TYPE.STRING], isRequired: true }),
+            SlashCommandArgument.fromProps({ description: t`search text`, typeList: [ARGUMENT_TYPE.STRING], isRequired: true }),
         ],
         callback: async (args, query) => {
             const maxTokens = Number(args.tokens) > 0 ? Number(args.tokens) : undefined;
@@ -138,7 +138,7 @@ export function registerCommands({ setEnabled, openMemories }) {
     addCommand({
         name: 'memory-used',
         returns: t`the memories, one per line`,
-        help: t`Returns the memories that were used for the last reply in this chat.`,
+        help: t`Returns the memories used for the last reply in this chat.`,
         namedArgumentList: [createReturnArgument()],
         callback: args => slashCommandReturnHelper.doReturn(args.return ?? 'pipe', getLastRecall().memories, { objectToStringFunc: x => toLines(x.map(memory => memory.text)) }),
     });
@@ -146,7 +146,7 @@ export function registerCommands({ setEnabled, openMemories }) {
     addCommand({
         name: 'memory-list',
         returns: t`the memories, one per line`,
-        help: t`Returns what is remembered, the newest first. As an object, it contains the ids for /memory-edit, /memory-pin and /memory-forget.`,
+        help: t`Returns memories from newest to oldest. Objects contain the ids for /memory-edit, /memory-pin and /memory-forget.`,
         namedArgumentList: [
             SlashCommandNamedArgument.fromProps({
                 name: 'from',
@@ -154,15 +154,15 @@ export function registerCommands({ setEnabled, openMemories }) {
                 typeList: [ARGUMENT_TYPE.STRING],
                 defaultValue: 'known',
                 enumList: [
-                    new SlashCommandEnumValue('known', t`Everything that can be remembered in this chat`),
-                    new SlashCommandEnumValue('chat', t`What was learned from this chat`),
-                    new SlashCommandEnumValue('all', t`The memories of all characters, personas and chats`),
+                    new SlashCommandEnumValue('known', t`Available in this chat`),
+                    new SlashCommandEnumValue('chat', t`Learned from this chat`),
+                    new SlashCommandEnumValue('all', t`All characters, personas and chats`),
                 ],
                 forceEnum: true,
             }),
             SlashCommandNamedArgument.fromProps({
                 name: 'limit',
-                description: t`how many exchanges and notes to return, everything if not set`,
+                description: t`maximum number of exchanges and added memories, unlimited if not set`,
                 typeList: [ARGUMENT_TYPE.NUMBER],
             }),
             createReturnArgument(),
@@ -173,38 +173,38 @@ export function registerCommands({ setEnabled, openMemories }) {
     addCommand({
         name: 'memory-add',
         returns: t`id of the memory, empty if it could not be added`,
-        help: t`Adds something to remember.`,
+        help: t`Adds a memory. Returns its id.`,
         namedArgumentList: [
             createScopeArgument(SCOPES[0]),
             SlashCommandNamedArgument.fromProps({
                 name: 'pin',
-                description: t`whether it is in every reply`,
+                description: t`always include in the prompt`,
                 typeList: [ARGUMENT_TYPE.BOOLEAN],
                 defaultValue: 'false',
                 enumList: commonEnumProviders.boolean('trueFalse')(),
             }),
         ],
         unnamedArgumentList: [
-            SlashCommandArgument.fromProps({ description: t`what to remember`, typeList: [ARGUMENT_TYPE.STRING], isRequired: true }),
+            SlashCommandArgument.fromProps({ description: t`memory text`, typeList: [ARGUMENT_TYPE.STRING], isRequired: true }),
         ],
         callback: (args, text) => add(text, { scope: args.scope, isPinned: isTrueBoolean(args.pin) }),
     });
 
     addCommand({
         name: 'memory-edit',
-        returns: t`id of the memory from now on, empty if it could not be changed`,
-        help: t`Corrects a memory, or changes who knows it. If it was learned from a chat and gets another scope, it stays even if the chat is deleted.`,
+        returns: t`new id of the memory, empty if it could not be changed`,
+        help: t`Changes the text or scope of a memory. With a new scope, the memory is kept when its chat is deleted.`,
         namedArgumentList: [createIdArgument(), createScopeArgument()],
         unnamedArgumentList: [
-            SlashCommandArgument.fromProps({ description: t`new text. Without it, the text stays`, typeList: [ARGUMENT_TYPE.STRING] }),
+            SlashCommandArgument.fromProps({ description: t`new text, unchanged if not set`, typeList: [ARGUMENT_TYPE.STRING] }),
         ],
         callback: (args, text) => edit(args.id, { ...(text ? { text } : {}), ...(args.scope ? { scope: args.scope } : {}) }),
     });
 
     addCommand({
         name: 'memory-pin',
-        returns: t`id of the memory, empty if there is none`,
-        help: t`Pins a memory, so that it is in every reply, or unpins it.`,
+        returns: t`id of the memory, empty if not found`,
+        help: t`Pins or unpins a memory. Pinned memories are always included in the prompt.`,
         namedArgumentList: [createIdArgument()],
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({
@@ -219,10 +219,10 @@ export function registerCommands({ setEnabled, openMemories }) {
 
     addCommand({
         name: 'memory-forget',
-        returns: t`true if it was there, or else false`,
-        help: t`Deletes one memory, or everything that was learned from one exchange. It is not learned again.`,
+        returns: t`true if found, false otherwise`,
+        help: t`Deletes a memory, or all memories of an exchange.`,
         unnamedArgumentList: [
-            SlashCommandArgument.fromProps({ description: t`id from /memory-list`, typeList: [ARGUMENT_TYPE.STRING], isRequired: true }),
+            SlashCommandArgument.fromProps({ description: t`memory or exchange id from /memory-list`, typeList: [ARGUMENT_TYPE.STRING], isRequired: true }),
         ],
         callback: async (_, id) => String(await forget(id)),
     });
@@ -230,16 +230,16 @@ export function registerCommands({ setEnabled, openMemories }) {
     addCommand({
         name: 'memory-chat-mode',
         returns: CHAT_MODES.join(', '),
-        help: t`Sets which memories this chat knows and who knows its own, or gets it if nothing is given.`,
+        help: t`Sets the memory mode of this chat. Returns the current mode if no argument is given.`,
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({
-                description: t`the new mode`,
+                description: t`memory mode`,
                 typeList: [ARGUMENT_TYPE.STRING],
                 enumList: [
-                    new SlashCommandEnumValue('shared', t`shares its memories with the other chats of this character and persona`),
-                    new SlashCommandEnumValue('branch', t`knows the other chats, but keeps its own memories to itself`),
-                    new SlashCommandEnumValue('isolated', t`only knows itself`),
-                    new SlashCommandEnumValue('off', t`has no memory`),
+                    new SlashCommandEnumValue('shared', t`Shared (character and persona)`),
+                    new SlashCommandEnumValue('branch', t`Branch (keep new memories in this chat)`),
+                    new SlashCommandEnumValue('isolated', t`Isolated (this chat only)`),
+                    new SlashCommandEnumValue('off', t`Disabled`),
                 ],
                 forceEnum: true,
             }),
@@ -252,8 +252,8 @@ export function registerCommands({ setEnabled, openMemories }) {
 
     addCommand({
         name: 'memory-chat-learning',
-        returns: t`true if this chat is learned, false if it is private`,
-        help: t`Turned off, this chat is private: it still knows the memories, but nothing new is learned from it. What was written meanwhile stays private when this is turned on again.`,
+        returns: t`true or false`,
+        help: t`Turns learning from this chat on or off. Messages written while it is off are never learned automatically. Returns the current state if no argument is given.`,
         unnamedArgumentList: [createSwitchArgument()],
         callback: async (_, value) => {
             if (value) {
@@ -268,21 +268,21 @@ export function registerCommands({ setEnabled, openMemories }) {
 
     addCommand({
         name: 'memory-learn-chat',
-        returns: t`true if it was started, or else false`,
-        help: t`Learns this whole chat, also what was written before memory was turned on or while the chat was private. All of it is sent to the language model, which can cost money.`,
+        returns: t`true if started, false otherwise`,
+        help: t`Learns the whole chat, including messages that were skipped before. All messages are sent to the language model. This may incur usage charges.`,
         callback: async () => String(await setChatLearned(true)),
     });
 
     addCommand({
         name: 'memory-forget-chat',
-        returns: t`true if it was started, or else false`,
-        help: t`Forgets everything that was learned from this chat. The messages stay, and what comes next is learned again.`,
+        returns: t`true if started, false otherwise`,
+        help: t`Deletes all memories learned from this chat.`,
         callback: async () => String(await setChatLearned(false)),
     });
 
     addCommand({
         name: 'memory-panel',
-        help: t`Opens the window with the memories. The next command waits until it is closed.`,
+        help: t`Opens the Memories window. Waits until it is closed.`,
         callback: async () => {
             await openMemories();
             return '';

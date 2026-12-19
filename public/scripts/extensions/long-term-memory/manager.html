@@ -11,44 +11,44 @@
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
-            <select id="long_term_memory_mode" class="text_pole" title="Which memories this chat knows, and who knows its own" data-i18n="[title]Which memories this chat knows, and who knows its own">
-                <option value="shared" data-i18n="shares its memories with the other chats of this character and persona">shares its memories with the other chats of this character and persona</option>
-                <option value="branch" data-i18n="knows the other chats, but keeps its own memories to itself">knows the other chats, but keeps its own memories to itself</option>
-                <option value="isolated" data-i18n="only knows itself">only knows itself</option>
-                <option value="off" data-i18n="has no memory">has no memory</option>
+            <select id="long_term_memory_mode" class="text_pole" title="Memory mode of this chat" data-i18n="[title]Memory mode of this chat">
+                <option value="shared" data-i18n="Shared (character and persona)">Shared (character and persona)</option>
+                <option value="branch" data-i18n="Branch (keep new memories in this chat)">Branch (keep new memories in this chat)</option>
+                <option value="isolated" data-i18n="Isolated (this chat only)">Isolated (this chat only)</option>
+                <option value="off" data-i18n="Disabled">Disabled</option>
             </select>
-            <label class="checkbox_label" for="long_term_memory_chat_learns" title="Off: this chat is private. It still knows the memories, but nothing new is learned from it. What you write meanwhile stays private when you turn this on again." data-i18n="[title]Off: this chat is private. It still knows the memories, but nothing new is learned from it. What you write meanwhile stays private when you turn this on again.">
+            <label class="checkbox_label" for="long_term_memory_chat_learns" title="Messages written while this is disabled are never learned automatically." data-i18n="[title]Messages written while this is disabled are never learned automatically.">
                 <input id="long_term_memory_chat_learns" type="checkbox">
                 <span data-i18n="Learn from this chat">Learn from this chat</span>
             </label>
             <div class="flex-container">
                 <button type="button" class="menu_button menu_button_icon" data-action="learn-chat">
                     <i class="fa-solid fa-book-open"></i>
-                    <span data-i18n="Learn the whole chat">Learn the whole chat</span>
+                    <span data-i18n="Learn whole chat">Learn whole chat</span>
                 </button>
                 <button type="button" class="menu_button menu_button_icon" data-action="forget-chat">
                     <i class="fa-solid fa-eraser"></i>
-                    <span data-i18n="Forget this chat">Forget this chat</span>
+                    <span data-i18n="Delete chat memories">Delete chat memories</span>
                 </button>
             </div>
         </div>
     </div>
 
-    <div class="long_term_memory_views" role="group" aria-label="Which memories to show" data-i18n="[aria-label]Which memories to show">
-        <button type="button" class="menu_button" data-view="used" title="Memories that were in the prompt of the last reply" data-i18n="[title]Memories that were in the prompt of the last reply;Last reply">Last reply</button>
-        <button type="button" class="menu_button" data-view="known" title="Everything that can be remembered in this chat" data-i18n="[title]Everything that can be remembered in this chat;Known here">Known here</button>
-        <button type="button" class="menu_button" data-view="chat" title="What was learned from this chat" data-i18n="[title]What was learned from this chat;This chat">This chat</button>
-        <button type="button" class="menu_button" data-view="all" title="The memories of all characters, personas and chats" data-i18n="[title]The memories of all characters, personas and chats;All">All</button>
+    <div class="long_term_memory_views" role="group" aria-label="Memory filter" data-i18n="[aria-label]Memory filter">
+        <button type="button" class="menu_button" data-view="used" title="Show memories used for the last reply" data-i18n="[title]Show memories used for the last reply;Last reply">Last reply</button>
+        <button type="button" class="menu_button" data-view="known" title="Show memories available in this chat" data-i18n="[title]Show memories available in this chat;Available">Available</button>
+        <button type="button" class="menu_button" data-view="chat" title="Show memories learned from this chat" data-i18n="[title]Show memories learned from this chat;This chat">This chat</button>
+        <button type="button" class="menu_button" data-view="all" title="Show memories of all characters, personas and chats" data-i18n="[title]Show memories of all characters, personas and chats;All">All</button>
     </div>
 
     <div class="long_term_memory_toolbar">
         <input type="search" class="text_pole" data-part="search" placeholder="Search" data-i18n="[placeholder]Search">
-        <select class="text_pole" data-part="owner" title="Only the memories of this character" data-i18n="[title]Only the memories of this character"></select>
-        <button type="button" class="menu_button menu_button_icon" data-action="only-pinned" aria-pressed="false" title="Only show pinned memories" data-i18n="[title]Only show pinned memories">
+        <select class="text_pole" data-part="owner" title="Filter by character" data-i18n="[title]Filter by character"></select>
+        <button type="button" class="menu_button menu_button_icon" data-action="only-pinned" aria-pressed="false" title="Show only pinned memories" data-i18n="[title]Show only pinned memories">
             <i class="fa-solid fa-thumbtack"></i>
             <span data-i18n="Pinned">Pinned</span>
         </button>
-        <button type="button" class="menu_button menu_button_icon" data-action="add" title="Write down something to remember" data-i18n="[title]Write down something to remember">
+        <button type="button" class="menu_button menu_button_icon" data-action="add" title="Add a memory" data-i18n="[title]Add a memory">
             <i class="fa-solid fa-plus"></i>
             <span data-i18n="New">New</span>
         </button>

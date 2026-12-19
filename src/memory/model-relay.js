@@ -203,7 +203,7 @@ export class ModelRelay {
         if (proxy) {
             const preset = this.#readProxies().find(x => x?.name === proxy);
             if (!preset?.url) {
-                throw new Error(`The proxy preset "${proxy}" does not exist any more`);
+                throw new Error(`Proxy preset "${proxy}" not found`);
             }
             Object.assign(body, { reverse_proxy: preset.url, proxy_password: preset.password });
         }
@@ -231,7 +231,7 @@ export class ModelRelay {
     async #generateWithTextCompletion({ api_type, api_server, model, secret_id }, prompt, isJson) {
         const server = resolveApiServer(api_type, api_server)?.replace('localhost', '127.0.0.1');
         if (!server) {
-            throw new Error('The connection for the memory has no address');
+            throw new Error('No server URL in the Connection Profile');
         }
         const headers = { 'Content-Type': 'application/json' };
         setAdditionalHeadersByType(headers, api_type, server, this.directories, secret_id);
@@ -245,7 +245,7 @@ export class ModelRelay {
         const data = tryParse(text);
         if (!response.ok || !data) {
             // Without the text of a refusal, because some services repeat the key in it.
-            throw new Error([401, 403].includes(response.status) ? 'The API key was refused' : `${response.status} ${String(data?.error?.message ?? text).slice(0, 300)}`);
+            throw new Error([401, 403].includes(response.status) ? 'API key rejected' : `${response.status} ${String(data?.error?.message ?? text).slice(0, 300)}`);
         }
         return data;
     }
@@ -260,7 +260,7 @@ export class ModelRelay {
         const choice = data?.choices?.[0];
         const text = getText(choice?.message?.content) || getText(data?.message?.content) || getText(data?.content);
         if (data?.error || !text) {
-            return this.#fail(response, data?.error ? data.error.message : 'The model gave an empty answer');
+            return this.#fail(response, data?.error ? data.error.message : 'The model returned an empty response');
         }
         this.problem = '';
         return response.send({
@@ -279,7 +279,7 @@ export class ModelRelay {
      * @param {number} [status] HTTP status
      */
     #fail(response, message, status = 502) {
-        this.problem = message || 'The API answered with an error. The console of SillyTavern says more';
+        this.problem = message || 'API error. Check the server console.';
         return response.status(status).send({ error: { message: this.problem } });
     }
 }

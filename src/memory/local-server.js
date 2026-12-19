@@ -101,7 +101,7 @@ export class LocalHindsight {
                 this.#connection = null;
                 this.relay.stop();
                 start === this.#starts && console.warn('Memory:', problem);
-                reject(new Error(problem || 'Hindsight has ended'));
+                reject(new Error(problem || 'Hindsight stopped unexpectedly'));
             });
         });
     }

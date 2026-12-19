@@ -87,7 +87,7 @@ function parseChat(value) {
     const isName = name => typeof name === 'string' && name && sanitize(name) === name;
     const { avatar, group, file } = value;
     if (!isName(file) || !isName(group || avatar)) {
-        throw new BadRequest('Not a chat');
+        throw new BadRequest('Invalid chat');
     }
     return group ? { group, file } : { avatar, file };
 }
@@ -100,7 +100,7 @@ function parseUrl(value) {
     const text = String(value ?? '').trim();
     const url = URL.canParse(text) ? new URL(text) : null;
     if (text && (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search)) {
-        throw new BadRequest('Not an address');
+        throw new BadRequest('Invalid server URL');
     }
     return text.replace(/\/+$/, '');
 }
@@ -120,7 +120,7 @@ function addRoute(path, handler) {
             }
             console.error('Memory:', error.message);
             // Never the status of Hindsight itself. A 401 would look like the login of SillyTavern.
-            return response.status(error instanceof HindsightError ? 502 : 500).send({ error: error instanceof HindsightError ? error.message : 'The memories can not be read' });
+            return response.status(error instanceof HindsightError ? 502 : 500).send({ error: error instanceof HindsightError ? error.message : 'Could not access memories. Check the server console.' });
         }
     });
 }
@@ -165,7 +165,7 @@ addRoute('/settings', async (service, { url, newChats, deletedChats, sendAgain, 
 addRoute('/model', (service, { model: choice }) => {
     const model = parseModel(choice);
     if (choice && !model) {
-        throw new BadRequest('Not a connection');
+        throw new BadRequest('Invalid connection');
     }
     return service.setModel(model);
 });
@@ -173,7 +173,7 @@ addRoute('/model', (service, { model: choice }) => {
 addRoute('/recall', (service, { chat, persona, query, conversation = '', contextStart, maxTokens, withPinned }) => {
     const ref = parseChat(chat);
     if (!ref || typeof query !== 'string' || typeof conversation !== 'string' || !Number.isInteger(contextStart) || !(maxTokens > 0)) {
-        throw new BadRequest('Not a recall');
+        throw new BadRequest('Invalid search');
     }
     return service.recall({ chat: ref, persona: String(persona), query: query.slice(-MAX_QUERY_LENGTH), conversation: conversation.slice(-MAX_QUERY_LENGTH), contextStart, maxTokens: Math.min(maxTokens, MAX_TOKENS), withPinned: withPinned === true });
 });
@@ -182,7 +182,7 @@ addRoute('/list', (service, { chat, persona, from, limit, isQuick, search, owner
     const isLimit = limit === undefined || (Number.isInteger(limit) && limit > 0);
     const isLocale = locale === undefined || (typeof locale === 'string' && isLanguage(locale));
     if (!LISTS.includes(from) || !isLimit || !isLocale) {
-        throw new BadRequest('Not a list');
+        throw new BadRequest('Invalid list');
     }
     return service.list({
         chat: parseChat(chat), persona: String(persona), from, limit, locale,
@@ -195,14 +195,14 @@ addRoute('/list', (service, { chat, persona, from, limit, isQuick, search, owner
 addRoute('/learn-chat', (service, { chat, learn }) => {
     const ref = parseChat(chat);
     if (!ref || typeof learn !== 'boolean') {
-        throw new BadRequest('Not a chat');
+        throw new BadRequest('Invalid chat');
     }
     return service.setChatLearned(ref, learn);
 });
 
 addRoute('/decide-deleted', (service, { ids, keep }) => {
     if (!Array.isArray(ids) || ids.length > MAX_DECISIONS || !ids.every(x => typeof x === 'string') || typeof keep !== 'boolean') {
-        throw new BadRequest('Not a decision');
+        throw new BadRequest('Invalid decision');
     }
     return service.decideDeleted(ids, keep);
 });
@@ -213,7 +213,7 @@ addRoute('/decide-deleted', (service, { ids, keep }) => {
  */
 function parseId(id) {
     if (typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) {
-        throw new BadRequest('Not a memory');
+        throw new BadRequest('Invalid memory id');
     }
     return id;
 }
@@ -224,7 +224,7 @@ function parseId(id) {
  */
 function parseText(text) {
     if (typeof text !== 'string' || !text.trim() || text.length > MAX_NOTE_LENGTH) {
-        throw new BadRequest('Not a text to remember');
+        throw new BadRequest(`The memory text must have 1 to ${MAX_NOTE_LENGTH} characters.`);
     }
     return text.trim();
 }
@@ -235,7 +235,7 @@ function parseText(text) {
  */
 function parseScope(scope) {
     if (!NOTE_SCOPES.includes(scope)) {
-        throw new BadRequest('Not a scope');
+        throw new BadRequest('Invalid scope');
     }
     return scope;
 }

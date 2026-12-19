@@ -73,7 +73,7 @@ function describeScope(scope, owner) {
         case 'character': return t`${getOwnerName(owner)} with every persona`;
         case 'persona': return t`Every character with ${getPersonaName(owner.persona)}`;
         case 'chat': return owner.file ? t`Only the chat ${owner.file}` : t`Only this chat`;
-        default: return t`Everyone`;
+        default: return t`All characters and personas`;
     }
 }
 
@@ -85,7 +85,7 @@ function describeSource(source) {
     const moment = timestampToMoment(source.date);
     const date = moment.isValid() ? moment.format('ll') : '';
     if (source.note) {
-        return [t`Written by you`, describeScope(source.note, source), date].filter(Boolean).join(' · ');
+        return [t`Added manually`, describeScope(source.note, source), date].filter(Boolean).join(' · ');
     }
     const owner = manager.view === 'all' ? t`${getOwnerName(source)} with ${getPersonaName(source.persona)}` : '';
     const isObvious = source.isOpenChat && manager.view !== 'all';
@@ -213,12 +213,12 @@ function show() {
 
     const list = getPart('list');
     if (problem) {
-        list.prepend($('<div class="long_term_memory_note has_problem"></div>').text(t`Hindsight could not be asked, so only what you changed or wrote is shown: ${problem}`));
+        list.prepend($('<div class="long_term_memory_note has_problem"></div>').text(t`Could not load learned memories: ${problem}`));
     } else if (!entries.length) {
         list.append($('<div class="long_term_memory_note"></div>').text(isLoaded ? getEmptyText() : t`Loading…`));
     }
     if (view === 'chat' && empty && entries.length && !getSearch() && !onlyPinned) {
-        list.append($('<small></small>').text(t`Exchanges with nothing worth remembering: ${empty}`));
+        list.append($('<small></small>').text(t`Exchanges without memories: ${empty}`));
     }
     if (action) {
         focusAction(action, id);
@@ -229,13 +229,13 @@ function show() {
 /** @returns {string} Why nothing is shown */
 function getEmptyText() {
     if (getSearch() || manager.onlyPinned || manager.owner) {
-        return t`Nothing fits to what you are looking for.`;
+        return t`No matching memories.`;
     }
     switch (manager.view) {
         case 'used': return t`No memories were used for the last reply.`;
-        case 'chat': return t`Nothing was learned from this chat yet.`;
-        case 'known': return t`There is nothing to remember in this chat yet.`;
-        default: return t`There are no memories yet.`;
+        case 'chat': return t`No memories learned from this chat.`;
+        case 'known': return t`No memories available in this chat.`;
+        default: return t`No memories.`;
     }
 }
 
@@ -250,7 +250,7 @@ async function showSummary() {
     const parts = [isComplete ? t`Memories: ${count}` : t`Counting…`];
     if (pinned.length) {
         const tokens = view === 'known' ? await getTokenCountAsync(pinned.map(x => `- ${x}`).join('\n')) : 0;
-        parts.push(tokens ? t`Pinned: ${pinned.length}, about ${tokens} tokens in every reply` : t`Pinned: ${pinned.length}`);
+        parts.push(tokens ? t`Pinned: ${pinned.length} (~${tokens} tokens)` : t`Pinned: ${pinned.length}`);
     }
     // Something else may be shown since the tokens were counted.
     if (manager.summary === current) {
@@ -271,9 +271,9 @@ function focusAction(action, id) {
  * @returns {JQuery} Its sources and what is remembered from them
  */
 function createEntry(entry) {
-    const states = { resting: t`Learned as soon as the chat goes on, so you can still swipe`, waiting: t`Waiting to be learned`, retaining: t`Being learned`, failed: t`Could not be learned, SillyTavern tries again` };
+    const states = { resting: t`Not learned yet`, waiting: t`Queued`, retaining: t`Learning…`, failed: t`Learning failed. Retrying automatically.` };
     return $('<div class="long_term_memory_entry"></div>').append(
-        entry.isSummary ? $('<small></small>').text(t`Summary of several memories`) : [],
+        entry.isSummary ? $('<small></small>').text(t`Summary`) : [],
         entry.sources.length > MAX_SOURCES
             ? $('<details></details>').append($('<summary></summary>').text(t`From ${entry.sources.length} exchanges`), entry.sources.map(createSource))
             : entry.sources.map(createSource),
@@ -291,7 +291,7 @@ function createSource(source) {
         return $('<small class="long_term_memory_source"></small>').text(text);
     }
     return $('<button type="button" class="long_term_memory_source" data-action="go"></button>')
-        .attr({ 'data-id': source.id, title: t`Go to these messages` }).data('source', source).text(text);
+        .attr({ 'data-id': source.id, title: t`Go to messages` }).data('source', source).text(text);
 }
 
 /**
@@ -315,18 +315,18 @@ function createFact(fact, entry) {
     }
     const row = $('<div class="long_term_memory_fact"></div>').toggleClass('is_pinned', isPinned && !isForgotten);
     if (isForgotten) {
-        return row.append($('<i></i>').text(t`Forgotten`), $('<button type="button" class="menu_button" data-action="restore"></button>').attr('data-id', id).text(t`Undo`));
+        return row.append($('<i></i>').text(t`Deleted`), $('<button type="button" class="menu_button" data-action="restore"></button>').attr('data-id', id).text(t`Undo`));
     }
     const content = $('<div></div>').text(text);
     if (isEdited) {
-        content.append(' ', $('<small></small>').text(t`(corrected by you)`));
+        content.append(' ', $('<small></small>').text(t`(edited)`));
     }
     // A summary is made from other memories. Those can be changed.
     return row.append(content, id ? $('<div class="long_term_memory_actions"></div>').append(
-        createButton('pin', 'fa-thumbtack', isPinned ? t`Pinned: it is in every reply. Click to change that` : t`Pin, so that it is in every reply`, id)
+        createButton('pin', 'fa-thumbtack', isPinned ? t`Unpin` : t`Pin to always include in the prompt`, id)
             .toggleClass('toggleEnabled', isPinned).attr('aria-pressed', String(isPinned)),
         createButton('edit', 'fa-pencil', t`Edit`, id),
-        createButton('forget', 'fa-trash-can', t`Forget`, id),
+        createButton('forget', 'fa-trash-can', t`Delete`, id),
     ) : []);
 }
 
@@ -345,10 +345,10 @@ function createEditor({ id, text }, source) {
     const options = SCOPES.filter(x => isPossible[x]).map(scope => $('<option></option>').val(scope).text(describeScope(scope, owner)));
     const isLearned = !isNew && !source.note;
     if (isLearned) {
-        options.unshift($('<option value=""></option>').text(t`Who knows the chat it comes from`));
+        options.unshift($('<option value=""></option>').text(t`Same as the original chat`));
     }
-    const hint = $('<small></small>').text(t`This makes it a memory of its own. It stays, even if the messages are changed or the chat is deleted.`).hide();
-    const scope = $('<select class="text_pole" data-part="scope"></select>').attr('title', t`Who knows this`).append(options)
+    const hint = $('<small></small>').text(t`The memory is kept when its messages or chat are deleted.`).hide();
+    const scope = $('<select class="text_pole" data-part="scope"></select>').attr('title', t`Scope`).append(options)
         .val(isLearned ? '' : source?.note ?? (hasOwner ? 'relationship' : 'global'))
         .on('change', () => {
             hint.toggle(isLearned && !!scope.val());
@@ -357,10 +357,10 @@ function createEditor({ id, text }, source) {
     const pin = $('<input type="checkbox" data-part="pin">');
     return $('<div class="long_term_memory_editor"></div>').append(
         $('<textarea class="text_pole textarea_compact" rows="3" data-part="text"></textarea>')
-            .attr({ maxlength: MAX_TEXT_LENGTH, placeholder: t`Something to remember`, 'aria-label': t`Something to remember` }).val(text),
+            .attr({ maxlength: MAX_TEXT_LENGTH, placeholder: t`Memory text`, 'aria-label': t`Memory text` }).val(text),
         scope,
         hint,
-        isNew ? $('<label class="checkbox_label"></label>').append(pin, $('<span></span>').text(t`Pin, so that it is in every reply`)) : [],
+        isNew ? $('<label class="checkbox_label"></label>').append(pin, $('<span></span>').text(t`Always include in the prompt`)) : [],
         $('<div class="flex-container"></div>').append(
             $('<button type="button" class="menu_button menu_button_icon" data-action="save"></button>').attr('data-id', id).text(isNew ? t`Add` : t`Save`),
             $('<button type="button" class="menu_button menu_button_icon" data-action="cancel"></button>').attr('data-id', id).text(t`Cancel`),
@@ -413,7 +413,7 @@ async function changeShown(id, changes) {
 
 /** Tells that a memory is not there any more, and shows what is. */
 async function showMissing() {
-    toastr.info(t`This memory does not exist any more. Its messages may have changed.`, t`Long-term Memory`);
+    toastr.info(t`Memory no longer exists.`, t`Long-term Memory`);
     manager.editing = null;
     await load();
 }
@@ -430,7 +430,7 @@ async function save() {
     }
     if (id === NEW) {
         if (!await add(text, { scope: /** @type {any} */ (scope), isPinned: editor.find('[data-part="pin"]').prop('checked') })) {
-            toastr.info(t`Write something in the chat first.`, t`Long-term Memory`);
+            toastr.info(t`Send a message first.`, t`Long-term Memory`);
             return;
         }
         // Where it can be seen
@@ -472,7 +472,7 @@ async function goTo({ avatar, group, file, first, isOpenChat }) {
     }
     const openChat = getOpenChat();
     if (openChat?.file !== file || (openChat.group ?? openChat.avatar) !== (group ?? avatar)) {
-        toastr.warning(t`The chat ${file} could not be opened.`, t`Long-term Memory`);
+        toastr.warning(t`Could not open chat ${file}.`, t`Long-term Memory`);
         return;
     }
     await executeSlashCommandsWithOptions(`/chat-jump ${first}`);
@@ -482,8 +482,8 @@ async function goTo({ avatar, group, file, first, isOpenChat }) {
 async function learnOrForgetChat(learn) {
     const total = status?.chat?.total ?? 0;
     const isConfirmed = learn
-        ? await Popup.show.confirm(t`Learn the whole chat?`, t`${total} exchanges are sent to Hindsight and its language model. This can take a while and cost money.`)
-        : await Popup.show.confirm(t`Forget this chat?`, t`The messages stay. What you write from now on is learned again.`);
+        ? await Popup.show.confirm(t`Learn whole chat?`, t`Sends ${total} exchanges to Hindsight and its language model. This may incur usage charges.`)
+        : await Popup.show.confirm(t`Delete all memories of this chat?`, null);
     if (isConfirmed) {
         await setChatLearned(learn);
         await load();
@@ -547,8 +547,8 @@ export function refreshManager() {
     manager.content.find('#long_term_memory_mode').prop('disabled', !state).not(':focus').val(mode);
     manager.content.find('#long_term_memory_chat_learns').prop({ checked: !!state?.learns, disabled: !state || mode === 'off' });
     const texts = [
-        mode === 'off' ? t`has no memory` : state && !state.learns ? t`is private, nothing new is learned` : '',
-        state ? t`${state.ready} of ${state.total} exchanges are learned` : t`Nothing is learned from this chat yet`,
+        mode === 'off' ? t`Disabled` : state && !state.learns ? t`Learning disabled` : '',
+        state ? t`${state.ready} of ${state.total} exchanges learned` : t`Nothing learned yet`,
     ];
     getPart('count').text(texts.filter(Boolean).join(' · '));
 

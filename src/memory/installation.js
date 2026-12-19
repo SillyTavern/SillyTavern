@@ -22,10 +22,10 @@ const getDirectory = () => path.resolve(globalThis.DATA_ROOT, '_hindsight');
 function getProxyProblem() {
     const proxy = process.env.all_proxy;
     if (proxy && !/^https?:/i.test(proxy)) {
-        return 'Hindsight can only be downloaded through an HTTP proxy.';
+        return 'Only HTTP proxies are supported.';
     }
     if (proxy && !process.allowedNodeEnvironmentFlags.has('--use-env-proxy')) {
-        return 'Hindsight can\'t be downloaded through your proxy with this version of Node.js. Please update Node.js.';
+        return 'Downloading through a proxy requires a newer version of Node.js.';
     }
     return '';
 }
@@ -80,7 +80,7 @@ export function startHelper(args, onMessage, env = {}) {
         stop: () => { child.stdin.end(); },
         ended: new Promise(resolve => {
             child.on('error', error => resolve(error.message));
-            child.on('close', code => resolve(problem || (code ? `It has ended (${code})` : '')));
+            child.on('close', code => resolve(problem || (code ? `Process exited with code ${code}` : '')));
         }),
     };
 }
@@ -109,7 +109,7 @@ class HindsightInstallation {
     async getState() {
         const module = findInPackage(PACKAGE);
         if (!module) {
-            return { state: 'unavailable', problem: 'This version of SillyTavern can\'t install Hindsight.' };
+            return { state: 'unavailable', problem: 'Hindsight installer not found.' };
         }
         if (this.#work) {
             return { state: 'busy', problem: '', progress: this.#progress };

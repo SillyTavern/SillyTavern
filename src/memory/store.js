@@ -122,7 +122,7 @@ export class MemoryStore {
         // Without this file nobody knows which memories are whose. So it is never replaced if it can't be read.
         const state = JSON.parse(text);
         if (state?.version !== VERSION || !state.settings || !state.bank || !state.chats || !state.documents || !state.notes) {
-            throw new Error('The memory file is damaged, or from another version of SillyTavern');
+            throw new Error('The memory file is corrupted or from another version of SillyTavern');
         }
         state.settings = { ...DEFAULT_SETTINGS, ...state.settings };
         state.corrections ??= {};

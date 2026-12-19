@@ -241,7 +241,7 @@ export class MemoryService {
         const root = group ? this.directories.groupChats : path.join(this.directories.chats, String(avatar).replace('.png', ''));
         const result = path.join(root, `${file}.jsonl`);
         if (!isPathUnderParent(group ? root : this.directories.chats, root) || !isPathUnderParent(root, result)) {
-            throw new Error('The chat is not in the chat folder');
+            throw new Error('Invalid chat path');
         }
         return result;
     }
@@ -622,7 +622,7 @@ export class MemoryService {
         }
         const connection = this.local.getConnection();
         if (!connection) {
-            throw new HindsightError('Hindsight is starting. The first time, this can take a few minutes');
+            throw new HindsightError('Hindsight is starting');
         }
         return this.createClient(connection.url, this.state.bank, connection.key);
     }

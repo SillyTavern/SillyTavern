@@ -5,37 +5,37 @@
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
-            <small data-i18n="Characters remember what happened in your other chats with them. The memories are kept in Hindsight, a program that runs next to SillyTavern or on a server of your choice.">
-                Characters remember what happened in your other chats with them. The memories are kept in Hindsight, a program that runs next to SillyTavern or on a server of your choice.
+            <small data-i18n="Adds memories from other chats to the prompt. Requires Hindsight.">
+                Adds memories from other chats to the prompt. Requires Hindsight.
             </small>
             <label class="checkbox_label marginTop10" for="long_term_memory_enabled">
                 <input id="long_term_memory_enabled" type="checkbox">
                 <span data-i18n="Enabled">Enabled</span>
             </label>
-            <label for="long_term_memory_server" data-i18n="Where Hindsight runs">Where Hindsight runs</label>
+            <label for="long_term_memory_server" data-i18n="Hindsight Server">Hindsight Server</label>
             <select id="long_term_memory_server" class="text_pole">
-                <option value="local" data-i18n="SillyTavern runs it">SillyTavern runs it</option>
-                <option value="external" data-i18n="On another server">On another server</option>
+                <option value="local" data-i18n="Local">Local</option>
+                <option value="external" data-i18n="External">External</option>
             </select>
             <div data-memory-server="local">
-                <label for="long_term_memory_model" data-i18n="Language model">Language model</label>
+                <label for="long_term_memory_model" data-i18n="Connection Profile">Connection Profile</label>
                 <select id="long_term_memory_model" class="text_pole"></select>
-                <small data-i18n="Your messages are sent to this connection, so that it picks out what matters. SillyTavern sends them itself. Hindsight never gets your API key.">
-                    Your messages are sent to this connection, so that it picks out what matters. SillyTavern sends them itself. Hindsight never gets your API key.
+                <small data-i18n="Extracts memories from chat messages. The messages are sent to this connection.">
+                    Extracts memories from chat messages. The messages are sent to this connection.
                 </small>
             </div>
-            <label data-memory-server="external" for="long_term_memory_url" data-i18n="Hindsight address">Hindsight address</label>
+            <label data-memory-server="external" for="long_term_memory_url" data-i18n="Server URL">Server URL</label>
             <div data-memory-server="external" class="flex-container flexnowrap alignitemscenter">
                 <input id="long_term_memory_url" class="text_pole flex1" type="text" placeholder="http://127.0.0.1:8888" autocomplete="off" spellcheck="false">
-                <div class="menu_button menu_button_icon manage-api-keys" data-key="api_key_hindsight" title="API key, if the server needs one" data-i18n="[title]API key, if the server needs one">
+                <div class="menu_button menu_button_icon manage-api-keys" data-key="api_key_hindsight" title="Manage API keys" data-i18n="[title]Manage API keys">
                     <i class="fa-solid fa-key"></i>
                 </div>
                 <div id="long_term_memory_connect" class="menu_button menu_button_icon">
                     <span data-i18n="Connect">Connect</span>
                 </div>
             </div>
-            <small data-memory-server="external" data-i18n="Your messages are sent to this address, and from there to the language model that is set up in Hindsight. That server decides how long it keeps copies of what you delete.">
-                Your messages are sent to this address, and from there to the language model that is set up in Hindsight. That server decides how long it keeps copies of what you delete.
+            <small data-memory-server="external" data-i18n="Chat messages are sent to this server and its language model. The server may keep copies of deleted memories.">
+                Chat messages are sent to this server and its language model. The server may keep copies of deleted memories.
             </small>
             <div id="long_term_memory_status" class="long_term_memory_status marginTop10" role="status"></div>
             <div data-memory-server="local" class="flex-container">
@@ -64,56 +64,56 @@
             </div>
             <hr>
             <b data-i18n="Learning">Learning</b>
-            <label class="checkbox_label" for="long_term_memory_learn" title="Turn this off to pause. Memories stay, and what you write meanwhile is learned when you turn it on again." data-i18n="[title]Turn this off to pause. Memories stay, and what you write meanwhile is learned when you turn it on again.">
+            <label class="checkbox_label" for="long_term_memory_learn">
                 <input id="long_term_memory_learn" type="checkbox">
                 <span data-i18n="Learn from new messages">Learn from new messages</span>
             </label>
-            <label class="checkbox_label" for="long_term_memory_extract" title="Off: new messages are kept as they are. That needs no language model and costs nothing, but it finds much less. One message to search with works best then." data-i18n="[title]Off: new messages are kept as they are. That needs no language model and costs nothing, but it finds much less. One message to search with works best then.">
+            <label class="checkbox_label" for="long_term_memory_extract" title="If disabled, full messages are stored without using a language model." data-i18n="[title]If disabled, full messages are stored without using a language model.">
                 <input id="long_term_memory_extract" type="checkbox">
-                <span data-i18n="Let the language model pick out what matters">Let the language model pick out what matters</span>
+                <span data-i18n="Extract memories with the language model">Extract memories with the language model</span>
             </label>
-            <label class="checkbox_label" for="long_term_memory_summarize" title="Adds what several memories have in common. It makes learning cost about twice as much, and is rarely needed." data-i18n="[title]Adds what several memories have in common. It makes learning cost about twice as much, and is rarely needed.">
+            <label class="checkbox_label" for="long_term_memory_summarize" title="Combine related memories into summaries. Learning uses about twice as many tokens." data-i18n="[title]Combine related memories into summaries. Learning uses about twice as many tokens.">
                 <input id="long_term_memory_summarize" type="checkbox">
-                <span data-i18n="Combine memories into summaries">Combine memories into summaries</span>
+                <span data-i18n="Summarize memories">Summarize memories</span>
             </label>
-            <label class="checkbox_label" for="long_term_memory_hidden" title="Hiding a message also makes the memories of it go away, unless this is on." data-i18n="[title]Hiding a message also makes the memories of it go away, unless this is on.">
+            <label class="checkbox_label" for="long_term_memory_hidden" title="If disabled, hiding a message deletes its memories." data-i18n="[title]If disabled, hiding a message deletes its memories.">
                 <input id="long_term_memory_hidden" type="checkbox">
                 <span data-i18n="Include hidden messages">Include hidden messages</span>
             </label>
-            <label for="long_term_memory_new_chats" title="Used when you open a chat for the first time. You can change it for each chat in the memories of this chat." data-i18n="[title]Used when you open a chat for the first time. You can change it for each chat in the memories of this chat.;New chats">New chats</label>
+            <label for="long_term_memory_new_chats" title="Memory mode of chats that are opened for the first time" data-i18n="[title]Memory mode of chats that are opened for the first time;Default for new chats">Default for new chats</label>
             <select id="long_term_memory_new_chats" class="text_pole">
-                <option value="shared" data-i18n="share their memories with the other chats of this character and persona">share their memories with the other chats of this character and persona</option>
-                <option value="private" data-i18n="are private: they know the other chats, but nothing is learned from them">are private: they know the other chats, but nothing is learned from them</option>
-                <option value="isolated" data-i18n="only know themselves">only know themselves</option>
-                <option value="off" data-i18n="have no memory">have no memory</option>
+                <option value="shared" data-i18n="Shared (character and persona)">Shared (character and persona)</option>
+                <option value="private" data-i18n="Read-only (no learning)">Read-only (no learning)</option>
+                <option value="isolated" data-i18n="Isolated (this chat only)">Isolated (this chat only)</option>
+                <option value="off" data-i18n="Disabled">Disabled</option>
             </select>
-            <label for="long_term_memory_deleted_chats" title="Only for chats that share their memories. What other chats contain too, like the beginning of a branch, always stays." data-i18n="[title]Only for chats that share their memories. What other chats contain too, like the beginning of a branch, always stays.;When you delete a chat">When you delete a chat</label>
+            <label for="long_term_memory_deleted_chats" title="Applies to chats with shared memories. Otherwise, the memories are always deleted." data-i18n="[title]Applies to chats with shared memories. Otherwise, the memories are always deleted.;When a chat is deleted">When a chat is deleted</label>
             <select id="long_term_memory_deleted_chats" class="text_pole">
-                <option value="forget" data-i18n="forget it">forget it</option>
-                <option value="ask" data-i18n="ask me">ask me</option>
-                <option value="keep" data-i18n="keep its memories">keep its memories</option>
+                <option value="forget" data-i18n="Delete its memories">Delete its memories</option>
+                <option value="ask" data-i18n="Ask">Ask</option>
+                <option value="keep" data-i18n="Keep its memories">Keep its memories</option>
             </select>
             <hr>
-            <b data-i18n="Replies">Replies</b>
-            <label class="checkbox_label" for="long_term_memory_recall" title="Off: memories are still learned, but not added to the prompt." data-i18n="[title]Off: memories are still learned, but not added to the prompt.">
+            <b data-i18n="Prompt">Prompt</b>
+            <label class="checkbox_label" for="long_term_memory_recall">
                 <input id="long_term_memory_recall" type="checkbox">
-                <span data-i18n="Use memories in replies">Use memories in replies</span>
+                <span data-i18n="Add memories to the prompt">Add memories to the prompt</span>
             </label>
-            <label class="checkbox_label" for="long_term_memory_dates" title="The real date of the chat. Good for everyday conversations, but confusing in a story that has its own time." data-i18n="[title]The real date of the chat. Good for everyday conversations, but confusing in a story that has its own time.">
+            <label class="checkbox_label" for="long_term_memory_dates" title="Add the date of the original message to each memory" data-i18n="[title]Add the date of the original message to each memory">
                 <input id="long_term_memory_dates" type="checkbox">
-                <span data-i18n="Show the date of each memory">Show the date of each memory</span>
+                <span data-i18n="Include dates">Include dates</span>
             </label>
             <div class="flex-container">
                 <div class="flex1">
-                    <label for="long_term_memory_tokens" title="For the memories that fit to the conversation. What you have pinned is always there, in addition to this." data-i18n="[title]For the memories that fit to the conversation. What you have pinned is always there, in addition to this.;Space for memories in the prompt (tokens)">Space for memories in the prompt (tokens)</label>
+                    <label for="long_term_memory_tokens" title="Pinned memories are added on top of this limit." data-i18n="[title]Pinned memories are added on top of this limit.;Max Memory Size (tokens)">Max Memory Size (tokens)</label>
                     <input id="long_term_memory_tokens" class="text_pole wide100p" type="number" min="50" max="8000" step="50">
                 </div>
                 <div class="flex1">
-                    <label for="long_term_memory_query" title="The last messages decide which memories are looked up. More of them help if you often answer with only a few words." data-i18n="[title]The last messages decide which memories are looked up. More of them help if you often answer with only a few words.;Messages to search with">Messages to search with</label>
+                    <label for="long_term_memory_query" title="Number of recent messages used to find memories" data-i18n="[title]Number of recent messages used to find memories;Query messages">Query messages</label>
                     <input id="long_term_memory_query" class="text_pole wide100p" type="number" min="1" max="10" step="1">
                 </div>
             </div>
-            <div class="long_term_memory_label" data-i18n="Position in the prompt">Position in the prompt</div>
+            <div class="long_term_memory_label" data-i18n="Injection Position">Injection Position</div>
             <div class="radio_group">
                 <label>
                     <input type="radio" name="long_term_memory_position" value="2">
@@ -135,7 +135,7 @@
                     </select>
                 </label>
             </div>
-            <label class="long_term_memory_label" for="long_term_memory_prompt" data-i18n="Text around the memories">Text around the memories</label>
+            <label class="long_term_memory_label" for="long_term_memory_prompt" data-i18n="Injection Template">Injection Template</label>
             <textarea id="long_term_memory_prompt" class="text_pole textarea_compact autoSetHeight" rows="3"></textarea>
         </div>
     </div>

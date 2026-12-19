@@ -100,18 +100,18 @@ export class HindsightClient {
             });
             text = await response.text();
         } catch (error) {
-            throw new HindsightError(error.name === 'AbortError' || error.name === 'TimeoutError' ? 'Hindsight did not answer in time' : `Hindsight can't be reached: ${error.message}`);
+            throw new HindsightError(error.name === 'AbortError' || error.name === 'TimeoutError' ? 'Request to Hindsight timed out' : `Could not connect to Hindsight: ${error.message}`);
         }
         if (accept.includes(response.status)) {
             return null;
         }
         if (!response.ok) {
-            throw new HindsightError(`Hindsight answered ${method} with ${response.status}: ${text.slice(0, 300)}`, response.status);
+            throw new HindsightError(`Hindsight returned ${response.status}: ${text.slice(0, 300)}`, response.status);
         }
         try {
             return text ? JSON.parse(text) : {};
         } catch {
-            throw new HindsightError('The answer is not from Hindsight', response.status);
+            throw new HindsightError('Invalid response. Check the server URL.', response.status);
         }
     }
 
@@ -121,7 +121,7 @@ export class HindsightClient {
     async check() {
         const health = await this.request('GET', '/health', undefined, { timeout: 5000 });
         if (health?.status !== 'healthy') {
-            throw new HindsightError('Hindsight is running but not ready');
+            throw new HindsightError('Hindsight is not ready');
         }
         const version = await this.request('GET', '/version', undefined, { timeout: 5000 });
         // Also shows whether the key is accepted.
