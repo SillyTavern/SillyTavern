@@ -1,5 +1,6 @@
 {
     "display_name": "Quick Replies",
+    "listing": "listing.json",
     "loading_order": 12,
     "requires": [],
     "optional": [],

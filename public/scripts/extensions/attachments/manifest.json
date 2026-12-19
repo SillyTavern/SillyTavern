@@ -1,5 +1,6 @@
 {
     "display_name": "Data Bank (Chat Attachments)",
+    "listing": "listing.json",
     "loading_order": 3,
     "requires": [],
     "optional": [],

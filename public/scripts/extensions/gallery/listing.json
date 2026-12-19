@@ -1,0 +1,36 @@
+{
+    "description": "See all pictures and videos of a character or group in one place.",
+    "icon": "fa-images",
+    "tags": [
+        "images",
+        "commands",
+        "wand-menu"
+    ],
+    "keywords": [
+        "album",
+        "video",
+        "picture",
+        "folder"
+    ],
+    "about": "Every character and every group has a folder for pictures. This shows it as a gallery. Pictures from Image Generation land there too. You can drop new files onto it, and keep a picture open next to the chat.",
+    "steps": [
+        "Open a chat and choose **Show Gallery** in the wand menu.",
+        "Drop some pictures or videos onto the window to add them.",
+        "Click on a picture. It opens in its own small window that you can move and resize."
+    ],
+    "notes": [
+        "The gallery only shows files. Characters do not know what is in it.",
+        "You can give a character another folder. Two characters can also share one."
+    ],
+    "touches": {
+        "network": "no",
+        "cost": "no",
+        "data": {
+            "answer": "yes",
+            "note": "Adds and deletes picture files when you tell it to."
+        },
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    }
+}

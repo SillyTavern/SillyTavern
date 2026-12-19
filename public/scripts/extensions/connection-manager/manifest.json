@@ -1,5 +1,6 @@
 {
     "display_name": "Connection Profiles",
+    "listing": "listing.json",
     "loading_order": 1,
     "requires": [],
     "optional": [],

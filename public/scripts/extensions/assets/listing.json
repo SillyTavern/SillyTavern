@@ -1,0 +1,41 @@
+{
+    "description": "Download sounds, characters and other files from a list.",
+    "icon": "fa-toolbox",
+    "tags": [
+        "characters",
+        "audio"
+    ],
+    "keywords": [
+        "download",
+        "background music",
+        "ambient",
+        "blip",
+        "character card",
+        "content"
+    ],
+    "about": "Downloads ready-made files into your SillyTavern: background music, ambient sounds, blip sounds and example characters. Some extensions, such as Dynamic Audio and Blip, play these sounds.\n\nExtensions are not in here. You find those in this library.",
+    "steps": [
+        "Open the Extensions panel and expand **Download Assets**.",
+        "Press the plug button next to the address. SillyTavern asks before it connects.",
+        "Choose a type, such as characters or ambient sounds, and press the download button next to what you want."
+    ],
+    "notes": [
+        "You can enter the address of another list. It has to be an asset list in the same format.",
+        "Characters land in your character list. Delete them there, like any other character."
+    ],
+    "touches": {
+        "network": {
+            "answer": "yes",
+            "note": "Loads the list and the files you choose, from the address you enter. Only after a click."
+        },
+        "cost": "no",
+        "data": {
+            "answer": "yes",
+            "note": "Saves the files you download, and adds characters to your character list."
+        },
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/extensions/"
+}

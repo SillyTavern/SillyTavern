@@ -1,5 +1,6 @@
 {
     "display_name": "Image Generation",
+    "listing": "listing.json",
     "loading_order": 10,
     "requires": [],
     "optional": [

@@ -1,0 +1,36 @@
+{
+    "description": "Count the tokens of any text, and see how it is split.",
+    "icon": "fa-calculator",
+    "tags": [
+        "prompt",
+        "commands",
+        "wand-menu"
+    ],
+    "keywords": [
+        "tokenizer",
+        "length",
+        "context size",
+        "count"
+    ],
+    "about": "Models do not count words, they count tokens. This shows how many tokens a text has, and colors each of them. Use it to check how much room a character description or a lorebook entry takes.",
+    "steps": [
+        "Choose **Token Counter** in the wand menu.",
+        "Type or paste a text. The number and the pieces appear below.",
+        "Send `/count` to count the whole chat."
+    ],
+    "notes": [
+        "It uses the tokenizer that SillyTavern uses for your current API. For some models this is only an estimate."
+    ],
+    "touches": {
+        "network": {
+            "answer": "depends",
+            "note": "Usually counted on your server. Some APIs count the text themselves and therefore get it."
+        },
+        "cost": "no",
+        "data": "no",
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/usage/prompts/tokenizer/"
+}

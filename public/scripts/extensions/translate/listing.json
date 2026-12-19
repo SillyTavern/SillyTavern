@@ -1,0 +1,46 @@
+{
+    "description": "Translate replies, your own messages, or both.",
+    "icon": "fa-language",
+    "tags": [
+        "chats",
+        "commands",
+        "wand-menu"
+    ],
+    "keywords": [
+        "language",
+        "google",
+        "deepl",
+        "libretranslate",
+        "bing",
+        "yandex"
+    ],
+    "about": "Read and write in your language while the model works in another one. Many models write better in English, so you can write in your own language and still get good replies. The original text is kept, and you can switch back at any time.",
+    "steps": [
+        "Expand **Chat Translation** in the Extensions panel, and choose your **Target Language**.",
+        "Open the menu of a message and press the translate button.",
+        "If you like it, set **Auto-mode** to **Translate responses** or **Translate both**."
+    ],
+    "notes": [
+        "Nothing is translated automatically until you choose an auto-mode.",
+        "The model still gets the original text of its own replies, not the translation.",
+        "**Clear Translations** removes all translations from the current chat."
+    ],
+    "touches": {
+        "network": {
+            "answer": "yes",
+            "note": "Sends the text to the provider you choose. Google is set at first. LibreTranslate, Lingva, DeepLX and OneRingTranslator can run on your own server."
+        },
+        "cost": {
+            "answer": "depends",
+            "note": "DeepL and some LibreTranslate servers need a key. Google, Bing and Yandex work without one."
+        },
+        "data": {
+            "answer": "yes",
+            "note": "Saves the translation in your chat file, next to the original."
+        },
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/extensions/translation/"
+}

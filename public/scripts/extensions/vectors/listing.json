@@ -1,0 +1,51 @@
+{
+    "description": "Find old messages and parts of files that fit the moment, and show them to the model.",
+    "icon": "fa-magnet",
+    "tags": [
+        "memory",
+        "commands",
+        "changes-prompt",
+        "own-requests",
+        "world-info"
+    ],
+    "keywords": [
+        "vector",
+        "embedding",
+        "rag",
+        "semantic search",
+        "data bank",
+        "recall",
+        "retrieval"
+    ],
+    "about": "Turns messages and documents into numbers that describe their meaning. Before each reply, it looks for the pieces that fit your last messages best and adds them to the prompt. This way something from long ago can come back when it matters. It works for chats, for files in the Data Bank, and for World Info entries.",
+    "steps": [
+        "Expand **Vector Storage** in the Extensions panel. The source **Local (Transformers)** needs no key.",
+        "Check **Enabled for chat messages**, or **Enable for files**, or both.",
+        "For files, add a document to the Data Bank and press **Vectorize All**.",
+        "Ask about something from that document, or from far back in your chat."
+    ],
+    "notes": [
+        "Everything is off in a new installation. Turn on the parts you want.",
+        "It finds similar text. It does not understand the story, and the result is not always helpful.",
+        "After changing the source or the model, everything has to be processed again.",
+        "It changes the prompt for every reply. This works against prompt caching."
+    ],
+    "touches": {
+        "network": {
+            "answer": "depends",
+            "note": "Local runs on your server and only downloads its model once. Every other source gets the text of your messages and files."
+        },
+        "cost": {
+            "answer": "depends",
+            "note": "Online sources need a key and may cost money."
+        },
+        "data": {
+            "answer": "depends",
+            "note": "Saves its numbers in your user folder. Your chats stay as they are."
+        },
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/extensions/chat-vectorization/"
+}

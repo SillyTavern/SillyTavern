@@ -1,5 +1,6 @@
 {
     "display_name": "Vector Storage",
+    "listing": "listing.json",
     "loading_order": 100,
     "requires": [],
     "optional": [

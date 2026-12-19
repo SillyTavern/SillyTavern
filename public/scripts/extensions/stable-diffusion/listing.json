@@ -1,0 +1,58 @@
+{
+    "description": "Create pictures of your character, the scene or anything you describe.",
+    "icon": "fa-palette",
+    "tags": [
+        "images",
+        "scenes",
+        "commands",
+        "macros",
+        "function-tools",
+        "wand-menu",
+        "own-requests"
+    ],
+    "keywords": [
+        "stable diffusion",
+        "comfyui",
+        "flux",
+        "picture",
+        "paint",
+        "draw",
+        "novelai",
+        "dall-e",
+        "imagine"
+    ],
+    "about": "Connects SillyTavern to an image model, on your own computer or online. It can ask your chat model to describe the current scene and paint the result, or paint exactly what you write. Pictures appear in the chat and in the gallery of the character.",
+    "steps": [
+        "Expand **Image Generation** in the Extensions panel, choose a **Source**, and fill in what it needs. **Stable Horde** works without a key.",
+        "Choose a model.",
+        "Type `/sd a lighthouse in a storm` and send it.",
+        "In a chat, open the wand menu, choose **Generate Image** and try **Yourself** or **Background**."
+    ],
+    "notes": [
+        "Choose a source first. A new installation is set to Extras, which is discontinued.",
+        "For everything except your own text, your chat model writes the description first. That is one more request.",
+        "Swipe a picture to get another one from the same description.",
+        "A style saves the prompt parts that you always want to add."
+    ],
+    "touches": {
+        "network": {
+            "answer": "yes",
+            "note": "Sends the description of the picture to the source you choose. This can be a program on your own computer."
+        },
+        "cost": {
+            "answer": "depends",
+            "note": "Most online sources need a key and cost money. Local programs and Stable Horde do not."
+        },
+        "data": {
+            "answer": "yes",
+            "note": "Adds pictures to your chat, and saves them in your user folder."
+        },
+        "tools": {
+            "answer": "depends",
+            "note": "Off by default. With **Use function tool**, the model can decide to make a picture."
+        },
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/extensions/stable-diffusion/"
+}

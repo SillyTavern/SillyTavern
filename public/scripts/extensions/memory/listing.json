@@ -1,0 +1,50 @@
+{
+    "description": "Keep a running summary of the chat, so the model still knows what happened earlier.",
+    "icon": "fa-align-left",
+    "tags": [
+        "memory",
+        "commands",
+        "macros",
+        "changes-prompt",
+        "own-requests"
+    ],
+    "keywords": [
+        "summary",
+        "summarize",
+        "recap",
+        "long chat",
+        "context"
+    ],
+    "about": "Every model can only read a limited part of a long chat. Summarize asks a model to write down what has happened so far and adds that text to the prompt. The summary is saved in the chat, and grows with the story.",
+    "steps": [
+        "Open a chat with more than a few messages, and expand **Summarize** in the Extensions panel.",
+        "Set **Summarize with** to **Main API**.",
+        "Press **Summarize now** and read the result. You can change every word of it.",
+        "Continue your chat. The summary is now part of the prompt."
+    ],
+    "notes": [
+        "Choose a source first. A new installation is set to Extras, which is discontinued.",
+        "It writes a new summary every 10 messages. Change this under **Summary Settings**, or check **Pause** to write it yourself.",
+        "Models forget and invent details. Read the summary now and then.",
+        "Not what you wanted? **Restore Previous** goes back to the version before.",
+        "A changed summary changes the start of the prompt. With prompt caching, this can make requests more expensive."
+    ],
+    "touches": {
+        "network": {
+            "answer": "depends",
+            "note": "Main API sends the chat to the model you already use. WebLLM runs in your browser."
+        },
+        "cost": {
+            "answer": "depends",
+            "note": "Each summary is one more request. It costs what your model costs."
+        },
+        "data": {
+            "answer": "yes",
+            "note": "Saves the summary in your chat file."
+        },
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/extensions/summarize/"
+}

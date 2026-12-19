@@ -1,0 +1,43 @@
+{
+    "description": "Find and replace text in messages, on screen, in the prompt, or for good.",
+    "icon": "fa-asterisk",
+    "tags": [
+        "scripting",
+        "prompt",
+        "commands",
+        "changes-prompt"
+    ],
+    "keywords": [
+        "find",
+        "replace",
+        "pattern",
+        "regular expression",
+        "filter",
+        "clean",
+        "format"
+    ],
+    "about": "A regex script looks for a pattern and replaces it with something else. Use it to remove phrases you are tired of, to hide parts of a reply from the model, or to show a block of text as a nice box. A script can work for all chats, for one character, or for one preset.",
+    "steps": [
+        "Expand **Regex** in the Extensions panel and press **+ Global**.",
+        "Give it a name. Enter `/suddenly, /gi` under **Find Regex** and leave **Replace With** empty.",
+        "Under **Affects**, check **AI Output**.",
+        "Press **Test Mode**, type an example, and see what comes out. Then save."
+    ],
+    "notes": [
+        "By default, a script changes the saved message. Check **Alter Chat Display** or **Alter Outgoing Prompt** to change only what you see or what the model gets.",
+        "Characters and presets can bring their own scripts. SillyTavern asks before it uses them.",
+        "A complicated pattern on a long message can make SillyTavern slow."
+    ],
+    "touches": {
+        "network": "no",
+        "cost": "no",
+        "data": {
+            "answer": "depends",
+            "note": "A script changes saved messages, unless you limit it to the display or the prompt."
+        },
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/extensions/regex/"
+}

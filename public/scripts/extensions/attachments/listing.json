@@ -1,0 +1,49 @@
+{
+    "name": "Data Bank",
+    "description": "Attach files to messages, and keep documents for all chats, one character or one chat.",
+    "icon": "fa-folder-open",
+    "tags": [
+        "memory",
+        "commands",
+        "wand-menu"
+    ],
+    "keywords": [
+        "data bank",
+        "file",
+        "pdf",
+        "epub",
+        "document",
+        "rag",
+        "wiki",
+        "youtube",
+        "transcript",
+        "upload"
+    ],
+    "about": "The Data Bank keeps texts that the model can use as knowledge. A file can belong to everything, to one character, or to one chat. It reads plain text, Markdown, HTML, PDF and EPUB, and it can get the text of a web page, a wiki or a YouTube video for you.\n\nYou can also attach a file or a picture to a single message.",
+    "steps": [
+        "Open the wand menu next to the message field and choose **Open Data Bank**.",
+        "Press **Add** under Global, Character or Chat Attachments, and choose where the text comes from.",
+        "To use these files in replies, open **Vector Storage** in the Extensions panel and turn on **Enable for files**.",
+        "For a single message, choose **Attach a File** in the wand menu instead."
+    ],
+    "notes": [
+        "Files in the Data Bank do nothing on their own. Vector Storage, or a macro or script, has to bring them into the prompt.",
+        "A file attached to a message becomes part of that message in full, unless Vector Storage handles it. Long files can fill the context.",
+        "Character attachments stay on your server. They are not exported with the character card."
+    ],
+    "touches": {
+        "network": {
+            "answer": "depends",
+            "note": "Only when you get a text from the web, a wiki or YouTube. Your server downloads that page."
+        },
+        "cost": "no",
+        "data": {
+            "answer": "yes",
+            "note": "Saves files in your user folder, and adds attachments to messages."
+        },
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/usage/core-concepts/data-bank/"
+}

@@ -1,0 +1,46 @@
+{
+    "description": "Add your own buttons above the message field, for texts and for scripts.",
+    "icon": "fa-comment-dots",
+    "tags": [
+        "scripting",
+        "commands"
+    ],
+    "keywords": [
+        "button",
+        "stscript",
+        "shortcut",
+        "automation",
+        "macro",
+        "qr"
+    ],
+    "about": "A quick reply is a button that writes a text or runs slash commands for you. Buttons come in sets, which can belong to everything, to a character or to a chat. A button can also run by itself, for example when a chat opens or after every reply.\n\nThis is also the easiest place to write longer scripts. The editor has highlighting and a debugger.",
+    "steps": [
+        "Expand **Quick Reply** in the Extensions panel and check **Enable Quick Replies**.",
+        "Create a new set under **Edit Quick Replies**, and add a quick reply to it.",
+        "Give it a label, such as `Roll`, and a message, such as `I rolled a {{roll:1d20}}.`",
+        "Add the set under **Global Quick Reply Sets**. The button appears above the message field."
+    ],
+    "notes": [
+        "It has its own switch, and that one is off in a new installation.",
+        "A set only shows up after you added it to the global, chat or character sets.",
+        "Only import sets you trust. A script can read and change your chats."
+    ],
+    "touches": {
+        "network": {
+            "answer": "depends",
+            "note": "Only if one of your scripts does, for example by asking a model."
+        },
+        "cost": {
+            "answer": "depends",
+            "note": "Only if one of your scripts asks a model that costs money."
+        },
+        "data": {
+            "answer": "depends",
+            "note": "Buttons send messages. Scripts can change chats, characters and settings."
+        },
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/usage/st-script/"
+}

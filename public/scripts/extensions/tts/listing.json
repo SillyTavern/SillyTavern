@@ -1,0 +1,50 @@
+{
+    "name": "Text to Speech (TTS)",
+    "description": "Let characters read their messages aloud, each with their own voice.",
+    "icon": "fa-volume-high",
+    "tags": [
+        "audio",
+        "commands",
+        "wand-menu"
+    ],
+    "keywords": [
+        "text to speech",
+        "speak",
+        "narrate",
+        "read aloud",
+        "elevenlabs",
+        "kokoro",
+        "voice"
+    ],
+    "about": "Sends replies to a speech engine and plays the result. You can give every character a voice, and use another one for narration. There are engines for every wish: the voices of your system, models that run on your computer, and online services.",
+    "steps": [
+        "Expand **TTS** in the Extensions panel. Leave **System** selected for the first try, or choose another provider.",
+        "Check **Enabled**.",
+        "Open a chat, and choose a voice for the character in the list below.",
+        "Open the menu of a message and press the megaphone button to hear it."
+    ],
+    "notes": [
+        "It has its own switch, **Enabled**, and that one is off in a new installation.",
+        "Every character without a voice uses the default one. Without a default voice, they stay silent.",
+        "With **Auto Generation**, new replies are read at once.",
+        "Browsers do not play sound before your first click on the page."
+    ],
+    "touches": {
+        "network": {
+            "answer": "depends",
+            "note": "System and Kokoro speak on your own device. Online providers get the text of the messages."
+        },
+        "cost": {
+            "answer": "depends",
+            "note": "Some providers need a key or a subscription."
+        },
+        "data": "no",
+        "tools": "no",
+        "code": "no",
+        "plugin": {
+            "answer": "depends",
+            "note": "Only for some ways to use Edge voices."
+        }
+    },
+    "docs": "https://docs.sillytavern.app/extensions/tts/"
+}

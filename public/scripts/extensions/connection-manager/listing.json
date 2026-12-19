@@ -1,0 +1,46 @@
+{
+    "description": "Save your API, model, preset and templates together, and switch between them in one step.",
+    "icon": "fa-plug-circle-bolt",
+    "tags": [
+        "prompt",
+        "commands",
+        "own-requests"
+    ],
+    "keywords": [
+        "profile",
+        "api",
+        "model",
+        "preset",
+        "switch",
+        "connection"
+    ],
+    "about": "A connection profile remembers which API and model you use, together with the settings preset, the templates, the key and other choices that belong to it. Choose another profile, and all of them change at once.\n\nOther extensions can use a profile too, for example to let a cheaper model write summaries.",
+    "steps": [
+        "Open **API Connections** and set everything up as you like it.",
+        "Press the button for a new profile at the top, choose what it should remember, and give it a name.",
+        "Set up something different and save that as a second profile. Now you can switch with the list."
+    ],
+    "notes": [
+        "A profile does not follow your changes. Press the save button to update it.",
+        "A profile remembers the name of a preset, not its content. Changes to the preset count for all profiles that use it.",
+        "You can leave things out of a profile. They then stay as they are when you switch."
+    ],
+    "touches": {
+        "network": {
+            "answer": "no",
+            "note": "Switching only connects to the API that the profile is for."
+        },
+        "cost": {
+            "answer": "no",
+            "note": "It uses the connections you already have."
+        },
+        "data": {
+            "answer": "no",
+            "note": "It changes your connection settings when you switch."
+        },
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/usage/core-concepts/connection-profiles/"
+}
