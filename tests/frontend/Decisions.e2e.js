@@ -83,6 +83,23 @@ test('a chat model answers through its own profile without changing the active c
     expect(after).toBe(before);
 });
 
+test('a new OpenAI model gets the token limit under the name it accepts, also without a preset', async ({ page }) => {
+    const bodies = [];
+    await page.route('**/api/backends/chat-completions/generate', async route => {
+        bodies.push(route.request().postDataJSON());
+        await route.fulfill({ json: { choices: [{ message: { content: '{"q0":"yes"}' } }] } });
+    });
+    await page.evaluate(async () => {
+        const context = SillyTavern.getContext();
+        context.extensionSettings.connectionManager.profiles.push({ id: 'new', mode: 'cc', name: 'New', api: 'openai', model: 'gpt-6-luna' }, { id: 'old', mode: 'cc', name: 'Old', api: 'openai', model: 'gpt-4o-mini' });
+        for (const profileId of ['new', 'old']) await context.decisions.evaluate({ profileId, state: 'x', questions: { a: { type: 'boolean', instruction: 'Is it?' } } });
+    });
+    expect(bodies[0].max_completion_tokens).toBeGreaterThan(1000);
+    expect(bodies[0]).not.toHaveProperty('max_tokens');
+    expect(bodies[1].max_tokens).toBeGreaterThan(1000);
+    expect(bodies[1]).not.toHaveProperty('max_completion_tokens');
+});
+
 test('cancelling stops the request and reports it', async ({ page }) => {
     await page.route('**/api/provider-request/send', () => { /* never answers */ });
     const result = await page.evaluate(() => {
