@@ -22,6 +22,7 @@ import { formatReasoning } from '/scripts/reasoning.js';
 import { beginCustomConnectionTransition, captureCurrentCustomConnection, commitCustomConnection, connectChatCompletion, oai_settings, restoreCustomConnection, refreshCustomConnection, settingsToUpdate } from '../../openai.js';
 import { CUSTOM_CONNECTION_FIELDS, getCustomProvider, getProfileCustomConnection, resolveLegacyCustomConnection } from '../../custom-providers.js';
 import { getPresetManager } from '../../preset-manager.js';
+import { getProfileKind, isCompletionProfile, PROFILE_KINDS } from '../../connection-profiles/model.js';
 
 const CUSTOM_CONNECTION_COMMANDS = ['api', 'api-url', 'model', 'prompt-post-processing', 'additional-parameters', 'secret-id'];
 
@@ -142,10 +143,16 @@ function getNamedArguments(args = {}) {
     };
 }
 
+/**
+ * Gets the profiles that can be the active connection. The saved list also has profiles that only decide or route.
+ * @returns {ConnectionProfile[]} Completion profiles
+ */
+const getWriterProfiles = () => extension_settings.connectionManager.profiles.filter(isCompletionProfile);
+
 /** @type {() => SlashCommandEnumValue[]} */
 const profilesProvider = () => [
     new SlashCommandEnumValue(NONE),
-    ...extension_settings.connectionManager.profiles.map(p => new SlashCommandEnumValue(p.name, null, enumTypes.name, enumIcons.server)),
+    ...getWriterProfiles().map(p => new SlashCommandEnumValue(p.name, null, enumTypes.name, enumIcons.server)),
 ];
 
 /**
@@ -182,14 +189,14 @@ const profilesProvider = () => [
  */
 function findProfileByName(value) {
     // Try to find exact match
-    const profile = extension_settings.connectionManager.profiles.find(p => p.name === value);
+    const profile = getWriterProfiles().find(p => p.name === value);
 
     if (profile) {
         return profile;
     }
 
     // Try to find fuzzy match
-    const fuse = new Fuse(extension_settings.connectionManager.profiles, { keys: ['name'] });
+    const fuse = new Fuse(getWriterProfiles(), { keys: ['name'] });
     const results = fuse.search(value);
 
     if (results.length === 0) {
@@ -526,7 +533,8 @@ function renderConnectionProfiles(profiles) {
     noneOption.selected = !extension_settings.connectionManager.selectedProfile;
     profiles.appendChild(noneOption);
 
-    for (const profile of extension_settings.connectionManager.profiles.sort((a, b) => a.name.localeCompare(b.name))) {
+    extension_settings.connectionManager.profiles.sort((a, b) => a.name.localeCompare(b.name));
+    for (const profile of getWriterProfiles()) {
         const option = document.createElement('option');
         option.value = profile.id;
         option.textContent = profile.name;
@@ -631,7 +639,7 @@ async function generateStreamCallback(args, value) {
         // Use the currently selected profile if no profile specified
         let effectiveProfileId = context.extensionSettings.connectionManager.selectedProfile;
 
-        const profiles = context.extensionSettings.connectionManager.profiles;
+        const profiles = getWriterProfiles();
 
         if (profileIdOrName) {
             // Use try to find profile by id first, then fuse search
@@ -821,7 +829,7 @@ export async function init() {
         }
         const operation = selectionQueue.catch(() => {}).then(async () => {
             if (revision !== selectionRevision) return;
-            const profile = profileId ? extension_settings.connectionManager.profiles.find(p => p.id === profileId) : null;
+            const profile = profileId ? getWriterProfiles().find(p => p.id === profileId) : null;
             if (profileId && !profile) throw new Error('Connection profile no longer exists.');
             if (profile) {
                 await applyConnectionProfile(profile, () => revision === selectionRevision, qualifyConnection);
@@ -1049,9 +1057,22 @@ export async function init() {
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'profile-list',
-        helpString: 'List all connection profile names.',
+        helpString: 'List all connection profile names. Profiles that cannot be the active connection are only listed if their kind is given.',
         returns: 'list of profile names',
-        callback: () => JSON.stringify(extension_settings.connectionManager.profiles.map(p => p.name)),
+        namedArgumentList: [
+            SlashCommandNamedArgument.fromProps({
+                name: 'kind',
+                description: 'Kind of profile to list.',
+                isRequired: false,
+                typeList: [ARGUMENT_TYPE.STRING],
+                defaultValue: PROFILE_KINDS.COMPLETION,
+                enumList: Object.values(PROFILE_KINDS),
+            }),
+        ],
+        callback: (args) => {
+            const kind = String(args?.kind ?? '') || PROFILE_KINDS.COMPLETION;
+            return JSON.stringify(extension_settings.connectionManager.profiles.filter(p => getProfileKind(p) === kind).map(p => p.name));
+        },
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
