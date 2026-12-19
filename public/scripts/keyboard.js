@@ -39,41 +39,152 @@ export const CUSTOM_INTERACTABLE_CONTROL_CLASS = 'custom_interactable';
 export const NOT_FOCUSABLE_CONTROL_CLASS = 'not_focusable';
 export const DISABLED_CONTROL_CLASS = 'disabled';
 
+let combinedInteractableSelector = '';
+const subtreeAffectingClasses = new Set();
+
+/**
+ * Rebuilds the cached combined CSS selector and the set of class names
+ * whose changes on an ancestor element can affect descendant interactables.
+ */
+function rebuildInteractableCache() {
+    combinedInteractableSelector = interactableSelectors.join(', ');
+    subtreeAffectingClasses.clear();
+    subtreeAffectingClasses.add(DISABLED_CONTROL_CLASS);
+    subtreeAffectingClasses.add(NOT_FOCUSABLE_CONTROL_CLASS);
+
+    for (const selectorList of interactableSelectors) {
+        for (const rawSelector of selectorList.split(',')) {
+            const selector = rawSelector.trim();
+            const lastCombinator = Math.max(
+                selector.lastIndexOf(' '),
+                selector.lastIndexOf('>'),
+                selector.lastIndexOf('+'),
+                selector.lastIndexOf('~'),
+            );
+            if (lastCombinator <= 0) {
+                continue;
+            }
+            const prefix = selector.slice(0, lastCombinator);
+            for (const match of prefix.matchAll(/\.([A-Za-z0-9_-]+)/g)) {
+                subtreeAffectingClasses.add(match[1]);
+            }
+        }
+    }
+}
+
+rebuildInteractableCache();
+
+/**
+ * Checks whether any class added or removed between oldValue and newValue
+ * can affect interactable descendants of the mutated element.
+ * @param {string} oldValue Previous class attribute value
+ * @param {string} newValue Current class attribute value
+ * @returns {boolean} True if descendant interactables should be re-scanned
+ */
+function hasSubtreeAffectingClassChange(oldValue, newValue) {
+    const oldTokens = oldValue ? oldValue.trim().split(/\s+/) : [];
+    const newTokens = newValue ? newValue.trim().split(/\s+/) : [];
+    if (oldTokens.length === 0 && newTokens.length === 0) {
+        return false;
+    }
+
+    const oldSet = new Set(oldTokens);
+    const newSet = new Set(newTokens);
+    for (const cls of newSet) {
+        if (!oldSet.has(cls) && subtreeAffectingClasses.has(cls)) {
+            return true;
+        }
+    }
+    for (const cls of oldSet) {
+        if (!newSet.has(cls) && subtreeAffectingClasses.has(cls)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /**
  * An observer that will check if any new interactables or scroll reset containers are added to the body
  * @type {MutationObserver}
  */
 const observer = new MutationObserver(mutations => {
-    mutations.forEach(mutation => {
+    /** @type {Set<Element>} */
+    const addedElements = new Set();
+    /** @type {Map<Element, string>} */
+    const classOldValues = new Map();
+
+    for (const mutation of mutations) {
         if (mutation.type === 'childList') {
-            mutation.addedNodes.forEach(handleNodeChange);
-        }
-        if (mutation.type === 'attributes') {
+            for (const node of mutation.addedNodes) {
+                if (node.nodeType === Node.ELEMENT_NODE && node instanceof Element) {
+                    addedElements.add(node);
+                }
+            }
+        } else if (mutation.type === 'attributes' && mutation.attributeName === 'class') {
             const target = mutation.target;
-            if (mutation.attributeName === 'class' && target instanceof Element) {
-                handleNodeChange(target);
+            if (target instanceof Element && !classOldValues.has(target)) {
+                classOldValues.set(target, mutation.oldValue ?? '');
             }
         }
-    });
+    }
+
+    for (const node of addedElements) {
+        if (!node.isConnected) {
+            continue;
+        }
+        let parent = node.parentElement;
+        let coveredByAncestor = false;
+        while (parent) {
+            if (addedElements.has(parent)) {
+                coveredByAncestor = true;
+                break;
+            }
+            parent = parent.parentElement;
+        }
+        if (!coveredByAncestor) {
+            handleNodeChange(node, true);
+        }
+    }
+
+    for (const [target, oldValue] of classOldValues) {
+        if (!target.isConnected || addedElements.has(target)) {
+            continue;
+        }
+        const newValue = target.getAttribute('class') ?? '';
+        if (oldValue === newValue) {
+            continue;
+        }
+        const scanSubtree = hasSubtreeAffectingClassChange(oldValue, newValue);
+        handleNodeChange(target, scanSubtree, oldValue);
+    }
 });
 
 /**
  * Function to handle node changes (added or modified nodes)
  * @param {Element} node
+ * @param {boolean} [scanSubtree=true] Whether to scan descendants of the node
+ * @param {string|null} [oldClassValue=null] Previous class attribute value for class mutations
  */
-function handleNodeChange(node) {
+function handleNodeChange(node, scanSubtree = true, oldClassValue = null) {
     if (node.nodeType === Node.ELEMENT_NODE && node instanceof Element) {
         // Handle keyboard interactables
         if (isKeyboardInteractable(node)) {
             makeKeyboardInteractable(node);
         }
-        initializeInteractables(node);
+        if (scanSubtree && node.childElementCount > 0) {
+            initializeInteractables(node);
+        }
 
         // Handle scroll reset containers
         if (node.classList.contains('scroll-reset-container')) {
-            applyScrollResetBehavior(node);
+            const hadScrollReset = oldClassValue !== null && oldClassValue.trim().split(/\s+/).includes('scroll-reset-container');
+            if (!hadScrollReset) {
+                applyScrollResetBehavior(node);
+            }
         }
-        initializeScrollResetBehaviors(node);
+        if (oldClassValue === null && node.childElementCount > 0) {
+            initializeScrollResetBehaviors(node);
+        }
     }
 }
 
@@ -88,6 +199,7 @@ function handleNodeChange(node) {
  */
 export function registerInteractableType(interactableSelector, { disabledByDefault = false, notFocusableByDefault = false } = {}) {
     interactableSelectors.push(interactableSelector);
+    rebuildInteractableCache();
 
     const interactables = document.querySelectorAll(interactableSelector);
 
@@ -98,7 +210,9 @@ export function registerInteractableType(interactableSelector, { disabledByDefau
         });
     }
 
-    makeKeyboardInteractable(...interactables);
+    for (const interactable of interactables) {
+        makeKeyboardInteractable(interactable);
+    }
 }
 
 /**
@@ -109,7 +223,17 @@ export function registerInteractableType(interactableSelector, { disabledByDefau
  */
 export function isKeyboardInteractable(control) {
     // Check if this control matches any of the selectors
-    return interactableSelectors.some(selector => control.matches(selector));
+    try {
+        return control.matches(combinedInteractableSelector);
+    } catch {
+        return interactableSelectors.some(selector => {
+            try {
+                return control.matches(selector);
+            } catch {
+                return false;
+            }
+        });
+    }
 }
 
 /**
@@ -151,7 +275,7 @@ export function makeKeyboardInteractable(...interactables) {
                 const tabIndex = interactable.getAttribute('data-original-tabindex') ?? '0';
                 interactable.setAttribute('tabindex', tabIndex);
             }
-        } else {
+        } else if (interactable.hasAttribute('tabindex')) {
             interactable.setAttribute('data-original-tabindex', interactable.getAttribute('tabindex'));
             interactable.removeAttribute('tabindex');
         }
@@ -165,7 +289,9 @@ export function makeKeyboardInteractable(...interactables) {
  */
 function initializeInteractables(element = document) {
     const interactables = getAllInteractables(element);
-    makeKeyboardInteractable(...interactables);
+    for (const interactable of interactables) {
+        makeKeyboardInteractable(interactable);
+    }
 }
 
 /**
@@ -175,8 +301,18 @@ function initializeInteractables(element = document) {
  * @returns {HTMLElement[]} An array containing all the interactables that match the given selectors
  */
 function getAllInteractables(element) {
-    // Query each selector individually and combine all to a big array to return
-    return [].concat(...interactableSelectors.map(selector => Array.from(element.querySelectorAll(`${selector}`))));
+    try {
+        return /** @type {HTMLElement[]} */ (Array.from(element.querySelectorAll(combinedInteractableSelector)));
+    } catch {
+        // Fallback to individual selector queries if an extension registered an unsupported selector
+        return [].concat(...interactableSelectors.map(selector => {
+            try {
+                return Array.from(element.querySelectorAll(selector));
+            } catch {
+                return [];
+            }
+        }));
+    }
 }
 
 /**
@@ -242,6 +378,7 @@ export function initKeyboard() {
         childList: true,
         subtree: true,
         attributes: true,
+        attributeOldValue: true,
         attributeFilter: ['class'],
     });
 
