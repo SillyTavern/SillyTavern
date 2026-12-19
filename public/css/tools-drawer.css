@@ -169,6 +169,21 @@
     padding-block: 5px;
 }
 
+/* As wide as the other icons. The shadow keeps dark images visible on dark themes. */
+.tools_image {
+    flex: none;
+    width: 1.25em;
+    height: 1.25em;
+    object-fit: contain;
+    vertical-align: -0.25em;
+    filter: drop-shadow(0 0 1px color-mix(in srgb, var(--SmartThemeBodyColor) 60%, transparent));
+}
+
+.tools_all {
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--tools-line);
+}
+
 /* The content stays laid out while closed, so opening it can move smoothly. */
 .tools_fold {
     display: grid;

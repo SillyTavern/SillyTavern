@@ -131,14 +131,24 @@ export function setToolState(entry, state) {
 }
 
 /**
- * Changes how a tool may run.
+ * Changes how tools may run.
+ * @param {string} entry Id of the entry
+ * @param {string[]} tools Names of the tools in this entry
+ * @param {string} rule One of TOOL_RULE
+ */
+export function setToolRules(entry, tools, rule) {
+    power_user.tools.rules[entry] = { ...power_user.tools.rules[entry], ...Object.fromEntries(tools.map(tool => [tool, rule])) };
+    onAccessChanged();
+}
+
+/**
+ * Changes how a single tool may run.
  * @param {string} entry Id of the entry
  * @param {string} tool Name of the tool in this entry
  * @param {string} rule One of TOOL_RULE
  */
 export function setToolRule(entry, tool, rule) {
-    power_user.tools.rules[entry] = { ...power_user.tools.rules[entry], [tool]: rule };
-    onAccessChanged();
+    setToolRules(entry, [tool], rule);
 }
 
 /**

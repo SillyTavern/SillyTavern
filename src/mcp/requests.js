@@ -31,14 +31,15 @@ export class McpServerError extends Error {
 
 /**
  * Creates a stream that stops when a server sends too much.
+ * @param {number} limit Allowed size in bytes
  * @returns {TransformStream<Uint8Array, Uint8Array>} Stream for the answer
  */
-function createSizeLimit() {
+function createSizeLimit(limit) {
     let size = 0;
     return new TransformStream({
         transform(chunk, controller) {
             size += chunk.length;
-            size > RESPONSE_SIZE_LIMIT ? controller.error(new McpServerError('The answer of the server is too large.')) : controller.enqueue(chunk);
+            size > limit ? controller.error(new McpServerError('The answer of the server is too large.')) : controller.enqueue(chunk);
         },
     });
 }
@@ -47,14 +48,15 @@ function createSizeLimit() {
  * Creates what sends the requests of the MCP client, the same way as all other requests of the server.
  * The built-in fetch would go past the private request filter and the request proxy.
  * @param {string} address Address of the server that the user entered. A server on the internet cannot lead into the private network.
+ * @param {number} [sizeLimit] How many bytes an answer can have
  * @returns {(url: string|URL, init?: RequestInit) => Promise<Response>} Sends a request
  */
-export function createServerFetch(address) {
+export function createServerFetch(address, sizeLimit = RESPONSE_SIZE_LIMIT) {
     const agent = createAgentSelector(address);
     return async (url, init) => {
         const response = await fetch(url, /** @type {any} */ ({ ...init, agent }));
         const hasBody = response.body && ![204, 205, 304].includes(response.status);
-        return new Response(hasBody ? /** @type {any} */ (Readable.toWeb(/** @type {Readable} */ (response.body))).pipeThrough(createSizeLimit()) : null, {
+        return new Response(hasBody ? /** @type {any} */ (Readable.toWeb(/** @type {Readable} */ (response.body))).pipeThrough(createSizeLimit(sizeLimit)) : null, {
             status: response.status,
             statusText: response.statusText,
             headers: [...response.headers],

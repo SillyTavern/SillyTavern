@@ -16,7 +16,7 @@ const PAGES = [
 ];
 
 // A red image with a single pixel.
-const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+export const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
 
 const text = value => ({ content: [{ type: 'text', text: String(value) }] });
 
@@ -30,7 +30,7 @@ const APP_TOOLS = [
  * Creates the part of the server that answers messages.
  * With a question, it also offers the tool "ask" that asks the user and returns the answer.
  * With an app, it also offers the tool "board" with this page, and the tool "move" for the page.
- * @returns {{seen: string[], cancelled: any[], question: object|null, app: {html: string, meta?: object}|null, handle: (message: any, send: (message: any) => void) => Promise<any>}} Server
+ * @returns {{seen: string[], cancelled: any[], question: object|null, app: {html: string, meta?: object}|null, icons: object[]|null, handle: (message: any, send: (message: any) => void) => Promise<any>}} Server
  */
 export function createMcpServer() {
     const seen = [];
@@ -52,7 +52,7 @@ export function createMcpServer() {
         map: () => ({ content: [{ type: 'image', mimeType: 'image/png', data: PIXEL }, { type: 'text', text: 'The harbour is north.' }] }),
     };
     const methods = {
-        initialize: params => (mcp.capabilities = params.capabilities) && ({ protocolVersion: params.protocolVersion, capabilities: { tools: {}, ...(mcp.app && { resources: {} }) }, serverInfo: { name: 'test', version: '1' } }),
+        initialize: params => (mcp.capabilities = params.capabilities) && ({ protocolVersion: params.protocolVersion, capabilities: { tools: {}, ...(mcp.app && { resources: {} }) }, serverInfo: { name: 'test', version: '1', ...(mcp.icons && { icons: mcp.icons }) } }),
         ping: () => ({}),
         'tools/list': params => params?.cursor ? { tools: PAGES[1] } : { tools: [...PAGES[0], ...(mcp.question ? [tool('ask')] : []), ...(mcp.app ? APP_TOOLS : [])], nextCursor: 'more' },
         'resources/read': ({ uri }) => ({ contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: mcp.app.html, _meta: { ui: mcp.app.meta ?? {} } }] }),
@@ -64,6 +64,7 @@ export function createMcpServer() {
         cancelled,
         question: null,
         app: null,
+        icons: null,
         capabilities: null,
         handle: async ({ id, method, params, result }, send) => {
             if (!method) {
@@ -85,7 +86,7 @@ export function createMcpServer() {
  * @param {object} [options] How clients have to log in
  * @param {string} [options.key] Key the server asks for
  * @param {{accessTokens: Map<string, string[]>}} [options.login] Login server whose tokens are accepted, see mcp-login-server.js
- * @returns {http.Server & {mcp: ReturnType<typeof createMcpServer>, sessions: Set<string>, requests: {method: string, url: string, headers: object}[], redirectTo: string, loginUrl: string, neededScope: string}} Server
+ * @returns {http.Server & {mcp: ReturnType<typeof createMcpServer>, sessions: Set<string>, requests: {method: string, url: string, headers: object}[], redirectTo: string, loginUrl: string, neededScope: string, favicon: string}} Server
  */
 export function createMcpHttpServer({ key = '', login = null } = {}) {
     const mcp = createMcpServer();
@@ -98,6 +99,7 @@ export function createMcpHttpServer({ key = '', login = null } = {}) {
         let body = '';
         for await (const chunk of request) body += chunk;
 
+        if (server.favicon && request.url === '/favicon.ico') return response.writeHead(200, { 'Content-Type': 'image/png' }).end(Buffer.from(server.favicon, 'base64'));
         if (request.url === '/moved') return response.writeHead(307, { Location: server.redirectTo }).end();
         if (key && request.headers.authorization !== `Bearer ${key}`) return answer(401);
         if (login && !request.url.startsWith('/open')) {
@@ -141,7 +143,7 @@ export function createMcpHttpServer({ key = '', login = null } = {}) {
         send(result);
         response.end();
     });
-    return Object.assign(server, { mcp, sessions, requests, redirectTo: '', loginUrl: '', neededScope: '' });
+    return Object.assign(server, { mcp, sessions, requests, redirectTo: '', loginUrl: '', neededScope: '', favicon: '' });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -23,6 +23,7 @@ import { ToolManager } from './tool-calling.js';
  * @property {string} id Id of the entry
  * @property {string} title Name shown to the user
  * @property {string} icon Font Awesome icon name
+ * @property {string} [image] Address of an own icon, used instead
  * @property {string} state One of TOOL_STATE
  * @property {ToolRow[]} tools Tools of the entry
  * @property {import('./mcp.js').McpConnection} [connection] The connection
@@ -50,6 +51,7 @@ export function getToolEntries() {
             id: connection.id,
             title: connection.name,
             icon: connection.type === 'stdio' ? 'fa-terminal' : 'fa-globe',
+            image: getMcpStatus(connection.id).icon,
             state: getAccess('').state,
             tools: getMcpStatus(connection.id).tools.map(tool => ({
                 tool: tool.name,

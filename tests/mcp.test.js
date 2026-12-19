@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { setConfigFilePath } from '../src/util.js';
-import { createMcpHttpServer } from './util/mcp-server.js';
+import { createMcpHttpServer, PIXEL } from './util/mcp-server.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 process.env.SILLYTAVERN_MCP_ALLOWLOCALPROGRAMS = 'true';
@@ -15,6 +15,7 @@ process.env.ST_TEST_UNRELATED = 'belongs to SillyTavern';
 jest.unstable_mockModule('../src/users.js', () => ({ getCookieSecret: () => 'synthetic-cookie' }));
 const { router } = await import('../src/endpoints/mcp.js');
 const { closeAllMcpSessions } = await import('../src/mcp/sessions.js');
+const { getIconAddresses } = await import('../src/mcp/icons.js');
 const { createAppPolicy } = await import('../src/mcp/app-frame.js');
 
 // Every test opens several connections, which takes longer on a busy computer
@@ -261,6 +262,46 @@ describe('MCP servers over HTTP', () => {
     test('that cannot be reached give an error', async () => {
         const id = await addServer({ url: 'http://127.0.0.1:9' });
         expect((await ask('/tools', { id })).status).toBe(502);
+    });
+});
+
+describe('Icons of an MCP server', () => {
+    const image = `data:image/png;base64,${PIXEL}`;
+    const getIcon = async id => {
+        await ask('/tools', { id });
+        return (await ask('/icon', { id })).icon;
+    };
+
+    afterEach(() => {
+        other.mcp.icons = null;
+        other.favicon = '';
+    });
+
+    test('come from the server, or from its website', async () => {
+        other.mcp.icons = [{ src: image }];
+        expect(await getIcon(await addServer({ url: server.redirectTo }))).toBe(image);
+        other.mcp.icons = null;
+        other.favicon = PIXEL;
+        expect(await getIcon(await addServer({ url: server.redirectTo }))).toBe(image);
+        expect(other.requests.filter(x => x.url === '/favicon.ico')).toHaveLength(1);
+    });
+
+    test('are empty when there is none, or when the server is not connected', async () => {
+        other.mcp.icons = [{ src: 'data:text/html,<b>no image</b>' }];
+        const id = await addServer({ url: server.redirectTo });
+        expect(await getIcon(id)).toBe('');
+        await ask('/disconnect', { id });
+        expect((await ask('/icon', { id })).icon).toBe('');
+        expect(other.sessions.size).toBe(0);
+    });
+
+    test('never come from other websites', () => {
+        const getAddresses = (src, url) => getIconAddresses([{ src: 'https://tracker.example/a.png' }, { src: 'http://harbour.example/a.png' }, { src: 'https://notharbour.example/a.png' }, { src: 'file:///a.png' }, { src, theme: 'light' }], url);
+        const website = ['https://mcp.harbour.example/favicon.ico', 'https://harbour.example/favicon.ico'];
+        for (const src of ['https://harbour.example/a.svg', 'https://mcp.harbour.example/a.svg', 'https://files.mcp.harbour.example/a.svg', image]) {
+            expect(getAddresses(src, 'https://mcp.harbour.example/mcp')).toEqual([src, ...website]);
+        }
+        expect(getAddresses('https://harbour.example/a.svg', '')).toEqual([]);
     });
 });
 

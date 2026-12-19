@@ -3,6 +3,7 @@ import { Client, SdkError, SdkErrorCode, SdkHttpError, StreamableHTTPClientTrans
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { getVersion } from '../util.js';
 import { getTarget } from './connections.js';
+import { loadServerIcon } from './icons.js';
 import { createAuthProvider, rememberMissingRights } from './login.js';
 import { createServerFetch, toServerError } from './requests.js';
 
@@ -14,6 +15,7 @@ import { createServerFetch, toServerError } from './requests.js';
  * @property {Client} client Connected client
  * @property {((question: object) => Promise<object>)[]} askers Ask the user for the calls that are running, the latest one last
  * @property {() => Promise<void>} close Ends the session
+ * @property {Promise<string>} [icon] Icon of the server, once it was needed
  */
 
 const CONNECT_TIMEOUT = 30 * 1000;
@@ -184,6 +186,20 @@ export class McpSessions {
     async listTools(id) {
         const { tools } = await this.#use(id, ({ client }) => client.listTools({}, { cacheMode: 'refresh', timeout: CONNECT_TIMEOUT }));
         return tools;
+    }
+
+    /**
+     * Gets the icon of a server that is connected.
+     * @param {string} id Id of the connection
+     * @returns {Promise<string>} The icon as a data address, empty if there is none
+     */
+    async getIcon(id) {
+        const session = await sessions.get(this.#getKey(id))?.session;
+        if (!session) {
+            return '';
+        }
+        const { type, url } = this.store.get(id);
+        return session.icon ??= loadServerIcon(session.client.getServerVersion()?.icons ?? [], type === 'http' ? url.replace(KEY_PLACEHOLDER, '') : '');
     }
 
     /**
