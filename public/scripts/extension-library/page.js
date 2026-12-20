@@ -19,15 +19,17 @@ import { button, formatAge, formatDate, formatNumber, h, icon, isOwnFile, link, 
  * @property {(item: LibraryItem) => (() => void)|null} getSettingsOpener
  * @property {(item: LibraryItem, forAll: boolean) => Promise<void>} install
  * @property {(item: LibraryItem, enabled: boolean) => Promise<void>} setEnabled
- * @property {(item: LibraryItem) => Promise<void>} remove
- * @property {() => void} manage
+ * @property {((item: LibraryItem) => Promise<void>)|null} remove
+ * @property {(item: LibraryItem) => HTMLElement|null} createUpdateButton
+ * @property {(item: LibraryItem) => boolean} isUpdated Whether an update was installed that only runs after a reload
+ * @property {(item: LibraryItem) => HTMLElement|null} createInstallation
  * @property {() => void} reload
  */
 
 /** Loaded and wanted states differ until the next reload. */
 export const isPending = ({ enabled, active, error }) => enabled !== active && !error;
 
-const section = (title, ...children) => h('section', {}, h('h4', {}, title), children);
+export const section = (title, ...children) => h('section', {}, h('h4', {}, title), children);
 
 /** @param {LibraryItem} item */
 function createFacts(item) {
@@ -71,19 +73,22 @@ function createTouches({ origin, touches, installed, signals }) {
 function createInstalledFooter(item, actions) {
     const { installed } = item;
     const pending = isPending(installed);
+    const updated = actions.isUpdated(item);
     const status = installed.error ? h('p', { class: 'extlib-warn' }, installed.error)
         : pending ? h('p', {}, installed.enabled ? t`Reload to enable.` : t`Reload to disable.`)
-            : !installed.enabled ? h('p', {}, t`This extension is disabled.`) : null;
+            : updated ? h('p', {}, t`Reload the page to apply updates`)
+                : !installed.enabled ? h('p', {}, t`This extension is disabled.`) : null;
     const openSettings = installed.active ? actions.getSettingsOpener(item) : null;
     return h('footer', {}, status,
         h('div', { class: 'extlib-actions' },
-            pending ? button(t`Reload`, actions.reload, { class: 'extlib-primary' }) : null,
+            pending || updated ? button(t`Reload`, actions.reload, { class: 'extlib-primary' }) : null,
+            actions.createUpdateButton(item),
             openSettings ? button(t`Open settings`, openSettings) : null,
             button(installed.enabled ? t`Disable` : t`Enable`, event => {
                 event.currentTarget.disabled = true;
                 return actions.setEnabled(item, !installed.enabled);
             }),
-            item.origin === 'core' ? null : [button(t`Delete`, () => actions.remove(item)), button(t`Manage extensions`, actions.manage)]));
+            actions.remove ? button(t`Delete`, () => actions.remove(item)) : null));
 }
 
 /**
@@ -147,6 +152,7 @@ export function createPage(item, actions) {
         item.notes.length ? section(t`Notes`, h('ul', { class: 'extlib-steps' }, item.notes.map(x => h('li', {}, prose(x))))) : null,
         item.commands.length ? section(t`Commands`, h('p', { class: 'extlib-commands' }, item.commands.map(x => [h('code', {}, x), ' ']))) : null,
         createTouches(item),
+        actions.createInstallation(item),
         item.docs ? h('p', {}, link(t`Documentation`, item.docs)) : null),
     createFooter(item, actions)];
 }
