@@ -12,7 +12,7 @@ import { flashHighlight, toggleDrawer } from '../utils.js';
 import { getListName, joinTags, readListing } from './catalog.js';
 import { createChips, createMarker, sortTags } from './chips.js';
 import { createCover, createTile } from './covers.js';
-import { button, canAnimate, fadeIn, formatAge, formatNumber, h, icon, isNarrow, isOwnFile } from './dom.js';
+import { button, canAnimate, createSwitch, fadeIn, formatAge, formatNumber, h, icon, isNarrow, isOwnFile } from './dom.js';
 import { buildInventory, findItems, getPossibleOrders, isInScope } from './inventory.js';
 import { createInstallation, disableAll, enableAll, getRestorable } from './manage.js';
 import { createPage, isPending } from './page.js';
@@ -298,10 +298,7 @@ function createControls(item) {
     const status = getUpdateInfo(item)?.status;
     const control = status === 'updated' ? h('span', { class: 'extlib-state' }, icon('fa-check'), ' ', t`Updated`)
         : createUpdateButton(item) ?? (status === 'failed' ? h('span', { class: 'extlib-state' }, t`Could not check`) : null);
-    const toggle = h('input', {
-        type: 'checkbox', role: 'switch', class: 'extlib-switch', 'data-control': 'switch', checked: installed.enabled,
-        'aria-label': item.name, title: installed.enabled ? t`Disable` : t`Enable`, onchange: event => changeEnabled(item, event.target.checked),
-    });
+    const toggle = createSwitch(installed.enabled, item.name, enabled => changeEnabled(item, enabled), { 'data-control': 'switch', title: installed.enabled ? t`Disable` : t`Enable` });
     return h('div', { class: 'extlib-controls' }, state.scope === 'installed' ? control : null, toggle);
 }
 

@@ -1,5 +1,6 @@
 /** Updates of installed extensions. The results of a check are kept until the page reloads. */
-import { enqueueVersionCheck, getExtensionFolder, getExtensionVersion, updateExtension } from '../extensions.js';
+import { saveSettingsDebounced } from '../../script.js';
+import { enqueueVersionCheck, extension_settings, getExtensionFolder, getExtensionVersion, updateExtension } from '../extensions.js';
 import { isAdmin } from '../user.js';
 import { versionCompare } from '../utils.js';
 
@@ -12,6 +13,12 @@ import { versionCompare } from '../utils.js';
  * @property {string} [commit]
  * @property {boolean} [changed] Whether other files are on this server now than the ones that run
  */
+
+/** @param {LibraryItem} item @param {boolean} enabled Whether it is updated after a SillyTavern update */
+export function setAutoUpdated({ installed }, enabled) {
+    extension_settings.autoUpdateChoices[installed.name] = enabled;
+    saveSettingsDebounced();
+}
 
 /** By internal name. @type {Map<string, UpdateInfo>} */
 const updates = new Map();

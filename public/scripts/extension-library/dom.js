@@ -28,6 +28,13 @@ export const icon = (name, label) => h('i', { class: `fa-solid ${name}`, ...labe
 
 export const button = (label, onclick, props = {}) => h('button', { type: 'button', ...props, class: `menu_button ${props.class ?? ''}`, onclick }, label);
 
+/**
+ * @param {boolean} checked
+ * @param {string} label What it turns on and off
+ * @param {(checked: boolean) => void} onchange
+ */
+export const createSwitch = (checked, label, onchange, props = {}) => h('input', { type: 'checkbox', role: 'switch', class: 'extlib-switch', checked, 'aria-label': label, onchange: event => onchange(event.target.checked), ...props });
+
 export const link = (label, href) => h('a', { href, target: '_blank', rel: 'noreferrer noopener' }, label);
 
 /**

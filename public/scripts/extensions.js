@@ -147,6 +147,8 @@ export const extension_settings = {
     apiKey: '',
     autoConnect: false,
     notifyUpdates: false,
+    /** By extension name, where it differs from `auto_update` in the manifest. @type {Record<string, boolean>} */
+    autoUpdateChoices: {},
     disabledExtensions: [],
     expressionOverrides: [],
     memory: {},
@@ -1000,6 +1002,8 @@ export async function deleteExtension(extensionName, shouldClean = false) {
         return false;
     }
 
+    delete extension_settings.autoUpdateChoices[fullExtensionName];
+
     // Delete or clean might have updated settings, which could race with the page reload, so we'll force save here
     await saveSettings();
 
@@ -1231,6 +1235,7 @@ export async function loadExtensionSettings(settings, versionChanged, enableAuto
         namesWithoutManifest.forEach(name => delete extensionTypes[name]);
     }
 
+    isAutoUpdateEnabled = enableAutoUpdate;
     if (versionChanged && enableAutoUpdate) {
         await autoUpdateExtensions();
     }
@@ -1247,6 +1252,18 @@ export function doDailyExtensionUpdatesCheck() {
             checkForExtensionUpdates(false);
         }
     }, 1);
+}
+
+/** Whether the server allows updates of extensions after a SillyTavern update */
+export let isAutoUpdateEnabled = false;
+
+/**
+ * Whether an extension is updated after a SillyTavern update.
+ * @param {string} name Internal name
+ * @returns {boolean}
+ */
+export function isAutoUpdated(name) {
+    return extension_settings.autoUpdateChoices[name] ?? Boolean(manifests[name]?.auto_update);
 }
 
 const concurrencyLimit = 5;
@@ -1312,7 +1329,7 @@ async function checkForExtensionUpdates(force) {
             continue;
         }
 
-        if (manifest.auto_update && id.startsWith('third-party')) {
+        if ((manifest.auto_update || isAutoUpdated(id)) && id.startsWith('third-party')) {
             const promise = enqueueVersionCheck(async () => {
                 try {
                     const data = await getExtensionVersion(id.replace('third-party', ''));
@@ -1342,7 +1359,7 @@ async function checkForExtensionUpdates(force) {
  * @returns {Promise<void>}
  */
 async function autoUpdateExtensions() {
-    if (!Object.values(manifests).some(x => x.auto_update)) {
+    if (!Object.keys(manifests).some(isAutoUpdated)) {
         return;
     }
 
@@ -1361,7 +1378,7 @@ async function autoUpdateExtensions() {
             console.debug(`Skipping global extension: ${manifest.display_name} (${id}) for non-admin user`);
             continue;
         }
-        if (manifest.auto_update && id.startsWith('third-party')) {
+        if (isAutoUpdated(id) && id.startsWith('third-party')) {
             console.debug(`Auto-updating 3rd-party extension: ${manifest.display_name} (${id})`);
             const externalId = id.replace('third-party', '');
             promises.push(updateExtension(externalId, { timeout: autoUpdateTimeout }).then(result => {
