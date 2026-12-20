@@ -157,6 +157,36 @@ test.describe('Skills', () => {
         expect(getSystemPrompt(requests[3])).toContain('Look at the moon now.');
     });
 
+    test('keep the model from mixing old instructions with new files, or one skill with another', async ({ page }) => {
+        write({ 'one/SKILL.md': getSkill('Read table.md.'), 'one/table.md': 'High at noon.', 'two/SKILL.md': getSkill('Read table.md.'), 'two/table.md': 'Of the second.' });
+        const load = (id, skill) => ({ tool_calls: [toolCall(id, 'load_skill', { skill })] });
+        await setupToolCallChat(page, true, [load('call_1', name), load('call_2', `${name}-2`), { content: 'Ready.' }, { content: 'Still ready.' }]);
+        await addSkill(page);
+        const read = skill => page.evaluate(async skill => {
+            const { ToolManager } = await import('./scripts/tool-calling.js');
+            return String(await ToolManager.invokeFunctionTool('read_skill_file', { skill, path: 'table.md' }));
+        }, skill);
+        await send(page, 'Get ready.');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Ready.');
+        const [first, second] = [await read(name), await read(`${name}-2`)];
+        expect([first, second].sort()).toEqual(['High at noon.', 'Of the second.']);
+
+        const changed = first.startsWith('High') ? 'one' : 'two';
+        write({ [`${changed}/SKILL.md`]: getSkill('Read the new table.md.'), [`${changed}/table.md`]: 'High at midnight.' });
+        expect(await read(name)).toContain('changed in the meantime');
+        await send(page, 'And now?');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Still ready.');
+        expect(await read(name)).toBe('High at midnight.');
+
+        // The second one now has the name of the first one, but the model does not know that yet
+        await page.evaluate(async name => {
+            const { getSkills, removeSkill } = await import('./scripts/skills.js');
+            await removeSkill(getSkills().find(x => x.modelName === name));
+        }, name);
+        expect(await read(name)).toContain('There is no skill');
+        expect(await read(`${name}-2`)).toBe(second);
+    });
+
     test('are no longer listed for the model once they are in use', async ({ page }) => {
         write({ 'tides/SKILL.md': getSkill('Look at the moon.'), 'moon/SKILL.md': getSkill('It is round.', 'Tells how the moon looks.').replace(name, `${name}-moon`) });
         const requests = await setupToolCallChat(page, true, [{ tool_calls: [toolCall('call_1', 'load_skill', { skill: name })] }, { content: 'At noon.' }]);
@@ -308,6 +338,14 @@ test.describe('Skills', () => {
         await page.locator('.tool_ask').getByRole('button', { name: 'Run once' }).click();
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('Made again.');
         expect(getPrompt(requests.at(-1)).at(-1)).toContain('new');
+
+        // While the model still has the old instructions, the user is not even asked
+        write({ 'SKILL.md': getSkill('Run make.js twice.') });
+        const result = await page.evaluate(async skill => {
+            const { ToolManager } = await import('./scripts/tool-calling.js');
+            return String(await ToolManager.invokeFunctionTool('run_skill_script', { skill, script: 'make.js' }));
+        }, name);
+        expect(result).toContain('changed in the meantime');
     });
 
     test('do not run what the user refuses', async ({ page }) => {
