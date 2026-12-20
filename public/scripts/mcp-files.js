@@ -1,4 +1,5 @@
 import { chat } from '../script.js';
+import { event_types, eventSource } from './events.js';
 import { t } from './i18n.js';
 import { getMcpConnections, readLinkedFile } from './mcp.js';
 import { getToolAccess, isAllowedToRun, LINKED_FILES, READ_LINKED_FILE, TOOL_RULE, TOOL_STATE } from './tool-access.js';
@@ -15,7 +16,7 @@ import { ToolManager, ToolResult } from './tool-calling.js';
 const PART_LENGTH = 20 * 1000;
 
 /**
- * The file that was read last, for its other parts.
+ * The file that was read last in this chat, for its other parts.
  * @type {{file: LinkedFile, text: string}|null}
  */
 let lastRead = null;
@@ -38,22 +39,37 @@ function getSource({ connection: id, target }) {
 
 /**
  * Gets the files that the tool calls in the chat link to.
- * @returns {LinkedFile[]} Files that can be read, the newest first
+ * @returns {(LinkedFile & {tool: string})[]} Files that can be read with the name of the tool, the newest first
  */
 function getLinkedFiles() {
     const getList = value => Array.isArray(value) ? value : [];
     return chat.flatMap(({ extra }) => [...getList(extra?.tool_invocations), ...getList(extra?.swipe_tool_calls).flatMap(call => getList(call?.tool_invocations))])
-        .flatMap(invocation => getList(invocation?.links))
+        .flatMap(invocation => getList(invocation?.links).map(link => ({ ...link, tool: invocation.name })))
         .filter(getSource)
         .reverse();
 }
 
-async function runReadTool({ uri, start }, { signal }) {
-    const files = getLinkedFiles();
-    const file = files.find(x => x.uri === String(uri ?? '').trim());
-    if (!file) {
-        throw new Error(`No tool result links to "${uri}". These files can be read: ${[...new Set(files.map(x => x.uri))].join(', ') || 'none'}`);
+/**
+ * Finds the file that the model means. Two servers can use the same address for different files.
+ * @param {any} uri Address that the model gave
+ * @param {any} tool Name of the tool whose result has the link, if the model gave it
+ * @returns {LinkedFile} The file
+ */
+function findFile(uri, tool) {
+    const all = getLinkedFiles();
+    const files = all.filter(x => x.uri === String(uri ?? '').trim());
+    if (!files.length) {
+        throw new Error(`No tool result links to "${uri}". These files can be read: ${[...new Set(all.map(x => x.uri))].join(', ') || 'none'}`);
     }
+    const file = files.find(x => x.tool === tool) ?? files[0];
+    if (file.tool !== tool && !files.every(x => isSameFile(x, file))) {
+        throw new Error(`Different servers link to "${uri}". Say with "tool" whose file you need: ${[...new Set(files.map(x => x.tool))].join(', ')}`);
+    }
+    return file;
+}
+
+async function runReadTool({ uri, tool, start }, { signal }) {
+    const file = findFile(uri, tool);
 
     const from = Math.max(Number(start) || 0, 0);
     /** @type {import('./tool-calling.js').ToolResultBlock[]} */
@@ -85,6 +101,7 @@ export function initLinkedFiles() {
             type: 'object',
             properties: {
                 uri: { type: 'string', description: 'Address of the file, exactly as in the result' },
+                tool: { type: 'string', description: 'Name of the tool whose result has the link. Only needed if tools of different servers link to the same address.' },
                 start: { type: 'integer', description: 'Where to go on in a long text' },
             },
             required: ['uri'],
@@ -93,4 +110,5 @@ export function initLinkedFiles() {
         shouldRegister: async () => getLinkedFiles().length > 0,
         action: runReadTool,
     });
+    eventSource.on(event_types.CHAT_CHANGED, () => lastRead = null);
 }
