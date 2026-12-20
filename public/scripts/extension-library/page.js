@@ -40,7 +40,7 @@ function createFacts(item) {
         archived ? h('span', { class: 'extlib-warn' }, icon('fa-box-archive'), ' ', t`Archived by the author`) : null,
         stars !== undefined ? h('span', {}, icon('fa-star', t`Stars`), ` ${formatNumber(stars)}`, trend > 0 ? h('small', {}, ' ', t`+${formatNumber(trend)} in 30 days`) : null) : null,
         changed ? h('span', { title: formatDate(changed) }, t`Updated ${formatAge(changed)}`) : null,
-        h('span', {}, release ? t`Release ${release.tag}, ${formatDate(release.date)}` : t`No releases`));
+        h('span', {}, release ? t`Released ${formatDate(release.date)}` : t`No releases`));
 }
 
 /** @param {LibraryItem} item */
