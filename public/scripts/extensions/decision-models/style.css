@@ -1,0 +1,48 @@
+.decision_models_editor {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    text-align: start;
+}
+
+.decision_models_editor h3 {
+    margin: 0;
+}
+
+.decision_models_editor label,
+.decision_models_editor_model {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.decision_models_editor .text_pole {
+    margin: 0;
+}
+
+.decision_models_editor [data-field="key"] {
+    display: flex;
+}
+
+.decision_models_editor [data-field="limits"] {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 10px;
+    margin-top: 5px;
+}
+
+.decision_models_editor [data-field="problems"]:empty {
+    display: none;
+}
+
+.decision_models_editor [data-field="problems"] {
+    color: var(--warning, orange);
+}
+
+#decision_models_settings small {
+    display: block;
+}
+
+#decision_models_details {
+    overflow-wrap: anywhere;
+}

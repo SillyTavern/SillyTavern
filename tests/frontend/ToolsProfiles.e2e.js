@@ -77,6 +77,25 @@ test.describe('Tools profiles', () => {
         expect(await run(page, '/tools-profile')).toBe(id);
     });
 
+    test('are selected by a partial profile, and shown in the profile manager', async ({ page }) => {
+        await create(page, 'Everything');
+        await run(page, '/profile-create Story');
+        await run(page, `/tools-state state=off ${WEATHER_TOOL}`);
+        await create(page, 'Dice only');
+        const id = await run(page, '/tools-profile');
+        await run(page, `/profile-partial values={"tools-profile":"${id}"} Fewer tools`);
+        await run(page, '/profile Story');
+        expect(await getStates(page)).toEqual(['always', 'always']);
+
+        await run(page, '/profile-stack-add Fewer tools');
+        await expect.poll(() => getStates(page)).toEqual(['off', 'always']);
+        await page.evaluate(async () => { void (await import('./scripts/extensions/connection-manager/manager/drawer.js')).mountProfileManager().open(); });
+        await expect(page.locator('.cpm-library')).toContainText('Tools Profile: Dice only');
+        await page.keyboard.press('Escape');
+        await run(page, '/profile-stack-remove Fewer tools');
+        await expect.poll(() => getStates(page)).toEqual(['always', 'always']);
+    });
+
     test('have a ticked row in a new connection profile', async ({ page }) => {
         await create(page, 'Research');
         await page.evaluate(() => document.getElementById('create_connection_profile').click());

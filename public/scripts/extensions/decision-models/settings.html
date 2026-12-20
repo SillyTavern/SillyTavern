@@ -1,0 +1,53 @@
+<div id="decision_models_settings">
+    <div class="inline-drawer">
+        <div class="inline-drawer-toggle inline-drawer-header">
+            <b data-i18n="Decision Models">Decision Models</b>
+            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+        </div>
+        <div class="inline-drawer-content">
+            <small data-i18n="decision_models_description">Answers questions about the chat, such as "Is it night?" or "Who speaks next?"</small>
+            <small class="m-b-1" data-i18n="decision_models_usage">Used by Character Expressions, group chats, World Info, Quick Replies, adaptive profiles and scripts. These features send chat messages to the selected service.</small>
+            <label for="decision_models_profile" data-i18n="Decision Model">Decision Model</label>
+            <div class="flex-container flexnowrap alignitemscenter">
+                <select id="decision_models_profile" class="text_pole flex1 margin0"></select>
+                <div id="decision_models_edit" class="menu_button fa-solid fa-pencil margin0" title="Edit the selected decision model" data-i18n="[title]Edit the selected decision model"></div>
+                <div id="decision_models_add" class="menu_button fa-solid fa-plus margin0" title="Add a decision model" data-i18n="[title]Add a decision model"></div>
+                <div id="decision_models_delete" class="menu_button fa-solid fa-trash-can margin0" title="Delete the selected decision model" data-i18n="[title]Delete the selected decision model"></div>
+            </div>
+            <small id="decision_models_details"></small>
+            <div id="decision_models_local" style="display: none;">
+                <small data-field="text" role="status"></small>
+                <small data-field="warning" class="warning"></small>
+                <label data-field="gpu" class="checkbox_label" title="Requires about 1.4 GB of video memory" data-i18n="[title]Requires about 1.4 GB of video memory">
+                    <input id="decision_models_local_gpu" type="checkbox">
+                    <span data-i18n="Use GPU">Use GPU</span>
+                </label>
+                <small data-field="gpu-failed" data-i18n="No usable GPU found. The local model runs on the CPU.">No usable GPU found. The local model runs on the CPU.</small>
+                <div class="flex-container">
+                    <div data-field="download" class="menu_button menu_button_icon" title="Download llama.cpp and the model Kev 0.8B to the SillyTavern server" data-i18n="[title]Download llama.cpp and the model Kev 0.8B to the SillyTavern server">
+                        <i class="fa-solid fa-download"></i>
+                        <span data-i18n="Download">Download</span>
+                        <span data-field="size"></span>
+                    </div>
+                    <div data-field="cancel" class="menu_button menu_button_icon">
+                        <i class="fa-solid fa-xmark"></i>
+                        <span data-i18n="Cancel">Cancel</span>
+                    </div>
+                    <div data-field="delete" class="menu_button menu_button_icon">
+                        <i class="fa-solid fa-trash-can"></i>
+                        <span data-i18n="Delete Local Model">Delete Local Model</span>
+                    </div>
+                </div>
+            </div>
+            <div class="flex-container alignitemscenter">
+                <div id="decision_models_key"></div>
+                <div id="decision_models_test" class="menu_button menu_button_icon" title="Send a short test question" data-i18n="[title]Send a short test question">
+                    <i class="fa-solid fa-vial"></i>
+                    <span data-i18n="Test">Test</span>
+                </div>
+                <small id="decision_models_status" class="flex1" role="status"></small>
+            </div>
+            <small id="decision_models_profile_hint" data-i18n="decision_models_profile_hint">Update the active Connection Profile to save this choice in it.</small>
+        </div>
+    </div>
+</div>

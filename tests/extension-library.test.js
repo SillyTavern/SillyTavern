@@ -99,7 +99,7 @@ describe('reading a list', () => {
     });
 
     test('never turns a missing number into 0', () => {
-        const { repositories } = readSignals({ repositories: { 'github.com/A/b': { stars: 3, trend: null, changed: 'soon', version: 2, release: { tag: 'v1' } } } });
+        const { repositories } = readSignals({ repositories: { 'github.com/A/b': { stars: 3, trend: null, changed: 'soon', version: 2, release: { date: 'soon' } } } });
         expect(repositories['github.com/a/b']).toEqual({ stars: 3, trend: undefined, changed: undefined, version: undefined, release: undefined, archived: false });
         expect(readSignals({ repositories: { 'github.com/a/b': { version: '1.2.0' } } }).repositories['github.com/a/b'].version).toBe('1.2.0');
         expect(() => readSignals([])).toThrow();
@@ -173,24 +173,17 @@ describe('the inventory', () => {
         expect(items[0].installed).toBeNull();
     });
 
-    test('fills what the list leaves open from the listing of the installed extension', () => {
-        const [item] = inventory({
-            states: [state('third-party/Repo')],
-            listings: { 'third-party/Repo': readListing({ name: 'Own name', about: 'Own text', tags: ['games'], cover: 'a.png', cover_fit: 'contain' }, 'http://localhost/scripts/extensions/third-party/Repo/listing.json') },
-            entries: entriesOf([{ name: 'List name', description: 'List text', url: 'https://github.com/owner/Repo' }]),
-        });
-        expect(item).toMatchObject({ name: 'List name', description: 'List text', about: 'Own text', tags: ['games'], coverContain: true });
-    });
+    test('never shows what a listed extension says about itself', () => {
+        const states = [state('third-party/Repo')];
+        const own = readListing({ name: 'Own name', about: 'Own text', tags: ['games'], cover: 'a.png', touches: { version: '3', data: 'no' } }, 'http://localhost/scripts/extensions/third-party/Repo/listing.json');
+        const listings = { 'third-party/Repo': own };
+        const url = 'https://github.com/owner/Repo';
+        const open = { name: 'List name', about: '', tags: [], cover: '', touches: null };
+        expect(inventory({ states, listings, entries: entriesOf([{ name: 'List name', url }]) })[0]).toMatchObject(open);
 
-    test('shows the answers of the author once the extension is installed', () => {
         const touches = { stated_by: 'list', version: '2', data: 'yes' };
-        const own = readListing({ touches: { version: '3', data: 'no' } }, 'http://localhost/scripts/extensions/third-party/Repo/listing.json');
-        const entries = entriesOf([{ url: 'https://github.com/owner/Repo', touches }]);
-        const author = { statedBy: 'author', version: '3', answers: { data: { answer: 'no' } } };
-        expect(inventory({ entries })[0].touches).toMatchObject({ statedBy: 'list', version: '2' });
-        expect(inventory({ states: [state('third-party/Repo')], entries })[0].touches).toMatchObject({ statedBy: 'list', version: '2' });
-        expect(inventory({ states: [state('third-party/Repo')], listings: { 'third-party/Repo': own }, entries })[0].touches).toMatchObject(author);
-        expect(inventory({ states: [state('third-party/Repo')], listings: { 'third-party/Repo': own } })[0].touches).toMatchObject(author);
+        expect(inventory({ states, listings, entries: entriesOf([{ url, touches }]) })[0].touches).toMatchObject({ statedBy: 'list', version: '2', answers: { data: { answer: 'yes' } } });
+        expect(inventory({ states, listings })[0]).toMatchObject({ name: 'Own name', touches: { statedBy: 'author', version: '3' } });
     });
 
     test('shows an extension without a listing with what its manifest says', () => {
@@ -208,7 +201,7 @@ describe('finding extensions', () => {
             { name: 'Gamma', description: 'Plays music', tags: ['audio', 'scenes'], url: 'https://github.com/a/gamma' },
             { name: 'Delta', description: 'Rolls dice', tags: ['games', 'commands'], url: 'https://github.com/SillyTavern/delta' },
         ]),
-        signals: { 'github.com/a/alpha': { stars: 5, release: { tag: 'v1', date: '2026-01-01' } }, 'github.com/a/gamma': { stars: 50 } },
+        signals: { 'github.com/a/alpha': { stars: 5, release: { date: '2026-01-01' } }, 'github.com/a/gamma': { stars: 50 } },
     });
 
     test('ranks what has numbers and keeps the rest and the built-in ones apart', () => {

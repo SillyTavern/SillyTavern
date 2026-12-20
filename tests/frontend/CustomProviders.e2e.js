@@ -56,6 +56,14 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { if (upstream) await new Promise(resolve => upstream.close(resolve)); });
 
+/** Chooses a profile the way extensions do. The dropdown itself is not visible. */
+async function chooseProfile(page, id) {
+    await page.locator('#connection_profiles').evaluate((/** @type {HTMLSelectElement} */ dropdown, value) => {
+        dropdown.value = value;
+        dropdown.dispatchEvent(new Event('change', { bubbles: true }));
+    }, id);
+}
+
 async function openCustom(page) {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.SillyTavern && document.getElementById('preloader') === null);
@@ -217,7 +225,7 @@ test('Custom setup and Profile journey through the installed extension', async (
         try {
             await page.locator('#api_button_openai').click();
             await started;
-            await page.selectOption('#connection_profiles', 'ordinary-same-source');
+            await chooseProfile(page, 'ordinary-same-source');
             await expect.poll(() => page.evaluate(() => SillyTavern.getContext().extensionSettings.connectionManager.selectedProfile)).toBe('ordinary-same-source');
             expect(await page.evaluate(() => window.sameSourceStatusSignal.aborted)).toBe(false);
             expect(upstreamRequests - beforeRequests).toBe(1);
@@ -232,7 +240,7 @@ test('Custom setup and Profile journey through the installed extension', async (
             await page.screenshot({ path: 'artifacts/browser/custom-profile-same-source.png' });
 
             heldModels = undefined;
-            await page.selectOption('#connection_profiles', 'ordinary-url');
+            await chooseProfile(page, 'ordinary-url');
             await expect.poll(() => page.evaluate(() => SillyTavern.getContext().extensionSettings.connectionManager.selectedProfile)).toBe('ordinary-url');
             await expect(page.locator('#model_custom_select option[value="discovered-model"]')).toHaveCount(1);
             await expect(page.locator('#api_button_openai')).not.toHaveClass(/\bdisabled\b/);
@@ -414,7 +422,7 @@ test('Custom setup and Profile journey through the installed extension', async (
             $('#main_api').val('kobold').trigger('change');
             (await import('/script.js')).setOnlineStatus('Synthetic native ready');
         });
-        await page.selectOption('#connection_profiles', 'synthetic-a');
+        await chooseProfile(page, 'synthetic-a');
         await expect.poll(async () => page.evaluate(async () => (await import('/script.js')).online_status)).toBe('Valid');
         expect(checks).toBe(1);
         expect(await page.evaluate(() => window.customEvents.map(({ oldProviderId, newProviderId }) => ({ oldProviderId, newProviderId })))).toEqual([{ oldProviderId: null, newProviderId: `${owner}:a` }]);
@@ -425,7 +433,7 @@ test('Custom setup and Profile journey through the installed extension', async (
             return openai.getStreamingReply(result, {});
         });
         expect(response).toBe('Synthetic completion');
-        await page.selectOption('#connection_profiles', 'synthetic-b');
+        await chooseProfile(page, 'synthetic-b');
         await expect(page.locator('#chat_completion_source')).toHaveValue(setupOption(`${owner}:b`));
         await expect.poll(async () => page.evaluate(async () => (await import('/script.js')).online_status)).toBe('Valid');
         expect(checks).toBe(2);
@@ -497,7 +505,7 @@ test('Custom setup and Profile journey through the installed extension', async (
             await expect.poll(() => page.evaluate(async () => (await import('/scripts/openai.js')).captureCurrentCustomConnection().auth.mode)).toBe(auth.mode);
             // eslint-disable-next-line playwright/no-conditional-in-test -- Two explicit outgoing credential policies.
             if (auth.mode === 'bearer') await syntheticKey(page, 'a', 'api_key_openai');
-            await page.selectOption('#connection_profiles', profileId);
+            await chooseProfile(page, profileId);
             await expect.poll(() => page.evaluate(() => SillyTavern.getContext().extensionSettings.connectionManager.selectedProfile)).toBe(profileId);
             await expect(page.locator('#chat_completion_source')).toHaveValue(setupOption(''));
             await expect(page.locator('#custom_api_url_text')).toHaveValue(`${root}/b/v1`);
@@ -525,7 +533,7 @@ test('Custom setup and Profile journey through the installed extension', async (
             $('#connection_profiles').append(new Option(profile.name, profile.id));
         }, root);
         await pickSetup(page, `${owner}:a`);
-        await page.selectOption('#connection_profiles', 'legacy-keyless');
+        await chooseProfile(page, 'legacy-keyless');
         await expect.poll(() => page.evaluate(() => SillyTavern.getContext().extensionSettings.connectionManager.selectedProfile)).toBe('legacy-keyless');
         expect(await page.evaluate(async () => (await import('/scripts/openai.js')).captureCurrentCustomConnection().credential)).toEqual({ mode: 'legacy-custom', id: null });
         // Inspect only a boolean at the upstream; do not retain request headers.
@@ -547,7 +555,7 @@ test('Custom setup and Profile journey through the installed extension', async (
             $('#connection_profiles').append(new Option(profile.name, profile.id));
         }, root);
         await pickSetup(page, `${owner}:a`);
-        await page.selectOption('#connection_profiles', 'legacy-equivalent');
+        await chooseProfile(page, 'legacy-equivalent');
         await expect.poll(() => page.evaluate(() => SillyTavern.getContext().extensionSettings.connectionManager.selectedProfile)).toBe('legacy-equivalent');
         expect(await page.evaluate(async () => (await import('/scripts/openai.js')).captureCurrentCustomConnection().credential)).toEqual({ mode: 'reference', key: 'api_key_openai', id, endpoint: `${root}/b/v1` });
         expect(await generate()).toBe('Synthetic completion');
@@ -555,7 +563,7 @@ test('Custom setup and Profile journey through the installed extension', async (
     });
 
     await test.step('ordinary Connect is canceled before a first Profile fails and rolls back', async () => {
-        await page.selectOption('#connection_profiles', 'synthetic-b');
+        await chooseProfile(page, 'synthetic-b');
         await expect.poll(() => page.evaluate(() => SillyTavern.getContext().extensionSettings.connectionManager.selectedProfile)).toBe('synthetic-b');
         const before = await page.evaluate(async () => {
             const openai = await import('/scripts/openai.js');
@@ -585,7 +593,7 @@ test('Custom setup and Profile journey through the installed extension', async (
             await started;
             await expect(page.locator('#api_button_openai')).toHaveClass(/\bdisabled\b/);
             for (const id of ['status-excluded', 'status-compositional']) {
-                await page.selectOption('#connection_profiles', id);
+                await chooseProfile(page, id);
                 await expect.poll(() => page.evaluate(() => SillyTavern.getContext().extensionSettings.connectionManager.selectedProfile)).toBe(id);
                 expect(await page.evaluate(() => window.ordinaryStatusSignal.aborted)).toBe(false);
                 await expect(page.locator('#api_button_openai')).toHaveClass(/\bdisabled\b/);
@@ -605,7 +613,7 @@ test('Custom setup and Profile journey through the installed extension', async (
                     throw new Error('Synthetic staged failure');
                 };
             });
-            await page.selectOption('#connection_profiles', 'held-failure');
+            await chooseProfile(page, 'held-failure');
             await page.waitForFunction(() => window.stagedProfileEntered);
             expect(await page.evaluate(async () => ({ aborted: window.ordinaryStatusSignal.aborted, transitioning: (await import('/scripts/openai.js')).isCustomConnectionTransition() }))).toEqual({ aborted: true, transitioning: true });
             const during = await page.evaluate(async () => ({ status: (await import('/script.js')).online_status, models: $('#model_custom_select option').map((_, option) => option.value).get() }));
@@ -636,7 +644,7 @@ test('Custom setup and Profile journey through the installed extension', async (
 
     await test.step('B and None replace a Profile whose status response has already started', async () => {
         for (const replacement of ['synthetic-b', '']) {
-            await page.selectOption('#connection_profiles', 'synthetic-b');
+            await chooseProfile(page, 'synthetic-b');
             await expect.poll(() => page.evaluate(() => SillyTavern.getContext().extensionSettings.connectionManager.selectedProfile)).toBe('synthetic-b');
             let release;
             let intercepted;
@@ -657,7 +665,7 @@ test('Custom setup and Profile journey through the installed extension', async (
             });
             await page.route('**/api/backends/chat-completions/status', routeStatus);
             try {
-                await page.selectOption('#connection_profiles', 'synthetic-a');
+                await chooseProfile(page, 'synthetic-a');
                 await started;
                 // Selections are applied one after another, so the setup selection above has emitted its load event
                 // by the time A's status request starts. Listening from here on only sees A and its replacement.
@@ -667,7 +675,7 @@ test('Custom setup and Profile journey through the installed extension', async (
                     window.heldProfileListener = name => window.heldProfileLoads.push(name);
                     context.eventSource.on(context.eventTypes.CONNECTION_PROFILE_LOADED, window.heldProfileListener);
                 });
-                await page.selectOption('#connection_profiles', replacement);
+                await chooseProfile(page, replacement);
                 // The held A response is still unreleased when the replacement finishes and emits its load event.
                 await expect.poll(() => page.evaluate(() => window.heldProfileLoads)).toEqual([replacement ? 'Synthetic b' : '<None>']);
                 const state = await finalState();
@@ -705,7 +713,7 @@ test('Custom setup and Profile journey through the installed extension', async (
             $('#connection_profiles').append(new Option(profile.name, profile.id));
         });
         await expect(page.locator('#openai_function_calling_supported')).toHaveAttribute('data-cc-toggle', 'true');
-        await page.selectOption('#connection_profiles', 'manual-capabilities');
+        await chooseProfile(page, 'manual-capabilities');
         await expect.poll(() => page.evaluate(() => SillyTavern.getContext().extensionSettings.connectionManager.selectedProfile)).toBe('manual-capabilities');
         await expect.poll(() => page.evaluate(async () => (await import('/script.js')).online_status)).toBe('Not checked; use Test Message');
         await expect(page.locator('#openai_function_calling_supported')).toHaveAttribute('data-cc-toggle', 'false');
@@ -737,7 +745,7 @@ test('Custom setup and Profile journey through the installed extension', async (
     });
 
     async function createProfile(page, name, excluded = false) {
-        await page.locator('#create_connection_profile').click();
+        await page.locator('#create_connection_profile').dispatchEvent('click');
         const dialog = page.locator('dialog[open]');
         await expect(dialog.locator('input[name="exclude"][value="Custom connection"]')).toHaveCount(1);
         await expect(dialog.locator('input[name="exclude"][value="API"]')).toHaveCount(0);
@@ -759,23 +767,23 @@ test('Custom setup and Profile journey through the installed extension', async (
         const second = await createProfile(page, 'UI second');
         expect(first['custom-connection'].provider.id).toBe(second['custom-connection'].provider.id);
         await page.locator('#custom_model_id').fill('');
-        await page.locator('#update_connection_profile').click();
+        await page.locator('#update_connection_profile').dispatchEvent('click');
         await expect.poll(async () => page.evaluate(() => SillyTavern.getContext().extensionSettings.connectionManager.profiles.find(profile => profile.name === 'UI second')['custom-connection'].settings.custom_model)).toBe('');
-        await page.selectOption('#connection_profiles', first.id);
+        await chooseProfile(page, first.id);
         await expect(page.locator('#custom_model_id')).toHaveValue('same-provider-one');
-        await page.selectOption('#connection_profiles', second.id);
+        await chooseProfile(page, second.id);
         await expect(page.locator('#custom_model_id')).toHaveValue('');
         await page.locator('#custom_model_id').fill('changed');
-        await page.locator('#reload_connection_profile').click();
+        await page.locator('#reload_connection_profile').dispatchEvent('click');
         await expect(page.locator('#custom_model_id')).toHaveValue('');
         const excluded = await createProfile(page, 'UI excluded', true);
         expect(excluded['custom-connection']).toEqual({ version: 1, excluded: true });
         await pickSetup(page, `${owner}:b`);
         await page.locator('#custom_model_id').fill('kept-current');
-        await page.selectOption('#connection_profiles', first.id);
+        await chooseProfile(page, first.id);
         await expect(page.locator('#custom_model_id')).toHaveValue('same-provider-one');
         await page.locator('#custom_model_id').fill('kept-current');
-        await page.selectOption('#connection_profiles', excluded.id);
+        await chooseProfile(page, excluded.id);
         await expect(page.locator('#custom_model_id')).toHaveValue('kept-current');
         const rejected = await page.evaluate(async id => {
             try { await SillyTavern.getContext().ConnectionManagerRequestService.sendRequest(id, 'Synthetic prompt', 8, { includePreset: false }); return false; }
@@ -818,13 +826,13 @@ test('Custom setup and Profile journey through the installed extension', async (
             for (const name of ['UI bound included', 'UI bound excluded']) state.profiles.find(profile => profile.name === name).preset = preset;
         }, saved);
         await page.evaluate(async () => { (await import('/scripts/openai.js')).oai_settings.bind_preset_to_connection = true; });
-        await page.selectOption('#connection_profiles', included.id);
+        await chooseProfile(page, included.id);
         await expect(page.locator('#custom_api_url_text')).toHaveValue(`${root}/a/v1`);
         await expect.poll(async () => page.evaluate(() => SillyTavern.getContext().extensionSettings.connectionManager.selectedProfile)).toBe(included.id);
         await expect.poll(async () => page.evaluate(async () => (await import('/script.js')).online_status)).toBe('Valid');
         await page.locator('#api_key_custom').fill('pending-excluded-synthetic');
         await page.evaluate(() => { window.customEvents.length = 0; });
-        await page.selectOption('#connection_profiles', excluded.id);
+        await chooseProfile(page, excluded.id);
         await expect.poll(async () => page.evaluate(() => SillyTavern.getContext().extensionSettings.connectionManager.selectedProfile)).toBe(excluded.id);
         await expect(page.locator('#custom_api_url_text')).toHaveValue(`${root}/a/v1`);
         await expect(page.locator('#api_key_custom')).toHaveValue('pending-excluded-synthetic');

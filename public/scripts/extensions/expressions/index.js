@@ -20,6 +20,9 @@ import { t } from '../../i18n.js';
 import { removeReasoningFromString } from '../../reasoning.js';
 import { macros } from '../../macros/macro-system.js';
 import { MacrosParser } from '/scripts/macros.js';
+import { evaluateDecisions } from '../decision-models/service.js';
+import { initDecisionProfileSelect, toggleDecisionElement } from '../decision-models/profile-select.js';
+import { isDecisionModelsEnabled } from '../decision-models/settings.js';
 export { MODULE_NAME };
 
 /**
@@ -43,6 +46,7 @@ const UPDATE_INTERVAL = 2000;
 const STREAMING_UPDATE_INTERVAL = 10000;
 const DEFAULT_FALLBACK_EXPRESSION = 'joy';
 const DEFAULT_LLM_PROMPT = 'Ignore previous instructions. Classify the emotion of the last message. Output just one word, e.g. "joy" or "anger". Choose only one of the following labels: {{labels}}';
+const DEFAULT_DECISION_INSTRUCTION = 'Which expression is visible on the face of the character at the end of the message? Go by how they really feel and act, not only by what they say.';
 const DEFAULT_EXPRESSIONS = [
     'admiration',
     'amusement',
@@ -85,8 +89,12 @@ const EXPRESSION_API = {
     extras: 1,
     llm: 2,
     webllm: 3,
+    decision: 4,
     none: 99,
 };
+
+/** Sources that can choose from any list of labels, so the list can be limited to the available sprites */
+const FILTERABLE_APIS = [EXPRESSION_API.llm, EXPRESSION_API.webllm, EXPRESSION_API.decision];
 
 /** @enum {string} */
 const PROMPT_TYPE = {
@@ -591,7 +599,8 @@ async function moduleWorker({ newChat = false } = {}) {
     }
 
     // If using LLM api then check if streamingProcessor is finished to avoid sending multiple requests to the API
-    if (extension_settings.expressions.api === EXPRESSION_API.llm && context.streamingProcessor && !context.streamingProcessor.isFinished) {
+    // Decisions judge the finished message, so one message is one request
+    if ([EXPRESSION_API.llm, EXPRESSION_API.decision].includes(extension_settings.expressions.api) && context.streamingProcessor && !context.streamingProcessor.isFinished) {
         return;
     }
 
@@ -614,7 +623,12 @@ async function moduleWorker({ newChat = false } = {}) {
 
     try {
         inApiCall = true;
-        let expression = await getExpressionLabel(currentLastMessage.mes);
+        let expression = await getExpressionLabel(currentLastMessage.mes, undefined, { characterName: currentLastMessage.name });
+
+        // The answer belongs to a chat that is not open anymore
+        if (getContext().chatId !== context.chatId) {
+            return;
+        }
 
         // If we're not already overriding the folder name, account for group chats.
         if (spriteFolderName === currentLastMessage.name && !context.groupId) {
@@ -981,9 +995,10 @@ async function uploadSpriteCommand({ name, label, folder = null, spriteName = nu
  * If the text is more than 300 characters, the first and last 150 characters are returned.
  * The result is trimmed to the end of sentence.
  * @param {string} text The text to process.
+ * @param {EXPRESSION_API} expressionsApi The expressions API that gets the text.
  * @returns {string}
  */
-function sampleClassifyText(text) {
+function sampleClassifyText(text, expressionsApi) {
     if (!text) {
         return text;
     }
@@ -992,7 +1007,7 @@ function sampleClassifyText(text) {
     let result = substituteParams(text).replace(/[*"]/g, '');
 
     // If using LLM api there is no need to check length of characters
-    if (extension_settings.expressions.api === EXPRESSION_API.llm) {
+    if (extension_settings.expressions.api === EXPRESSION_API.llm || expressionsApi === EXPRESSION_API.decision) {
         return result.trim();
     }
 
@@ -1096,6 +1111,39 @@ function onTextGenSettingsReady(args) {
 }
 
 /**
+ * Lets the decision model choose an expression. The answer is always one of the given labels.
+ * @param {string} text The text to classify.
+ * @param {string[]} labels Labels to choose from.
+ * @param {object} [options={}] Optional arguments.
+ * @param {string} [options.characterName] The character whose expression it is.
+ * @param {string?} [options.instruction] Own instruction for the model.
+ * @returns {Promise<string>} The chosen label, or the fallback expression if there is nothing to choose from.
+ */
+async function decideExpression(text, labels, { characterName = '', instruction = null } = {}) {
+    if (labels.length < 2) {
+        return labels[0] ?? extension_settings.expressions.fallback_expression;
+    }
+
+    const result = await evaluateDecisions({
+        profileId: extension_settings.expressions.decisionProfile,
+        state: { ...(characterName ? { character: characterName } : {}), message: text },
+        questions: {
+            expression: {
+                type: 'choice',
+                instruction: substituteParams(instruction || '') || DEFAULT_DECISION_INSTRUCTION,
+                options: labels,
+            },
+        },
+        consumer: MODULE_NAME,
+    });
+    const answer = result.answers.expression;
+    if (answer.status !== 'ok') {
+        throw new Error(result.error?.message ?? `The expression was not decided: ${answer.status}`);
+    }
+    return String(answer.value);
+}
+
+/**
  * Retrieves the label of an expression via classification based on the provided text.
  * Optionally allows to override the expressions API being used.
  * @param {string} text - The text to classify and retrieve the expression label for.
@@ -1103,9 +1151,10 @@ function onTextGenSettingsReady(args) {
  * @param {object} [options={}] - Optional arguments.
  * @param {boolean?} [options.filterAvailable=null] - Whether to filter available expressions. If not specified, uses the extension setting.
  * @param {string?} [options.customPrompt=null] - The custom prompt to use for classification.
+ * @param {string} [options.characterName=''] - The character whose expression it is. Only used by the decision model.
  * @returns {Promise<string?>} - The label of the expression.
  */
-export async function getExpressionLabel(text, expressionsApi = extension_settings.expressions.api, { filterAvailable = null, customPrompt = null } = {}) {
+export async function getExpressionLabel(text, expressionsApi = extension_settings.expressions.api, { filterAvailable = null, customPrompt = null, characterName = '' } = {}) {
     // Return if text is undefined, saving a costly fetch request
     if ((!modules.includes('classify') && expressionsApi == EXPRESSION_API.extras) || !text) {
         return extension_settings.expressions.fallback_expression;
@@ -1115,11 +1164,11 @@ export async function getExpressionLabel(text, expressionsApi = extension_settin
         text = await globalThis.translate(text, 'en');
     }
 
-    text = sampleClassifyText(text);
+    text = sampleClassifyText(text, expressionsApi);
 
     filterAvailable ??= extension_settings.expressions.filterAvailable;
-    if (filterAvailable && ![EXPRESSION_API.llm, EXPRESSION_API.webllm].includes(expressionsApi)) {
-        console.debug('Filter available is only supported for LLM and WebLLM expressions');
+    if (filterAvailable && !FILTERABLE_APIS.includes(expressionsApi)) {
+        console.debug('Filter available is only supported for LLM, WebLLM and decision model expressions');
     }
 
     try {
@@ -1186,6 +1235,14 @@ export async function getExpressionLabel(text, expressionsApi = extension_settin
 
                 const emotionResponse = await generateWebLlmChatPrompt(messages);
                 return parseLlmResponse(emotionResponse, expressionsList);
+            }
+            // Decision model
+            case EXPRESSION_API.decision: {
+                if (!isDecisionModelsEnabled()) {
+                    return extension_settings.expressions.fallback_expression;
+                }
+                const expressionsList = await getExpressionsList({ filterAvailable: filterAvailable, api: expressionsApi });
+                return await decideExpression(text, expressionsList, { characterName, instruction: customPrompt });
             }
             // Extras
             case EXPRESSION_API.extras: {
@@ -1476,7 +1533,7 @@ function getCachedExpressions() {
     return [...expressionsList, ...extension_settings.expressions.custom].filter(onlyUnique);
 }
 
-export async function getExpressionsList({ filterAvailable = false } = {}) {
+export async function getExpressionsList({ filterAvailable = false, api = extension_settings.expressions.api } = {}) {
     // If there is no cached list, load and cache it
     if (!Array.isArray(expressionsList)) {
         expressionsList = await resolveExpressionsList();
@@ -1484,8 +1541,8 @@ export async function getExpressionsList({ filterAvailable = false } = {}) {
 
     const expressions = getCachedExpressions();
 
-    // Filtering is only available for llm and webllm APIs
-    if (!filterAvailable || ![EXPRESSION_API.llm, EXPRESSION_API.webllm].includes(extension_settings.expressions.api)) {
+    // Filtering is only available for APIs that take the list of labels
+    if (!filterAvailable || !FILTERABLE_APIS.includes(api)) {
         return expressions;
     }
 
@@ -1853,12 +1910,22 @@ async function onClickExpressionRemoveCustom() {
     moduleWorker();
 }
 
+/**
+ * Shows only the settings that belong to the selected API.
+ */
+function toggleApiBlocks() {
+    const api = extension_settings.expressions.api;
+    $('.expression_filter_block').toggle(FILTERABLE_APIS.includes(api));
+    $('.expression_llm_prompt_block').toggle([EXPRESSION_API.llm, EXPRESSION_API.webllm].includes(api));
+    $('.expression_prompt_type_block').toggle(api === EXPRESSION_API.llm);
+    $('.expression_decision_block').toggle(api === EXPRESSION_API.decision);
+}
+
 function onExpressionApiChanged() {
     const tempApi = this.value;
     if (tempApi) {
         extension_settings.expressions.api = Number(tempApi);
-        $('.expression_llm_prompt_block').toggle([EXPRESSION_API.llm, EXPRESSION_API.webllm].includes(extension_settings.expressions.api));
-        $('.expression_prompt_type_block').toggle(extension_settings.expressions.api === EXPRESSION_API.llm);
+        toggleApiBlocks();
         expressionsList = null;
         spriteCache = {};
         moduleWorker();
@@ -2331,8 +2398,9 @@ export async function init() {
         $('#open_chat_expressions').hide();
 
         await renderAdditionalExpressionSettings();
+        toggleDecisionElement(document.querySelector(`#expression_api option[value="${EXPRESSION_API.decision}"]`));
         $('#expression_api').val(extension_settings.expressions.api ?? EXPRESSION_API.none);
-        $('.expression_llm_prompt_block').toggle([EXPRESSION_API.llm, EXPRESSION_API.webllm].includes(extension_settings.expressions.api));
+        toggleApiBlocks();
         $('#expression_llm_prompt').val(extension_settings.expressions.llmPrompt ?? '');
         $('#expression_llm_prompt').on('input', function () {
             extension_settings.expressions.llmPrompt = String($(this).val());
@@ -2352,7 +2420,13 @@ export async function init() {
             saveSettingsDebounced();
         });
         $(`input[name="expression_prompt_type"][value="${extension_settings.expressions.promptType}"]`).prop('checked', true);
-        $('.expression_prompt_type_block').toggle(extension_settings.expressions.api === EXPRESSION_API.llm);
+        initDecisionProfileSelect(document.querySelector('#expression_decision_profile'), {
+            getValue: () => extension_settings.expressions.decisionProfile,
+            setValue: profileId => {
+                extension_settings.expressions.decisionProfile = profileId;
+                saveSettingsDebounced();
+            },
+        });
 
         $('#expression_custom_add').on('click', onClickExpressionAddCustom);
         $('#expression_custom_remove').on('click', onClickExpressionRemoveCustom);
@@ -2593,7 +2667,7 @@ export async function init() {
             }),
             SlashCommandNamedArgument.fromProps({
                 name: 'prompt',
-                description: 'Custom prompt for classification. Only relevant if Classifier API is set to LLM.',
+                description: 'Custom prompt for classification. Only relevant if Classifier API is set to LLM or a decision model.',
                 typeList: [ARGUMENT_TYPE.STRING],
             }),
         ],

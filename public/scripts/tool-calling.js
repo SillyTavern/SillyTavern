@@ -2,7 +2,7 @@ import { DOMPurify } from '../lib.js';
 
 import { addOneMessage, chat, event_types, eventSource, getGeneratingApi, getGeneratingModel, main_api, saveChatConditional, system_avatar, systemUserName } from '../script.js';
 import { isExternalMediaAllowed, isExternalUrl } from './chats.js';
-import { chat_completion_sources, custom_prompt_post_processing_types, getChatCompletionModel, model_list, oai_settings } from './openai.js';
+import { chat_completion_sources, custom_prompt_post_processing_types, getChatCompletionModel, getModelList, oai_settings } from './openai.js';
 import { Popup } from './popup.js';
 import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
@@ -652,10 +652,11 @@ export class ToolManager {
      * @param {any[]} toolCalls The tool calls to update.
      * @param {any} parsed The parsed response from the OpenAI API.
      * @param {object} toolSignatures Optional mapping of tool call IDs to thought signatures.
+     * @param {ChatCompletionSettings} [settings] Settings of the request, defaults to the selected ones
      * @returns {void}
      */
-    static parseToolCalls(toolCalls, parsed, toolSignatures = {}) {
-        if (!this.isToolCallingSupported()) {
+    static parseToolCalls(toolCalls, parsed, toolSignatures = {}, settings = oai_settings) {
+        if (!this.isToolCallingSupported(settings)) {
             return;
         }
         if (Array.isArray(parsed?.choices)) {
@@ -845,7 +846,7 @@ export class ToolManager {
         settings = settings ?? oai_settings;
         model = model ?? getChatCompletionModel(settings);
 
-        if (main_api !== 'openai' || !settings.function_calling) {
+        if ((settings === oai_settings && main_api !== 'openai') || !settings.function_calling) {
             return false;
         }
 
@@ -862,7 +863,7 @@ export class ToolManager {
             return false;
         }
 
-        const currentModel = Array.isArray(model_list) ? model_list.find(m => m.id === model) : null;
+        const currentModel = getModelList(settings).find(m => m.id === model);
         if (currentModel) {
             switch (settings.chat_completion_source) {
                 case chat_completion_sources.POLLINATIONS:
@@ -1165,8 +1166,9 @@ export class ToolManager {
      * Adds tool calls to the active swipe of an assistant message, together with what the model wrote before them.
      * @param {ChatMessage} assistantMessage The message
      * @param {ToolInvocation[]} invocations Tool invocations
+     * @param {import('./openai.js').GenerationConnection} [connection] Connection that called the tools, defaults to the selected one
      */
-    static #addToMessage(assistantMessage, invocations) {
+    static #addToMessage(assistantMessage, invocations, connection = undefined) {
         const extra = assistantMessage.extra ??= {};
         extra.swipe_tool_calls ??= [];
         extra.swipe_tool_calls.push({
@@ -1177,8 +1179,8 @@ export class ToolManager {
             ...(extra.reasoning_display_text && { reasoning_display_text: extra.reasoning_display_text }),
             ...(extra.reasoning_signature && { reasoning_signature: extra.reasoning_signature }),
             tool_invocations: invocations,
-            api: getGeneratingApi(),
-            model: getGeneratingModel(),
+            api: getGeneratingApi(connection),
+            model: getGeneratingModel(null, connection),
         });
         assistantMessage.mes = '';
         extra.reasoning = '';
@@ -1192,9 +1194,10 @@ export class ToolManager {
      * Creates what is saved of a message while its tools are running. The message itself stays as it is.
      * @param {ChatMessage} message Assistant message
      * @param {(ToolInvocation|PendingToolInvocation)[]} calls The calls so far, with the running one last
+     * @param {import('./openai.js').GenerationConnection} [connection] Connection that called the tools, defaults to the selected one
      * @returns {ChatMessage} Copy that has the calls, the running one without a known result
      */
-    static createInterruptedMessage(message, calls) {
+    static createInterruptedMessage(message, calls, connection = undefined) {
         const copy = structuredClone(message);
         ToolManager.#addToMessage(copy, calls.map(call => {
             if (!('pending' in call)) {
@@ -1204,7 +1207,7 @@ export class ToolManager {
             delete interrupted.pending;
             delete interrupted.message;
             return interrupted;
-        }));
+        }), connection);
         const swipeInfo = copy.swipe_info?.[copy.swipe_id];
         if (swipeInfo && typeof copy.swipes?.[copy.swipe_id] === 'string') {
             copy.swipes[copy.swipe_id] = copy.mes;
@@ -1218,13 +1221,14 @@ export class ToolManager {
      * An assistant message also hands over what the model wrote before the calls, so it is empty and ready for the rest of the reply.
      * @param {ToolInvocation[]} invocations Successful tool invocations
      * @param {ChatMessage?} assistantMessage Assistant message whose active swipe owns these invocations
+     * @param {import('./openai.js').GenerationConnection} [connection] Connection that called the tools, defaults to the selected one
      */
-    static async saveFunctionToolInvocations(invocations, assistantMessage = null) {
+    static async saveFunctionToolInvocations(invocations, assistantMessage = null, connection = undefined) {
         if (!Array.isArray(invocations) || invocations.length === 0) {
             return;
         }
         if (assistantMessage) {
-            ToolManager.#addToMessage(assistantMessage, invocations);
+            ToolManager.#addToMessage(assistantMessage, invocations, connection);
             await eventSource.emit(event_types.TOOL_CALLS_PERFORMED, invocations);
             return;
         }
@@ -1237,8 +1241,8 @@ export class ToolManager {
             extra: {
                 isSmallSys: true,
                 tool_invocations: invocations,
-                api: getGeneratingApi(),
-                model: getGeneratingModel(),
+                api: getGeneratingApi(connection),
+                model: getGeneratingModel(null, connection),
             },
         };
         chat.push(message);

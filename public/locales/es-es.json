@@ -3580,7 +3580,7 @@
     "Example: <pre><code>/profile-genstream profile=my-profile-id reasoning=true Summarize the following text</code></pre>": "Ejemplo: <pre><code>/profile-genstream profile=my-profile-id reasoning=true Summarize the following text</code></pre>",
     "Exclude Body Parameters": "Parámetros del cuerpo excluidos",
     "Exclude Patterns": "Patrones de exclusión",
-    "Excluded: keep the current connection. Background requests require a complete override.": "Excluido: mantener la conexión actual. Las solicitudes en segundo plano requieren una sustitución completa.",
+    "Not included: uses the current connection. Required for background requests.": "Excluido: mantener la conexión actual. Las solicitudes en segundo plano requieren una sustitución completa.",
     "Execute before message generation": "Ejecutar antes de generar el mensaje",
     "Execute on AI message": "Ejecutar en mensaje de la IA",
     "Execute on chat change": "Ejecutar al cambiar de chat",

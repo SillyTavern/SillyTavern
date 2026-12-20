@@ -113,6 +113,7 @@ import {
     initOpenAI,
     isCustomConnectionTransition,
     deferSettingsSaveForCustomConnection,
+    selectedConnection,
 } from './scripts/openai.js';
 
 import {
@@ -217,6 +218,7 @@ import {
     applyCharacterTagsToMessageDivs,
 } from './scripts/tags.js';
 import { checkOpenRouterAuth, initSecrets, readSecretState } from './scripts/secrets.js';
+import { chooseGenerationConnection, hasGenerationRoute, initGenerationRoutes } from './scripts/extensions/decision-models/routing.js';
 import { markdownExclusionExt } from './scripts/showdown-exclusion.js';
 import { markdownUnderscoreExt } from './scripts/showdown-underscore.js';
 import { NOTE_MODULE_NAME, initAuthorsNote, metadata_keys, setFloatingPrompt, shouldWIAddPrompt } from './scripts/authors-note.js';
@@ -668,7 +670,7 @@ let isRunningTools = false;
 
 /**
  * The calls that are running now and the message they belong to. It gets them when all are done.
- * @type {{message: ChatMessage, calls: (ToolInvocation|import('./scripts/tool-calling.js').PendingToolInvocation)[]}?}
+ * @type {{message: ChatMessage, calls: (ToolInvocation|import('./scripts/tool-calling.js').PendingToolInvocation)[], connection: import('./scripts/openai.js').GenerationConnection}?}
  */
 let runningToolCalls = null;
 
@@ -789,6 +791,7 @@ async function firstLoadInit() {
     initSystemPrompts();
     await initExtensions();
     initExtensionSlashCommands();
+    initGenerationRoutes();
     ToolManager.initToolSlashCommands();
     await initPresetManager();
     await initSystemMessages();
@@ -3210,12 +3213,13 @@ export function substituteParams(content, options = {}) {
  * @param {boolean} isImpersonate A request is made to impersonate a user
  * @param {boolean} isContinue A request is made to continue the message
  * @param {string} [api] Optional API name to get API-specific stopping sequences for
+ * @param {typeof power_user} [powerUser] Settings with the custom stopping strings, defaults to the current ones
  * @returns {string[]} Array of stopping strings
  */
-export function getStoppingStrings(isImpersonate, isContinue, api = main_api) {
+export function getStoppingStrings(isImpersonate, isContinue, api = main_api, powerUser = power_user) {
     // Only custom stop strings apply to Chat Completion
     if (api === 'openai') {
-        return getCustomStoppingStrings();
+        return getCustomStoppingStrings(undefined, powerUser);
     }
 
     const result = [];
@@ -3693,7 +3697,7 @@ export function getCharacterCardFields({ chid = undefined } = {}) {
  * @param {string} examplesStr
  * @returns {string[]} Examples array with block heading
  */
-export function parseMesExamples(examplesStr, isInstruct) {
+export function parseMesExamples(examplesStr, isInstruct, api = main_api) {
     if (!examplesStr || examplesStr.length === 0 || examplesStr === '<START>') {
         return [];
     }
@@ -3703,21 +3707,26 @@ export function parseMesExamples(examplesStr, isInstruct) {
     }
 
     const exampleSeparator = power_user.context.example_separator ? `${substituteParams(power_user.context.example_separator)}\n` : '';
-    const blockHeading = (main_api === 'openai' || isInstruct) ? '<START>\n' : exampleSeparator;
+    const blockHeading = (api === 'openai' || isInstruct) ? '<START>\n' : exampleSeparator;
     const splitExamples = examplesStr.split(/<START>/gi).slice(1).map(block => `${blockHeading}${block.trim()}\n`);
 
     return splitExamples;
 }
 
-export function isStreamingEnabled() {
+/**
+ * Checks whether replies are streamed.
+ * @param {import('./scripts/openai.js').GenerationConnection} [connection] Connection to check, defaults to the selected one
+ * @returns {boolean} Whether replies are streamed
+ */
+export function isStreamingEnabled({ api, settings } = selectedConnection) {
     return (
-        (main_api == 'openai' &&
-            oai_settings.stream_openai &&
-            !(oai_settings.chat_completion_source == chat_completion_sources.OPENAI && ['o1-2024-12-17', 'o1'].includes(oai_settings.openai_model))
+        (api == 'openai' &&
+            settings.stream_openai &&
+            !(settings.chat_completion_source == chat_completion_sources.OPENAI && ['o1-2024-12-17', 'o1'].includes(settings.openai_model))
         )
-        || (main_api == 'kobold' && kai_settings.streaming_kobold && kai_flags.can_use_streaming)
-        || (main_api == 'novel' && nai_settings.streaming_novel)
-        || (main_api == 'textgenerationwebui' && textgen_settings.streaming));
+        || (api == 'kobold' && kai_settings.streaming_kobold && kai_flags.can_use_streaming)
+        || (api == 'novel' && nai_settings.streaming_novel)
+        || (api == 'textgenerationwebui' && textgen_settings.streaming));
 }
 
 function showStopButton() {
@@ -3741,8 +3750,10 @@ class StreamingProcessor {
      * @param {string} continueMessage Previous message if the type is 'continue'
      * @param {PromptReasoning} promptReasoning Prompt reasoning instance
      * @param {boolean} [continuesTurn=false] Whether the reply goes on in the last message, after its tool calls
+     * @param {import('./scripts/openai.js').GenerationConnection} [connection] Connection that writes the reply, defaults to the selected one
      */
-    constructor(type, forceName2, timeStarted, continueMessage, promptReasoning, continuesTurn = false) {
+    constructor(type, forceName2, timeStarted, continueMessage, promptReasoning, continuesTurn = false, connection = selectedConnection) {
+        this.connection = connection;
         this.result = '';
         this.messageId = -1;
         /** @type {HTMLElement} */
@@ -3774,7 +3785,7 @@ class StreamingProcessor {
         this.messageLogprobs = [];
         this.toolCalls = [];
         // Initialize reasoning in its own handler
-        this.reasoningHandler = new ReasoningHandler(timeStarted);
+        this.reasoningHandler = new ReasoningHandler(timeStarted, connection);
         /** @type {PromptReasoning} */
         this.promptReasoning = promptReasoning;
         /** @type {string[]} */
@@ -3828,7 +3839,7 @@ class StreamingProcessor {
             this.sendTextarea.value = '';
             this.sendTextarea.dispatchEvent(new Event('input', { bubbles: true }));
         } else {
-            await saveReply({ type: this.writesToSwipe ? 'swipe' : this.type, eventType: this.type, getMessage: text, fromStreaming: true });
+            await saveReply({ type: this.writesToSwipe ? 'swipe' : this.type, eventType: this.type, getMessage: text, fromStreaming: true, connection: this.connection });
             messageId = chat.length - 1;
             await this.#checkDomElements(messageId, continueOnReasoning);
             this.markUIGenStarted();
@@ -3850,6 +3861,7 @@ class StreamingProcessor {
                     isContinue: false,
                     displayIncompleteSentences: true,
                     stoppingStrings: this.stoppingStrings,
+                    connection: this.connection,
                 });
             }
         }
@@ -3860,6 +3872,7 @@ class StreamingProcessor {
             isContinue: isContinue,
             displayIncompleteSentences: !isFinal,
             stoppingStrings: this.stoppingStrings,
+            connection: this.connection,
         });
 
         const charsToBalance = ['*', '"', '```', '~~~'];
@@ -3958,7 +3971,7 @@ class StreamingProcessor {
         });
 
         try {
-            return await Promise.race([getTokenCountAsync(text, 0), aborted]);
+            return await Promise.race([this.connection.countTokens(text, 0), aborted]);
         } finally {
             signal.removeEventListener('abort', onAbort);
         }
@@ -3994,7 +4007,7 @@ class StreamingProcessor {
                 extra: swipeInfoExtra,
             };
             const swipeInfoArray = Array(this.swipes.length).fill().map(() => structuredClone(swipeInfo));
-            parseReasoningInSwipes(this.swipes, swipeInfoArray, message.extra?.reasoning_duration);
+            parseReasoningInSwipes(this.swipes, swipeInfoArray, message.extra?.reasoning_duration, this.connection);
             message.swipes.push(...this.swipes);
             message.swipe_info.push(...swipeInfoArray);
         }
@@ -4089,7 +4102,7 @@ class StreamingProcessor {
         // when streaming, we cache the result of getStoppingStrings instead of calling it once per token.
         const isImpersonate = this.type == 'impersonate';
         const isContinue = this.type == 'continue';
-        this.stoppingStrings = getStoppingStrings(isImpersonate, isContinue, main_api);
+        this.stoppingStrings = getStoppingStrings(isImpersonate, isContinue, this.connection.api, this.connection.powerUser);
 
         try {
             const sw = new Stopwatch(1000 / power_user.streaming_fps);
@@ -4515,6 +4528,7 @@ function removeLastMessage() {
  * @property {number} [depth] Recursion depth for the generation. Used to prevent infinite loops in tool calls.
  * @property {JsonSchema} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
  * @property {boolean} [continuesTurn] Whether the reply goes on in the last message, after the tool calls made there.
+ * @property {import('./scripts/openai.js').GenerationConnection} [connection] Connection to use. If not provided, it is the selected one, or the one that the active adaptive profile chooses.
  */
 
 function canContinueMessage() {
@@ -4533,7 +4547,7 @@ function canContinueMessage() {
  * @param {boolean} dryRun Whether to actually generate a message or just assemble the prompt
  * @returns {Promise<any>} Returns a promise that resolves when the text is done generating.
  */
-export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, continuesTurn = false } = {}, dryRun = false) {
+export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, continuesTurn = false, connection = null } = {}, dryRun = false) {
     console.log('Generate entered');
     setGenerationProgress(0);
     generation_started = new Date();
@@ -4549,8 +4563,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         abortController = new AbortController();
     }
 
-    // OpenAI doesn't need instruct mode. Use OAI main prompt instead.
-    const isInstruct = power_user.instruct.enabled && main_api !== 'openai';
     const isImpersonate = type == 'impersonate';
 
     if (!(dryRun || depth || type == 'regenerate' || type == 'swipe' || type == 'quiet')) {
@@ -4601,7 +4613,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     if (selected_group && !is_group_generating) {
         if (!dryRun) {
             // Returns the promise that generateGroupWrapper returns; resolves when generation is done
-            return generateGroupWrapper(false, type, { quiet_prompt, force_chid, signal: abortController.signal, quietImage, jsonSchema });
+            return generateGroupWrapper(false, type, { quiet_prompt, force_chid, signal: abortController.signal, quietImage, jsonSchema, connection });
         }
 
         const characterIndexMap = new Map(characters.map((char, index) => [char.avatar, index]));
@@ -4632,10 +4644,29 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     //this function just gives special care to novel quiet instruction prompts
     if (quiet_prompt) {
         quiet_prompt = substituteParams(quiet_prompt);
-        quiet_prompt = main_api == 'novel' && !quietToLoud ? adjustNovelInstructionPrompt(quiet_prompt) : quiet_prompt;
+        quiet_prompt = main_api == 'novel' && !connection?.route && !quietToLoud ? adjustNovelInstructionPrompt(quiet_prompt) : quiet_prompt;
     }
 
-    const hasBackendConnection = online_status !== 'no_connection';
+    if (!connection && !dryRun && hasGenerationRoute(type)) {
+        is_send_press = true;
+        deactivateSendButtons();
+        try {
+            connection = await chooseGenerationConnection(type, { signal: abortController.signal });
+        } catch (error) {
+            unblockGeneration(type);
+            toastr.error(error.message, t`No connection could be chosen for this reply`);
+            throw error;
+        }
+        if (!connection) {
+            unblockGeneration(type);
+            return Promise.resolve();
+        }
+    }
+
+    // From here on, everything uses this connection and not the selected one directly. Both are the same without a route.
+    connection ??= selectedConnection;
+
+    const hasBackendConnection = connection.route || online_status !== 'no_connection';
 
     // We can't do anything because we're not in a chat right now. (Unless it's a dry run, in which case we need to
     // assemble the prompt so we can count its tokens regardless of whether a chat is active.)
@@ -4643,6 +4674,9 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         is_send_press = false;
         return Promise.resolve();
     }
+
+    // OpenAI doesn't need instruct mode. Use OAI main prompt instead.
+    const isInstruct = power_user.instruct.enabled && connection.api !== 'openai';
 
     const lastMessage = chat[chat.length - 1];
 
@@ -4669,7 +4703,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         deactivateSendButtons();
     }
 
-    let { messageBias, promptBias, isUserPromptBias } = getBiasStrings(textareaText, type);
+    let { messageBias, promptBias, isUserPromptBias } = getBiasStrings(textareaText, type, connection.powerUser);
 
     //*********************************
     //PRE FORMATING STRING
@@ -4691,9 +4725,9 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         } else {
             await sendMessageAsUser(textareaText, messageBias);
         }
-    } else if (textareaText == '' && !automatic_trigger && !dryRun && [undefined, 'normal'].includes(type) && main_api == 'openai' && oai_settings.send_if_empty.trim().length > 0 && !depth) {
+    } else if (textareaText == '' && !automatic_trigger && !dryRun && [undefined, 'normal'].includes(type) && connection.api == 'openai' && connection.settings.send_if_empty.trim().length > 0 && !depth) {
         // Use send_if_empty if set and the user message is empty. Only when sending messages normally
-        await sendMessageAsUser(oai_settings.send_if_empty.trim(), messageBias);
+        await sendMessageAsUser(connection.settings.send_if_empty.trim(), messageBias);
     }
 
     let {
@@ -4725,8 +4759,8 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     }
 
     // Collect messages with usable content
-    const canUseTools = ToolManager.isToolCallingSupported();
-    const canPerformToolCalls = !dryRun && ToolManager.canPerformToolCalls(type) && depth < ToolManager.RECURSE_LIMIT;
+    const canUseTools = ToolManager.isToolCallingSupported(connection.settings);
+    const canPerformToolCalls = !dryRun && ToolManager.canPerformToolCalls(type, connection.settings) && depth < ToolManager.RECURSE_LIMIT;
     const writesToSwipe = type === 'swipe' || continuesTurn;
     const coreMessages = [];
     for (let i = chat.length - 1; i >= 0; i--) {
@@ -4773,7 +4807,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     coreChat = await Promise.all(coreChat.map(async (/** @type {ChatMessage} */ chatItem, index) => {
         let message = chatItem.mes;
         let regexType = chatItem.is_user ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT;
-        let options = { isPrompt: true, depth: (coreChat.length - index - (isContinue ? 2 : 1)) };
+        let options = { isPrompt: true, depth: (coreChat.length - index - (isContinue ? 2 : 1)), connection };
 
         let regexedMessage = getRegexedString(message, regexType, options);
         regexedMessage = await appendFileContent(chatItem, regexedMessage);
@@ -4801,7 +4835,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         };
     }));
 
-    const promptReasoning = new PromptReasoning();
+    const promptReasoning = new PromptReasoning(connection.powerUser.reasoning);
     for (let i = coreChat.length - 1; i >= 0; i--) {
         const depth = coreChat.length - i - (isContinue ? 2 : 1);
         const isPrefix = isContinue && i === coreChat.length - 1;
@@ -4818,7 +4852,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                     getRegexedString(
                         String(coreChat[i].extra?.reasoning ?? ''),
                         regex_placement.REASONING,
-                        { isPrompt: true, depth: depth },
+                        { isPrompt: true, depth: depth, connection },
                     ),
                     isPrefix,
                     coreChat[i].extra?.reasoning_duration,
@@ -4829,10 +4863,10 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         }
     }
 
-    await addSkillsToPrompt(dryRun);
+    await addSkillsToPrompt(dryRun, connection.settings);
 
     // Determine token limit
-    let this_max_context = getMaxPromptTokens();
+    let this_max_context = getMaxPromptTokens(null, connection);
 
     if (!dryRun) {
         console.debug('Running extension interceptors');
@@ -4849,7 +4883,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
     // Adjust token limit for Horde
     let adjustedParams;
-    if (main_api == 'koboldhorde' && (horde_settings.auto_adjust_context_length || horde_settings.auto_adjust_response_length)) {
+    if (connection.api == 'koboldhorde' && (horde_settings.auto_adjust_context_length || horde_settings.auto_adjust_response_length)) {
         try {
             adjustedParams = await adjustHordeGenerationParams(max_context, amount_gen);
         } catch {
@@ -4871,7 +4905,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         const positivePrompt = getCfgPrompt(cfgGuidanceScale, false, true)?.value || '';
         if (negativePrompt || positivePrompt) {
             const previousMaxContext = this_max_context;
-            const [negativePromptTokenCount, positivePromptTokenCount] = await Promise.all([getTokenCountAsync(negativePrompt), getTokenCountAsync(positivePrompt)]);
+            const [negativePromptTokenCount, positivePromptTokenCount] = await Promise.all([connection.countTokens(negativePrompt), connection.countTokens(positivePrompt)]);
             const decrement = Math.max(negativePromptTokenCount, positivePromptTokenCount);
             this_max_context -= decrement;
             console.log(`Max context reduced by ${decrement} tokens of CFG prompt (${previousMaxContext} -> ${this_max_context})`);
@@ -4880,7 +4914,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
     console.log(`Core/all messages: ${coreChat.length}/${chat.length}`);
 
-    if ((promptBias && !isUserPromptBias) || power_user.always_force_name2 || main_api == 'novel') {
+    if ((promptBias && !isUserPromptBias) || power_user.always_force_name2 || connection.api == 'novel') {
         force_name2 = true;
     }
 
@@ -4888,7 +4922,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         force_name2 = false;
     }
 
-    let mesExamplesArray = parseMesExamples(mesExamples, isInstruct);
+    let mesExamplesArray = parseMesExamples(mesExamples, isInstruct, connection.api);
 
     // Set non-WI AN
     setFloatingPrompt();
@@ -4907,8 +4941,13 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         creatorNotes: creatorNotes,
         trigger: GENERATION_TYPE_TRIGGERS.includes(type) ? type : 'normal',
     };
-    const { worldInfoString, worldInfoBefore, worldInfoAfter, worldInfoExamples, worldInfoDepth, outletEntries } = await getWorldInfoPrompt(chatForWI, this_max_context, dryRun, globalScanData);
+    const { worldInfoString, worldInfoBefore, worldInfoAfter, worldInfoExamples, worldInfoDepth, outletEntries, isAborted: isWorldInfoAborted } = await getWorldInfoPrompt(chatForWI, this_max_context, dryRun, globalScanData, { signal: abortController.signal, connection });
     setExtensionPrompt(inject_ids.QUIET_PROMPT, '', extension_prompt_types.IN_PROMPT, 0, true);
+    if (isWorldInfoAborted) {
+        console.debug('Generation aborted while checking World Info');
+        unblockGeneration(type);
+        return Promise.resolve();
+    }
 
     // Add message example WI
     for (const example of worldInfoExamples) {
@@ -4919,7 +4958,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         }
 
         const formattedExample = baseChatReplace(exampleMessage);
-        const cleanedExample = parseMesExamples(formattedExample, isInstruct);
+        const cleanedExample = parseMesExamples(formattedExample, isInstruct, connection.api);
 
         // Insert depending on before or after position
         if (example.position === wi_anchor_position.before) {
@@ -4959,7 +4998,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     addPersonaDescriptionExtensionPrompt();
 
     // Prepare the system prompt for Text Completion APIs
-    if (main_api !== 'openai') {
+    if (connection.api !== 'openai') {
         if (power_user.sysprompt.enabled) {
             system = power_user.prefer_character_prompt && system
                 ? substituteParams(system, { original: power_user.sysprompt.content ?? '' })
@@ -4998,7 +5037,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     let combinedStoryString = isInstruct ? formatInstructModeStoryString(storyString) : storyString;
 
     // Inject the story string as in-chat prompt (if needed)
-    const applyStoryStringInject = main_api !== 'openai' && power_user.context.story_string_position === extension_prompt_types.IN_CHAT;
+    const applyStoryStringInject = connection.api !== 'openai' && power_user.context.story_string_position === extension_prompt_types.IN_CHAT;
     if (applyStoryStringInject) {
         const depth = power_user.context.story_string_depth ?? 1;
         const role = power_user.context.story_string_role ?? extension_prompt_roles.SYSTEM;
@@ -5016,11 +5055,11 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
     // Inject all Depth prompts. Chat Completion does it separately
     let injectedIndices = [];
-    if (main_api !== 'openai') {
+    if (connection.api !== 'openai') {
         injectedIndices = await doChatInject(coreChat, isContinue);
     }
 
-    if (main_api !== 'openai' && power_user.sysprompt.enabled) {
+    if (connection.api !== 'openai' && power_user.sysprompt.enabled) {
         jailbreak = power_user.prefer_character_jailbreak && jailbreak
             ? substituteParams(jailbreak, { original: power_user.sysprompt.post_history ?? '' })
             : baseChatReplace(power_user.sysprompt.post_history);
@@ -5045,7 +5084,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     const lastUserMessageIndex = coreChat.findLastIndex(x => x.is_user);
 
     for (let i = coreChat.length - 1, j = 0; i >= 0; i--, j++) {
-        if (main_api == 'openai') {
+        if (connection.api == 'openai') {
             chat2[i] = coreChat[j].mes;
             if (i === 0 && isContinue) {
                 chat2[i] = chat2[i].slice(0, chat2[i].lastIndexOf(coreChat[j].mes) + coreChat[j].mes.length);
@@ -5105,8 +5144,8 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     let oaiMessages = [];
     let oaiMessageExamples = [];
 
-    if (main_api === 'openai') {
-        oaiMessages = setOpenAIMessages(coreChat);
+    if (connection.api === 'openai') {
+        oaiMessages = setOpenAIMessages(coreChat, connection);
         oaiMessageExamples = setOpenAIMessageExamples(mesExamplesArray);
     }
 
@@ -5128,7 +5167,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             modifyLastPromptLine(''),
             cyclePrompt,
         ].join('').replace(/\r/gm, '');
-        return getTokenCountAsync(encodeString, power_user.token_padding);
+        return connection.countTokens(encodeString, power_user.token_padding);
     }
 
     // Force pinned examples into the context
@@ -5138,7 +5177,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     }
 
     // Only add the chat in context if past the greeting message
-    if (isContinue && (chat2.length > 1 || main_api === 'openai')) {
+    if (isContinue && (chat2.length > 1 || connection.api === 'openai')) {
         cyclePrompt = chat2.shift();
         // Adjust indices to account for the shift
         injectedIndices = injectedIndices.map(shiftDownByOne).filter(x => x >= 0);
@@ -5154,7 +5193,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     // If it doesn't fit - user shot himself in the foot
     for (const index of injectedIndices) {
         // not needed for OAI prompting
-        if (main_api == 'openai') {
+        if (connection.api == 'openai') {
             break;
         }
 
@@ -5164,7 +5203,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             continue;
         }
 
-        tokenCount += await getTokenCountAsync(item.replace(/\r/gm, ''));
+        tokenCount += await connection.countTokens(item.replace(/\r/gm, ''));
         if (tokenCount < this_max_context) {
             chatString = chatString + item;
             arrMes[index] = item;
@@ -5176,7 +5215,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
     for (let i = 0; i < chat2.length; i++) {
         // not needed for OAI prompting
-        if (main_api == 'openai') {
+        if (connection.api == 'openai') {
             break;
         }
 
@@ -5191,7 +5230,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             continue;
         }
 
-        tokenCount += await getTokenCountAsync(item.replace(/\r/gm, ''));
+        tokenCount += await connection.countTokens(item.replace(/\r/gm, ''));
         if (tokenCount < this_max_context) {
             chatString = chatString + item;
             arrMes[i] = item;
@@ -5204,7 +5243,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     // Add user alignment message if last message is not a user message
     const stoppedAtUser = userMessageIndices.includes(lastAddedIndex);
     if (addUserAlignment && !stoppedAtUser) {
-        tokenCount += await getTokenCountAsync(userAlignmentMessage.replace(/\r/gm, ''));
+        tokenCount += await connection.countTokens(userAlignmentMessage.replace(/\r/gm, ''));
         chatString = userAlignmentMessage + chatString;
         arrMes.push(userAlignmentMessage);
         injectedIndices.push(arrMes.length - 1);
@@ -5225,7 +5264,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     arrMes = newArrMes;
     injectedIndices = newInjectedIndices;
 
-    if (main_api !== 'openai') {
+    if (connection.api !== 'openai') {
         setInContextMessages(arrMes.length - injectedIndices.length, type);
     }
 
@@ -5234,7 +5273,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     let count_exm_add = 0;
     if (!power_user.pin_examples) {
         for (let example of mesExamplesArray) {
-            tokenCount += await getTokenCountAsync(example.replace(/\r/gm, ''));
+            tokenCount += await connection.countTokens(example.replace(/\r/gm, ''));
             examplesString += example;
             if (tokenCount < this_max_context) {
                 count_exm_add++;
@@ -5249,9 +5288,9 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
     if (isContinue) {
         // Coping mechanism for OAI spacing
-        if (main_api === 'openai' && !cyclePrompt.endsWith(' ')) {
-            cyclePrompt += oai_settings.continue_postfix;
-            continue_mag += oai_settings.continue_postfix;
+        if (connection.api === 'openai' && !cyclePrompt.endsWith(' ')) {
+            cyclePrompt += connection.settings.continue_postfix;
+            continue_mag += connection.settings.continue_postfix;
         }
     }
 
@@ -5268,7 +5307,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         arrMes = arrMes.reverse();
         arrMes.forEach(function (item, i, arr) {
             // OAI doesn't need all of this
-            if (main_api === 'openai') {
+            if (connection.api === 'openai') {
                 return;
             }
 
@@ -5288,7 +5327,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     let mesExmString = '';
 
     function setPromptString() {
-        if (main_api == 'openai') {
+        if (connection.api == 'openai') {
             return;
         }
 
@@ -5377,7 +5416,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             modifyLastPromptLine(''),
             generatedPromptCache,
         ].join('').replace(/\r/gm, '');
-        let thisPromptContextSize = await getTokenCountAsync(prompt, power_user.token_padding);
+        let thisPromptContextSize = await connection.countTokens(prompt, power_user.token_padding);
 
         if (thisPromptContextSize > this_max_context) {        //if the prepared prompt is larger than the max context size...
             if (count_exm_add > 0) {                            // ..and we have example messages..
@@ -5393,7 +5432,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         }
     }
 
-    if (generatedPromptCache.length > 0 && main_api !== 'openai') {
+    if (generatedPromptCache.length > 0 && connection.api !== 'openai') {
         console.debug('---Generated Prompt Cache length: ' + generatedPromptCache.length);
         await checkPromptSize();
     } else {
@@ -5412,7 +5451,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         }
 
         // OAI has its own prompt manager. No need to do anything here
-        if (main_api === 'openai') {
+        if (connection.api === 'openai') {
             return '';
         }
 
@@ -5483,7 +5522,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         });
 
         let data = {
-            api: main_api,
+            api: connection.api,
             combinedPrompt: null,
             description,
             personality,
@@ -5522,10 +5561,10 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     let thisPromptBits = [];
 
     let generate_data;
-    switch (main_api) {
+    switch (connection.api) {
         case 'koboldhorde':
         case 'kobold':
-            if (main_api == 'koboldhorde' && horde_settings.auto_adjust_response_length) {
+            if (connection.api == 'koboldhorde' && horde_settings.auto_adjust_response_length) {
                 maxLength = Math.min(maxLength, adjustedParams.maxLength);
                 maxLength = Math.max(maxLength, MIN_LENGTH); // prevent validation errors
             }
@@ -5539,7 +5578,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             };
 
             if (kai_settings.preset_settings != 'gui') {
-                const isHorde = main_api == 'koboldhorde';
+                const isHorde = connection.api == 'koboldhorde';
                 const presetSettings = koboldai_settings[koboldai_setting_names[kai_settings.preset_settings]];
                 const maxContext = (adjustedParams && horde_settings.auto_adjust_context_length) ? adjustedParams.maxContextLength : max_context;
                 generate_data = getKoboldGenerationData(finalPrompt, presetSettings, maxLength, maxContext, isHorde, type);
@@ -5574,7 +5613,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 jailbreakPromptOverride: jailbreak,
                 messages: oaiMessages,
                 messageExamples: oaiMessageExamples,
-            }, dryRun);
+            }, dryRun, connection);
             generate_data = { prompt: prompt };
 
             // TODO: move these side-effects somewhere else, so this switch-case solely sets generate_data
@@ -5641,13 +5680,14 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             scenarioText: scenario,
             this_max_context: this_max_context,
             padding: power_user.token_padding,
-            main_api: main_api,
-            instruction: main_api !== 'openai' && power_user.sysprompt.enabled ? substituteParams(power_user.prefer_character_prompt && system ? system : power_user.sysprompt.content) : '',
+            main_api: connection.api,
+            instruction: connection.api !== 'openai' && power_user.sysprompt.enabled ? substituteParams(power_user.prefer_character_prompt && system ? system : power_user.sysprompt.content) : '',
             userPersona: (power_user.persona_description_position == persona_description_positions.IN_PROMPT ? (persona || '') : ''),
-            tokenizer: getFriendlyTokenizerName(main_api).tokenizerName || '',
-            presetName: getPresetManager()?.getSelectedPresetName() || '',
-            messagesCount: main_api !== 'openai' ? mesSend.length : oaiMessages.length,
-            examplesCount: main_api !== 'openai' ? (pinExmString ? mesExamplesArray.length : count_exm_add) : oaiMessageExamples.length,
+            tokenizer: getFriendlyTokenizerName(connection.api, connection.settings).tokenizerName || '',
+            presetName: (connection.route ? connection.settings.preset_settings_openai : getPresetManager()?.getSelectedPresetName()) || '',
+            route_max_context: connection.route ? getMaxPromptTokens(null, connection) : undefined,
+            messagesCount: connection.api !== 'openai' ? mesSend.length : oaiMessages.length,
+            examplesCount: connection.api !== 'openai' ? (pinExmString ? mesExamplesArray.length : count_exm_add) : oaiMessageExamples.length,
         };
 
         //console.log(additionalPromptStuff);
@@ -5661,14 +5701,14 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
         console.debug(`pushed prompt bits to itemizedPrompts array. Length is now: ${itemizedPrompts.length}`);
 
-        if (isStreamingEnabled() && type !== 'quiet') {
-            streamingProcessor = new StreamingProcessor(type, force_name2, generation_started, continue_mag, promptReasoning, continuesTurn);
+        if (isStreamingEnabled(connection) && type !== 'quiet') {
+            streamingProcessor = new StreamingProcessor(type, force_name2, generation_started, continue_mag, promptReasoning, continuesTurn, connection);
             if (isContinue) {
                 // Save reply does add cycle text to the prompt, so it's not needed here
                 streamingProcessor.firstMessageText = '';
             }
 
-            streamingProcessor.generator = await sendStreamingRequest(type, generate_data, { jsonSchema, onToolsOffered });
+            streamingProcessor.generator = await sendStreamingRequest(type, generate_data, { jsonSchema, onToolsOffered, connection });
 
             hideSwipeButtons();
             let getMessage = await streamingProcessor.generate();
@@ -5677,6 +5717,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 isImpersonate: isImpersonate,
                 isContinue: isContinue,
                 displayIncompleteSentences: false,
+                connection,
             });
 
             if (isContinue) {
@@ -5705,14 +5746,14 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 if (streamingProcessor === finishedProcessor) {
                     streamingProcessor = null;
                 }
-                triggerAutoContinue(messageChunk, isImpersonate);
+                triggerAutoContinue(messageChunk, isImpersonate, connection.api);
                 return Object.defineProperties(new String(getMessage), {
                     'messageChunk': { value: messageChunk },
                     'fromStream': { value: true },
                 });
             }
         } else {
-            return await sendGenerationRequest(type, generate_data, { jsonSchema, onToolsOffered });
+            return await sendGenerationRequest(type, generate_data, { jsonSchema, onToolsOffered, connection });
         }
     }
 
@@ -5751,7 +5792,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             offeredTools,
             onProgress: message && (calls => {
                 const isNewCall = calls.length !== runningToolCalls?.calls.length;
-                runningToolCalls = { message, calls };
+                runningToolCalls = { message, calls, connection };
                 renderSwipeToolCalls(message, getElement());
                 scrollChatToBottom({ waitForFrame: true });
                 // The call can change something outside of SillyTavern, so the chat has to know about it before it runs
@@ -5781,7 +5822,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         // The model has to see the results last. If a tool added messages of its own, the results go behind them as a separate message.
         const isLastMessage = message === chat.at(-1);
         if (isLastMessage && invocations.length) {
-            await ToolManager.saveFunctionToolInvocations(invocations, message);
+            await ToolManager.saveFunctionToolInvocations(invocations, message, connection);
             syncMesToSwipe();
             updateMessageElement(message, { messageElement: getElement() });
             await eventSource.emit(event_types.TOOL_CALLS_RENDERED, invocations);
@@ -5791,7 +5832,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 updateMessageElement(message, { messageId: chat.indexOf(message), messageElement: getElement() });
             }
             await removeEmptyMessage();
-            await ToolManager.saveFunctionToolInvocations(invocations);
+            await ToolManager.saveFunctionToolInvocations(invocations, null, connection);
         }
 
         if (stopSignal.aborted) {
@@ -5800,7 +5841,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         }
 
         const goesOnInMessage = isLastMessage && (writesToSwipe || invocations.length > 0);
-        return Generate(type === 'swipe' && goesOnInMessage ? 'swipe' : 'normal', { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, depth: depth + 1, continuesTurn: goesOnInMessage }, dryRun);
+        return Generate(type === 'swipe' && goesOnInMessage ? 'swipe' : 'normal', { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, depth: depth + 1, continuesTurn: goesOnInMessage, connection }, dryRun);
     }
 
     /**
@@ -5830,28 +5871,30 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
         if (jsonSchema) {
             unblockGeneration(type);
-            return extractJsonFromData(data, { returnInvalidJson: jsonSchema.returnInvalid ?? false });
+            return extractJsonFromData(data, { mainApi: connection.api, chatCompletionSource: connection.settings.chat_completion_source, returnInvalidJson: jsonSchema.returnInvalid ?? false });
         }
 
         //const getData = await response.json();
-        let getMessage = extractMessageFromData(data);
-        let title = extractTitleFromData(data);
-        let reasoning = extractReasoningFromData(data);
-        let imageUrls = extractImagesFromData(data);
-        const reasoningSignature = extractReasoningSignatureFromData(data);
+        const source = { mainApi: connection.api, chatCompletionSource: connection.settings.chat_completion_source };
+        let getMessage = extractMessageFromData(data, connection.api);
+        let title = extractTitleFromData(data, connection.api);
+        let reasoning = extractReasoningFromData(data, { ...source, showThoughts: connection.settings.show_thoughts });
+        let imageUrls = extractImagesFromData(data, source);
+        const reasoningSignature = extractReasoningSignatureFromData(data, source);
         kobold_horde_model = title;
 
-        const swipes = extractMultiSwipes(data, type);
+        const swipes = extractMultiSwipes(data, type, connection);
 
         messageChunk = cleanUpMessage({
             getMessage: getMessage,
             isImpersonate: isImpersonate,
             isContinue: isContinue,
             displayIncompleteSentences: false,
+            connection,
         });
 
 
-        reasoning = getRegexedString(reasoning, regex_placement.REASONING);
+        reasoning = getRegexedString(reasoning, regex_placement.REASONING, { connection });
 
         if (power_user.trim_spaces) {
             reasoning = reasoning.trim();
@@ -5868,6 +5911,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             isImpersonate: isImpersonate,
             isContinue: isContinue,
             displayIncompleteSentences: displayIncomplete,
+            connection,
         });
 
         if (isImpersonate) {
@@ -5879,13 +5923,13 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         } else {
             // Without streaming we'll be having a full message on continuation. Treat it as a last chunk.
             if (originalType !== 'continue') {
-                ({ type, getMessage } = await saveReply({ type: writesToSwipe ? 'swipe' : type, eventType: type, getMessage, title, swipes, reasoning, imageUrls, reasoningSignature }));
+                ({ type, getMessage } = await saveReply({ type: writesToSwipe ? 'swipe' : type, eventType: type, getMessage, title, swipes, reasoning, imageUrls, reasoningSignature, connection }));
             } else {
-                ({ type, getMessage } = await saveReply({ type: 'appendFinal', getMessage, title, swipes, reasoning, imageUrls, reasoningSignature }));
+                ({ type, getMessage } = await saveReply({ type: 'appendFinal', getMessage, title, swipes, reasoning, imageUrls, reasoningSignature, connection }));
             }
 
             // This relies on `saveReply` having been called to add the message to the chat, so it must be last.
-            parseAndSaveLogprobs(data, continue_mag);
+            parseAndSaveLogprobs(data, continue_mag, connection.api);
         }
 
         if (canPerformToolCalls) {
@@ -5911,7 +5955,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         streamingProcessor = null;
 
         if (type !== 'quiet') {
-            triggerAutoContinue(messageChunk, isImpersonate);
+            triggerAutoContinue(messageChunk, isImpersonate, connection.api);
         }
 
         // Don't break the API chain that expects a single string in return
@@ -6047,9 +6091,10 @@ export function getNextMessageId(type) {
  * Determines if the message should be auto-continued.
  * @param {string} messageChunk Current message chunk
  * @param {boolean} isImpersonate Is the user impersonation
+ * @param {string} [api] Main API that wrote the message, defaults to the selected one
  * @returns {boolean} Whether the message should be auto-continued
  */
-export function shouldAutoContinue(messageChunk, isImpersonate) {
+export function shouldAutoContinue(messageChunk, isImpersonate, api = main_api) {
     if (!power_user.auto_continue.enabled) {
         console.debug('Auto-continue is disabled by user.');
         return false;
@@ -6080,7 +6125,7 @@ export function shouldAutoContinue(messageChunk, isImpersonate) {
         return false;
     }
 
-    if (main_api === 'openai' && !power_user.auto_continue.allow_chat_completions) {
+    if (api === 'openai' && !power_user.auto_continue.allow_chat_completions) {
         console.log('Auto-continue for OpenAI is disabled by user.');
         return false;
     }
@@ -6115,19 +6160,20 @@ export function shouldAutoContinue(messageChunk, isImpersonate) {
  * Triggers auto-continue if the message meets the criteria.
  * @param {string} messageChunk Current message chunk
  * @param {boolean} isImpersonate Is the user impersonation
+ * @param {string} [api] Main API that wrote the message, defaults to the selected one
  */
-export function triggerAutoContinue(messageChunk, isImpersonate) {
+export function triggerAutoContinue(messageChunk, isImpersonate, api = main_api) {
     if (selected_group) {
         console.debug('Auto-continue is disabled for group chat');
         return;
     }
 
-    if (shouldAutoContinue(messageChunk, isImpersonate)) {
+    if (shouldAutoContinue(messageChunk, isImpersonate, api)) {
         $('#option_continue').trigger('click');
     }
 }
 
-export function getBiasStrings(textareaText, type) {
+export function getBiasStrings(textareaText, type, powerUser = power_user) {
     if (type == 'impersonate' || type == 'continue') {
         return { messageBias: '', promptBias: '', isUserPromptBias: false };
     }
@@ -6151,8 +6197,8 @@ export function getBiasStrings(textareaText, type) {
         }
     }
 
-    promptBias = messageBias || promptBias || power_user.user_prompt_bias || '';
-    const isUserPromptBias = promptBias === power_user.user_prompt_bias;
+    promptBias = messageBias || promptBias || powerUser.user_prompt_bias || '';
+    const isUserPromptBias = promptBias === powerUser.user_prompt_bias;
 
     // Substitute params for everything
     messageBias = substituteParams(messageBias);
@@ -6260,13 +6306,14 @@ export async function sendMessageAsUser(messageText, messageBias, insertAt = nul
 
 /**
  * Gets the maximum context token limit (the full context window size before subtracting response length).
+ * @param {import('./scripts/openai.js').GenerationConnection} [connection] Connection to use, defaults to the selected one
  * @returns {number} The maximum context token limit for the current API.
  */
-export function getMaxContextTokens() {
-    if (main_api == 'kobold' || main_api == 'koboldhorde' || main_api == 'textgenerationwebui') {
+export function getMaxContextTokens({ api, settings } = selectedConnection) {
+    if (api == 'kobold' || api == 'koboldhorde' || api == 'textgenerationwebui') {
         return max_context;
     }
-    if (main_api == 'novel') {
+    if (api == 'novel') {
         let this_max_context = Number(max_context);
         if (nai_settings.model_novel.includes('clio')) {
             this_max_context = Math.min(max_context, 8192);
@@ -6289,22 +6336,23 @@ export function getMaxContextTokens() {
         }
         return this_max_context;
     }
-    if (main_api == 'openai') {
-        return oai_settings.openai_max_context;
+    if (api == 'openai') {
+        return settings.openai_max_context;
     }
     return 1487;
 }
 
 /**
  * Gets the maximum response token limit (the max generation/reply length).
+ * @param {import('./scripts/openai.js').GenerationConnection} [connection] Connection to use, defaults to the selected one
  * @returns {number} The maximum response token limit for the current API.
  */
-export function getMaxResponseTokens() {
-    if (main_api == 'kobold' || main_api == 'koboldhorde' || main_api == 'textgenerationwebui' || main_api == 'novel') {
+export function getMaxResponseTokens({ api, settings } = selectedConnection) {
+    if (api == 'kobold' || api == 'koboldhorde' || api == 'textgenerationwebui' || api == 'novel') {
         return amount_gen;
     }
-    if (main_api == 'openai') {
-        return oai_settings.openai_max_tokens;
+    if (api == 'openai') {
+        return settings.openai_max_tokens;
     }
     return 0;
 }
@@ -6312,14 +6360,15 @@ export function getMaxResponseTokens() {
 /**
  * Gets the maximum usable prompt size for the current API.
  * @param {number|null} overrideResponseLength Optional override for the response length.
+ * @param {import('./scripts/openai.js').GenerationConnection} [connection] Connection to use, defaults to the selected one
  * @returns {number} Maximum usable prompt size.
  */
-export function getMaxPromptTokens(overrideResponseLength = null) {
+export function getMaxPromptTokens(overrideResponseLength = null, connection = selectedConnection) {
     if (typeof overrideResponseLength !== 'number' || overrideResponseLength <= 0 || isNaN(overrideResponseLength)) {
         overrideResponseLength = null;
     }
 
-    return getMaxContextTokens() - (overrideResponseLength || getMaxResponseTokens());
+    return getMaxContextTokens(connection) - (overrideResponseLength || getMaxResponseTokens(connection));
 }
 
 function parseTokenCounts(counts, thisPromptBits) {
@@ -6440,6 +6489,7 @@ function setInContextMessages(msgInContextCount, type) {
  * @typedef {object} AdditionalRequestOptions
  * @property {JsonSchema} [jsonSchema]
  * @property {(tools: ReadonlyMap<string, string>) => void} [onToolsOffered] Gets the tools that the request offers to the model, see ToolManager.getSentTools()
+ * @property {import('./scripts/openai.js').GenerationConnection} [connection] Connection to use, defaults to the selected one
  */
 
 /**
@@ -6451,15 +6501,16 @@ function setInContextMessages(msgInContextCount, type) {
  * @throws {Error|object}
  */
 export async function sendGenerationRequest(type, data, options = {}) {
-    if (main_api === 'openai') {
+    const { api } = options.connection ?? selectedConnection;
+    if (api === 'openai') {
         return await sendOpenAIRequest(type, data.prompt, abortController.signal, options);
     }
 
-    if (main_api === 'koboldhorde') {
+    if (api === 'koboldhorde') {
         return await generateHorde(data.prompt, data, abortController.signal, true);
     }
 
-    const response = await fetch(getGenerateUrl(main_api), {
+    const response = await fetch(getGenerateUrl(api), {
         method: 'POST',
         headers: getRequestHeaders(),
         cache: 'no-cache',
@@ -6482,11 +6533,12 @@ export async function sendGenerationRequest(type, data, options = {}) {
  * @returns {Promise<any>} Streaming generator
  */
 export async function sendStreamingRequest(type, data, options = {}) {
+    const { api } = options.connection ?? selectedConnection;
     if (abortController?.signal?.aborted) {
         throw new Error('Generation was aborted.');
     }
 
-    switch (main_api) {
+    switch (api) {
         case 'openai':
             return await sendOpenAIRequest(type, data.prompt, streamingProcessor.abortController.signal, options);
         case 'textgenerationwebui':
@@ -6521,8 +6573,8 @@ export function getGenerateUrl(api) {
     }
 }
 
-function extractTitleFromData(data) {
-    if (main_api == 'koboldhorde') {
+function extractTitleFromData(data, api = main_api) {
+    if (api == 'koboldhorde') {
         return data.workerName;
     }
 
@@ -6568,12 +6620,13 @@ function extractImagesFromData(data, { mainApi = null, chatCompletionSource = nu
  * to the currently active message.
  * @param {object} data - response data containing all tokens/logprobs
  * @param {string} continueFrom - for 'continue' generations, the prompt
+ * @param {string} [api] Main API that answered, defaults to the selected one
  *  */
-function parseAndSaveLogprobs(data, continueFrom) {
+function parseAndSaveLogprobs(data, continueFrom, api = main_api) {
     /** @type {import('./scripts/logprobs.js').TokenLogprobs[] | null} */
     let logprobs = null;
 
-    switch (main_api) {
+    switch (api) {
         case 'novel':
             // parser only handles one token/logprob pair at a time
             logprobs = data.logprobs?.map(parseNovelAILogprobs) || null;
@@ -6707,9 +6760,10 @@ export function extractJsonFromData(data, { mainApi = null, chatCompletionSource
  * Extracts multiswipe swipes from the response data.
  * @param {Object} data Response data
  * @param {string} type Type of generation
+ * @param {import('./scripts/openai.js').GenerationConnection} [connection] Connection to use, defaults to the selected one
  * @returns {string[]} Array of extra swipes
  */
-function extractMultiSwipes(data, type) {
+function extractMultiSwipes(data, type, connection = selectedConnection) {
     const swipes = [];
 
     if (!data) {
@@ -6720,7 +6774,7 @@ function extractMultiSwipes(data, type) {
         return swipes;
     }
 
-    if (main_api === 'textgenerationwebui' && textgen_settings.type === textgen_types.LLAMACPP) {
+    if (connection.api === 'textgenerationwebui' && textgen_settings.type === textgen_types.LLAMACPP) {
         if (!Array.isArray(data)) {
             return swipes;
         }
@@ -6736,7 +6790,7 @@ function extractMultiSwipes(data, type) {
         }
     }
 
-    if (main_api === 'openai' || (main_api === 'textgenerationwebui' && [textgen_types.MANCER, textgen_types.VLLM, textgen_types.APHRODITE, textgen_types.TABBY, textgen_types.INFERMATICAI].includes(textgen_settings.type))) {
+    if (connection.api === 'openai' || (connection.api === 'textgenerationwebui' && [textgen_types.MANCER, textgen_types.VLLM, textgen_types.APHRODITE, textgen_types.TABBY, textgen_types.INFERMATICAI].includes(textgen_settings.type))) {
         if (!Array.isArray(data.choices)) {
             return swipes;
         }
@@ -6758,6 +6812,7 @@ function extractMultiSwipes(data, type) {
         isImpersonate: false,
         isContinue: false,
         displayIncompleteSentences: false,
+        connection,
     }));
 
     return cleanedSwipes;
@@ -6774,10 +6829,11 @@ function extractMultiSwipes(data, type) {
  * @param {boolean} [options.includeUserPromptBias] Whether to permit prepending the user prompt bias at the beginning.
  * @param {boolean} [options.trimNames] Whether to allow trimming "{{char}}:" or "{{user}}:" from the beginning.
  * @param {boolean} [options.trimWrongNames] Whether to allow deleting responses prefixed by the incorrect name, depending on isImpersonate
+ * @param {import('./scripts/openai.js').GenerationConnection} [options.connection] Connection that wrote the message, defaults to the selected one
  *
  * @returns {string} The formatted message
  */
-export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayIncompleteSentences = false, stoppingStrings = null, includeUserPromptBias = true, trimNames = true, trimWrongNames = true } = {}) {
+export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayIncompleteSentences = false, stoppingStrings = null, includeUserPromptBias = true, trimNames = true, trimWrongNames = true, connection = selectedConnection } = {}) {
     if (arguments.length > 0 && typeof arguments[0] !== 'object') {
         console.trace('cleanUpMessage called with positional arguments. Please use an object instead.');
         [getMessage, isImpersonate, isContinue, displayIncompleteSentences, stoppingStrings, includeUserPromptBias, trimNames, trimWrongNames] = arguments;
@@ -6790,18 +6846,18 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
     // Add the prompt bias before anything else
     if (
         includeUserPromptBias &&
-        power_user.user_prompt_bias &&
+        connection.powerUser.user_prompt_bias &&
         !isImpersonate &&
         !isContinue &&
-        power_user.user_prompt_bias.length !== 0
+        connection.powerUser.user_prompt_bias.length !== 0
     ) {
-        getMessage = substituteParams(power_user.user_prompt_bias) + getMessage;
+        getMessage = substituteParams(connection.powerUser.user_prompt_bias) + getMessage;
     }
 
     // Allow for caching of stopping strings. getStoppingStrings is an expensive function, especially with macros
     // enabled, so for streaming, we call it once and then pass it into each cleanUpMessage call.
     if (!stoppingStrings) {
-        stoppingStrings = getStoppingStrings(isImpersonate, isContinue, main_api);
+        stoppingStrings = getStoppingStrings(isImpersonate, isContinue, connection.api, connection.powerUser);
     }
 
     for (const stoppingString of stoppingStrings) {
@@ -6816,7 +6872,7 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
     }
 
     // Regex uses vars, so add before formatting
-    getMessage = getRegexedString(getMessage, isImpersonate ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT);
+    getMessage = getRegexedString(getMessage, isImpersonate ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT, { connection });
 
     if (power_user.collapse_newlines) {
         getMessage = collapseNewlines(getMessage);
@@ -6856,7 +6912,7 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
     if (getMessage.indexOf('<|endoftext|>') != -1) {
         getMessage = getMessage.substring(0, getMessage.indexOf('<|endoftext|>'));
     }
-    const isInstruct = power_user.instruct.enabled && main_api !== 'openai';
+    const isInstruct = power_user.instruct.enabled && connection.api !== 'openai';
     const isNotEmpty = (str) => str && str.trim() !== '';
     if (isInstruct && power_user.instruct.stop_sequence) {
         if (getMessage.indexOf(power_user.instruct.stop_sequence) != -1) {
@@ -6973,12 +7029,13 @@ async function processImageAttachment(message, { imageUrls }) {
  * @property {string[]} [imageUrls] Links to images
  * @property {string?} [reasoningSignature] Encrypted signature of the reasoning text
  * @property {string} [eventType] Generation type for events and stats, if it is not how the message is written
+ * @property {import('./scripts/openai.js').GenerationConnection} [connection] Connection that wrote the reply, defaults to the selected one
  *
  * @typedef {object} SaveReplyResult
  * @property {string} type Type of generation
  * @property {string} getMessage Generated message
  */
-export async function saveReply({ type, getMessage, fromStreaming = false, title = '', swipes = [], reasoning = '', imageUrls = [], reasoningSignature = null, eventType = undefined }) {
+export async function saveReply({ type, getMessage, fromStreaming = false, title = '', swipes = [], reasoning = '', imageUrls = [], reasoningSignature = null, eventType = undefined, connection = selectedConnection }) {
     // Backward compatibility
     if (arguments.length > 1 && typeof arguments[0] !== 'object') {
         console.trace('saveReply called with positional arguments. Please use an object instead.');
@@ -7017,15 +7074,14 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
             lastMessage.gen_started = generation_started;
             lastMessage.gen_finished = generationFinished;
             lastMessage.send_date = getMessageTimeStamp();
-            lastMessage.extra.api = getGeneratingApi();
-            lastMessage.extra.model = getGeneratingModel();
+            setMessageOrigin(lastMessage.extra, connection);
             lastMessage.extra.reasoning = reasoning;
             lastMessage.extra.reasoning_duration = null;
             lastMessage.extra.reasoning_signature = reasoningSignature;
             await processImageAttachment(lastMessage, { imageUrls });
             if (power_user.message_token_count_enabled) {
                 const tokenCountText = (reasoning || '') + lastMessage.mes;
-                lastMessage.extra.token_count = await getTokenCountAsync(tokenCountText, 0);
+                lastMessage.extra.token_count = await connection.countTokens(tokenCountText, 0);
             }
             const chat_id = (chat.length - 1);
             !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, eventType);
@@ -7042,15 +7098,14 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         lastMessage.gen_started = generation_started;
         lastMessage.gen_finished = generationFinished;
         lastMessage.send_date = getMessageTimeStamp();
-        lastMessage.extra.api = getGeneratingApi();
-        lastMessage.extra.model = getGeneratingModel();
+        setMessageOrigin(lastMessage.extra, connection);
         lastMessage.extra.reasoning = reasoning;
         lastMessage.extra.reasoning_duration = null;
         lastMessage.extra.reasoning_signature = reasoningSignature;
         await processImageAttachment(lastMessage, { imageUrls });
         if (power_user.message_token_count_enabled) {
             const tokenCountText = (reasoning || '') + lastMessage.mes;
-            lastMessage.extra.token_count = await getTokenCountAsync(tokenCountText, 0);
+            lastMessage.extra.token_count = await connection.countTokens(tokenCountText, 0);
         }
         const chat_id = (chat.length - 1);
         !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, eventType);
@@ -7064,15 +7119,14 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         lastMessage.gen_started = generation_started;
         lastMessage.gen_finished = generationFinished;
         lastMessage.send_date = getMessageTimeStamp();
-        lastMessage.extra.api = getGeneratingApi();
-        lastMessage.extra.model = getGeneratingModel();
+        setMessageOrigin(lastMessage.extra, connection);
         lastMessage.extra.reasoning += reasoning;
         lastMessage.extra.reasoning_signature = reasoningSignature;
         await processImageAttachment(lastMessage, { imageUrls });
         // We don't know if the reasoning duration extended, so we don't update it here on purpose.
         if (power_user.message_token_count_enabled) {
             const tokenCountText = (reasoning || '') + lastMessage.mes;
-            lastMessage.extra.token_count = await getTokenCountAsync(tokenCountText, 0);
+            lastMessage.extra.token_count = await connection.countTokens(tokenCountText, 0);
         }
         const chat_id = (chat.length - 1);
         !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, eventType);
@@ -7086,8 +7140,7 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         newMessage.name = name2;
         newMessage.is_user = false;
         newMessage.send_date = getMessageTimeStamp();
-        newMessage.extra.api = getGeneratingApi();
-        newMessage.extra.model = getGeneratingModel();
+        setMessageOrigin(newMessage.extra, connection);
         newMessage.extra.reasoning = reasoning;
         newMessage.extra.reasoning_duration = null;
         newMessage.extra.reasoning_signature = reasoningSignature;
@@ -7101,7 +7154,7 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
 
         if (power_user.message_token_count_enabled) {
             const tokenCountText = (reasoning || '') + newMessage.mes;
-            newMessage.extra.token_count = await getTokenCountAsync(tokenCountText, 0);
+            newMessage.extra.token_count = await connection.countTokens(tokenCountText, 0);
         }
 
         if (selected_group) {
@@ -7161,7 +7214,7 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
             extra: swipeInfoExtra,
         };
         const swipeInfoArray = Array(swipes.length).fill().map(() => structuredClone(swipeInfo));
-        parseReasoningInSwipes(swipes, swipeInfoArray, item.extra?.reasoning_duration);
+        parseReasoningInSwipes(swipes, swipeInfoArray, item.extra?.reasoning_duration, connection);
         item.swipes.push(...swipes);
         item.swipe_info.push(...swipeInfoArray);
     }
@@ -7377,20 +7430,35 @@ function saveImageToMessage(img, mes) {
     }
 }
 
-export function getGeneratingApi() {
-    switch (main_api) {
-        case 'openai':
-            return oai_settings.chat_completion_source || 'openai';
-        case 'textgenerationwebui':
-            return textgen_settings.type === textgen_types.OOBA ? 'textgenerationwebui' : textgen_settings.type;
-        default:
-            return main_api;
+/**
+ * Records in a message which connection wrote it.
+ * @param {ChatMessageExtra} extra Extra data of the message
+ * @param {import('./scripts/openai.js').GenerationConnection} connection Connection that wrote the message
+ */
+function setMessageOrigin(extra, connection) {
+    extra.api = getGeneratingApi(connection);
+    extra.model = getGeneratingModel(null, connection);
+    if (connection.route) {
+        extra.route = { ...connection.route };
+    } else {
+        delete extra.route;
     }
 }
 
-export function getGeneratingModel(mes) {
+export function getGeneratingApi({ api, settings } = selectedConnection) {
+    switch (api) {
+        case 'openai':
+            return settings.chat_completion_source || 'openai';
+        case 'textgenerationwebui':
+            return textgen_settings.type === textgen_types.OOBA ? 'textgenerationwebui' : textgen_settings.type;
+        default:
+            return api;
+    }
+}
+
+export function getGeneratingModel(mes, { api, settings } = selectedConnection) {
     let model = '';
-    switch (main_api) {
+    switch (api) {
         case 'kobold':
             model = online_status;
             break;
@@ -7398,7 +7466,7 @@ export function getGeneratingModel(mes) {
             model = nai_settings.model_novel;
             break;
         case 'openai':
-            model = getChatCompletionModel();
+            model = getChatCompletionModel(settings);
             break;
         case 'textgenerationwebui':
             model = online_status;
@@ -7732,8 +7800,8 @@ export function getMessagesToSave() {
     if (!runningToolCalls) {
         return chat.slice();
     }
-    const { message, calls } = runningToolCalls;
-    return chat.map(x => x === message ? ToolManager.createInterruptedMessage(message, calls) : x);
+    const { message, calls, connection } = runningToolCalls;
+    return chat.map(x => x === message ? ToolManager.createInterruptedMessage(message, calls, connection) : x);
 }
 
 /**
@@ -10918,7 +10986,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
     if (mesId === Number(this_edit_mes_id)) {
         closeMessageEditor();
     }
-    if (isStreamingEnabled() && streamingProcessor) {
+    if (streamingProcessor) {
         streamingProcessor.onStopStreaming();
     }
 

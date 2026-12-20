@@ -188,10 +188,11 @@ export function getWorkspace() {
 
 /**
  * Creates the text with the instructions of the skills in use.
+ * @param {import('./openai.js').ChatCompletionSettings} [settings] Settings of the request, defaults to the selected ones
  * @returns {string} Text for the prompt, empty if there are none
  */
-export function getSkillsPrompt() {
-    const canReadFiles = ToolManager.isToolCallingSupported();
+export function getSkillsPrompt(settings = undefined) {
+    const canReadFiles = ToolManager.isToolCallingSupported(settings);
     const parts = getSkills().filter(skill => isSkillLoaded(skill) && loadedContents.has(skill.id)).map(skill => {
         const { instructions, files } = loadedContents.get(skill.id);
         const names = files.map(file => file.path).filter(name => name !== 'SKILL.md').slice(0, MAX_LISTED_FILES);
@@ -204,8 +205,9 @@ export function getSkillsPrompt() {
 /**
  * Puts the instructions of the skills in use into the prompt.
  * @param {boolean} isDryRun Whether the prompt is only counted. Then nothing is loaded again.
+ * @param {import('./openai.js').ChatCompletionSettings} [settings] Settings of the request, defaults to the selected ones
  */
-export async function addSkillsToPrompt(isDryRun) {
+export async function addSkillsToPrompt(isDryRun, settings = undefined) {
     const toLoad = getSkills().filter(skill => isSkillLoaded(skill) && !(isDryRun && loadedContents.has(skill.id)));
     await Promise.all(toLoad.map(async skill => {
         try {
@@ -218,7 +220,7 @@ export async function addSkillsToPrompt(isDryRun) {
         }
     }));
     // What looks like a macro in a skill is an example or a template, so it has to stay
-    setExtensionPrompt(PROMPT_KEY, hideMacros(getSkillsPrompt()), extension_prompt_types.IN_PROMPT, 0);
+    setExtensionPrompt(PROMPT_KEY, hideMacros(getSkillsPrompt(settings)), extension_prompt_types.IN_PROMPT, 0);
 }
 
 /** Registers the tools with which the model uses the skills. Their descriptions name the skills, so this runs when something changed. */

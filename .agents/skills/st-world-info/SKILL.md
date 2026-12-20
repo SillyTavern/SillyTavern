@@ -28,12 +28,13 @@ In `public/scripts/world-info.js`, unless noted:
 | Character filter | `world-info-character-filter.js` |
 | Loading and saving | `loadWorldInfo()`, `saveWorldInfo()`, `src/endpoints/worldinfo.js` |
 | Activation by similarity | `extensions/vectors/index.js` |
+| Activation by a condition in plain language | `ConditionChecks` in `extensions/decision-models/conditions.js`, settings and report in `world-info.js` next to it. Entries without a condition: `entry-text.js` |
 
 ## How an entry gets into the prompt
 
 1. Entries are collected from chat, persona, character and global books.
 2. The scan looks at recent messages, plus extra sources the entry allows and extension prompts with `scan` on.
-3. An entry has to pass its filters: disabled, generation type, character filter, delay, cooldown, recursion flags. Then it needs a reason to activate: a key match, constant, a sticky effect that is still active, a decorator, or an extension that forces it. From those entries, inclusion groups pick their winners **first**. Only then come the probability roll and the token budget. Sticky entries are not rolled again.
+3. An entry has to pass its filters: disabled, generation type, character filter, delay, cooldown, recursion flags. Then it needs a reason to activate: a key match, constant, a sticky effect that is still active, a decorator, a condition that a decision model finds to be met, or an extension that forces it. From those entries, inclusion groups pick their winners **first**. Only then come the probability roll and the token budget. Sticky entries are not rolled again.
 4. Activated entries can activate more through recursion. Minimum activations makes the scan look further back.
 5. Each entry goes to its position: before or after the character, examples, author's note, in the chat at a depth, or an outlet.
 
@@ -46,6 +47,7 @@ Changing the order of these steps changes existing setups. Treat it as a breakin
 Real users have books with thousands of entries and several books active at once.
 
 - Test with at least 2,000 entries, both a generation and the editor.
+- Conditions are collected in the loop and asked together after it. A condition never adds a request of its own.
 - Inside the scan loop, do nothing per entry that awaits, reads the DOM, counts tokens or compiles a regular expression, unless the existing code already does it at that place.
 - The editor shows pages. Do not render or bind all entries.
 - `loadWorldInfo()` returns a copy, and copying a large book takes time. Load once and pass it on.
@@ -74,4 +76,5 @@ Extensions can take part through `WORLDINFO_ENTRIES_LOADED`, `WORLDINFO_SCAN_DON
 
 - Write a browser test for activation. `tests/frontend/WorldInfoActivationOrder.e2e.js` shows how to feed entries through the events.
 - Export and import a book, and a card with an embedded book, and compare the entries.
-- Test solo and group chats, and a dry run: it must not use up timed effects.
+- Test solo and group chats, and a dry run: it must not use up timed effects, and must not ask a decision model.
+- Measure a change of the scan: `tests/benchmarks/decisions/scan.js` compares two versions of `world-info.js`.

@@ -1,6 +1,6 @@
 import { event_types, eventSource, getRequestHeaders } from '../script.js';
 import { t } from './i18n.js';
-import { HOST_SECRET_PREFIX, getHostSecretKey, secret_state } from './secrets.js';
+import { HOST_SECRET_PREFIX, SECRET_KEYS, getHostSecretKey, secret_state } from './secrets.js';
 
 /**
  * Keyed provider requests: lets an extension talk to the API of a provider with a key the user saved for it.
@@ -9,11 +9,16 @@ import { HOST_SECRET_PREFIX, getHostSecretKey, secret_state } from './secrets.js
 
 export const PROVIDER_REQUEST_API_VERSION = 1;
 
+/** Routes that use the key of a built-in connection, so that it is not saved twice. The server has the same list.
+ * Functions, because this module and `secrets.js` import each other. */
+const BUILT_IN_ROUTE_KEYS = Object.freeze({ 'https://api.openai.com/v1/decisions': () => SECRET_KEYS.OPENAI });
+
 /**
  * @typedef {object} ProviderRequestAuth How the key is sent to the provider
  * @property {'bearer'|'header'} mode 'bearer' sends "Authorization: Bearer <key>", 'header' sends the key in the named header
  * @property {string} [name] Header name for the 'header' mode, e.g. "x-api-key"
  * @property {string} [prefix] Text in front of the key for the 'header' mode, e.g. "Token "
+ * @property {boolean} [optional=false] Sends a POST request with a JSON body, or a GET request for a list of models (an address that ends with `/models`), even if no key is saved, e.g. to a local server
  */
 
 /**
@@ -23,6 +28,7 @@ export const PROVIDER_REQUEST_API_VERSION = 1;
  * @property {Record<string, string>} [headers] Additional headers. Credential headers cannot be set here.
  * @property {object|string} [body] Request body. An object is sent as JSON, a text as it is.
  * @property {ProviderRequestAuth} [auth] How the key is sent. Default: bearer.
+ * @property {string} [secretId] Id of one of the keys saved for the host. Default: the active one.
  * @property {AbortSignal} [signal] Signal to cancel the request
  */
 
@@ -41,7 +47,8 @@ function getHost(url) {
  * @returns {string} Secret key name
  */
 export function getProviderKeyName(url) {
-    return getHostSecretKey(getHost(url));
+    const { origin, pathname } = new URL(url);
+    return BUILT_IN_ROUTE_KEYS[origin + pathname]?.() ?? getHostSecretKey(getHost(url));
 }
 
 /**
@@ -96,11 +103,11 @@ function updateProviderKeyButtons() {
  * @returns {Promise<Response>} Answer of the provider, with its own status code
  * @throws {Error} If the request could not be sent, e.g. because no key is saved for the host
  */
-export async function sendProviderRequest({ url, method = 'POST', headers, body, auth, signal }) {
+export async function sendProviderRequest({ url, method = 'POST', headers, body, auth, secretId, signal }) {
     const response = await fetch('/api/provider-request/send', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ url, method, headers, body, auth }),
+        body: JSON.stringify({ url, method, headers, body, auth, secretId }),
         signal,
     });
 

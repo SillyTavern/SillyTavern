@@ -63,7 +63,7 @@
  * @property {number} [trend] Stars gained in the last 30 days
  * @property {string} [changed] ISO date of the last commit
  * @property {string} [version] Version in the manifest of the default branch
- * @property {{tag: string, date: string}} [release] Latest stable release
+ * @property {{date: string}} [release] Latest stable release
  * @property {boolean} [archived]
  */
 
@@ -286,13 +286,13 @@ export function readSignals(json) {
     for (const [address, value] of Object.entries(json.repositories)) {
         const key = getRepositoryKey(address.includes('://') ? address : `https://${address}`);
         if (!key || !isObject(value)) continue;
-        const release = { tag: text(value.release?.tag, 100), date: date(value.release?.date) };
+        const released = date(value.release?.date);
         repositories[key] = {
             stars: number(value.stars),
             trend: number(value.trend),
             changed: date(value.changed) || undefined,
             version: text(value.version, 50) || undefined,
-            release: release.tag && release.date ? release : undefined,
+            release: released ? { date: released } : undefined,
             archived: value.archived === true,
         };
     }
