@@ -1,4 +1,5 @@
 import {
+    chat,
     chat_metadata,
     eventSource,
     event_types,
@@ -13,7 +14,9 @@ import { extension_settings, renderExtensionTemplateAsync } from '../../extensio
 import { t } from '../../i18n.js';
 import { setMemoryProvider } from '../../memory.js';
 import { Popup, POPUP_RESULT } from '../../popup.js';
+import { guesstimate } from '../../tokenizers.js';
 import { debounce, escapeHtml, timestampToMoment } from '../../utils.js';
+import { getRegexedString, regex_placement } from '../regex/engine.js';
 import { ConnectionManagerRequestService } from '../shared.js';
 import { registerCommands } from './commands.js';
 import { openManager, refreshManager } from './manager.js';
@@ -48,17 +51,43 @@ const settings = { ...defaultSettings };
 let statusTimer = null;
 /** Whether the user is being asked about deleted chats, or did not want to answer */
 let isAsked = false;
+/** Chat that was open before the last change */
+let openChat = null;
 
 /**
- * Gets the text to find memories for. Without names, because they would find everything about these two.
+ * Gets the text to find memories for. Without names, because they would find everything about these two. Also without
+ * attached files and reasoning, which are in the messages for the prompt, because Hindsight can be on another server.
  * @param {object[]} messages Messages for the prompt
  * @returns {{ query: string, conversation: string }} What the user said last, and the last messages together
  */
 function getQuery(messages) {
     const last = messages.slice(-settings.query_messages);
-    const getText = message => message.is_user ? message.mes : message.mes.slice(-REPLY_QUERY_LENGTH);
+    const getText = message => {
+        const placement = message.is_user ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT;
+        const depth = messages.length - 1 - messages.indexOf(message);
+        const text = getRegexedString(message.original_mes ?? message.mes, placement, { isPrompt: true, depth });
+        return message.is_user ? text : text.slice(-REPLY_QUERY_LENGTH);
+    };
     const newest = last.findLast(x => x.is_user) ?? last[last.length - 1];
     return { query: newest ? getText(newest) : '', conversation: last.map(getText).join('\n') };
+}
+
+/**
+ * Finds out where the chat starts to leave the prompt. The exact place is only known for the last reply. The context can
+ * have another size since, and an old chat has no value yet.
+ * @param {number} contextSize Size of the context
+ * @returns {number} Index of the first message that is in the prompt
+ */
+function getContextStart(contextSize) {
+    let start = chat.length;
+    for (let space = contextSize; start > 0; start--) {
+        const { mes, is_system } = chat[start - 1];
+        space -= is_system ? 0 : guesstimate(mes);
+        if (space < 0) {
+            break;
+        }
+    }
+    return Math.max(start, Number(chat_metadata.lastInContextMessageId) || 0);
 }
 
 /**
@@ -78,11 +107,11 @@ function setPrompt(text) {
 /**
  * Adds memories to the prompt. Called before each generation.
  * @param {object[]} messages Messages for the prompt
- * @param {number} _contextSize Size of the context
+ * @param {number} contextSize Size of the context
  * @param {function} _abort Stops the generation
  * @param {string} type Type of the generation
  */
-async function recall(messages, _contextSize, _abort, type) {
+async function recall(messages, contextSize, _abort, type) {
     setPrompt('');
     if (type === 'quiet' || !isInUse()) {
         return;
@@ -97,8 +126,7 @@ async function recall(messages, _contextSize, _abort, type) {
             chat: getOpenChat(),
             persona: getPersona(),
             ...getQuery(messages),
-            // The chat starts to leave the prompt at this message. A new chat has no value yet, and fits completely.
-            contextStart: Number(chat_metadata.lastInContextMessageId) || 0,
+            contextStart: getContextStart(contextSize),
             maxTokens: settings.max_tokens,
             withPinned: true,
         });
@@ -119,6 +147,15 @@ async function recall(messages, _contextSize, _abort, type) {
 }
 
 globalThis.longTermMemory_recall = recall;
+
+/** Tells the server about the chat that was left. It may have been open for such a short time that the server does not know it. */
+async function syncLeftChat() {
+    const left = openChat;
+    openChat = getOpenChat();
+    if (left && status?.settings.enabled) {
+        await request('open', { chat: left }).catch(error => console.warn('Long-term Memory:', error));
+    }
+}
 
 /** Tells the server which chat is open and that something may have changed. It looks at the saved chats itself. */
 async function sync() {
@@ -402,9 +439,13 @@ async function setupModels() {
 }
 
 async function clearAll() {
+    const servers = status?.otherServers ?? [];
     const isConfirmed = await Popup.show.confirm(
         t`Delete all memories?`,
-        t`Includes added and edited memories. This action cannot be undone.`,
+        [
+            t`Includes added and edited memories. This action cannot be undone.`,
+            ...servers.length ? [t`Previously used servers keep their copy: ${servers.map(escapeHtml).join(', ')}`] : [],
+        ].map(x => `<p>${x}</p>`).join(''),
     );
     if (isConfirmed) {
         await request('clear');
@@ -502,7 +543,16 @@ export async function init() {
     $('#long_term_memory_open, #long_term_memory_wand').on('click', () => attempt(openMemories));
     $('.long_term_memory_settings .inline-drawer-toggle').on('click', () => void refreshStatus());
 
-    registerCommands({ setEnabled, openMemories });
+    registerCommands({
+        setEnabled: async isEnabled => {
+            const isOn = await setEnabled(isEnabled);
+            if (isOn && extension_settings.vectors?.enabled_chats) {
+                toastr.warning(t`Vector Storage is also enabled for chat messages.`, t`Long-term Memory`);
+            }
+            return isOn;
+        },
+        openMemories,
+    });
     setMemoryProvider({ getState, search, getUsed: () => getLastRecall().memories, list, add, edit, forget, getChat, setChat });
 
     await refreshStatus();
@@ -513,6 +563,8 @@ export async function init() {
         event_types.CHAT_CHANGED, event_types.CHAT_DELETED, event_types.GROUP_CHAT_DELETED, event_types.CHARACTER_DELETED,
         event_types.MESSAGE_SENT, event_types.MESSAGE_RECEIVED, event_types.MESSAGE_UPDATED, event_types.MESSAGE_DELETED, event_types.MESSAGE_SWIPED,
     ];
+    openChat = getOpenChat();
+    eventSource.on(event_types.CHAT_CHANGED, () => void syncLeftChat());
     events.forEach(event => eventSource.on(event, () => syncDebounced()));
     syncDebounced();
 }

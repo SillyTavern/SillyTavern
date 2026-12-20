@@ -85,6 +85,7 @@ const DEFAULT_SETTINGS = { enabled: false, local: true, url: '', model: null, le
  * @property {string} bank Id of the memory bank in Hindsight
  * @property {Record<string, string>} banks Banks that were used before, by the server they are on
  * @property {Record<string, SavedChat>} chats
+ * @property {Record<string, { mode: string, units: object[] }>} lastViews What the chats said the last time, if their memories may be kept without them
  * @property {Record<string, SavedDocument>} documents By document id: the key of a unit, or the id of something that the user wrote
  * @property {Record<string, MemoryNote>} notes
  * @property {Record<string, MemoryFact[]>} corrections What counts instead of what was learned from a unit, by its source.
@@ -106,7 +107,7 @@ export function createBankId() {
  * @param {MemoryState} state State
  * @returns {string} Everything that nobody else knows. What was learned is not in it, because Hindsight can tell that
  */
-function getDecisions({ revision, documents, unconsolidated, requested, isRestored, ...decisions }) {
+function getDecisions({ revision, documents, lastViews, unconsolidated, requested, isRestored, ...decisions }) {
     return JSON.stringify(decisions);
 }
 
@@ -159,7 +160,7 @@ export class MemoryStore {
             ...state,
             revision: state.revision ?? 0,
             settings: { ...DEFAULT_SETTINGS, ...state.settings },
-            documents: state.documents ?? {}, corrections: state.corrections ?? {}, banks: state.banks ?? {}, skipped: state.skipped ?? [],
+            documents: state.documents ?? {}, corrections: state.corrections ?? {}, banks: state.banks ?? {}, lastViews: state.lastViews ?? {}, skipped: state.skipped ?? [],
         };
     }
 
@@ -202,7 +203,7 @@ export class MemoryStore {
             bank: createBankId(),
             banks: {},
             skipped: [],
-            chats: {}, documents: {}, notes: {}, corrections: {}, unconsolidated: 0,
+            chats: {}, lastViews: {}, documents: {}, notes: {}, corrections: {}, unconsolidated: 0,
         };
     }
 
@@ -225,6 +226,7 @@ export class MemoryStore {
             notes: { ...old?.notes, ...copy.notes },
             corrections: { ...old?.corrections, ...copy.corrections },
             skipped: [...new Set([...old?.skipped ?? [], ...copy.skipped])],
+            lastViews: old?.lastViews ?? {},
             // Nobody knows how the rest of it went on.
             documents: Object.fromEntries(Object.entries(old?.documents ?? {}).filter(([, x]) => ['ready', 'lost'].includes(x.state))
                 .map(([id, { state, tag, version }]) => [id, { state, tag, version }])),

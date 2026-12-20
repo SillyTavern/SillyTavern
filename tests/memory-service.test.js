@@ -648,6 +648,25 @@ describe('who knows what', () => {
         expect(Object.keys(restarted.state.chats)).toHaveLength(2);
     });
 
+    test.each(['forget', 'ask', 'keep'])('a chat that is deleted while SillyTavern is closed, if its memories are set to "%s"', async deletedChats => {
+        const service = await start();
+        await service.updateSettings({ deletedChats });
+        save(sera('one'), exchange('I play the cello.', 'How nice.'));
+        save(sera('new'), [says('Sera', 'Hello!')]);
+        await service.open(sera('one'));
+        await service.open(sera('new'));
+        await finish(service);
+        expect(await recall(service, sera('new'))).toContain('cello');
+        await service.stop();
+
+        fs.rmSync(getPath(sera('one')));
+        const restarted = await start({ enable: false });
+        await finish(restarted);
+        expect((await restarted.getStatus(null)).undecided.map(x => x.file)).toEqual(deletedChats === 'ask' ? ['one'] : []);
+        expect((await recall(restarted, sera('new'))).includes('cello')).toBe(deletedChats !== 'forget');
+        expect(restarted.state.lastViews).toEqual({});
+    });
+
     test('notes reach the scope they were written for', async () => {
         const service = await start();
         const nyx = { avatar: 'Nyx.png', file: 'one' };
@@ -1621,6 +1640,25 @@ describe('trouble with the server', () => {
         expect(await recall(service, sera('one'))).toMatch(/(?=[^]*cello)(?=[^]*amulet)/);
         expect(server.learned).toHaveLength(3);
         expect(server.calls).not.toContain('setTag');
+    });
+
+    onlyFake('what another server keeps when all memories are deleted can be deleted later', async () => {
+        const service = await start();
+        save(sera('one'), exchange('I play the cello.', 'How nice.'));
+        await service.open(sera('one'));
+        await finish(service);
+        const [bank] = server.banks.values();
+        await service.updateSettings({ url: 'http://elsewhere.test' }, { canSwitch: true });
+        await finish(service);
+        await service.clear();
+        expect((await service.getStatus(null)).otherServers).toEqual([URL]);
+        expect(bank.documents.size).toBe(1);
+
+        await service.updateSettings({ url: URL }, { canSwitch: true });
+        await finish(service);
+        await until(() => bank.documents.size === 0);
+        await service.clear();
+        expect((await service.getStatus(null)).otherServers).toEqual(['http://elsewhere.test']);
     });
 });
 
