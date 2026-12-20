@@ -200,7 +200,7 @@ export function isInScope(item, scope, saved) {
 
 /**
  * @typedef {object} ItemGroup
- * @property {'found'|'ranked'|'unranked'|'core'|'named'} kind
+ * @property {'found'|'updates'|'ranked'|'unranked'|'core'|'named'} kind
  * @property {LibraryItem[]} items
  */
 
@@ -213,10 +213,11 @@ export function isInScope(item, scope, saved) {
  * @param {Set<string>} filter.chosenTags All of them have to fit
  * @param {Set<string>} filter.saved
  * @param {Order} filter.order
+ * @param {(item: LibraryItem) => boolean} [filter.hasUpdate] Extensions with an update come first in the installed ones
  * @param {Record<string, LibraryTag>} tags
  * @returns {ItemGroup[]} Groups in the order to show them. None of them is empty
  */
-export function findItems(items, { query, scope, chosenTags, saved, order }, tags) {
+export function findItems(items, { query, scope, chosenTags, saved, order, hasUpdate = () => false }, tags) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const list = items.filter(x => isInScope(x, scope, saved) && [...chosenTags].every(tag => x.tags.includes(tag)));
 
@@ -224,6 +225,12 @@ export function findItems(items, { query, scope, chosenTags, saved, order }, tag
         const found = list.map(item => ({ item, score: getScore(item, words, tags) })).filter(x => x.score)
             .sort((a, b) => b.score - a.score || (b.item.signals.stars ?? 0) - (a.item.signals.stars ?? 0) || byName(a.item, b.item));
         return found.length ? [{ kind: 'found', items: found.map(x => x.item) }] : [];
+    }
+
+    if (scope === 'installed') {
+        const updates = list.filter(hasUpdate).sort(byName);
+        const rest = findItems(list.filter(x => !hasUpdate(x)), { query, scope: 'all', chosenTags, saved, order }, tags);
+        return updates.length ? [{ kind: 'updates', items: updates }, ...rest] : rest;
     }
 
     const value = ORDER_VALUES[order];

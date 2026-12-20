@@ -20,6 +20,8 @@ import { button, formatAge, formatDate, formatNumber, h, icon, isOwnFile, link, 
  * @property {(item: LibraryItem, forAll: boolean) => Promise<void>} install
  * @property {(item: LibraryItem, enabled: boolean) => Promise<void>} setEnabled
  * @property {(item: LibraryItem) => Promise<void>} remove
+ * @property {(item: LibraryItem) => HTMLElement|null} createUpdateButton
+ * @property {(item: LibraryItem) => boolean} isUpdated Whether an update was installed that only runs after a reload
  * @property {() => void} manage
  * @property {() => void} reload
  */
@@ -71,13 +73,16 @@ function createTouches({ origin, touches, installed, signals }) {
 function createInstalledFooter(item, actions) {
     const { installed } = item;
     const pending = isPending(installed);
+    const updated = actions.isUpdated(item);
     const status = installed.error ? h('p', { class: 'extlib-warn' }, installed.error)
         : pending ? h('p', {}, installed.enabled ? t`Reload to enable.` : t`Reload to disable.`)
-            : !installed.enabled ? h('p', {}, t`This extension is disabled.`) : null;
+            : updated ? h('p', {}, t`Reload the page to apply updates`)
+                : !installed.enabled ? h('p', {}, t`This extension is disabled.`) : null;
     const openSettings = installed.active ? actions.getSettingsOpener(item) : null;
     return h('footer', {}, status,
         h('div', { class: 'extlib-actions' },
-            pending ? button(t`Reload`, actions.reload, { class: 'extlib-primary' }) : null,
+            pending || updated ? button(t`Reload`, actions.reload, { class: 'extlib-primary' }) : null,
+            actions.createUpdateButton(item),
             openSettings ? button(t`Open settings`, openSettings) : null,
             button(installed.enabled ? t`Disable` : t`Enable`, event => {
                 event.currentTarget.disabled = true;

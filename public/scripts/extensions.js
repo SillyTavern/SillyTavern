@@ -1388,18 +1388,42 @@ async function onUpdateClick() {
 
     const icon = $(this).find('i');
     icon.addClass('fa-spin');
-    await updateExtension(extensionName, false);
+    const result = await updateExtension(extensionName);
     // updateExtension eats the error, but we can at least stop the spinner
     icon.removeClass('fa-spin');
+    if (!result) {
+        return;
+    }
+    void showExtensionsDetails();
+    if (result.isUpToDate) {
+        toastr.success(t`Extension is already up to date`);
+    } else {
+        notifyExtensionUpdated(extensionName, result);
+    }
 }
 
 /**
- * Updates a third-party extension via the API.
  * @param {string} extensionName Extension folder name
- * @param {boolean} quiet If true, don't show a success message
- * @param {number?} timeout Timeout in milliseconds to wait for the update to complete. If null, no timeout is set.
+ * @param {ExtensionUpdateResult} result
  */
-async function updateExtension(extensionName, quiet, timeout = null) {
+function notifyExtensionUpdated(extensionName, { shortCommitHash }) {
+    toastr.success(t`Extension ${extensionName} updated to ${shortCommitHash}`, t`Reload the page to apply updates`);
+}
+
+/**
+ * @typedef {object} ExtensionUpdateResult
+ * @property {boolean} isUpToDate Whether there was nothing to update
+ * @property {string} shortCommitHash The installed commit
+ */
+
+/**
+ * Updates a third-party extension via the API. Shows a message only if this fails.
+ * @param {string} extensionName Extension folder name
+ * @param {object} [options]
+ * @param {number?} [options.timeout=null] Timeout in milliseconds to wait for the update to complete. If null, no timeout is set.
+ * @returns {Promise<ExtensionUpdateResult|null>} Null if it failed
+ */
+export async function updateExtension(extensionName, { timeout = null } = {}) {
     try {
         const signal = timeout ? AbortSignal.timeout(timeout) : undefined;
         const response = await fetch('/api/extensions/update', {
@@ -1416,26 +1440,20 @@ async function updateExtension(extensionName, quiet, timeout = null) {
             const text = await response.text();
             toastr.error(text || response.statusText, t`Extension update failed`, { timeOut: 5000 });
             console.error('Extension update failed', response.status, response.statusText, text);
-            return;
+            return null;
         }
 
         const data = await response.json();
 
-        if (!quiet) {
-            void showExtensionsDetails();
-        }
-
-        if (data.isUpToDate) {
-            if (!quiet) {
-                toastr.success(t`Extension is already up to date`);
-            }
-        } else {
+        if (!data.isUpToDate) {
             const fullExtensionName = extensionName.startsWith('third-party') ? extensionName : `third-party${extensionName}`;
             await callExtensionHook(fullExtensionName, 'update');
-            toastr.success(t`Extension ${extensionName} updated to ${data.shortCommitHash}`, t`Reload the page to apply updates`);
         }
+
+        return data;
     } catch (error) {
         console.error('Extension update error:', error);
+        return null;
     }
 }
 
@@ -1658,7 +1676,7 @@ export async function deleteExtension(extensionName, shouldClean = false) {
  * This object includes the currentBranchName, currentCommitHash, isUpToDate, and remoteUrl.
  * @throws {error} - If there is an error during the fetch operation, it logs the error to the console.
  */
-async function getExtensionVersion(extensionName, abortSignal) {
+export async function getExtensionVersion(extensionName, abortSignal) {
     try {
         const response = await fetch('/api/extensions/version', {
             method: 'POST',
@@ -1893,7 +1911,13 @@ const concurrencyLimit = 5;
 let activeRequestsCount = 0;
 const versionCheckQueue = [];
 
-function enqueueVersionCheck(fn) {
+/**
+ * Runs a check or an update when fewer than a few others are running.
+ * @template T
+ * @param {() => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+export function enqueueVersionCheck(fn) {
     return new Promise((resolve, reject) => {
         versionCheckQueue.push(() => fn().then(resolve).catch(reject));
         processVersionCheckQueue();
@@ -2041,7 +2065,7 @@ async function checkForExtensionUpdates(force) {
     await Promise.allSettled(promises);
 
     if (updatesAvailable.length > 0) {
-        toastr.info(`${updatesAvailable.map(x => `• ${x}`).join('\n')}`, t`Extension updates available`);
+        toastr.info(`${updatesAvailable.map(x => `• ${x}`).join('\n')}`, t`Extension updates available`, { onclick: () => openExtensionLibrary({ scope: 'installed' }) });
     }
 }
 
@@ -2072,7 +2096,10 @@ async function autoUpdateExtensions(forceAll) {
         }
         if ((forceAll || manifest.auto_update) && id.startsWith('third-party')) {
             console.debug(`Auto-updating 3rd-party extension: ${manifest.display_name} (${id})`);
-            promises.push(updateExtension(id.replace('third-party', ''), true, autoUpdateTimeout));
+            const externalId = id.replace('third-party', '');
+            promises.push(updateExtension(externalId, { timeout: autoUpdateTimeout }).then(result => {
+                if (result && !result.isUpToDate) notifyExtensionUpdated(externalId, result);
+            }));
         }
     }
     await Promise.allSettled(promises);

@@ -531,6 +531,47 @@
     grid-template-columns: 1.7em auto minmax(0, 1fr) auto;
 }
 
+.extlib-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 10px 10px 4px;
+}
+
+.extlib .menu_button[aria-disabled=true] {
+    opacity: .5;
+    cursor: default;
+}
+
+.extlib-bar[hidden] {
+    display: none;
+}
+
+.extlib-managed {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+}
+
+.extlib-cards .extlib-managed {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 1fr auto;
+}
+
+.extlib-controls {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 0 10px;
+}
+
+.extlib-cards .extlib-controls {
+    padding-bottom: 10px;
+}
+
 .extlib .extlib-row:hover {
     background: var(--extlib-fill);
 }

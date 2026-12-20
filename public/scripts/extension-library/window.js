@@ -17,6 +17,7 @@ import { buildInventory, findItems, getPossibleOrders, isInScope } from './inven
 import { createPage, isPending } from './page.js';
 import { downloadList, downloadPictures, getLibrarySettings, getListUrl, getStoredCopy, shouldRefresh, updateLibrarySettings } from './source.js';
 import { DEFAULT_TAGS } from './tags.js';
+import { canManage, checkForUpdates, getUpdateInfo, getUpdateProgress, hasUpdate, installUpdates, isReloadNeeded, wasChecked } from './updates.js';
 
 /** @typedef {import('./inventory.js').LibraryItem} LibraryItem */
 /** @typedef {import('./inventory.js').Scope} Scope */
@@ -66,7 +67,7 @@ let popup = null;
 /** Addresses of the stored pictures while the window is open. @type {Map<Blob, string>} */
 const pictureUrls = new Map();
 /** Elements of the window while it is open */
-let root, rows, pane, count, filters, search, order, listName;
+let root, rows, bar, list, pane, count, filters, search, order, listName;
 
 const getScopes = () => ({ all: t`All`, core: t`Built-in`, official: t`Official`, third: t`Third-party`, installed: t`Installed`, saved: t`Saved` });
 const getOrders = () => ({ stars: t`Most stars`, trend: t`Trending`, changed: t`Recently updated`, release: t`Newest release`, name: t`A-Z` });
@@ -217,6 +218,8 @@ function createMetric(item) {
     if (installed?.error) return h('span', { class: 'extlib-state extlib-warn' }, t`Not loaded`);
     if (installed && !installed.enabled) return h('span', { class: 'extlib-state' }, t`Disabled`);
     if (item.origin === 'core') return null;
+    if (installed && state.scope === 'installed') return h('span', { class: 'extlib-state' }, installed.manifest.version);
+    if (hasUpdate(item)) return h('span', { class: 'extlib-state' }, icon('fa-circle-arrow-up'), ' ', t`Update available`);
     if (installed) return h('span', { class: 'extlib-state' }, icon('fa-check'), ' ', t`Installed`);
     if (signals.stars === undefined) return null;
     const second = {
@@ -266,28 +269,129 @@ function glide(change) {
     }
 }
 
+/** An installed extension in the list, with what matters for managing it. @param {LibraryItem} item */
+function createInstalledRow(item) {
+    const { installed, origin, owner } = item;
+    const status = installed.error ? t`Not loaded` : isPending(installed) ? t`Reload required` : installed.enabled ? '' : t`Disabled`;
+    const facts = [origin === 'core' ? '' : installed.manifest.version, origin === 'core' ? '' : owner, status].filter(Boolean);
+    return createItemButton(item, 'extlib-row',
+        createTile(item, state.tags),
+        h('span', { class: 'extlib-what' },
+            h('span', { class: 'extlib-name' }, h('strong', {}, item.name), createMarker(item)),
+            h('span', { class: installed.error ? 'extlib-warn' : 'extlib-text' }, installed.error || item.description),
+            facts.length ? h('small', {}, facts.join(' · ')) : null));
+}
+
+/** What can be done with an installed extension without opening its page. @param {LibraryItem} item */
+function createControls(item) {
+    const status = getUpdateInfo(item)?.status;
+    const control = status === 'updated' ? h('span', { class: 'extlib-state' }, icon('fa-check'), ' ', t`Updated`)
+        : createUpdateButton(item) ?? (status === 'failed' ? h('span', { class: 'extlib-state' }, t`Could not check`) : null);
+    return control ? h('div', { class: 'extlib-controls' }, control) : null;
+}
+
+/** A button that keeps the focus while its work is running. Moving it away would press Enter on the next button too. */
+const createBusyButton = (label, props) => button(label, null, { ...props, 'aria-disabled': 'true' });
+
+/** @param {LibraryItem} item */
+function createUpdateButton(item, props = {}) {
+    if (!hasUpdate(item)) return null;
+    const isUpdating = getUpdateInfo(item)?.status === 'updating';
+    if (isUpdating) return createBusyButton(t`Updating...`, { 'data-control': 'update', ...props });
+    return button(t`Update`, () => update([item]), { 'data-control': 'update', 'aria-label': t`Update ${item.name}`, ...props });
+}
+
+/** @param {LibraryItem[]} items */
+async function update(items) {
+    const updated = await installUpdates(items, drawInstalled);
+    if (updated.length) toastr.success(updated.map(x => x.name).join(', '), t`Extensions updated`);
+}
+
+async function startUpdateCheck() {
+    // The rows only move once, when everything is known
+    await checkForUpdates(state.items, drawBar);
+    drawInstalled();
+}
+
+/** Shows what changed about the installed extensions. */
+function drawInstalled() {
+    if (!popup) return;
+    const scroll = rows.scrollTop;
+    drawScopes();
+    drawRows();
+    rows.scrollTop = scroll;
+    if (state.pane === 'item' && getItem(state.selected)?.installed) showPane('item', state.selected, { isRefresh: true });
+}
+
+/** The line above the installed extensions: what is known about updates, and what can be done for all of them. */
+function drawBar() {
+    if (!popup) return;
+    const external = state.items.filter(canManage);
+    bar.hidden = state.scope !== 'installed' || !external.length;
+    if (bar.hidden) return;
+    const progress = getUpdateProgress();
+    const waiting = external.filter(x => hasUpdate(x) && getUpdateInfo(x)?.status !== 'updating');
+    const updating = external.filter(x => getUpdateInfo(x)?.status === 'updating').length;
+    const enabled = waiting.filter(x => x.installed.enabled);
+    const failed = external.filter(x => getUpdateInfo(x)?.status === 'failed').length;
+    const texts = [
+        progress ? t`Checking for updates... ${progress.done} of ${progress.total}` : updating ? t`Updating...` : waiting.length === 1 ? t`1 update available` : waiting.length ? t`${waiting.length} updates available` : wasChecked() ? t`No updates available` : '',
+        failed && !progress ? t`Could not check: ${failed}` : '',
+    ];
+    const [status, actions] = bar.children;
+    const focused = actions.contains(document.activeElement) ? document.activeElement.dataset.control : '';
+    status.textContent = texts.filter(Boolean).join(' · ');
+    actions.replaceChildren(...[
+        isReloadNeeded() ? button(t`Reload`, reload, { class: 'extlib-primary', title: t`Reload the page to apply updates`, 'data-control': 'reload' }) : null,
+        waiting.length > 1 ? button(t`Update all`, () => update(waiting), { 'data-control': 'all' }) : null,
+        enabled.length > 1 && enabled.length < waiting.length ? button(t`Update enabled`, () => update(enabled), { 'data-control': 'enabled' }) : null,
+        progress ? createBusyButton(t`Check for updates`, { 'data-control': 'check' }) : button(t`Check for updates`, startUpdateCheck, { 'data-control': 'check' }),
+    ].filter(Boolean));
+    if (focused) (actions.querySelector(`[data-control=${focused}]`) ?? bar).focus({ preventScroll: true });
+}
+
+async function reload() {
+    await saveSettings();
+    location.reload();
+}
+
 const drawRowsAnimated = () => glide(() => {
     drawRows();
     rows.scrollTop = 0;
 });
 
 function drawRows() {
-    const groups = findItems(state.items, { ...state, order: getActiveOrder() }, state.tags);
-    const titles = { unranked: getActiveOrder() === 'release' ? t`No releases` : t`No data`, core: t`Built-in` };
+    const focused = rows.contains(document.activeElement) ? document.activeElement : null;
+    const groups = findItems(state.items, { ...state, order: getActiveOrder(), hasUpdate }, state.tags);
+    const isInstalled = state.scope === 'installed';
+    const titles = {
+        updates: t`Updates available`, ranked: isInstalled ? t`Installed` : '', named: isInstalled ? t`Installed` : '', unranked: getActiveOrder() === 'release' ? t`No releases` : t`No data`, core: t`Built-in`,
+    };
     const total = groups.reduce((sum, x) => sum + x.items.length, 0);
     const isGallery = state.view === 'gallery';
     // Rows without a rank only leave room for it next to rows that have one
-    const hasRanks = groups.some(x => x.kind === 'ranked');
+    const hasRanks = !isInstalled && groups.some(x => x.kind === 'ranked');
+    const createEntry = (item, rank) => isGallery ? createCard(item) : isInstalled ? createInstalledRow(item) : createRow(item, rank);
     const createGroup = ({ kind, items }) => [
         titles[kind] && groups.length > 1 ? h('h4', {}, titles[kind], h('span', {}, ` ${items.length}`)) : null,
         h(kind === 'ranked' ? 'ol' : 'ul', { class: isGallery ? 'extlib-cards' : null },
-            items.map((x, i) => h('li', { 'data-row': x.id }, isGallery ? createCard(x) : createRow(x, !hasRanks ? null : kind === 'ranked' ? i + 1 : '')))),
+            items.map((x, i) => h('li', { 'data-row': x.id, class: isInstalled ? 'extlib-managed' : null }, createEntry(x, !hasRanks ? null : kind === 'ranked' ? i + 1 : ''), isInstalled ? createControls(x) : null))),
     ];
     // The list view has a panel for this. The gallery and a phone do not
     const offer = !state.query && state.scope === 'all' ? createOffer() : null;
     offer?.classList.add('extlib-narrow');
-    rows.replaceChildren(...[offer, ...total ? groups.flatMap(createGroup) : [createEmpty()]].filter(Boolean));
+    drawBar();
+    list.replaceChildren(...[offer, ...total ? groups.flatMap(createGroup) : [createEmpty()]].filter(Boolean));
+    if (focused) restoreFocus(focused);
     count.textContent = total === 1 ? t`1 extension` : t`${total} extensions`;
+}
+
+/** Drawing replaces all rows, so the keyboard continues on the new element in the same place. */
+function restoreFocus({ dataset, parentElement }) {
+    const id = parentElement?.closest('[data-row]')?.dataset.row;
+    const row = id && rows.querySelector(`[data-row="${CSS.escape(id)}"]`);
+    if (!row) return;
+    (dataset.control && row.querySelector(`[data-control="${dataset.control}"]`) || row.querySelector('.extlib-item')).focus({ preventScroll: true });
 }
 
 function createEmpty() {
@@ -340,8 +444,10 @@ function closePane() {
 /**
  * @param {'start'|'list'|'item'} name
  * @param {string|null} [id] Which extension to show
+ * @param {object} [options]
+ * @param {boolean} [options.isRefresh] Whether the same page is only drawn again
  */
-function showPane(name, id = null) {
+function showPane(name, id = null, { isRefresh = false } = {}) {
     const item = name === 'item' ? getItem(id) : null;
     // It may be gone, for example after changing the list
     if (name === 'item' && !item) name = 'start';
@@ -355,18 +461,19 @@ function showPane(name, id = null) {
     }
     const back = button([icon('fa-arrow-left'), t`Back`], closePane, { class: 'extlib-back' });
     const content = name === 'start' ? createStart() : [back, ...name === 'list' ? createListSettings() : createPage(item, createPageActions())];
+    const scroll = pane.scrollTop;
     pane.replaceChildren(...content.filter(Boolean));
     const arrange = () => {
         root.classList.toggle('extlib-open', name !== 'start');
-        pane.scrollTop = 0;
-        if (state.selected) rows.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+        pane.scrollTop = isRefresh ? scroll : 0;
+        if (state.selected && !isRefresh) rows.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
     };
     // In the gallery the panel takes room from the cards, so they move over
     if (isChanging && state.view === 'gallery') glide(arrange);
     else arrange();
     // The button that was pressed may be gone now. Without focus, the keyboard would no longer reach the window
     if (popup && document.activeElement === document.body) pane.focus({ preventScroll: true });
-    if (!canAnimate(pane)) return;
+    if (isRefresh || !canAnimate(pane)) return;
     for (const element of pane.children) fadeIn(element, 140);
 }
 
@@ -495,10 +602,9 @@ function createPageActions() {
             await popup.complete(POPUP_RESULT.CANCELLED);
             $('#extensions_details').trigger('click');
         },
-        async reload() {
-            await saveSettings();
-            location.reload();
-        },
+        createUpdateButton: item => createUpdateButton(item, { class: 'extlib-primary' }),
+        isUpdated: item => getUpdateInfo(item)?.status === 'updated',
+        reload,
     };
 }
 
@@ -536,7 +642,7 @@ function setView(name) {
     drawRows();
     rows.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' });
     if (!canAnimate(rows)) return;
-    for (const element of rows.children) fadeIn(element);
+    for (const element of list.children) fadeIn(element);
 }
 
 function drawView() {
@@ -565,7 +671,7 @@ function drawScopes() {
         const scope = element.dataset.scope;
         const size = state.items.filter(x => isInScope(x, scope, state.saved)).length;
         element.setAttribute('aria-pressed', String(state.scope === scope));
-        element.lastChild.textContent = ` ${size}`;
+        element.lastChild.replaceChildren(` ${size}`, ...scope === 'installed' && state.items.some(hasUpdate) ? [' ', icon('fa-circle-arrow-up', t`Updates available`)] : []);
         element.hidden = !size && ['official', 'third'].includes(scope);
     }
 }
@@ -596,6 +702,11 @@ function draw({ animated = false } = {}) {
     if (state.pane !== 'item') showPane(state.pane);
 }
 
+/** Whoever looks at the installed extensions wants to know about updates. */
+function checkOnce() {
+    if (state.scope === 'installed' && !wasChecked()) startUpdateCheck();
+}
+
 function createWindow() {
     const onSearch = () => {
         state.query = search.value;
@@ -612,6 +723,7 @@ function createWindow() {
         state.scope = scope;
         drawScopes();
         drawRowsAnimated();
+        checkOnce();
     };
     const createViewButton = (name, symbol, label) => h('button', { type: 'button', 'data-view': name, title: label, 'aria-label': label, onclick: () => setView(name) }, icon(symbol));
 
@@ -620,7 +732,9 @@ function createWindow() {
     count = h('span', { class: 'extlib-count', role: 'status' });
     filters = h('div', { class: 'extlib-filters' });
     listName = h('div', { class: 'extlib-list' });
-    rows = h('div', { class: 'extlib-rows', onkeydown: onRowsKeyDown });
+    bar = h('div', { class: 'extlib-bar', tabindex: '-1' }, h('span', { role: 'status' }), h('div', { class: 'extlib-actions' }));
+    list = h('div', {});
+    rows = h('div', { class: 'extlib-rows', onkeydown: onRowsKeyDown }, bar, list);
     pane = h('div', { class: 'extlib-pane', tabindex: '-1' });
     root = h('div', { class: 'extlib' },
         h('div', { class: 'extlib-top' }, h('h2', {}, t`Extension library`), listName),
@@ -639,13 +753,15 @@ function createWindow() {
  * Opens the extension library.
  * @param {object} [options]
  * @param {string} [options.listUrl] A list the user has loaded elsewhere. The library suggests it, but does not contact it
+ * @param {Scope} [options.scope] Which extensions to show first
  * @returns {Promise<void>} Resolves when the library is closed
  */
-export async function openExtensionLibrary({ listUrl = '' } = {}) {
+export async function openExtensionLibrary({ listUrl = '', scope = 'all' } = {}) {
     if (popup) return;
     createWindow();
     clearFilters();
     Object.assign(state, {
+        scope,
         pane: listUrl && listUrl !== getListUrl() ? 'list' : 'start',
         suggestedUrl: listUrl,
         selected: null,
@@ -671,6 +787,7 @@ export async function openExtensionLibrary({ listUrl = '' } = {}) {
         [state.copy] = await Promise.all([getStoredCopy(), loadListings()]);
         updateItems();
         draw();
+        checkOnce();
         if (await shouldRefresh(state.copy)) refreshList();
         await popup.show();
     } finally {
@@ -678,7 +795,7 @@ export async function openExtensionLibrary({ listUrl = '' } = {}) {
         pictureUrls.forEach(url => URL.revokeObjectURL(url));
         pictureUrls.clear();
     }
-    if (getExtensionStates().some(isPending)) {
+    if (isReloadNeeded() || getExtensionStates().some(isPending)) {
         toastr.info(t`Click to reload the page and apply the changes.`, t`Extensions state changed`, { timeOut: 10_000, onclick: () => location.reload() });
     }
 }
