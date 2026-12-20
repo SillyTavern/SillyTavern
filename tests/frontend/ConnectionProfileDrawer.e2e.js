@@ -93,6 +93,27 @@ test('changes can be taken back or saved where they happen', async () => {
     expect(await page.evaluate(() => SillyTavern.getContext().extensionSettings.connectionManager.profiles.find(x => x.id === 'story').model)).toBe('gpt-4o-mini');
 });
 
+test('a change saved as a partial profile can be turned off and on', async () => {
+    const temperature = () => page.evaluate(() => Number($('#temp_openai').val()));
+    await page.evaluate(() => { $('#stream_toggle').prop('checked', true).trigger('change'); $('#temp_openai').val(1).trigger('input'); });
+    await tile('Story').click();
+    await expect(card()).toContainText('gpt-4o · openai');
+    await page.evaluate(() => $('#temp_openai').val(1.3).trigger('input'));
+    await card().getByRole('button', { name: 'Save as partial profile' }).click();
+    const dialog = page.locator('dialog[open]');
+    await dialog.locator('input[type=text]').first().fill('Loud');
+    await dialog.getByText('Save', { exact: true }).click();
+    const pill = card().getByRole('switch', { name: 'Loud' });
+    await expect(pill).toHaveAttribute('aria-checked', 'true');
+    expect(await temperature()).toBe(1.3);
+    await pill.click();
+    await expect.poll(temperature).toBe(1);
+    await pill.click();
+    await expect.poll(temperature).toBe(1.3);
+    await pill.click();
+    await expect.poll(temperature).toBe(1);
+});
+
 test('saving asks first if other profiles use the connection', async () => {
     const getModel = () => page.evaluate(() => SillyTavern.getContext().extensionSettings.connectionManager.profiles[0].model);
     await setProfiles([STORY, { id: 'twin', mode: 'cc', name: 'Twin', connectionProfileId: 'story', exclude: ['api', 'model', 'secret-id', 'proxy'] }]);
