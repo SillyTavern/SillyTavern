@@ -99,7 +99,10 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-    root = newFolder();
+    // As in the folder of SillyTavern, whose package.json makes every .js file below it an ES module
+    const server = newFolder();
+    write(server, { 'package.json': '{"type": "module"}' });
+    root = path.join(server, 'data');
     global.DATA_ROOT = root;
     Object.values(getDirectories()).forEach(folder => fs.mkdirSync(folder, { recursive: true }));
     admin = true;
@@ -454,7 +457,7 @@ describe('Scripts of a skill', () => {
         const controller = new AbortController();
         const result = run({ script: 'scripts/wait.js' }, { signal: controller.signal });
         const folder = path.join(root, '_cache/skills/someone', WORKSPACE);
-        while (!fs.existsSync(path.join(folder, 'started'))) await new Promise(resolve => setTimeout(resolve, 50));
+        for (let i = 0; i < 200 && !fs.existsSync(path.join(folder, 'started')); i++) await new Promise(resolve => setTimeout(resolve, 50));
         controller.abort();
         await expect(result).rejects.toThrow();
         await new Promise(resolve => setTimeout(resolve, 4000));
