@@ -5,6 +5,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { getDefaultEnvironment } from '@modelcontextprotocol/client/stdio';
 import sanitize from 'sanitize-filename';
+import { PUBLIC_DIRECTORIES } from '../constants.js';
 import { clientRelativePath, isPathUnderParent } from '../util.js';
 import { checkPath } from './archives.js';
 import { SkillError } from './skill-file.js';
@@ -111,6 +112,19 @@ function addToWorkspace(folder, name, write) {
         throw new SkillError(`The file "${name}" cannot be written.`);
     }
     write(file);
+}
+
+/**
+ * Makes Node.js treat a script like one in a folder of its own. The data folder is usually in the folder of SillyTavern,
+ * whose package.json would turn every .js file into an ES module, so that require() fails.
+ * @param {string} script Absolute path of the script
+ */
+function separateFromServer(script) {
+    const folder = [globalThis.DATA_ROOT, PUBLIC_DIRECTORIES.globalExtensions].map(x => path.resolve(x)).find(x => isPathUnderParent(x, script));
+    const file = folder && path.join(folder, 'package.json');
+    if (file && !fs.existsSync(file)) {
+        fs.writeFileSync(file, '{}\n');
+    }
 }
 
 /**
@@ -235,6 +249,10 @@ async function runInWorkspace(run, { folder, directories, signal }) {
     const interpreter = INTERPRETERS[path.extname(script).toLowerCase()];
     if (!interpreter) {
         throw new SkillError(`SillyTavern cannot run "${run.script}". It can run ${Object.keys(INTERPRETERS).join(', ')} files.`);
+    }
+
+    if (interpreter === INTERPRETERS['.js']) {
+        separateFromServer(script);
     }
 
     const getState = () => new Map(listFiles(folder).map(({ path, size, time }) => [path, `${size} ${time}`]));
