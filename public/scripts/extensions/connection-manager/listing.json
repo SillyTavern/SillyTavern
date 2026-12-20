@@ -1,5 +1,5 @@
 {
-    "description": "Save API, model, preset and template selections as profiles.",
+    "description": "Save API, model, preset and template selections as profiles, and combine them.",
     "icon": "fa-plug-circle-bolt",
     "tags": [
         "prompt",
@@ -12,16 +12,19 @@
         "model",
         "preset",
         "switch",
-        "connection"
+        "connection",
+        "partial profile",
+        "stack"
     ],
-    "about": "A connection profile stores the API, model, settings preset, templates, API key and other selections. Selecting a profile applies all of them.\n\nOther extensions can use a profile for their own requests.",
+    "about": "A connection profile stores the API, model, settings preset, templates, API key and other selections. Selecting a profile applies all of them.\n\nA partial profile contains only some settings. It can be added to the stack of other profiles and overrides their values.\n\nOther extensions can use a profile for their own requests.",
     "steps": [
         "Configure the connection in **API Connections**.",
-        "Click the button for a new profile, select the settings to include and enter a name.",
-        "Select a profile in the list to switch."
+        "Click **Save as new**, select the settings to include and enter a name.",
+        "Click a profile in the list to use it.",
+        "Click **Manage profiles** to edit profiles, stacks and shared connections."
     ],
     "notes": [
-        "Changed settings are saved to a profile only with the save button.",
+        "Changed settings are saved to a profile only with **Save**.",
         "Profiles store the name of a preset. Changes to the preset affect every profile that uses it."
     ],
     "touches": {

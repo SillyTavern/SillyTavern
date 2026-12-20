@@ -509,6 +509,13 @@
     list-style: none;
 }
 
+.cpm-usage li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+}
+
 .cpm-suggestion {
     display: flex;
     flex-direction: column;
