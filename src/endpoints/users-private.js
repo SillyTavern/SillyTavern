@@ -6,7 +6,7 @@ import storage from 'node-persist';
 import express from 'express';
 import { RateLimiterMemory, RateLimiterRes } from 'rate-limiter-flexible';
 
-import { getUserAvatar, toKey, getPasswordHash, getPasswordSalt, createBackupArchive, ensurePublicDirectoriesExist, toAvatarKey, getAccountVersion } from '../users.js';
+import { getUserAvatar, toKey, getPasswordHash, getPasswordSalt, createBackupArchive, ensurePublicDirectoriesExist, toAvatarKey, getAccountVersion, endAllUserSessions } from '../users.js';
 import { SETTINGS_FILE } from '../constants.js';
 import { checkForNewContent, CONTENT_TYPES } from './content-manager.js';
 import { color, Cache, getConfigValue } from '../util.js';
@@ -29,6 +29,14 @@ router.post('/logout', async (request, response) => {
         if (!request.session) {
             console.error('Session not available');
             return response.sendStatus(500);
+        }
+
+        // Logging out ends the user's sessions on all devices.
+        /** @type {import('../users.js').User} */
+        const user = await storage.getItem(toKey(request.user.profile.handle));
+        if (user) {
+            endAllUserSessions(user);
+            await storage.setItem(toKey(user.handle), user);
         }
 
         request.session.handle = null;

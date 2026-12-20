@@ -5,7 +5,7 @@ import vectra from 'vectra';
 import express from 'express';
 import sanitize from 'sanitize-filename';
 
-import { getConfigValue } from '../util.js';
+import { getConfigValue, sanitizeFileName } from '../util.js';
 
 import { getNomicAIBatchVector, getNomicAIVector } from '../vectors/nomicai-vectors.js';
 import { getOpenAIVector, getOpenAIBatchVector } from '../vectors/openai-vectors.js';
@@ -300,7 +300,12 @@ function getModelScope(sourceSettings) {
  */
 async function getIndex(directories, collectionId, source, sourceSettings) {
     const model = getModelScope(sourceSettings);
-    const pathToFile = path.join(directories.vectors, sanitize(source), sanitize(collectionId), sanitize(model));
+    const sourceFolder = sanitizeFileName(source);
+    const collectionFolder = sanitizeFileName(collectionId);
+    if (!sourceFolder || !collectionFolder) {
+        throw new Error('Vector source or collection ID is empty after sanitizing');
+    }
+    const pathToFile = path.join(directories.vectors, sourceFolder, collectionFolder, sanitize(model));
     const store = new vectra.LocalIndex(pathToFile);
 
     if (!await store.isIndexCreated()) {
@@ -583,14 +588,13 @@ router.post('/purge-all', async (req, res) => {
 
 router.post('/purge', async (req, res) => {
     try {
-        if (!req.body.collectionId) {
+        const collectionFolder = sanitizeFileName(String(req.body.collectionId ?? ''));
+        if (!collectionFolder) {
             return res.sendStatus(400);
         }
 
-        const collectionId = String(req.body.collectionId);
-
         for (const source of SOURCES) {
-            const sourcePath = path.join(req.user.directories.vectors, sanitize(source), sanitize(collectionId));
+            const sourcePath = path.join(req.user.directories.vectors, sanitize(source), collectionFolder);
             if (!fs.existsSync(sourcePath)) {
                 continue;
             }

@@ -23,6 +23,7 @@ jest.unstable_mockModule('../src/util.js', () => ({
     // No config file in tests: every lookup falls back to its default.
     getConfigValue: (key, defaultValue = null) => defaultValue,
     forwardFetchResponse: jest.fn(),
+    isHttpsUrlOnDomain: jest.fn(() => false),
 }));
 
 jest.unstable_mockModule('../src/additional-headers.js', () => ({

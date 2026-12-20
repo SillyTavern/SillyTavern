@@ -1,43 +1,46 @@
 name: 🛠️ Issues Manager
 
+# Security notes:
+# - Event data reaches scripts through `context.payload`, never through `${{ }}` inside script text.
+# - Checkouts fetch the default branch only, so the labelers can read their config files.
+# - App tokens are scoped to this repository (no `owner`/`repositories` input) and to the listed permissions.
+
 on:
   issues:
-    types: [opened, edited, labeled, unlabeled]
-  # Re also listen to comments, to remove stale labels right away
+    types: [opened, labeled]
+  # Also listen to comments, to remove stale labels right away (this includes comments on PRs)
   issue_comment:
     types: [created]
 
-permissions:
-  contents: read
-  issues: write
+permissions: {}
 
 jobs:
   label-on-content:
     name: 🏷️ Label Issues by Content
     runs-on: ubuntu-latest
-    if: always()
+    # Only auto-label based on issue content once, on open (to prevent re-labeling removed labels)
+    if: github.event_name == 'issues' && github.event.action == 'opened'
+
+    permissions:
+      contents: read
 
     steps:
       - name: Mint App Token
         id: app
-        # Create a GitHub App token
         # https://github.com/marketplace/actions/create-github-app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         with:
           app-id: ${{ vars.ST_BOT_APP_ID }}
           private-key: ${{ secrets.ST_BOT_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          permission-issues: write
 
-      - name: Checkout Repository
-        # Checkout
+      - name: Checkout Repository (for the labeler config)
         # https://github.com/marketplace/actions/checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
       - name: Auto-Label Issues (Based on Issue Content)
-        # only auto label based on issue content once, on open (to prevent re-labeling removed labels)
-        if: github.event.action == 'opened'
-
-        # Issue Labeler
         # https://github.com/marketplace/actions/regex-issue-labeler
         uses: github/issue-labeler@c1b0f9f52a63158c4adc09425e858e87b32e9685 # v3.4
         with:
@@ -47,115 +50,189 @@ jobs:
 
   label-on-labels:
     name: 🏷️ Label Issues by Labels
-    needs: [label-on-content]
     runs-on: ubuntu-latest
-    if: always()
+    # The script resolves the whole cascade in one run, so labels it adds itself ("👍 Approved") must not
+    # trigger it again. Bot events are skipped, except for the done/stale labels other workflows set
+    # (stale job, linked-issue updates), which still need their progress labels cleaned up.
+    if: >
+      github.event_name == 'issues' &&
+      github.event.action == 'labeled' &&
+      (github.event.sender.type != 'Bot' || contains(fromJSON('["✅ Done", "✅ Done (staging)", "⚰️ Stale"]'), github.event.label.name)) &&
+      contains(fromJSON('["👩‍💻 Good First Issue", "🙏 Help Wanted", "🪲 Confirmed", "⚠️ High Priority", "❕ Medium Priority", "💤 Low Priority", "✅ Done", "✅ Done (staging)", "⚰️ Stale", "❌ wontfix", "👍 Approved"]'), github.event.label.name)
+
+    permissions: {}
 
     steps:
       - name: Mint App Token
         id: app
-        # Create a GitHub App token
         # https://github.com/marketplace/actions/create-github-app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         with:
           app-id: ${{ vars.ST_BOT_APP_ID }}
           private-key: ${{ secrets.ST_BOT_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          permission-issues: write
 
-      - name: ✅ Add "👍 Approved" for relevant labels
-        if: contains(fromJSON('["👩‍💻 Good First Issue", "🙏 Help Wanted", "🪲 Confirmed", "⚠️ High Priority", "❕ Medium Priority", "💤 Low Priority"]'), github.event.label.name)
-        # 🤖 Issues Helper
-        # https://github.com/marketplace/actions/issues-helper
-        uses: actions-cool/issues-helper@a610082f8ac0cf03e357eb8dd0d5e2ba075e017e # v3.6.0
+      - name: Apply Label Rules
+        # https://github.com/marketplace/actions/github-script
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
-          actions: 'add-labels'
-          token: ${{ steps.app.outputs.token }}
-          labels: '👍 Approved'
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            // Each rule: when one of `when` is present, add `add` and remove `remove`.
+            const rules = [
+              {
+                // ✅ Add "👍 Approved" for relevant labels
+                when: ['👩‍💻 Good First Issue', '🙏 Help Wanted', '🪲 Confirmed', '⚠️ High Priority', '❕ Medium Priority', '💤 Low Priority'],
+                add: ['👍 Approved'],
+              },
+              {
+                // ❌ Remove progress labels when the issue is marked done or stale
+                when: ['✅ Done', '✅ Done (staging)', '⚰️ Stale', '❌ wontfix'],
+                remove: ['🧑‍💻 In Progress', '🤔 Unsure', '🤔 Under Consideration'],
+              },
+              {
+                // ❌ Remove temporary labels when confirmed labels are added
+                when: ['❌ wontfix', '👍 Approved', '👩‍💻 Good First Issue'],
+                remove: ['🤔 Unsure', '🤔 Under Consideration'],
+              },
+              {
+                // ✅ "Done" replaces "Done (staging)" once the change is released
+                when: ['✅ Done'],
+                remove: ['✅ Done (staging)'],
+              },
+              {
+                // ❌ Remove no-bug labels when "🪲 Confirmed" is added
+                when: ['🪲 Confirmed'],
+                remove: ['✖️ Not Reproducible', '✖️ Not A Bug'],
+              },
+            ];
 
-      - name: ❌ Remove progress labels when issue is marked done or stale
-        if: contains(fromJSON('["✅ Done", "✅ Done (staging)", "⚰️ Stale", "❌ wontfix"]'), github.event.label.name)
-        # 🤖 Issues Helper
-        # https://github.com/marketplace/actions/issues-helper
-        uses: actions-cool/issues-helper@a610082f8ac0cf03e357eb8dd0d5e2ba075e017e # v3.6.0
-        with:
-          actions: 'remove-labels'
-          token: ${{ steps.app.outputs.token }}
-          labels: '🧑‍💻 In Progress,🤔 Unsure,🤔 Under Consideration'
+            const issue = context.payload.issue;
+            const current = new Set(issue.labels.map(label => label.name));
 
-      - name: ❌ Remove temporary labels when confirmed labels are added
-        if: contains(fromJSON('["❌ wontfix","👍 Approved","👩‍💻 Good First Issue"]'), github.event.label.name)
-        # 🤖 Issues Helper
-        # https://github.com/marketplace/actions/issues-helper
-        uses: actions-cool/issues-helper@a610082f8ac0cf03e357eb8dd0d5e2ba075e017e # v3.6.0
-        with:
-          actions: 'remove-labels'
-          token: ${{ steps.app.outputs.token }}
-          labels: '🤔 Unsure,🤔 Under Consideration'
+            // Resolve the cascade starting from the label that was just added.
+            // Labels this script adds count as added too, so one run covers what used to take several.
+            const triggered = new Set();
+            const queue = [context.payload.label.name];
+            const toAdd = new Set();
+            const toRemove = new Set();
+            while (queue.length > 0) {
+              const label = queue.shift();
+              if (triggered.has(label)) continue;
+              triggered.add(label);
+              for (const rule of rules.filter(rule => rule.when.includes(label))) {
+                for (const added of rule.add ?? []) {
+                  if (!current.has(added) && !toAdd.has(added)) {
+                    toAdd.add(added);
+                    queue.push(added);
+                  }
+                }
+                for (const removed of rule.remove ?? []) {
+                  if (current.has(removed)) toRemove.add(removed);
+                }
+              }
+            }
 
-      - name: ❌ Remove no bug labels when "🪲 Confirmed" is added
-        if: github.event.label.name == '🪲 Confirmed'
-        # 🤖 Issues Helper
-        # https://github.com/marketplace/actions/issues-helper
-        uses: actions-cool/issues-helper@a610082f8ac0cf03e357eb8dd0d5e2ba075e017e # v3.6.0
-        with:
-          actions: 'remove-labels'
-          token: ${{ steps.app.outputs.token }}
-          labels: '✖️ Not Reproducible,✖️ Not A Bug'
+            if (toAdd.size > 0) {
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: issue.number, labels: [...toAdd] });
+              core.info(`Added: ${[...toAdd].join(', ')}`);
+            }
+            for (const name of toRemove) {
+              try {
+                await github.rest.issues.removeLabel({ ...context.repo, issue_number: issue.number, name });
+                core.info(`Removed: ${name}`);
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+            }
 
   remove-stale-label:
     name: 🗑️ Remove Stale Label on Comment
-    needs: [label-on-content, label-on-labels]
     runs-on: ubuntu-latest
-    # Only run this on new comments, to automatically remove the stale label
-    if: always() && (github.event_name == 'issue_comment' && github.event.sender.type != 'Bot')
+    # Only on new human comments, and only when one of the labels to remove is present
+    if: >
+      github.event_name == 'issue_comment' &&
+      github.event.sender.type != 'Bot' &&
+      (
+        contains(github.event.issue.labels.*.name, '⚰️ Stale') ||
+        contains(github.event.issue.labels.*.name, '🕸️ Inactive') ||
+        contains(github.event.issue.labels.*.name, '🚏 Awaiting User Response') ||
+        contains(github.event.issue.labels.*.name, '🛑 No Response')
+      )
+
+    permissions: {}
 
     steps:
       - name: Mint App Token
         id: app
-        # Create a GitHub App token
         # https://github.com/marketplace/actions/create-github-app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         with:
           app-id: ${{ vars.ST_BOT_APP_ID }}
           private-key: ${{ secrets.ST_BOT_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          permission-issues: write
+          permission-pull-requests: write
 
-      - name: Remove Stale Label
-        # 🤖 Issues Helper
-        # https://github.com/marketplace/actions/issues-helper
-        uses: actions-cool/issues-helper@a610082f8ac0cf03e357eb8dd0d5e2ba075e017e # v3.6.0
+      - name: Remove Stale Labels
+        # https://github.com/marketplace/actions/github-script
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
-          actions: 'remove-labels'
-          token: ${{ steps.app.outputs.token }}
-          issue-number: ${{ github.event.issue.number }}
-          labels: '⚰️ Stale,🕸️ Inactive,🚏 Awaiting User Response,🛑 No Response'
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const { issue, comment } = context.payload;
+            const labels = issue.labels.map(label => label.name);
+            const labelsToRemove = ['⚰️ Stale', '🕸️ Inactive'];
+
+            // The question itself often comes from a maintainer, right after setting the label. Only an answer counts.
+            const isMaintainer = ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(comment.author_association);
+            if (!isMaintainer || comment.user.id === issue.user.id) {
+              labelsToRemove.push('🚏 Awaiting User Response', '🛑 No Response');
+              // The stale job asked whether the alternative helped. After an answer, it must not ask again
+              if (labels.includes('🚏 Awaiting User Response')) labelsToRemove.push('🚧 Alternative Exists');
+            }
+
+            const present = labels.filter(name => labelsToRemove.includes(name));
+            for (const name of present) {
+              try {
+                await github.rest.issues.removeLabel({ ...context.repo, issue_number: issue.number, name });
+                core.info(`Removed: ${name}`);
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+            }
 
   write-auto-comments:
     name: 💬 Post Issue Comments Based on Labels
-    needs: [label-on-content, label-on-labels, remove-stale-label]
     runs-on: ubuntu-latest
-    if: always()
+    # Comments are only configured for added labels. Labels added by bots (e.g. "✅ Done (staging)"
+    # from the merge workflows) are meant to produce their comment too.
+    if: github.event_name == 'issues' && github.event.action == 'labeled'
+
+    permissions:
+      contents: read
 
     steps:
       - name: Mint App Token
         id: app
-        # Create a GitHub App token
         # https://github.com/marketplace/actions/create-github-app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         with:
           app-id: ${{ vars.ST_BOT_APP_ID }}
           private-key: ${{ secrets.ST_BOT_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          permission-issues: write
 
-      - name: Checkout Repository
-        # Checkout
+      - name: Checkout Repository (for the comment config and script)
         # https://github.com/marketplace/actions/checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
       - name: Post Issue Comments Based on Labels
-        # Label Commenter
-        # https://github.com/marketplace/actions/label-commenter
-        uses: peaceiris/actions-label-commenter@f0dbbef043eb1b150b566db36b0bdc8b7f505579 # v1.10.0
+        # https://github.com/marketplace/actions/github-script
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
-          config_file: .github/issues-auto-comments.yml
-          github_token: ${{ steps.app.outputs.token }}
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const workspace = process.env.GITHUB_WORKSPACE;
+            const postLabelComment = require(`${workspace}/.github/scripts/post-label-comment.cjs`);
+            await postLabelComment({ github, context, core, configPath: `${workspace}/.github/issues-auto-comments.json` });
