@@ -467,13 +467,10 @@ export class ConnectionManagerRequestService {
                     const proxyPreset = proxies.find((p) => p.name === profile.proxy);
 
                     const messages = Array.isArray(prompt) ? prompt : [{ role: 'user', content: prompt }];
-                    let customConnection = getProfileCustomConnection(profile);
+                    let customConnection = this.#getCustomConnection(profile, selectedApiMap.source, includePreset);
                     if (customConnection === null) {
                         if (!overridePayload.custom_connection) throw new Error('This profile excludes its Custom connection. Supply a complete custom_connection override.');
                         customConnection = overridePayload.custom_connection;
-                    } else if (customConnection === undefined && selectedApiMap.source === 'custom') {
-                        const preset = includePreset ? getPresetManager('openai')?.getCompletionPresetByName(profile.preset) : {};
-                        customConnection = resolveLegacyCustomConnection(oai_settings, profile, preset ?? {}, secret_state[SECRET_KEYS.CUSTOM]?.find(item => item.active)?.id ?? null);
                     }
                     if (customConnection) {
                         const overrides = { ...overridePayload };
@@ -487,21 +484,9 @@ export class ConnectionManagerRequestService {
                         stream,
                         messages,
                         max_tokens: maxTokens,
-                        model: profile.model,
-                        chat_completion_source: selectedApiMap.source,
-                        ...getProfileAdditionalParameters(profile),
-                        ...(selectedApiMap.source === 'openrouter' && profile['openrouter-providers']
-                            ? { provider: JSON.parse(profile['openrouter-providers']) } : {}),
-                        secret_id: profile['secret-id'],
-                        custom_url: profile['api-url'],
-                        vertexai_region: profile['api-url'],
-                        zai_endpoint: profile['api-url'],
-                        siliconflow_endpoint: profile['api-url'],
-                        minimax_endpoint: profile['api-url'],
-                        pollinations_endpoint: profile['api-url'],
+                        ...this.#getChatCompletionConnection(profile, selectedApiMap.source),
                         reverse_proxy: proxyPreset?.url,
                         proxy_password: proxyPreset?.password,
-                        custom_prompt_post_processing: profile['prompt-post-processing'],
                         ...overridePayload,
                     }, {
                         presetName: includePreset ? profile.preset : undefined,
@@ -534,6 +519,67 @@ export class ConnectionManagerRequestService {
         } catch (error) {
             throw new Error(Object.hasOwn(profile, 'custom-connection') ? `API request failed: ${error.message}` : 'API request failed', { cause: error });
         }
+    }
+
+    /**
+     * @param {import('./connection-manager/index.js').ConnectionProfile} profile Profile
+     * @param {string} source Chat Completion source
+     * @param {boolean} includePreset Whether the preset of the profile is used
+     * @returns {object|null|undefined} Custom connection, null if the profile excludes it, undefined if it is not a Custom profile
+     */
+    static #getCustomConnection(profile, source, includePreset) {
+        const customConnection = getProfileCustomConnection(profile);
+        if (customConnection !== undefined || source !== 'custom') {
+            return customConnection;
+        }
+        const preset = includePreset ? getPresetManager('openai')?.getCompletionPresetByName(profile.preset) : {};
+        return resolveLegacyCustomConnection(oai_settings, profile, preset ?? {}, secret_state[SECRET_KEYS.CUSTOM]?.find(item => item.active)?.id ?? null);
+    }
+
+    /**
+     * @param {import('./connection-manager/index.js').ConnectionProfile} profile Profile
+     * @param {string} source Chat Completion source
+     * @returns {object} Fields of a Chat Completion request that the profile itself decides
+     */
+    static #getChatCompletionConnection(profile, source) {
+        return {
+            model: profile.model,
+            chat_completion_source: source,
+            ...getProfileAdditionalParameters(profile),
+            ...(source === 'openrouter' && profile['openrouter-providers']
+                ? { provider: JSON.parse(profile['openrouter-providers']) } : {}),
+            secret_id: profile['secret-id'],
+            custom_url: profile['api-url'],
+            vertexai_region: profile['api-url'],
+            zai_endpoint: profile['api-url'],
+            siliconflow_endpoint: profile['api-url'],
+            minimax_endpoint: profile['api-url'],
+            pollinations_endpoint: profile['api-url'],
+            custom_prompt_post_processing: profile['prompt-post-processing'],
+        };
+    }
+
+    /**
+     * Describes the connection of a profile, for a part of the server that sends its own requests with it.
+     * @param {string} profileId Profile ID
+     * @param {object} [overridePreset] Values to use instead of those in the preset of the profile
+     * @returns {Promise<{ api: string, request: object }>} Kind of the connection, and a request without a prompt. A proxy is only given by the name of its preset
+     */
+    static async getConnectionRequest(profileId, overridePreset = {}) {
+        const profile = this.getProfile(profileId);
+        const { selected, source, type } = this.validateProfile(profile);
+        if (selected === 'textgenerationwebui') {
+            return { api: selected, request: { model: profile.model, api_type: type, api_server: profile['api-url'], secret_id: profile['secret-id'] } };
+        }
+        const customConnection = this.#getCustomConnection(profile, source, true);
+        if (customConnection === null) {
+            throw new Error('This profile excludes its Custom connection.');
+        }
+        const { ChatCompletionService } = SillyTavern.getContext();
+        const preset = getPresetManager('openai')?.getCompletionPresetByName(profile.preset) ?? {};
+        const request = await ChatCompletionService.presetToGeneratePayload(preset, overridePreset, { messages: [], ...this.#getChatCompletionConnection(profile, source) }, customConnection);
+        const isProxyUsed = proxies.some(x => x.name === profile.proxy && x.url);
+        return { api: selected, request: { ...request, proxy: isProxyUsed ? profile.proxy : undefined } };
     }
 
     /**

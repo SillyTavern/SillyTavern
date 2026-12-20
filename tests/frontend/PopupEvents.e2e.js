@@ -8,12 +8,18 @@ test.describe('Popup events', () => {
         const result = await page.evaluate(async () => {
             const { eventSource, eventTypes, Popup } = SillyTavern.getContext();
             const log = [];
+            // The loading screen and the welcome popup of a new account are popups too
+            const isOwn = (popup) => popup.content.textContent.trim() === 'A name?';
             const onOpened = (popup) => {
+                if (!isOwn(popup)) return;
                 log.push(['opened', popup.content.textContent.trim(), popup.dlg.open]);
                 popup.mainInput.value = 'Ember';
                 void popup.completeAffirmative();
             };
-            const onClosed = (popup) => log.push(['closed', popup.value, popup.dlg.isConnected, Popup.util.popups.includes(popup)]);
+            const onClosed = (popup) => {
+                if (!isOwn(popup)) return;
+                log.push(['closed', popup.value, popup.dlg.isConnected, Popup.util.popups.includes(popup)]);
+            };
             eventSource.on(eventTypes.POPUP_OPENED, onOpened);
             eventSource.on(eventTypes.POPUP_CLOSED, onClosed);
             try {
@@ -34,10 +40,12 @@ test.describe('Popup events', () => {
         const closed = await page.evaluate(async () => {
             const { eventSource, eventTypes, Popup, POPUP_TYPE } = SillyTavern.getContext();
             const results = [];
-            const onClosed = (popup) => results.push(popup.result);
+            const popup = new Popup('Sure?', POPUP_TYPE.CONFIRM, null, { onClosing: (popup) => popup.result === 1 });
+            const onClosed = (closedPopup) => {
+                if (closedPopup === popup) results.push(popup.result);
+            };
             eventSource.on(eventTypes.POPUP_CLOSED, onClosed);
             try {
-                const popup = new Popup('Sure?', POPUP_TYPE.CONFIRM, null, { onClosing: (popup) => popup.result === 1 });
                 const answered = popup.show();
                 const refused = await popup.completeNegative();
                 const afterRefusal = [...results];

@@ -120,6 +120,7 @@ import { IGNORE_SYMBOL } from './constants.js';
 import { macros } from './macros/macro-system.js';
 import { MessageFormatter } from './message-formatter.js';
 import { listActions, registerAction } from './actions.js';
+import { memory } from './memory.js';
 
 /**
  * Registers a Custom provider for the extension the call comes from.
@@ -295,6 +296,8 @@ export function getContext() {
             getFiles: getPendingFileAttachments,
             clearFiles: clearPendingFileAttachments,
         },
+        /** Long-term memory: search it, add to it, and decide what a chat takes part in. Works, but stays empty, while the extension is off. */
+        memory,
         /** Character cards as files: import them like files dropped on the page, and get the new avatar file names. */
         characterCards: {
             /** @param {File[]} files Card files: PNG, JSON, YAML, CHARX or BYAF */

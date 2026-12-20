@@ -49,6 +49,7 @@ import multerMonkeyPatch, { getUploadMiddleware, removeUploadWhenDone } from './
 import { forwardRouteRejections, routeErrorMiddleware } from './middleware/routeErrors.js';
 import initRequestProxy from './request-proxy.js';
 import initPrivateRequestFilter from './private-request-filter.js';
+import { getDockerPrivateRanges } from './docker-networks.js';
 import cacheBuster from './middleware/cacheBuster.js';
 import corsProxyMiddleware from './middleware/corsProxy.js';
 import hostWhitelistMiddleware from './middleware/hostWhitelist.js';
@@ -75,6 +76,7 @@ import { diskCache } from './endpoints/characters.js';
 import { migrateFlatSecrets } from './endpoints/secrets.js';
 import { migrateGroupChatsMetadataFormat } from './endpoints/groups.js';
 import { closeAllMcpSessions } from './mcp/sessions.js';
+import { stopMemory } from './endpoints/memory.js';
 
 // Work around a node v20.0.0, v20.1.0, and v20.2.0 bug. The issue was fixed in v20.3.0.
 // https://github.com/nodejs/node/issues/47822#issuecomment-1564708870
@@ -319,6 +321,7 @@ async function preSetupTasks() {
         isExiting = true;
         await statsOnExit();
         await closeAllMcpSessions();
+        await stopMemory();
         if (typeof cleanupPlugins === 'function') {
             await cleanupPlugins();
         }
@@ -330,6 +333,10 @@ async function preSetupTasks() {
     // Set up event listeners for a graceful shutdown
     process.on('SIGINT', exitProcess);
     process.on('SIGTERM', exitProcess);
+    if (process.platform === 'win32') {
+        // The console window was closed
+        process.on('SIGHUP', exitProcess);
+    }
     process.on('uncaughtException', (err) => {
         console.error('Uncaught exception:', err);
         exitProcess();
@@ -341,6 +348,7 @@ async function preSetupTasks() {
         userAccounts: !!getConfigValue('enableUserAccounts', false, 'boolean'),
         mode: getConfigValue('privateAddressWhitelist.mode', 'auto'),
         privateAddressWhitelist: getConfigValue('privateAddressWhitelist.allowedRanges', ['127.0.0.0/8', '::1/128']),
+        dockerRanges: await getDockerPrivateRanges(),
         logBlocked: !!getConfigValue('privateAddressWhitelist.log.blockedRequests', true, 'boolean'),
         logAllowed: !!getConfigValue('privateAddressWhitelist.log.allowedRequests', false, 'boolean'),
         allowUnresolvedHosts: !!getConfigValue('privateAddressWhitelist.allowUnresolvedHosts', false, 'boolean'),

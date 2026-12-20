@@ -21,6 +21,7 @@ import { getConfigValue, color, delay, generateTimestamp, invalidateFirefoxCache
 import { allowKeysExposure, readSecret, writeSecret, SECRETS_FILE } from './endpoints/secrets.js';
 import { getContentOfType } from './endpoints/content-manager.js';
 import { serverDirectory } from './server-directory.js';
+import { DECISIONS_FILE } from './memory/store.js';
 import { filterValidIpPatterns, getIpFromRequest } from './express-common.js';
 import { extensionsEnabledFeatureGuard } from './endpoints/extensions.js';
 
@@ -103,6 +104,7 @@ const STORAGE_KEYS = {
  * @property {string} files - The directory where the uploaded files are stored
  * @property {string} vectors - The directory where the vectors are stored
  * @property {string} backups - The directory where the backups are stored
+ * @property {string} memory - The directory where the state of the long-term memory is stored
  * @property {string} sysprompt - The directory where the system prompt data is stored
  * @property {string} reasoning - The directory where the reasoning templates are stored
  * @property {string} skills - The directory where the skills are stored
@@ -1234,6 +1236,9 @@ export async function createBackupArchive(handle, response) {
 
     // Append files from a sub-directory, putting its contents at the root of archive
     const ignore = allowKeysExposure ? [] : [SECRETS_FILE, 'backups/secrets_migration_*.json'];
+    // A copy of a running database is of no use. The memories can be learned again from the chats.
+    // The decisions have to stay newer than a backup that is unpacked over them.
+    ignore.push(`${USER_DIRECTORY_TEMPLATE.memory}/hindsight/**`, `${USER_DIRECTORY_TEMPLATE.memory}/${DECISIONS_FILE}`);
     archive.glob('**/*', {
         cwd: directories.root,
         follow: false,
