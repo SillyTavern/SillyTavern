@@ -562,6 +562,36 @@ test('the settings decide what is learned and how memories get into the prompt',
     await reset(page);
 });
 
+test('a search contains only what was said, and knows where the prompt begins', async ({ page }) => {
+    // eslint-disable-next-line playwright/no-skipped-test
+    test.skip(!HINDSIGHT_URL, 'Needs HINDSIGHT_TEST_URL');
+    const prompts = await setup(page, ['The harbor is closed.']);
+    await reset(page);
+    await call(page, '/api/memory/settings', { local: false, url: HINDSIGHT_URL });
+    await page.evaluate(() => { window.SillyTavern.getContext().extensionSettings.vectors.enabled_chats = true; });
+    await run(page, '/memory on');
+    await expect(page.locator('.toast-warning')).toContainText('Vector Storage is also enabled for chat messages.');
+    await page.evaluate(() => { window.SillyTavern.getContext().extensionSettings.vectors.enabled_chats = false; });
+    await openCharacter(page, `Cleo ${Date.now()}`);
+    await say(page, 'Where do we go?');
+    // An old chat whose beginning does not fit. Nothing is known about it yet.
+    await page.evaluate(() => {
+        const { chat, chatMetadata, maxContext, powerUserSettings } = window.SillyTavern.getContext();
+        powerUserSettings.reasoning.add_to_prompts = true;
+        chat[0].mes = 'word '.repeat(maxContext);
+        chat[1].extra.files = [{ name: 'diary.txt', text: 'Written in the diary.', size: 21 }];
+        chat[2].extra.reasoning = 'Thought in secret.';
+        delete chatMetadata.lastInContextMessageId;
+    });
+    const recalled = page.waitForRequest('**/api/memory/recall');
+    await say(page, 'And now?');
+    const { query, conversation, contextStart } = (await recalled).postDataJSON();
+    expect(prompts.at(-1)).toContain('Thought in secret.');
+    expect(query).toBe('And now?');
+    expect(conversation).toBe('The harbor is closed.\nAnd now?');
+    expect(contextStart).toBe(1);
+});
+
 test('on another server, the user decides whether the chats are learned again', async ({ page }) => {
     // eslint-disable-next-line playwright/no-skipped-test
     test.skip(!HINDSIGHT_URL, 'Needs HINDSIGHT_TEST_URL');
@@ -601,6 +631,10 @@ test('on another server, the user decides whether the chats are learned again', 
     await expect(relearn).toBeHidden();
     expect(await run(page, '/memory-search cello')).toContain('Kyoto');
     expect(await run(page, '/memory-relearn')).toBe('0');
+
+    await page.locator('#long_term_memory_clear').click();
+    await expect(page.locator('dialog[open]')).toContainText(`Previously used servers keep their copy: ${HINDSIGHT_URL}`);
+    await page.locator('dialog[open] .popup-button-cancel').click();
     await reset(page);
 });
 

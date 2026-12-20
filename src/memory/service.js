@@ -342,6 +342,7 @@ export class MemoryService {
                 isChanged = true;
                 if (!place) {
                     this.#keepDeletedChat(id) || this.#removeChat(id);
+                    delete this.state.lastViews[id];
                     continue;
                 }
                 this.#moveChat(chat, place);
@@ -367,6 +368,7 @@ export class MemoryService {
                     isChanged = true;
                 }
                 this.#views.set(id, { stamp, mode, learns, units, changed: stat.mtimeMs, unreadable: false });
+                isChanged = this.#saveLastView(id) || isChanged;
                 if (metadata.integrity && metadata.integrity !== chat.integrity) {
                     chat.integrity = metadata.integrity;
                     isChanged = true;
@@ -399,13 +401,29 @@ export class MemoryService {
     }
 
     /**
+     * Saves what a chat says, if its memories may have to be kept without it. It can be deleted while SillyTavern is not running.
+     * @param {string} id Chat
+     * @returns {boolean} Whether something was changed
+     */
+    #saveLastView(id) {
+        const { lastViews, settings } = this.state;
+        const { mode, units } = this.#views.get(id);
+        if (settings.deletedChats !== 'forget' && mode === CHAT_MODE.SHARED && units.length) {
+            lastViews[id] = { mode, units };
+            return true;
+        }
+        return id in lastViews && delete lastViews[id];
+    }
+
+    /**
      * Keeps what was learned from a chat that was deleted, if the user wants that or has to be asked.
      * @param {string} id Chat
-     * @returns {boolean} False if there is nothing to keep. Also if the chat was deleted before it was read since the start
+     * @returns {boolean} False if there is nothing to keep
      */
     #keepDeletedChat(id) {
         const { deletedChats } = this.state.settings;
-        const view = this.#views.get(id);
+        const current = this.#views.get(id);
+        const view = current && !current.unreadable ? current : this.state.lastViews[id];
         const units = view?.units.filter(x => this.#getDocumentIds(x).some(y => this.state.documents[y]?.state === 'ready')) ?? [];
         // What only this chat knew would be of no use to any other.
         if (deletedChats === 'forget' || view?.mode !== CHAT_MODE.SHARED || !units.length) {
@@ -1445,6 +1463,7 @@ export class MemoryService {
             unreadable: [...this.#views.values()].filter(x => x.unreadable).length,
             ready: [...wanted.keys()].filter(isReady).length,
             waiting: [...wanted].filter(([x, { note, fact }]) => documents[x]?.isRequested || (!isReady(x) && (note || fact || documents[x]?.state !== 'lost'))).length,
+            otherServers: Object.keys(this.state.banks).filter(x => x !== 'local'),
             lost: lost.length,
             outdated: outdated.length,
             relearnTokens: this.#estimate([...lost, ...outdated].map(x => wanted.get(x).holders[0].unit)),
@@ -1760,7 +1779,10 @@ export class MemoryService {
         return id;
     }
 
-    /** Deletes all memories and notes. Chats are not touched, and only what comes next is learned. */
+    /**
+     * Deletes all memories and notes. Chats are not touched, and only what comes next is learned. Servers that were used
+     * before keep their copy. They may have another key, so nothing is sent to them, but the user can go back and delete it there.
+     */
     async clear() {
         await this.#changeStopped(async () => {
             if (!this.state.settings.local && this.#target) {
@@ -1776,7 +1798,8 @@ export class MemoryService {
                     chat.since = this.#getEnd(this.#views.get(id).units);
                 }
             }
-            Object.assign(this.state, { startedAt: Date.now(), bank: createBankId(), banks: {}, documents: {}, notes: {}, corrections: {}, skipped: [], unconsolidated: 0, requested: 0 });
+            delete this.state.banks.local;
+            Object.assign(this.state, { startedAt: Date.now(), bank: createBankId(), lastViews: {}, documents: {}, notes: {}, corrections: {}, skipped: [], unconsolidated: 0, requested: 0 });
             this.#restorable.clear();
             this.store.save();
         });
