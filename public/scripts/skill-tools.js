@@ -1,5 +1,5 @@
 import { t } from './i18n.js';
-import { getOfferedSkills, isSkillLoaded, loadSkill, requestSkills } from './skills.js';
+import { findOfferedSkill, getLoadedSnapshot, getOfferedSkills, isSkillLoaded, loadSkill, requestSkills } from './skills.js';
 import { SKILL_TOOLS } from './tool-access.js';
 import { ToolResult } from './tool-calling.js';
 import { humanFileSize } from './utils.js';
@@ -12,13 +12,15 @@ import { humanFileSize } from './utils.js';
  * @returns {Skill} The skill
  */
 function findSkill(name) {
-    const offered = getOfferedSkills();
-    const skill = offered.find(x => x.modelName === name) ?? offered.find(x => x.modelName.toLowerCase() === String(name ?? '').trim().toLowerCase());
+    const skill = findOfferedSkill(name);
     if (!skill) {
-        throw new Error(`There is no skill "${name}". These are there: ${offered.map(x => x.modelName).join(', ') || 'none'}`);
+        throw new Error(`There is no skill "${name}". These are there: ${getOfferedSkills().map(x => x.modelName).join(', ') || 'none'}`);
     }
     return skill;
 }
+
+/** The instructions are loaded again for every request, so the model has the new ones when it reads this. */
+const createChangedResult = () => new ToolResult('The files of this skill changed in the meantime, so nothing was done. Its current instructions are in the system prompt now. Check them before you try again.', { isError: true });
 
 async function runLoadTool({ skill: name }) {
     const skill = findSkill(name);
@@ -30,7 +32,11 @@ async function runLoadTool({ skill: name }) {
 }
 
 async function runReadTool({ skill: name, path, start }, { signal }) {
-    const result = await requestSkills('read', { id: findSkill(name).id, path, start }, signal);
+    const skill = findSkill(name);
+    const result = await requestSkills('read', { id: skill.id, path, start, snapshot: getLoadedSnapshot(skill) }, signal);
+    if (result.kind === 'changed') {
+        return createChangedResult();
+    }
     if (result.kind === 'image') {
         return new ToolResult(`The image "${path}", shown to the user.`, { blocks: [{ type: 'image', url: result.url, title: path }] });
     }

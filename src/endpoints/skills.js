@@ -5,7 +5,7 @@ import express from 'express';
 import mime from 'mime-types';
 import { parseSkillFile, SKILL_FILE, SkillError } from '../skills/skill-file.js';
 import { loadFromWeb, readPackage } from '../skills/sources.js';
-import { findSkillFolders, listFiles, resolveInside, SkillStore } from '../skills/store.js';
+import { findSkillFolders, getSnapshot, listFiles, resolveInside, SkillStore } from '../skills/store.js';
 import { clientRelativePath, getConfigValue } from '../util.js';
 
 /**
@@ -177,6 +177,9 @@ router.post('/load', handle(async ({ request, store }) => {
 router.post('/read', handle(async ({ request, store }) => {
     const { directories } = request.user;
     const { folder } = store.get(request.body.id);
+    if (request.body.snapshot && request.body.snapshot !== getSnapshot(listFiles(folder))) {
+        return { kind: 'changed' };
+    }
     const name = String(request.body.path ?? '');
     const file = resolveInside(folder, name);
     const data = await fs.promises.readFile(file);
