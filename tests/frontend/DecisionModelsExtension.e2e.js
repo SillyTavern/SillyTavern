@@ -23,6 +23,7 @@ async function loadWithSettings(page, extensionSettings) {
         const settings = JSON.parse(data.settings);
         // A new account would wait behind the welcome dialog, with the app only partly started
         settings.firstRun = false;
+        settings.username = 'User';
         settings.extension_settings = {
             ...settings.extension_settings,
             connectionManager: {
