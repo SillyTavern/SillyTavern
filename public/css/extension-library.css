@@ -572,6 +572,73 @@
     padding-bottom: 10px;
 }
 
+.extlib .extlib-switch {
+    appearance: none;
+    flex: none;
+    position: relative;
+    width: 36px;
+    height: 20px;
+    margin: 0;
+    border: 1px solid var(--extlib-line);
+    border-radius: 10px;
+    background: var(--extlib-fill);
+    cursor: pointer;
+    transition: background-color var(--animation-duration);
+}
+
+.extlib .extlib-switch::before {
+    content: '';
+    position: absolute;
+    inset: 2px auto 2px 2px;
+    width: 14px;
+    height: auto;
+    border-radius: 50%;
+    background: var(--extlib-quiet);
+    box-shadow: none;
+    transform: none;
+    clip-path: none;
+    transition: inset-inline-start var(--animation-duration);
+}
+
+.extlib .extlib-switch:checked {
+    background: var(--SmartThemeBodyColor);
+}
+
+.extlib .extlib-switch:checked::before {
+    inset-inline-start: 18px;
+    background: var(--SmartThemeBlurTintColor);
+}
+
+.extlib-details, .extlib-details dd {
+    margin: 0;
+}
+
+.extlib-details > div {
+    display: grid;
+    grid-template-columns: 9em minmax(0, 1fr);
+    align-items: center;
+    min-height: 42px;
+    padding: 3px 0;
+}
+
+.extlib-details dt {
+    color: var(--extlib-quiet);
+}
+
+.extlib-details dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    overflow-wrap: anywhere;
+}
+
+.extlib-branches {
+    display: grid;
+    gap: 8px;
+    width: 100%;
+}
+
 .extlib .extlib-row:hover {
     background: var(--extlib-fill);
 }
