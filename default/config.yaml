@@ -433,6 +433,11 @@ skills:
   # Allow admins to add skills from folders on this computer.
   # Requires a server restart after changing.
   allowFolders: true
+# -- LONG-TERM MEMORY CONFIGURATION --
+memory:
+  # Allow administrators to install Hindsight from the Long-term Memory settings.
+  # Requires about 2 GB of disk space, and more than 1 GB of RAM for each user with long-term memory enabled.
+  allowInstall: true
 # -- SERVER PLUGIN CONFIGURATION --
 enableServerPlugins: false
 # Attempt to automatically update server plugins on startup

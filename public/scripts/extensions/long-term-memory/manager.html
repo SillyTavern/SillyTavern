@@ -1,0 +1,65 @@
+<div class="long_term_memory_manager flex-container flexFlowColumn">
+    <h3 class="margin0" data-i18n="Memories">Memories</h3>
+    <div class="long_term_memory_status" role="status"></div>
+
+    <div class="inline-drawer" data-part="chat">
+        <div class="inline-drawer-toggle inline-drawer-header">
+            <div>
+                <b data-i18n="This chat">This chat</b>
+                <small data-part="count"></small>
+            </div>
+            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+        </div>
+        <div class="inline-drawer-content">
+            <select id="long_term_memory_mode" class="text_pole" title="Memory mode of this chat" data-i18n="[title]Memory mode of this chat">
+                <option value="shared" data-i18n="Shared (character and persona)">Shared (character and persona)</option>
+                <option value="branch" data-i18n="Branch (keep new memories in this chat)">Branch (keep new memories in this chat)</option>
+                <option value="isolated" data-i18n="Isolated (this chat only)">Isolated (this chat only)</option>
+                <option value="off" data-i18n="Disabled">Disabled</option>
+            </select>
+            <label class="checkbox_label" for="long_term_memory_chat_learns" title="Messages written while this is disabled are never learned automatically. Finding memories still sends recent messages to the Hindsight server." data-i18n="[title]Messages written while this is disabled are never learned automatically. Finding memories still sends recent messages to the Hindsight server.">
+                <input id="long_term_memory_chat_learns" type="checkbox">
+                <span data-i18n="Learn from this chat">Learn from this chat</span>
+            </label>
+            <div class="flex-container">
+                <button type="button" class="menu_button menu_button_icon" data-action="learn-chat">
+                    <i class="fa-solid fa-book-open"></i>
+                    <span data-i18n="Learn whole chat">Learn whole chat</span>
+                </button>
+                <button type="button" class="menu_button menu_button_icon" data-action="cancel-learning">
+                    <i class="fa-solid fa-xmark"></i>
+                    <span data-i18n="Cancel learning">Cancel learning</span>
+                </button>
+                <button type="button" class="menu_button menu_button_icon" data-action="forget-chat">
+                    <i class="fa-solid fa-eraser"></i>
+                    <span data-i18n="Delete chat memories">Delete chat memories</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="long_term_memory_views" role="group" aria-label="Memory filter" data-i18n="[aria-label]Memory filter">
+        <button type="button" class="menu_button" data-view="used" title="Show memories used for the last reply" data-i18n="[title]Show memories used for the last reply;Last reply">Last reply</button>
+        <button type="button" class="menu_button" data-view="known" title="Show memories available in this chat" data-i18n="[title]Show memories available in this chat;Available">Available</button>
+        <button type="button" class="menu_button" data-view="chat" title="Show memories learned from this chat" data-i18n="[title]Show memories learned from this chat;This chat">This chat</button>
+        <button type="button" class="menu_button" data-view="all" title="Show memories of all characters, personas and chats" data-i18n="[title]Show memories of all characters, personas and chats;All">All</button>
+    </div>
+
+    <div class="long_term_memory_toolbar">
+        <input type="search" class="text_pole" data-part="search" placeholder="Search" data-i18n="[placeholder]Search">
+        <select class="text_pole" data-part="owner" title="Filter by character" data-i18n="[title]Filter by character"></select>
+        <button type="button" class="menu_button menu_button_icon" data-action="only-pinned" aria-pressed="false" title="Show only pinned memories" data-i18n="[title]Show only pinned memories">
+            <i class="fa-solid fa-thumbtack"></i>
+            <span data-i18n="Pinned">Pinned</span>
+        </button>
+        <button type="button" class="menu_button menu_button_icon" data-action="add" title="Add a memory" data-i18n="[title]Add a memory">
+            <i class="fa-solid fa-plus"></i>
+            <span data-i18n="New">New</span>
+        </button>
+    </div>
+
+    <div data-part="new"></div>
+    <small data-part="summary" role="status"></small>
+    <div data-part="list" class="long_term_memory_list"></div>
+    <button type="button" class="menu_button menu_button_icon" data-action="more" data-i18n="Show more">Show more</button>
+</div>

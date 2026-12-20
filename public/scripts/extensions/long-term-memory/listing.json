@@ -1,0 +1,55 @@
+{
+    "description": "Remember events from other chats and from earlier parts of the chat.",
+    "icon": "fa-brain",
+    "tags": [
+        "memory",
+        "commands",
+        "wand-menu",
+        "changes-prompt",
+        "own-requests"
+    ],
+    "keywords": [
+        "long-term memory",
+        "hindsight",
+        "remember",
+        "recall",
+        "facts",
+        "cross-chat",
+        "persona"
+    ],
+    "about": "A language model extracts short memories from the chats. Before each reply, memories that match the last messages are added to the prompt.\n\nEach memory belongs to a character and a persona. Memories of messages that are swiped, edited or deleted are removed.",
+    "steps": [
+        "Create a **Connection Profile** for a small, inexpensive model.",
+        "Expand **Long-term Memory** in the Extensions panel and click **Install Hindsight**, or select **External** to use an existing server.",
+        "Select the profile under **Connection Profile** and check **Enabled**.",
+        "Chat as usual. The learned memories are listed under **Memories** in the Extensions menu."
+    ],
+    "notes": [
+        "Hindsight is a separate program. It requires about 2 GB of disk space and more than 1 GB of RAM.",
+        "Older chats are learned only with **Learn whole chat**.",
+        "Memories can be incomplete, wrong or outdated. They can be edited, pinned and deleted.",
+        "For dreams and \"what if\" stories, set the chat to **Branch**.",
+        "Changes the prompt for every reply, which can reduce prompt caching."
+    ],
+    "touches": {
+        "network": {
+            "answer": "yes",
+            "note": "Sends new messages to the model of the selected profile, or to the external server. The installation downloads about 900 MB."
+        },
+        "cost": {
+            "answer": "depends",
+            "note": "Each exchange is an additional request of about 5,000 tokens."
+        },
+        "data": {
+            "answer": "yes",
+            "note": "Saves memories in the user folder, and the memory mode in the chat file."
+        },
+        "tools": "no",
+        "code": {
+            "answer": "depends",
+            "note": "**Install Hindsight** downloads a separate program and runs it on the server."
+        },
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/extensions/long-term-memory/"
+}
