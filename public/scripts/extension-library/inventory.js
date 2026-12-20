@@ -95,7 +95,7 @@ function withAuthor(listing) {
 /**
  * @param {object} data
  * @param {ExtensionState[]} data.states Extensions on this server
- * @param {Record<string, Listing>} data.listings Their own listings, by internal name
+ * @param {Record<string, Listing>} data.listings Their own listings, by internal name. Only used if an extension is not on the list
  * @param {import('./catalog.js').ListEntry[]} data.entries Extensions on the list
  * @param {Record<string, Signals>} data.signals By repository key
  * @param {(url: string) => boolean} data.isOfficial Whether an address belongs to the SillyTavern organization
@@ -109,14 +109,12 @@ export function buildInventory({ states, listings, entries, signals, isOfficial 
 
     const listed = entries.map(entry => {
         const installed = matches.get(entry) ?? null;
-        const own = installed ? withAuthor(listings[installed.name]) : null;
         // A list may claim any former address, so an installed copy is judged by the one it really has
         const page = getRepositoryPage(installed?.url);
         const url = !page || getRepositoryKey(page) === entry.key ? entry.url : page;
         return {
-            ...empty, ...(own ? fill(entry, own) : entry),
-            // Nobody knows this better than the author of the version that is installed
-            touches: own?.touches ?? entry.touches,
+            // What the extension says about itself is left out. An update could change that, but nobody has reviewed it
+            ...empty, ...entry,
             id: entry.key,
             origin: isOfficial(url) ? 'official' : 'third',
             url, owner: getRepositoryOwner(url),
