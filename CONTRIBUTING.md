@@ -40,11 +40,24 @@ You can still send a pull request for `release` in the following scenarios:
 Project maintainers will test and can change your code before merging. To keep our workflow smooth, please ensure the following:
 
 - The "Allow edits from maintainers" option is checked.
-- Avoid force-pushing your branch once the PR is out of draft state.
+- Don't force-push a branch that others can already see, drafts included. Add new commits, and merge `staging` into your branch instead of rebasing it. Pull requests are squashed when they are merged, so extra commits don't matter.
+
+### The `vibely` branch
+
+`vibely` is a separate branch for big features, large changes, and testing several of them together. The normal workflow stays the same: every pull request targets `staging`, and a feature reaches a release only through `staging`.
+
+- Maintainers merge features into `vibely` while their pull requests are still open. They decide what goes in. If your big feature should be tested there, say so in its issue or pull request.
+- `vibely` is not stable. `staging` should always be usable, but `vibely` can break and can damage data. Run it in a separate folder. If you use an existing installation, make a backup and use a second user account.
+- How often it changes varies. Sometimes it is far ahead of `staging`, and sometimes it is not used at all.
+- The [vibely website](https://sillytavern.github.io/vibely/) lists what is in it, how to test it, and what feedback is wanted.
+
+Features still need testing after they are merged into `staging`.
 
 ### Make contributions small and testable
 
-To make sure that your contribution remains testable and reviewable, try not to exceed a soft limit of **200 lines of code** (both additions and deletions) per pull request. If you have more to contribute, split it into multiple pull requests.
+To make sure that your contribution remains testable and reviewable, try not to exceed a soft limit of **200 changed lines of code** per pull request. Added, deleted and replaced lines count, and a replaced line counts once. If you have more to contribute, split it into multiple pull requests.
+
+Only code that runs in SillyTavern and has to be maintained counts towards the limit. Tests of any kind, documentation, translations, and npm or build files do not count. [AGENTS.md](AGENTS.md#keep-it-reviewable) has practical advice on what is too big and where to split.
 
 We can also consider creating a separate feature branch for more substantial changes, but please discuss it with the maintainers first. For example:
 
@@ -84,6 +97,7 @@ Mind the license. Your contributions will be licensed under the GNU Affero Gener
 
 We do not prohibit nor encourage the use of AI tools for coding assistance to help you write code, documentation, etc. This includes specialized IDEs, plugins and add-ons, chat interfaces, etc. However, please keep in mind the following:
 
+- Point your tool to [AGENTS.md](AGENTS.md) before it starts. It explains how SillyTavern works, what to check, and which ideas need an issue first. It also links guides for the frontend, the backend, extensions, macros, STscript, World Info and more. Many tools read it on their own. If yours does not, ask it to read the file.
 - No matter who (or what) wrote the code, you are responsible for it. Make sure to carefully review and test everything before committing, and be ready to discuss and fix any issues that may arise during the review.
 - Maintainers can reject reviewing and accepting PRs of very low quality, i.e. if the time to fix the issues exceeds the time to write the code from scratch.
 - Avoid common mistakes attributed to AI tools, such as: adding/removing unrelated comments, excessive logging, unawareness of the project context and conventions, etc.

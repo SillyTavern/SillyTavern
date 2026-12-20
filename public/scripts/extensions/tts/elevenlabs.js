@@ -2,6 +2,7 @@ import { saveTtsProviderSettings } from './index.js';
 import { event_types, eventSource, getRequestHeaders } from '/script.js';
 import { SECRET_KEYS, secret_state, writeSecret } from '/scripts/secrets.js';
 import { getBase64Async } from '/scripts/utils.js';
+import { t } from '../../i18n.js';
 export { ElevenLabsTtsProvider };
 
 class ElevenLabsTtsProvider {
@@ -228,13 +229,13 @@ class ElevenLabsTtsProvider {
             const voiceLabels = voiceCloningLabelsInput.value.trim();
 
             if (!voiceName) {
-                toastr.error('Please provide a name for the cloned voice.');
+                toastr.error(t`Please provide a name for the cloned voice.`);
                 return;
             }
 
             try {
                 await this.addVoice(voiceName, voiceDescription, voiceLabels);
-                toastr.success('Voice cloned successfully. Hit reload to see the new voice in the voice listing.');
+                toastr.success(t`Voice cloned successfully. Hit reload to see the new voice in the voice listing.`);
                 clearSelectedFiles();
                 voiceCloningNameInput.value = '';
                 voiceCloningDescriptionInput.value = '';

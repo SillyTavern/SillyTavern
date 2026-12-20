@@ -3,7 +3,7 @@ import { extractJsonFromData, extractMessageFromData, getGenerateUrl, getRequest
 import { getTextGenServer, createTextGenGenerationData, setting_names, textgenerationwebui_settings } from './textgen-settings.js';
 import { extractReasoningFromData } from './reasoning.js';
 import { formatInstructModeChat, formatInstructModePrompt, getInstructStoppingSequences } from './instruct-mode.js';
-import { getStreamingReply, tryParseStreamingError, createGenerationParameters, settingsToUpdate, oai_settings } from './openai.js';
+import { getStreamingReply, tryParseStreamingError, createGenerationParameters, settingsToUpdate, oai_settings, applyOpenAITokenLimit } from './openai.js';
 import EventSourceStream from './sse-stream.js';
 import { settingsForCustomRequest } from './custom-providers.js';
 
@@ -546,6 +546,7 @@ export class ChatCompletionService {
     static async processRequest(requestData, options, extractData = true, signal = null) {
         const { presetName, customConnection } = options;
         requestData = this.createRequestData(requestData);
+        let hasSettings = false;
 
         // Apply generation preset if specified
         if (presetName || customConnection) {
@@ -555,6 +556,7 @@ export class ChatCompletionService {
                 if (preset) {
                     // Convert preset to payload and merge with custom parameters
                     requestData = await this.presetToGeneratePayload(preset, {}, requestData, customConnection);
+                    hasSettings = true;
                 } else {
                     console.warn(`Preset "${presetName}" not found, continuing with default settings`);
                 }
@@ -562,6 +564,11 @@ export class ChatCompletionService {
                 if (customConnection) requestData = await this.presetToGeneratePayload({}, {}, requestData, customConnection);
                 console.warn('Preset manager not found, continuing with default settings');
             }
+        }
+
+        // Newer OpenAI models reject max_tokens. With a preset, this is already done.
+        if (!hasSettings) {
+            applyOpenAITokenLimit(requestData, oai_settings, requestData.max_completion_tokens ?? requestData.max_tokens);
         }
 
         return await this.sendRequest(requestData, extractData, signal);
@@ -615,9 +622,9 @@ export class ChatCompletionService {
 
         // Convert from settings to generation payload
         const data = await createGenerationParameters(settings, overridePayload.model, 'quiet', overridePayload.messages);
-        const payload = data.generate_data;
-
-        // apply overrides
-        return this.createRequestData({ ...payload, ...overridePayload });
+        const payload = this.createRequestData({ ...data.generate_data, ...overridePayload });
+        // A caller can override the response budget using either key after preset conversion.
+        applyOpenAITokenLimit(payload, settings, overridePayload.max_completion_tokens ?? overridePayload.max_tokens ?? settings.openai_max_tokens);
+        return payload;
     }
 }

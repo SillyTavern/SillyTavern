@@ -1,56 +1,86 @@
 name: 🔄 Update Issues on Push
 
+# Security notes:
+# - Push events come from maintainers only. Commit SHAs and the ref reach the shell through `env:`.
+#   Issue numbers are extracted with a digits-only pattern before they are used.
+# - The checkout does not keep credentials. The app token is scoped to this repository
+#   (no `owner`/`repositories` input) and to issue write access.
+
 on:
   push:
     branches:
       - staging
       - release
 
-permissions:
-  contents: read
-  issues: write
+permissions: {}
 
 jobs:
-  # This runs commits to staging/release, reading the commit messages. Check `pr-auto-manager.yml`:`update-linked-issues` for PR-linked updates.
+  # This reads the commit messages of pushes to staging/release. Check `pr-auto-manager.yml`:`update-linked-issues` for PR-linked updates.
   update-linked-issues:
     name: 🔗 Mark Linked Issues Done on Push
     runs-on: ubuntu-latest
-    if: always()
+    # A new branch or a deleted one has an all-zero `before` (or `after`) SHA, so there is no range to read
+    if: >
+      github.repository == 'SillyTavern/SillyTavern' &&
+      github.event.before != '0000000000000000000000000000000000000000' &&
+      github.event.after != '0000000000000000000000000000000000000000'
+
+    permissions:
+      contents: read
 
     steps:
       - name: Mint App Token
         id: app
-        # Create a GitHub App token
         # https://github.com/marketplace/actions/create-github-app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         with:
           app-id: ${{ vars.ST_BOT_APP_ID }}
           private-key: ${{ secrets.ST_BOT_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          permission-issues: write
 
       - name: Checkout Repository
-        # Checkout
+        # Full history, so the pushed commit range is available to `git log`
         # https://github.com/marketplace/actions/checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Extract Linked Issues from Commit Message
-        id: extract_issues
+      - name: Extract Linked Issues from Commit Messages
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
         run: |
-          ISSUES=$(git log ${{ github.event.before }}..${{ github.event.after }} --pretty=%B | grep -oiE '(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved) #([0-9]+)' | awk '{print $2}' | tr -d '#' | jq -R -s -c 'split("\n")[:-1]')
-          echo "issues=$ISSUES" >> $GITHUB_ENV
+          # After a force push, the old head may no longer be in the fetched history
+          if ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            echo "::notice::Previous head ${BEFORE_SHA} is not in the history (force push?), skipping."
+            echo "issues=" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          ISSUES=$(git log "${BEFORE_SHA}..${AFTER_SHA}" --pretty=%B \
+            | grep -oiE '\b(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved) #[0-9]+' \
+            | grep -oE '[0-9]+$' \
+            | sort -un \
+            | tr '\n' ' ' || true)
+          echo "Linked issues: ${ISSUES:-none}"
+          echo "issues=${ISSUES}" >> "$GITHUB_ENV"
 
       - name: Label Linked Issues
-        id: label_linked_issues
+        if: env.issues != ''
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
         run: |
-            for ISSUE in $(echo $issues | jq -r '.[]'); do
-            if [ "${{ github.ref }}" == "refs/heads/staging" ]; then
-              LABEL="✅ Done (staging)"
-              gh issue edit $ISSUE -R ${{ github.repository }} --add-label "$LABEL" --remove-label "🧑‍💻 In Progress"
-            elif [ "${{ github.ref }}" == "refs/heads/release" ]; then
-              LABEL="✅ Done"
-              gh issue edit $ISSUE -R ${{ github.repository }} --add-label "$LABEL" --remove-label "🧑‍💻 In Progress"
+          case "$REF" in
+            refs/heads/staging) LABEL="✅ Done (staging)" ;;
+            refs/heads/release) LABEL="✅ Done" ;;
+            *) echo "Unexpected ref $REF, skipping."; exit 0 ;;
+          esac
+          for ISSUE in $issues; do
+            if gh issue edit "$ISSUE" -R "$REPO" --add-label "$LABEL" --remove-label "🧑‍💻 In Progress"; then
+              echo "Added label '$LABEL' (and removed '🧑‍💻 In Progress' if present) in issue #$ISSUE"
+            else
+              echo "::warning::Could not label issue #$ISSUE"
             fi
-            echo "Added label '$LABEL' (and removed '🧑‍💻 In Progress' if present) in issue #$ISSUE"
-            done
+          done

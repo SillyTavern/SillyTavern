@@ -1033,11 +1033,18 @@ function applyNoShadows() {
     scrollChatToBottom();
 }
 
+/**
+ * Tells listeners that a theme value was applied: a colour, blur, shadow, avatar style, chat style or Custom CSS.
+ * Switching themes applies many values at once, so the event fires once after they settle.
+ */
+const emitThemeUpdated = debounce(() => eventSource.emit(event_types.THEME_UPDATED));
+
 function applyAvatarStyle() {
     $('body').toggleClass('big-avatars', power_user.avatar_style === avatar_styles.RECTANGULAR);
     $('body').toggleClass('square-avatars', power_user.avatar_style === avatar_styles.SQUARE);
     $('body').toggleClass('rounded-avatars', power_user.avatar_style === avatar_styles.ROUNDED);
     $('#avatar_style').val(power_user.avatar_style).prop('selected', true);
+    emitThemeUpdated();
 }
 
 function applyChatDisplay() {
@@ -1068,6 +1075,7 @@ function applyChatDisplay() {
             break;
         }
     }
+    emitThemeUpdated();
 }
 
 function applyToastrPosition() {
@@ -1143,6 +1151,7 @@ function applyThemeColor(type) {
     if (type === 'border') {
         document.documentElement.style.setProperty('--SmartThemeBorderColor', power_user.border_color);
     }
+    emitThemeUpdated();
 }
 
 function applyCustomCSS() {
@@ -1159,6 +1168,7 @@ function applyCustomCSS() {
         document.head.appendChild(style);
     }
     style.innerHTML = enabled ? power_user.custom_css : '';
+    emitThemeUpdated();
 }
 
 /**
@@ -1175,12 +1185,14 @@ function applyBlurStrength() {
     document.documentElement.style.setProperty('--blurStrength', String(power_user.blur_strength));
     $('#blur_strength_counter').val(power_user.blur_strength);
     $('#blur_strength').val(power_user.blur_strength);
+    emitThemeUpdated();
 }
 
 function applyShadowWidth() {
     document.documentElement.style.setProperty('--shadowWidth', String(power_user.shadow_width));
     $('#shadow_width_counter').val(power_user.shadow_width);
     $('#shadow_width').val(power_user.shadow_width);
+    emitThemeUpdated();
 }
 
 function applyFontScale(type) {
@@ -2310,7 +2322,7 @@ export function renderStoryString(params, { customStoryString = null, customInst
 
         return output;
     } catch (e) {
-        toastr.error('Check the story string template for validity', 'Error rendering story string');
+        toastr.error(t`Check the story string template for validity`, 'Error rendering story string');
         console.error('Error rendering story string', e);
         throw e; // rethrow the error
     }
@@ -2438,14 +2450,14 @@ export function sortEntitiesList(entities, forceSearch, filterHelper = null) {
  */
 async function updateTheme() {
     await saveTheme(power_user.theme);
-    toastr.success('Theme saved.');
+    toastr.success(t`Theme saved.`);
 }
 
 async function deleteTheme() {
     const themeName = power_user.theme;
 
     if (!themeName) {
-        toastr.info('No theme selected.');
+        toastr.info(t`No theme selected.`);
         return;
     }
 
@@ -2463,7 +2475,7 @@ async function deleteTheme() {
     });
 
     if (!response.ok) {
-        toastr.error('Failed to delete theme. Check the console for more information.');
+        toastr.error(t`Failed to delete theme. Check the console for more information.`);
         return;
     }
 
@@ -2477,7 +2489,7 @@ async function deleteTheme() {
         if (power_user.theme) {
             applyTheme(power_user.theme);
         }
-        toastr.success('Theme deleted.');
+        toastr.success(t`Theme deleted.`);
     }
 }
 
@@ -2558,7 +2570,7 @@ async function saveTheme(name = undefined, theme = undefined) {
     });
 
     if (!response.ok) {
-        toastr.error('Check the server connection and reload the page to prevent data loss.', 'Theme could not be saved');
+        toastr.error(t`Check the server connection and reload the page to prevent data loss.`, 'Theme could not be saved');
         console.error('Theme could not be saved', response);
         throw new Error('Theme could not be saved');
     }
@@ -2686,7 +2698,7 @@ async function saveMovingUI() {
         power_user.movingUIPreset = name;
         saveSettingsDebounced();
     } else {
-        toastr.error('Failed to save MovingUI state.');
+        toastr.error(t`Failed to save MovingUI state.`);
         console.error('MovingUI could not be saved', response);
     }
 }
@@ -2772,10 +2784,10 @@ async function resetMovablePanels(type) {
             return;
             //if happening due to resize, tell user.
         } else if (type === 'resize') {
-            toastr.warning('Panel positions reset due to zoom/resize');
+            toastr.warning(t`Panel positions reset due to zoom/resize`);
             //if happening due to manual button press
         } else {
-            toastr.success('Panel positions reset');
+            toastr.success(t`Panel positions reset`);
         }
     });
 }
@@ -2836,7 +2848,7 @@ async function doRandomChat(_, tagName) {
     resetSelectedGroup();
     const characterId = getRandomCharacterId();
     if (!characterId) {
-        toastr.error('No characters found');
+        toastr.error(t`No characters found`);
         return;
     }
     setCharacterId(characterId);
@@ -2880,7 +2892,7 @@ async function doMesCut(args, text) {
 
     //reject invalid args or no args
     if (!range) {
-        toastr.warning('Must provide a Message ID or a range to cut.');
+        toastr.warning(t`Must provide a Message ID or a range to cut.`);
         return;
     }
 
@@ -2916,7 +2928,7 @@ async function doMesCut(args, text) {
 async function doDelMode(args, text) {
     //reject invalid args
     if (text && isNaN(text)) {
-        toastr.warning('Must enter a number or nothing.');
+        toastr.warning(t`Must enter a number or nothing.`);
         return '';
     }
 
@@ -2968,7 +2980,7 @@ async function setAvgBG(args) {
     }
 
     if (!bgUrl || bgUrl === 'none') {
-        toastr.warning('No background image set.');
+        toastr.warning(t`No background image set.`);
         return '';
     }
 
@@ -2978,7 +2990,7 @@ async function setAvgBG(args) {
 
     // Check if a theme with the same name already exists
     if (themes.some(t => t.name === themeName) && !force) {
-        toastr.warning('Pass "force=true" to overwrite.', `A theme named "${themeName}" already exists.`);
+        toastr.warning(t`Pass "force=true" to overwrite.`, `A theme named "${themeName}" already exists.`);
         return '';
     }
 
@@ -3775,7 +3787,7 @@ jQuery(() => {
         const value = !!$(this).prop('checked');
         if (power_user.enableLabMode === true && value === true) {
             //disallow zenSliders while Lab Mode is active
-            toastr.warning('Disable Mad Lab Mode before enabling Zen Sliders');
+            toastr.warning(t`Disable Mad Lab Mode before enabling Zen Sliders`);
             $(this).prop('checked', false).trigger('input');
             return;
         }
@@ -3788,7 +3800,7 @@ jQuery(() => {
         const value = !!$(this).prop('checked');
         if (power_user.enableZenSliders === true && value === true) {
             //disallow Lab Mode if ZenSliders are active
-            toastr.warning('Disable Zen Sliders before enabling Mad Lab Mode');
+            toastr.warning(t`Disable Zen Sliders before enabling Mad Lab Mode`);
             $(this).prop('checked', false).trigger('input');
             return;
         }
@@ -4381,11 +4393,11 @@ jQuery(() => {
             }
 
             if (!args.varname) {
-                toastr.error('CSS variable name is required');
+                toastr.error(t`CSS variable name is required`);
                 return;
             }
             if (!args.varname.startsWith('--')) {
-                toastr.error('CSS variable names must start with "--"');
+                toastr.error(t`CSS variable names must start with "--"`);
                 return;
             }
 

@@ -2,6 +2,7 @@ import { getPreviewString, initVoiceMap, saveTtsProviderSettings } from './index
 import { event_types, eventSource, getRequestHeaders } from '../../../script.js';
 import { SECRET_KEYS, secret_state } from '../../secrets.js';
 import { getBase64Async } from '../../utils.js';
+import { t } from '../../i18n.js';
 
 export { MiniMaxTtsProvider };
 
@@ -202,25 +203,25 @@ class MiniMaxTtsProvider {
         const modelName = $('#minimax_custom_model_name').val().toString().trim();
 
         if (!modelId || !modelName) {
-            toastr.error('Please enter model ID and name');
+            toastr.error(t`Please enter model ID and name`);
             return;
         }
 
         // Check if already exists in custom models
         if (this.settings.customModels.find(m => m.id === modelId)) {
-            toastr.error('Model ID already exists in custom models');
+            toastr.error(t`Model ID already exists in custom models`);
             return;
         }
 
         // Check if conflicts with default models
         if (MiniMaxTtsProvider.defaultModels.find(m => m.id === modelId)) {
-            toastr.error('Model ID conflicts with default model. Please use a different model ID.');
+            toastr.error(t`Model ID conflicts with default model. Please use a different model ID.`);
             return;
         }
 
         // Check if conflicts with default model names
         if (MiniMaxTtsProvider.defaultModels.find(m => m.name === modelName)) {
-            toastr.error('Model name conflicts with default model. Please use a different model name.');
+            toastr.error(t`Model name conflicts with default model. Please use a different model name.`);
             return;
         }
 
@@ -231,7 +232,7 @@ class MiniMaxTtsProvider {
         this.updateCustomModelsDisplay();
         this.updateModelSelect(this.getAllModels());
         saveTtsProviderSettings();
-        toastr.success('Model added successfully');
+        toastr.success(t`Model added successfully`);
     }
 
     removeCustomModel(modelId) {
@@ -240,7 +241,7 @@ class MiniMaxTtsProvider {
         this.updateModelSelect(this.getAllModels());
         saveTtsProviderSettings();
 
-        toastr.success('Model removed successfully');
+        toastr.success(t`Model removed successfully`);
     }
 
     addCustomVoice() {
@@ -249,25 +250,25 @@ class MiniMaxTtsProvider {
         const voiceLang = $('#minimax_custom_voice_lang').val().toString().trim();
 
         if (!voiceName || !voiceId) {
-            toastr.error('Please enter voice name and ID');
+            toastr.error(t`Please enter voice name and ID`);
             return;
         }
 
         // Check if already exists in custom voices
         if (this.settings.customVoices.find(v => v.voice_id === voiceId)) {
-            toastr.error('Voice ID already exists in custom voices');
+            toastr.error(t`Voice ID already exists in custom voices`);
             return;
         }
 
         // Check if conflicts with default voices
         if (MiniMaxTtsProvider.defaultVoices.find(v => v.voice_id === voiceId)) {
-            toastr.error('Voice ID conflicts with default voice. Please use a different voice ID.');
+            toastr.error(t`Voice ID conflicts with default voice. Please use a different voice ID.`);
             return;
         }
 
         // Check if conflicts with default voice names
         if (MiniMaxTtsProvider.defaultVoices.find(v => v.name === voiceName)) {
-            toastr.error('Voice name conflicts with default voice. Please use a different voice name.');
+            toastr.error(t`Voice name conflicts with default voice. Please use a different voice name.`);
             return;
         }
 
@@ -288,7 +289,7 @@ class MiniMaxTtsProvider {
         this.updateCustomVoicesDisplay();
         initVoiceMap(); // Update TTS extension voiceMap
         saveTtsProviderSettings();
-        toastr.success('Voice added successfully');
+        toastr.success(t`Voice added successfully`);
     }
 
     // Remove custom voice
@@ -297,7 +298,7 @@ class MiniMaxTtsProvider {
         this.updateCustomVoicesDisplay();
         initVoiceMap(); // Update TTS extension voiceMap
         saveTtsProviderSettings();
-        toastr.success('Voice removed successfully');
+        toastr.success(t`Voice removed successfully`);
     }
 
     // Helper function to escape HTML
@@ -627,7 +628,7 @@ class MiniMaxTtsProvider {
         try {
             await this.updateModelsAndVoices();
             await initVoiceMap(); // Update voice map after refresh
-            toastr.success('MiniMax TTS: Models and voices refreshed successfully');
+            toastr.success(t`MiniMax TTS: Models and voices refreshed successfully`);
         } catch (error) {
             toastr.error(`MiniMax TTS: Failed to refresh - ${error.message}`);
         }
@@ -637,7 +638,7 @@ class MiniMaxTtsProvider {
         try {
             await this.checkReady();
             await initVoiceMap(); // Update voice map after connection
-            toastr.success('MiniMax TTS: Connected successfully');
+            toastr.success(t`MiniMax TTS: Connected successfully`);
             saveTtsProviderSettings();
         } catch (error) {
             toastr.error(`MiniMax TTS: ${error.message}`);
@@ -932,7 +933,7 @@ class MiniMaxTtsProvider {
                     src: this.audioElement.src,
                 });
 
-                toastr.error('Audio playback failed. The audio format may not be supported by your browser.');
+                toastr.error(t`Audio playback failed. The audio format may not be supported by your browser.`);
             };
 
             try {
