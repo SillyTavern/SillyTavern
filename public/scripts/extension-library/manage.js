@@ -28,6 +28,7 @@ export function createInstallation(item, onChanged) {
     const missing = active && Array.isArray(manifest.optional) ? manifest.optional.filter(x => !modules.includes(x)) : [];
     const details = [
         manifest.version ? [t`Version`, manifest.version] : null,
+        [t`Folder`, getExtensionFolder(installed.name)],
         [t`Branch`, isRepository ? branch && commit ? `${branch} (${commit})` : branch : t`Not a Git repository`,
             isRepository && canManage(item) ? button(t`Switch branch`, event => chooseBranch(event.currentTarget, item, onChanged)) : null],
         isAutoUpdateEnabled && isRepository && canManage(item) ? [t`Update with SillyTavern`, null,

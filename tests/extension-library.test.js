@@ -186,6 +186,12 @@ describe('the inventory', () => {
         expect(inventory({ states, listings })[0]).toMatchObject({ name: 'Own name', touches: { statedBy: 'author', version: '3' } });
     });
 
+    test('recognizes an official repository that was cloned with SSH', () => {
+        const origin = url => inventory({ states: [state('third-party/Repo', { url })] })[0].origin;
+        expect(origin('git@github.com:SillyTavern/Extension-Dice.git')).toBe('official');
+        expect(origin('git@example.com:SillyTavern/Extension-Dice.git')).toBe('third');
+    });
+
     test('shows an extension without a listing with what its manifest says', () => {
         const [item] = inventory({ states: [state('third-party/Mine', { manifest: { display_name: 'Mine', author: 'Me' } })] });
         expect(item).toMatchObject({ name: 'Mine', owner: 'Me', url: '', tags: [], touches: null });

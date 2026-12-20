@@ -130,7 +130,7 @@ export function buildInventory({ states, listings, entries, signals, isOfficial 
         return {
             ...empty, ...fill(withAuthor(listings[state.name]) ?? {}, fromManifest(state)),
             id: state.name,
-            origin: isCore ? 'core' : isOfficial(state.url) ? 'official' : 'third',
+            origin: isCore ? 'core' : isOfficial(url) ? 'official' : 'third',
             url,
             owner: url ? getRepositoryOwner(url) : String(state.manifest.author ?? ''),
             listed: false, installed: state, conflict: null,
