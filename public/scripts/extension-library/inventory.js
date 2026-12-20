@@ -27,9 +27,11 @@ import { getRepositoryKey, getRepositoryOwner, getRepositoryPage } from './catal
  */
 
 /** @typedef {'all'|'core'|'official'|'third'|'installed'|'saved'} Scope */
-/** @typedef {'stars'|'trend'|'changed'|'release'|'name'} Order */
+/** @typedef {'stars'|'trend'|'changed'|'release'|'name'|'loading'} Order */
 
 const byName = (a, b) => a.name.localeCompare(b.name);
+const getLoadingOrder = item => parseInt(item.installed?.manifest.loading_order) || 0;
+const byLoadingOrder = (a, b) => getLoadingOrder(a) - getLoadingOrder(b) || byName(a, b);
 const thirdPartyPrefix = 'third-party/';
 const usesFolderOf = (entry, state) => state.name.slice(thirdPartyPrefix.length).toLowerCase() === entry.folder.toLowerCase();
 
@@ -171,21 +173,23 @@ function getScore(item, words, tags) {
     return total;
 }
 
-/** @type {Record<Order, (item: LibraryItem) => number|undefined>} */
+/** @type {Partial<Record<Order, (item: LibraryItem) => number|undefined>>} */
 const ORDER_VALUES = {
     stars: x => x.signals.stars,
     trend: x => x.signals.trend,
     changed: x => x.signals.changed ? Date.parse(x.signals.changed) : undefined,
     release: x => x.signals.release ? Date.parse(x.signals.release.date) : undefined,
-    name: () => undefined,
 };
 
 /**
  * @param {LibraryItem[]} items
+ * @param {object} [options]
+ * @param {boolean} [options.hasLoadingOrder] Whether all of them are on this server
  * @returns {Order[]} The orders there is data for
  */
-export function getPossibleOrders(items) {
-    return /** @type {Order[]} */ (Object.keys(ORDER_VALUES)).filter(x => x === 'name' || items.some(item => ORDER_VALUES[x](item) !== undefined));
+export function getPossibleOrders(items, { hasLoadingOrder = false } = {}) {
+    const withData = /** @type {Order[]} */ (Object.keys(ORDER_VALUES)).filter(x => items.some(item => ORDER_VALUES[x](item) !== undefined));
+    return [...withData, 'name', ...hasLoadingOrder ? [('loading')] : []];
 }
 
 /**
@@ -195,14 +199,15 @@ export function getPossibleOrders(items) {
  * @returns {boolean}
  */
 export function isInScope(item, scope, saved) {
-    if (scope === 'installed') return Boolean(item.installed) && item.origin !== 'core';
+    // A built-in one only belongs there if it needs attention
+    if (scope === 'installed') return Boolean(item.installed) && (item.origin !== 'core' || Boolean(item.installed.error));
     if (scope === 'saved') return saved.has(item.id);
     return scope === 'all' || item.origin === scope;
 }
 
 /**
  * @typedef {object} ItemGroup
- * @property {'found'|'ranked'|'unranked'|'core'|'named'} kind
+ * @property {'found'|'failed'|'updates'|'ranked'|'unranked'|'core'|'named'} kind
  * @property {LibraryItem[]} items
  */
 
@@ -215,10 +220,11 @@ export function isInScope(item, scope, saved) {
  * @param {Set<string>} filter.chosenTags All of them have to fit
  * @param {Set<string>} filter.saved
  * @param {Order} filter.order
+ * @param {(item: LibraryItem) => boolean} [filter.hasUpdate] Among the installed ones, those that failed to load come first, then those with an update
  * @param {Record<string, LibraryTag>} tags
  * @returns {ItemGroup[]} Groups in the order to show them. None of them is empty
  */
-export function findItems(items, { query, scope, chosenTags, saved, order }, tags) {
+export function findItems(items, { query, scope, chosenTags, saved, order, hasUpdate = () => false }, tags) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const list = items.filter(x => isInScope(x, scope, saved) && [...chosenTags].every(tag => x.tags.includes(tag)));
 
@@ -228,9 +234,18 @@ export function findItems(items, { query, scope, chosenTags, saved, order }, tag
         return found.length ? [{ kind: 'found', items: found.map(x => x.item) }] : [];
     }
 
+    if (scope === 'installed') {
+        const failed = list.filter(x => x.installed.error).sort(byName);
+        const updates = list.filter(x => !failed.includes(x) && hasUpdate(x)).sort(byName);
+        const rest = list.filter(x => !failed.includes(x) && !updates.includes(x));
+        /** @type {ItemGroup[]} */
+        const groups = [{ kind: 'failed', items: failed }, { kind: 'updates', items: updates }, ...findItems(rest, { query, scope: 'all', chosenTags, saved, order }, tags)];
+        return groups.filter(x => x.items.length);
+    }
+
     const value = ORDER_VALUES[order];
     /** @type {ItemGroup[]} */
-    const groups = order === 'name' ? [{ kind: 'named', items: list.sort(byName) }] : [
+    const groups = !ORDER_VALUES[order] ? [{ kind: 'named', items: list.sort(order === 'loading' ? byLoadingOrder : byName) }] : [
         { kind: 'ranked', items: list.filter(x => x.origin !== 'core' && value(x) !== undefined).sort((a, b) => value(b) - value(a) || byName(a, b)) },
         { kind: 'unranked', items: list.filter(x => x.origin !== 'core' && value(x) === undefined).sort(byName) },
         { kind: 'core', items: list.filter(x => x.origin === 'core').sort(byName) },

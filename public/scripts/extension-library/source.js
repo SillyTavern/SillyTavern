@@ -22,6 +22,7 @@ const storage = localforage.createInstance({ name: 'SillyTavern_ExtensionLibrary
  * @property {boolean} daily Whether opening the library may refresh a copy that is older than a day
  * @property {boolean} pictures Whether to show pictures from the list
  * @property {string[]} saved Ids of saved extensions
+ * @property {string[]} disabledTogether Internal names of the extensions that were on before all of them were turned off
  */
 
 /**
@@ -35,7 +36,7 @@ const storage = localforage.createInstance({ name: 'SillyTavern_ExtensionLibrary
 
 /** @returns {LibrarySettings} The saved settings. Change them with `updateLibrarySettings` */
 export function getLibrarySettings() {
-    return { source: 'official', url: '', daily: false, pictures: true, saved: [], ...extension_settings.library };
+    return { source: 'official', url: '', daily: false, pictures: true, saved: [], disabledTogether: [], ...extension_settings.library };
 }
 
 /** @param {Partial<LibrarySettings>} changes */

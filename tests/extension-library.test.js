@@ -16,6 +16,35 @@ const names = groups => groups.map(group => group.items.map(x => x.name));
 beforeEach(() => { jest.spyOn(console, 'warn').mockImplementation(() => { }); });
 afterEach(() => { jest.restoreAllMocks(); });
 
+describe('installed extensions', () => {
+    const items = inventory({ states: [state('memory'), ...['b', 'a', 'd', 'c'].map(x => state(`third-party/${x}`, { manifest: { display_name: x } }))] });
+
+    test('come with updates first, in the chosen order', () => {
+        const groups = find(items, { scope: 'installed', hasUpdate: x => ['d', 'b'].includes(x.name) });
+        expect(groups.map(x => x.kind)).toEqual(['updates', 'named']);
+        expect(names(groups)).toEqual([['b', 'd'], ['a', 'c']]);
+    });
+
+    test('that failed to load come before all others, even a built-in one', () => {
+        const all = inventory({ states: [state('memory', { error: 'broken' }), state('regex'), state('third-party/a', { error: 'broken' }), state('third-party/b')] });
+        const groups = find(all, { scope: 'installed', hasUpdate: () => true });
+        expect(groups.map(x => [x.kind, x.items.map(y => y.name)])).toEqual([['failed', ['memory', 'third-party/a']], ['updates', ['third-party/b']]]);
+        expect(names(find(all, { scope: 'core' }))).toEqual([['memory', 'regex']]);
+    });
+
+    test('can be sorted in the order they are loaded in', () => {
+        const all = inventory({ states: [['a', 20], ['b', '3'], ['c', undefined], ['d', 3]].map(([x, loading_order]) => state(`third-party/${x}`, { manifest: { display_name: x, loading_order } })) });
+        expect(names(find(all, { scope: 'installed', order: 'loading' }))).toEqual([['c', 'b', 'd', 'a']]);
+        expect(getPossibleOrders(all)).toEqual(['name']);
+        expect(getPossibleOrders(all, { hasLoadingOrder: true })).toEqual(['name', 'loading']);
+    });
+
+    test('have no group for updates if there are none, or in another scope', () => {
+        expect(names(find(items, { scope: 'installed' }))).toEqual([['a', 'b', 'c', 'd']]);
+        expect(find(items, { hasUpdate: () => true }).map(x => x.kind)).toEqual(['named']);
+    });
+});
+
 describe('reading a list', () => {
     test('understands the older plain array and ignores other assets', () => {
         const list = readList([
