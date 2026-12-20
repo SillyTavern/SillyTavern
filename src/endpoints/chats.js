@@ -117,6 +117,105 @@ function getPreviewMessage(lastMessage) {
         : lastMessage;
 }
 
+/**
+ * @typedef {object} ChatFile
+ * @property {string} [pngFile] - The avatar file name of the character the chat belongs to
+ * @property {string} [groupId] - The ID of the group the chat belongs to
+ * @property {string} filePath - The path to the chat file
+ * @property {number} mtime - When the chat file was last changed
+ */
+
+/**
+ * Lists all chat files of a user: character chats, group chats, and chats that belong to neither.
+ * @param {import('../users.js').UserDirectoryList} directories - User directories
+ * @returns {Promise<ChatFile[]>} The chat files, in no particular order
+ */
+async function listAllChatFiles(directories) {
+    /** @type {ChatFile[]} */
+    const allChatFiles = [];
+
+    const getCharacterChatFiles = async () => {
+        const pngDirents = await fs.promises.readdir(directories.characters, { withFileTypes: true });
+        const pngFiles = pngDirents.filter(e => e.isFile() && path.extname(e.name) === '.png').map(e => e.name);
+
+        for (const pngFile of pngFiles) {
+            const chatsDirectory = pngFile.replace('.png', '');
+            const pathToChats = path.join(directories.chats, chatsDirectory);
+            if (!fs.existsSync(pathToChats)) {
+                continue;
+            }
+            const pathStats = await fs.promises.stat(pathToChats);
+            if (pathStats.isDirectory()) {
+                const chatFiles = await fs.promises.readdir(pathToChats);
+                const jsonlFiles = chatFiles.filter(file => path.extname(file) === '.jsonl');
+
+                for (const file of jsonlFiles) {
+                    const filePath = path.join(pathToChats, file);
+                    const stats = await fs.promises.stat(filePath);
+                    allChatFiles.push({ pngFile, filePath, mtime: stats.mtimeMs });
+                }
+            }
+        }
+    };
+
+    const getGroupChatFiles = async () => {
+        const groupDirents = await fs.promises.readdir(directories.groups, { withFileTypes: true });
+        const groups = groupDirents.filter(e => e.isFile() && path.extname(e.name) === '.json').map(e => e.name);
+
+        for (const group of groups) {
+            try {
+                const groupPath = path.join(directories.groups, group);
+                const groupContents = await fs.promises.readFile(groupPath, 'utf8');
+                const groupData = JSON.parse(groupContents);
+
+                if (Array.isArray(groupData.chats)) {
+                    for (const chat of groupData.chats) {
+                        const filePath = path.join(directories.groupChats, sanitize(`${chat}.jsonl`));
+                        if (!fs.existsSync(filePath)) {
+                            continue;
+                        }
+                        const stats = await fs.promises.stat(filePath);
+                        allChatFiles.push({ groupId: groupData.id, filePath, mtime: stats.mtimeMs });
+                    }
+                }
+            } catch (error) {
+                // Skip group files that can't be read or parsed
+                continue;
+            }
+        }
+    };
+
+    const getRootChatFiles = async () => {
+        const dirents = await fs.promises.readdir(directories.chats, { withFileTypes: true });
+        const chatFiles = dirents.filter(e => e.isFile() && path.extname(e.name) === '.jsonl').map(e => e.name);
+
+        for (const file of chatFiles) {
+            const filePath = path.join(directories.chats, file);
+            const stats = await fs.promises.stat(filePath);
+            allChatFiles.push({ filePath, mtime: stats.mtimeMs });
+        }
+    };
+
+    await Promise.allSettled([getCharacterChatFiles(), getGroupChatFiles(), getRootChatFiles()]);
+
+    return allChatFiles;
+}
+
+/**
+ * Cuts out the part of a message around the first search term found in it.
+ * @param {string} message - The message text
+ * @param {string[]} fragments - The lowercase search terms
+ * @returns {string} The excerpt
+ */
+function getMatchPreview(message, fragments) {
+    const strlen = 400;
+    const lowered = message.toLowerCase();
+    const positions = fragments.map(fragment => lowered.indexOf(fragment)).filter(index => index >= 0);
+    const start = Math.max(0, Math.min(...positions, message.length) - strlen / 4);
+    const end = start + strlen;
+    return (start > 0 ? '...' : '') + message.substring(start, end) + (end < message.length ? '...' : '');
+}
+
 process.on('exit', () => {
     for (const func of backupFunctions.values()) {
         func.flush();
@@ -399,10 +498,12 @@ async function checkChatIntegrity(filePath, integritySlug, before) {
  * @property {string} [file_name] - The name of the chat file (with extension)
  * @property {string} [file_size] - The size of the chat file in a human-readable format
  * @property {number} [chat_items] - The number of chat items in the file
+ * @property {boolean} [is_empty] - Whether the file has no messages, at most the header with the chat details
  * @property {string} [mes] - The last message in the chat
  * @property {number|string} [last_mes] - The timestamp of the last message
  * @property {object} [chat_metadata] - Additional chat metadata
  * @property {boolean} [match] - Whether the chat matches the search criteria
+ * @property {string} [match_message] - The message that completed the match, if a matcher found one
  */
 
 /**
@@ -441,6 +542,7 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
         file_name: parsedPath.base,
         file_size: formatBytes(stats.size),
         chat_items: 0,
+        is_empty: true,
         mes: '[The chat is empty]',
         last_mes: stats.mtimeMs,
         ...additionalData,
@@ -494,6 +596,7 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
                     matchBuffer.push(jsonData.mes || '');
                     if (matcher(matchBuffer)) {
                         hasAnyMatch = true;
+                        chatData.match_message = String(jsonData.mes || '');
                         matchBuffer = [];
                     }
                 }
@@ -506,7 +609,9 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
                 const jsonData = tryParse(lastLine);
                 if (jsonData && (jsonData.name || jsonData.character_name || jsonData.chat_metadata)) {
                     chatData.chat_items = (itemCounter - 1);
-                    chatData.mes = jsonData.mes || '[The message is empty]';
+                    // A single line is the header, unless it is a message from a file without one
+                    chatData.is_empty = itemCounter === 1 && jsonData.mes === undefined;
+                    chatData.mes = chatData.is_empty ? chatData.mes : (jsonData.mes || '[The message is empty]');
                     chatData.last_mes = jsonData.send_date || new Date(Math.round(stats.mtimeMs)).toISOString();
                     chatData.match = hasMatcher ? hasAnyMatch : true;
 
@@ -518,6 +623,7 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
                     console.warn('Found an invalid or corrupted last line in a chat file:', pathToFile);
                     // Exclude both the metadata line and the unreadable trailing line.
                     chatData.chat_items = Math.max(itemCounter - 2, 0);
+                    chatData.is_empty = false;
                     chatData.mes = '[The message is empty]';
                     chatData.match = hasMatcher ? hasAnyMatch : true;
                     res(chatData);
@@ -1033,12 +1139,15 @@ router.post('/group/save', async function (request, response) {
 
 router.post('/search', validateAvatarUrlMiddleware, async function (request, response) {
     try {
-        const { query, avatar_url, group_id } = request.body;
+        const { query, avatar_url, group_id, all, max } = request.body;
 
-        /** @type {string[]} */
+        /** @type {Partial<ChatFile>[]} */
         let chatFiles = [];
 
-        if (group_id) {
+        if (all) {
+            // Every chat of the user, latest first
+            chatFiles = (await listAllChatFiles(request.user.directories)).sort((a, b) => b.mtime - a.mtime);
+        } else if (group_id) {
             // Find group's chat IDs first
             const groupDir = path.join(request.user.directories.groups);
             const groupFiles = fs.readdirSync(groupDir)
@@ -1064,8 +1173,8 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
             // Find group chat files for given group ID
             const groupChatsDir = path.join(request.user.directories.groupChats);
             chatFiles = targetGroup.chats
-                .map(chatId => path.join(groupChatsDir, sanitize(`${chatId}.jsonl`)))
-                .filter(fileName => fs.existsSync(fileName));
+                .map(chatId => ({ filePath: path.join(groupChatsDir, sanitize(`${chatId}.jsonl`)) }))
+                .filter(({ filePath }) => fs.existsSync(filePath));
         } else {
             // Regular character chat directory
             const character_name = sanitizeFileName(String(avatar_url ?? '').replace('.png', ''));
@@ -1077,7 +1186,7 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
 
             chatFiles = fs.readdirSync(directoryPath)
                 .filter(file => path.extname(file) === '.jsonl')
-                .map(fileName => path.join(directoryPath, fileName));
+                .map(fileName => ({ filePath: path.join(directoryPath, fileName) }));
         }
 
         /**
@@ -1087,25 +1196,41 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
          * @property {string} [file_size] - The size of the chat file in a human-readable format
          * @property {number} [message_count] - The number of messages in the chat
          * @property {number|string} [last_mes] - The timestamp of the last message
+         * @property {boolean} [is_empty] - Whether the chat has no messages
          * @property {string} [preview_message] - A preview of the last message
+         * @property {string} [match_message] - An excerpt of the message that matched the query, if one did
+         * @property {string} [avatar] - The avatar of the character the chat belongs to, when searching all chats
+         * @property {string} [group] - The ID of the group the chat belongs to, when searching all chats
          */
         const results = [];
 
         /** @type {string[]} */
         const fragments = query ? query.trim().toLowerCase().split(/\s+/).filter(x => x) : [];
 
-        /** @type {ChatMatchFunction} */
-        const hasTextMatch = (textArray) => {
-            if (fragments.length === 0) {
-                return true;
-            }
-            return fragments.every(fragment => textArray.some(text => String(text ?? '').toLowerCase().includes(fragment)));
+        /**
+         * Creates a matcher for one chat. The terms may be spread over several messages, and the matcher is called
+         * again for every message added, so it remembers the terms it still has to find and only reads the last one.
+         * @returns {ChatMatchFunction}
+         */
+        const createTextMatcher = () => {
+            let missing = fragments;
+            return (textArray) => {
+                const text = String(textArray.at(-1) ?? '').toLowerCase();
+                missing = missing.filter(fragment => !text.includes(fragment));
+                return missing.length === 0;
+            };
         };
 
-        for (const chatFile of chatFiles) {
-            const matcher = query ? hasTextMatch : null;
-            const chatInfo = await getChatInfo(chatFile, {}, false, matcher);
-            const hasMatch = chatInfo.match || hasTextMatch([chatInfo.file_id ?? '']);
+        const limit = Number(max) > 0 ? Number(max) : Number.MAX_SAFE_INTEGER;
+
+        for (const { filePath, pngFile, groupId } of chatFiles) {
+            if (results.length >= limit) {
+                break;
+            }
+
+            const matcher = query ? createTextMatcher() : null;
+            const chatInfo = await getChatInfo(filePath, {}, false, matcher);
+            const hasMatch = chatInfo.match || createTextMatcher()([chatInfo.file_id ?? '']);
 
             // Skip corrupted or invalid chat files
             if (!chatInfo.file_name) {
@@ -1123,8 +1248,12 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
                     file_name: chatInfo.file_id,
                     file_size: chatInfo.file_size,
                     message_count: chatInfo.chat_items,
+                    is_empty: chatInfo.is_empty,
                     last_mes: chatInfo.last_mes,
                     preview_message: getPreviewMessage(chatInfo.mes),
+                    match_message: chatInfo.match_message ? getMatchPreview(chatInfo.match_message, fragments) : undefined,
+                    avatar: pngFile,
+                    group: groupId,
                 });
             }
         }
@@ -1138,75 +1267,9 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
 
 router.post('/recent', async function (request, response) {
     try {
-        /** @typedef {{pngFile?: string, groupId?: string, filePath: string, mtime: number}} ChatFile */
-        /** @type {ChatFile[]} */
-        const allChatFiles = [];
         /** @type {import('../../public/scripts/welcome-screen.js').PinnedChat[]} */
         const pinnedChats = Array.isArray(request.body.pinned) ? request.body.pinned : [];
-
-        const getCharacterChatFiles = async () => {
-            const pngDirents = await fs.promises.readdir(request.user.directories.characters, { withFileTypes: true });
-            const pngFiles = pngDirents.filter(e => e.isFile() && path.extname(e.name) === '.png').map(e => e.name);
-
-            for (const pngFile of pngFiles) {
-                const chatsDirectory = pngFile.replace('.png', '');
-                const pathToChats = path.join(request.user.directories.chats, chatsDirectory);
-                if (!fs.existsSync(pathToChats)) {
-                    continue;
-                }
-                const pathStats = await fs.promises.stat(pathToChats);
-                if (pathStats.isDirectory()) {
-                    const chatFiles = await fs.promises.readdir(pathToChats);
-                    const jsonlFiles = chatFiles.filter(file => path.extname(file) === '.jsonl');
-
-                    for (const file of jsonlFiles) {
-                        const filePath = path.join(pathToChats, file);
-                        const stats = await fs.promises.stat(filePath);
-                        allChatFiles.push({ pngFile, filePath, mtime: stats.mtimeMs });
-                    }
-                }
-            }
-        };
-
-        const getGroupChatFiles = async () => {
-            const groupDirents = await fs.promises.readdir(request.user.directories.groups, { withFileTypes: true });
-            const groups = groupDirents.filter(e => e.isFile() && path.extname(e.name) === '.json').map(e => e.name);
-
-            for (const group of groups) {
-                try {
-                    const groupPath = path.join(request.user.directories.groups, group);
-                    const groupContents = await fs.promises.readFile(groupPath, 'utf8');
-                    const groupData = JSON.parse(groupContents);
-
-                    if (Array.isArray(groupData.chats)) {
-                        for (const chat of groupData.chats) {
-                            const filePath = path.join(request.user.directories.groupChats, sanitize(`${chat}.jsonl`));
-                            if (!fs.existsSync(filePath)) {
-                                continue;
-                            }
-                            const stats = await fs.promises.stat(filePath);
-                            allChatFiles.push({ groupId: groupData.id, filePath, mtime: stats.mtimeMs });
-                        }
-                    }
-                } catch (error) {
-                    // Skip group files that can't be read or parsed
-                    continue;
-                }
-            }
-        };
-
-        const getRootChatFiles = async () => {
-            const dirents = await fs.promises.readdir(request.user.directories.chats, { withFileTypes: true });
-            const chatFiles = dirents.filter(e => e.isFile() && path.extname(e.name) === '.jsonl').map(e => e.name);
-
-            for (const file of chatFiles) {
-                const filePath = path.join(request.user.directories.chats, file);
-                const stats = await fs.promises.stat(filePath);
-                allChatFiles.push({ filePath, mtime: stats.mtimeMs });
-            }
-        };
-
-        await Promise.allSettled([getCharacterChatFiles(), getGroupChatFiles(), getRootChatFiles()]);
+        const allChatFiles = await listAllChatFiles(request.user.directories);
 
         const max = parseInt(request.body.max ?? Number.MAX_SAFE_INTEGER) + pinnedChats.length;
         const isPinned = (/** @type {ChatFile} */ chatFile) => pinnedChats.some(p => p.file_name === path.basename(chatFile.filePath) && (p.avatar === chatFile.pngFile || p.group === chatFile.groupId));

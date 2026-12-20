@@ -59,6 +59,10 @@ jest.unstable_mockModule('../public/scripts/extensions.js', () => ({
 }));
 jest.unstable_mockModule('../public/scripts/power-user.js', () => ({ collapseNewlines: jest.fn((str) => str), registerDebugFunction: jest.fn() }));
 jest.unstable_mockModule('../public/scripts/secrets.js', () => ({ SECRET_KEYS: {}, secret_state: {} }));
+jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    t: (strings, ...values) => strings.reduce((result, string, i) => result + string + (values[i] ?? ''), ''),
+    translate: (text) => text,
+}));
 jest.unstable_mockModule('../public/scripts/chats.js', () => ({ getDataBankAttachments: jest.fn(() => []), getDataBankAttachmentsForSource: jest.fn(() => []), getFileAttachment: jest.fn(async () => '') }));
 jest.unstable_mockModule('../public/scripts/utils.js', () => ({
     debounce: jest.fn((fn) => fn),

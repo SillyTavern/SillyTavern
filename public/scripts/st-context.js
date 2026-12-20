@@ -27,6 +27,7 @@ import {
     name2,
     online_status,
     openCharacterChat,
+    processDroppedFiles,
     reloadCurrentChat,
     renameChat,
     saveChatConditional,
@@ -70,6 +71,9 @@ import {
     getCharacterSource,
     sendChatInput,
     isGenerating,
+    attachFiles,
+    clearPendingFileAttachments,
+    getPendingFileAttachments,
 } from '../script.js';
 import {
     extension_settings,
@@ -115,6 +119,7 @@ import { updateReasoningUI, parseReasoningFromString, getReasoningTemplateByName
 import { IGNORE_SYMBOL } from './constants.js';
 import { macros } from './macros/macro-system.js';
 import { MessageFormatter } from './message-formatter.js';
+import { listActions, registerAction } from './actions.js';
 
 /**
  * Registers a Custom provider for the extension the call comes from.
@@ -174,7 +179,6 @@ export function getContext() {
         deleteLastMessage,
         deleteMessage,
         generate: Generate,
-        sendChatInput,
         isGenerating,
         sendStreamingRequest,
         sendGenerationRequest,
@@ -280,6 +284,23 @@ export function getContext() {
         macros,
         messageFormatter: MessageFormatter,
         loader,
+        /** The chat box: send a message and manage the files that go out with it. */
+        chatInput: {
+            send: sendChatInput,
+            attachFiles,
+            getFiles: getPendingFileAttachments,
+            clearFiles: clearPendingFileAttachments,
+        },
+        /** Character cards as files: import them like files dropped on the page, and get the new avatar file names. */
+        characterCards: {
+            /** @param {File[]} files Card files: PNG, JSON, YAML, CHARX or BYAF */
+            import: (files) => processDroppedFiles(files),
+        },
+        /** Actions in the wand menu, on a message and beside the chat input: add your own, or list what is there. */
+        actions: {
+            register: registerAction,
+            list: listActions,
+        },
         swipe: {
             left: swipe_left,
             right: swipe_right,

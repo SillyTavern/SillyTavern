@@ -1199,7 +1199,7 @@ async function onViewAnlasClick() {
     const result = await loadNovelSubscriptionData();
 
     if (!result) {
-        toastr.warning('Are you subscribed?', 'Could not load NovelAI subscription data');
+        toastr.warning(t`Are you subscribed?`, 'Could not load NovelAI subscription data');
         return;
     }
 
@@ -1397,7 +1397,7 @@ async function validateAutoUrl() {
         }
 
         await loadSettingOptions();
-        toastr.success('SD WebUI API connected.');
+        toastr.success(t`SD WebUI API connected.`);
     } catch (error) {
         toastr.error(`Could not validate SD WebUI API: ${error.message}`);
     }
@@ -1420,7 +1420,7 @@ async function validateSdcppUrl() {
         }
 
         await loadSettingOptions();
-        toastr.success('stable-diffusion.cpp server connected.');
+        toastr.success(t`stable-diffusion.cpp server connected.`);
     } catch (error) {
         toastr.error(`Could not validate stable-diffusion.cpp server: ${error.message}`);
     }
@@ -1443,7 +1443,7 @@ async function validateDrawthingsUrl() {
         }
 
         await loadSettingOptions();
-        toastr.success('SD Drawthings API connected.');
+        toastr.success(t`SD Drawthings API connected.`);
     } catch (error) {
         toastr.error(`Could not validate SD Drawthings API: ${error.message}`);
     }
@@ -1466,7 +1466,7 @@ async function validateVladUrl() {
         }
 
         await loadSettingOptions();
-        toastr.success('SD.Next API connected.');
+        toastr.success(t`SD.Next API connected.`);
     } catch (error) {
         toastr.error(`Could not validate SD.Next API: ${error.message}`);
     }
@@ -1490,7 +1490,7 @@ async function validateComfyUrl() {
         }
 
         await loadSettingOptions();
-        toastr.success('ComfyUI API connected.');
+        toastr.success(t`ComfyUI API connected.`);
     } catch (error) {
         toastr.error(`Could not validate ComfyUI API: ${error.message}`);
     }
@@ -1514,7 +1514,7 @@ async function validateComfyRunPodUrl() {
         }
 
         await loadSettingOptions();
-        toastr.success('ComfyUI RunPod API connected.');
+        toastr.success(t`ComfyUI RunPod API connected.`);
     } catch (error) {
         toastr.error(`Could not validate ComfyUI RunPod API: ${error.message}`);
     }
@@ -1544,14 +1544,14 @@ async function onModelChange() {
         return;
     }
 
-    toastr.info('Updating remote model...', 'Please wait');
+    toastr.info(t`Updating remote model...`, 'Please wait');
     if (extension_settings.sd.source === sources.extras) {
         await updateExtrasRemoteModel();
     }
     if (extension_settings.sd.source === sources.auto || extension_settings.sd.source === sources.vlad) {
         await updateAutoRemoteModel();
     }
-    toastr.success('Model successfully loaded!', 'Image Generation');
+    toastr.success(t`Model successfully loaded!`, 'Image Generation');
 }
 
 async function getAutoRemoteModel() {
@@ -2188,7 +2188,7 @@ async function loadWorkersAIImageModels() {
     }
 
     if (!oai_settings.workers_ai_account_id) {
-        toastr.warning('Workers AI account ID is required. Save it in the "API Connections" panel.', 'Image Generation');
+        toastr.warning(t`Workers AI account ID is required. Save it in the "API Connections" panel.`, 'Image Generation');
         return [];
     }
 
@@ -3022,7 +3022,7 @@ function getRawLastMessage() {
             };
         }
 
-        toastr.warning('No usable messages found.', 'Image Generation');
+        toastr.warning(t`No usable messages found.`, 'Image Generation');
         throw new Error('No usable messages found.');
     };
 
@@ -3076,7 +3076,7 @@ async function generatePicture(initiator, args, trigger, message, callback) {
     }
 
     if (!isValidState()) {
-        toastr.warning('Image generation is not available. Check your settings and try again.');
+        toastr.warning(t`Image generation is not available. Check your settings and try again.`);
         return;
     }
 
@@ -3157,7 +3157,7 @@ async function generatePicture(initiator, args, trigger, message, callback) {
         // Check if this was an intentional abort by user
         if (abortController.signal.aborted) {
             console.log('SD: Image generation aborted by user');
-            toastr.info('Image generation stopped.', 'Image Generation');
+            toastr.info(t`Image generation stopped.`, 'Image Generation');
             return;
         }
 
@@ -3323,7 +3323,7 @@ async function generateMultimodalPrompt(generationType, quietPrompt) {
     }
 
     try {
-        const toast = toastr.info('Generating multimodal caption...', 'Image Generation');
+        const toast = toastr.info(t`Generating multimodal caption...`, 'Image Generation');
         const response = await fetch(avatarUrl);
 
         if (!response.ok) {
@@ -3343,7 +3343,7 @@ async function generateMultimodalPrompt(generationType, quietPrompt) {
         return caption;
     } catch (error) {
         console.error(error);
-        toastr.error('Multimodal captioning failed. Please try again.', 'Image Generation');
+        toastr.error(t`Multimodal captioning failed. Please try again.`, 'Image Generation');
         throw new Error('Multimodal captioning failed.');
     }
 }
@@ -3372,13 +3372,13 @@ function getUserAvatarUrl() {
  * @returns {Promise<string>} - A promise that resolves when the prompt generation completes.
  */
 async function generatePrompt(quietPrompt) {
-    const toast = toastr.info('Generating image prompt with an LLM...', 'Image Generation');
+    const toast = toastr.info(t`Generating image prompt with an LLM...`, 'Image Generation');
     const reply = await generateQuietPrompt({ quietPrompt });
     const processedReply = processReply(reply);
     toastr.clear(toast);
 
     if (!processedReply) {
-        toastr.error('Prompt generation produced no text. Make sure you\'re using a valid instruct template and try again', 'Image Generation');
+        toastr.error(t`Prompt generation produced no text. Make sure you\'re using a valid instruct template and try again`, 'Image Generation');
         throw new Error('Prompt generation failed.');
     }
 
@@ -3515,18 +3515,18 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
         // Check if this was an intentional abort by user
         if (signal?.aborted) {
             console.log('SD: Image generation aborted by user');
-            toastr.info('Image generation stopped.', 'Image Generation');
+            toastr.info(t`Image generation stopped.`, 'Image Generation');
             return;
         }
 
         console.error('Image generation request error: ', err);
-        toastr.error('Image generation failed. Please try again.' + '\n\n' + String(err), 'Image Generation');
+        toastr.error(t`Image generation failed. Please try again.` + '\n\n' + String(err), 'Image Generation');
         return;
     }
 
     if (currentChatId !== getCurrentChatId()) {
         console.warn('Chat changed, aborting SD result saving');
-        toastr.warning('Chat changed, generated image discarded.', 'Image Generation');
+        toastr.warning(t`Chat changed, generated image discarded.`, 'Image Generation');
         return;
     }
 
@@ -5647,6 +5647,8 @@ function registerFunctionTool() {
             if (!args) throw new Error('Missing arguments');
             if (!args.prompt) throw new Error('Missing prompt');
             const url = await generatePicture(initiators.tool, {}, args.prompt);
+            // Most failures are only shown to the user, so the model has to be told
+            if (!url) throw new Error('No image was generated. The generation failed or was stopped.');
             return encodeURI(url);
         },
     });

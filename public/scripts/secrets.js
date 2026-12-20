@@ -620,12 +620,12 @@ export async function checkOpenRouterAuth() {
             await writeSecret(SECRET_KEYS.OPENROUTER, data.key);
 
             if (secret_state[SECRET_KEYS.OPENROUTER]) {
-                toastr.success('OpenRouter token saved');
+                toastr.success(t`OpenRouter token saved`);
             } else {
                 throw new Error('OpenRouter token not saved');
             }
         } catch (err) {
-            toastr.error('Could not verify OpenRouter token. Please try again.');
+            toastr.error(t`Could not verify OpenRouter token. Please try again.`);
             console.error('OpenRouter OAuth error:', err);
         } finally {
             // Remove the code from the URL

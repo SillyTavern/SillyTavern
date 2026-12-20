@@ -106,45 +106,67 @@ jobs:
           permission-pull-requests: write
 
       - name: Apply Size Label
-        # https://github.com/marketplace/actions/github-script
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        # https://github.com/marketplace/actions/diffdevil
+        # Reads the changed files through the API. Nothing from the pull request is checked out.
+        uses: Wolfsblvt/diffdevil@347fb3415984002aa4e2df3b1acc6a9b245cba45 # main after v1.0.0, works with more than 100 files
         with:
           github-token: ${{ steps.app.outputs.token }}
-          script: |
-            // Ordered from small to large. A PR gets the first label whose limit it stays below.
-            const sizes = [
-              { label: '🟩 ⬤○○○○', below: 20 },
-              { label: '🟩 ⬤⬤○○○', below: 100 },
-              { label: '🟨 ⬤⬤⬤○○', below: 500 },
-              { label: '🟧 ⬤⬤⬤⬤○', below: 1000 },
-              { label: '🟥 ⬤⬤⬤⬤⬤', below: Infinity },
-            ];
-            const isIgnored = (path) => path === 'package-lock.json' || path.endsWith('/package-lock.json') || path.startsWith('public/lib/');
-
-            const pr = context.payload.pull_request;
-            const files = await github.paginate(github.rest.pulls.listFiles, {
-              ...context.repo,
-              pull_number: pr.number,
-              per_page: 100,
-            });
-            const changes = files
-              .filter(file => !isIgnored(file.filename))
-              .reduce((sum, file) => sum + file.additions + file.deletions, 0);
-            const target = sizes.find(size => changes < size.below).label;
-            core.info(`PR #${pr.number}: ${changes} changed lines (ignored files excluded) -> ${target}`);
-
-            const current = pr.labels.map(label => label.name);
-            for (const { label } of sizes) {
-              if (label === target || !current.includes(label)) continue;
-              try {
-                await github.rest.issues.removeLabel({ ...context.repo, issue_number: pr.number, name: label });
-              } catch (error) {
-                if (error.status !== 404) throw error;
-              }
-            }
-            if (!current.includes(target)) {
-              await github.rest.issues.addLabels({ ...context.repo, issue_number: pr.number, labels: [target] });
-            }
+          policy: |
+            version: 1
+            language: diffdevil-expr/1
+            presets: []
+            defaults:
+              paths:
+                # Only code that runs in SillyTavern and has to be maintained counts
+                includeOnly:
+                  - '**/*.js'
+                  - '**/*.cjs'
+                  - '**/*.mjs'
+                  - '**/*.ts'
+                  - '**/*.css'
+                  - '**/*.html'
+                exclude:
+                  # Tests
+                  - 'tests/**'
+                  # Libraries of others
+                  - 'public/lib/**'
+                  - '**/*.min.js'
+                  - '**/*.min.css'
+                  # Build and repository files
+                  - '.github/**'
+                  - 'docker/**'
+                  - '.eslintrc.cjs'
+                  - 'webpack.config.js'
+            metrics:
+              # A replaced line counts once
+              code:
+                measure: lines.changed
+            bands:
+              size:
+                # GitHub leaves out the lines of very large files. The lowest certain count is always known
+                value: lowerBound(metrics.code)
+                minimum: 0
+                ranges:
+                  - { id: xs, lt: 20 }
+                  - { id: s, lt: 100 }
+                  - { id: m, lt: 500 }
+                  - { id: l, lt: 1000 }
+                  - { id: xl, otherwise: true }
+            labelGroups:
+              size: ['🟩 ⬤○○○○', '🟩 ⬤⬤○○○', '🟨 ⬤⬤⬤○○', '🟧 ⬤⬤⬤⬤○', '🟥 ⬤⬤⬤⬤⬤']
+            rules:
+              size:
+                band: size
+                onUnknown: hold
+                effects:
+                  labels:
+                    group: size
+                    byBand:
+                      xs: '🟩 ⬤○○○○'
+                      s: '🟩 ⬤⬤○○○'
+                      m: '🟨 ⬤⬤⬤○○'
+                      l: '🟧 ⬤⬤⬤⬤○'
+                      xl: '🟥 ⬤⬤⬤⬤⬤'
 
   label-copilot-prs:
     name: 🏷️ Label Copilot PRs as Vibe Coded

@@ -3284,7 +3284,7 @@ export function getStreamingReply(data, state, { chatCompletionSource = null, ov
             state.images.push(...inlineData.map(x => `data:${x.mimeType};base64,${x.data}`).filter(isDataURL));
         }
         if (show_thoughts) {
-            state.reasoning += (data?.candidates?.[0]?.content?.parts?.filter(x => x.thought)?.map(x => x.text)?.[0] || '');
+            state.reasoning += (data?.candidates?.[0]?.content?.parts?.filter(x => x.thought && typeof x.text === 'string')?.map(x => x.text)?.join('') || '');
         }
         // Extract thought signatures from streaming chunks (typically in final chunk)
         const parts = data?.candidates?.[0]?.content?.parts || [];
@@ -3293,7 +3293,7 @@ export function getStreamingReply(data, state, { chatCompletionSource = null, ov
                 state.signature = part.thoughtSignature;
             }
         });
-        return data?.candidates?.[0]?.content?.parts?.filter(x => !x.thought)?.map(x => x.text)?.[0] || '';
+        return data?.candidates?.[0]?.content?.parts?.filter(x => !x.thought && typeof x.text === 'string')?.map(x => x.text)?.join('') || '';
     } else if (chat_completion_source === chat_completion_sources.COHERE) {
         return data?.delta?.message?.content?.text || data?.delta?.message?.tool_plan || '';
     } else if (chat_completion_source === chat_completion_sources.DEEPSEEK) {
@@ -4701,6 +4701,7 @@ async function saveOpenAIPreset(name, settings, triggerUi = true) {
             option.innerText = data.name;
             if (triggerUi) $('#settings_preset_openai').append(option).trigger('change');
         }
+        eventSource.emit(event_types.OAI_PRESET_SAVED, { data: presetBody, presetName: data.name });
     } else {
         toastr.error(t`Failed to save preset`);
         throw new Error('Failed to save preset');
@@ -5245,6 +5246,7 @@ function getGeminiMaxContext(model, isUnlocked) {
         [/gemini-2\.5-flash-image/, max_32k],
         [/gemini-3\.1-flash-image/, max_128k],
         [/gemini-3-pro-image/, max_64k],
+        [/^gemini-(?:4|helium)(?:-|$)/, max_1mil],
         [/gemini-(?:3[.\d]*|2\.(?:5|0))-(pro|flash)/, max_1mil],
         [/(gemini-exp|learnlm-2\.0-flash|gemini-robotics)/, max_1mil],
         [/gemma-3-27b-it/, max_128k],
@@ -5275,7 +5277,7 @@ function getGeminiMaxTemp(model) {
         }
     }
 
-    if (/(vision|ultra|gemma)/.test(model)) {
+    if (/(vision|ultra)/.test(model)) {
         return 1.0;
     }
 
@@ -5363,6 +5365,7 @@ function getZaiMaxContext(model, isUnlocked) {
     }
 
     const contextMap = {
+        'glm-5.4': max_1mil,
         'glm-5.3': max_1mil,
         'glm-5.3-flash': max_1mil,
         'glm-5.2': max_1mil,
@@ -5628,6 +5631,11 @@ async function onModelChange() {
     }
 
     if ($(this).is('#model_vertexai_select')) {
+        if (!value) {
+            console.debug('Null Vertex AI model selected. Ignoring.');
+            return;
+        }
+
         console.log('Vertex AI model changed to', value);
         oai_settings.vertexai_model = value;
     }
@@ -6225,9 +6233,9 @@ function toggleChatCompletionForms() {
     } else if (oai_settings.chat_completion_source == chat_completion_sources.MAKERSUITE) {
         $('#model_google_select').trigger('change');
     } else if (oai_settings.chat_completion_source == chat_completion_sources.VERTEXAI) {
-        $('#model_vertexai_select').trigger('change');
-        // Update UI based on authentication mode
+        // Enable the selected mode's options before reading the model from the dropdown.
         onVertexAIAuthModeChange.call($('#vertexai_auth_mode')[0]);
+        $('#model_vertexai_select').trigger('change');
     } else if (oai_settings.chat_completion_source == chat_completion_sources.OPENROUTER) {
         $('#model_openrouter_select').trigger('change');
     } else if (oai_settings.chat_completion_source == chat_completion_sources.AI21) {
@@ -6527,6 +6535,8 @@ export function isImageInliningSupported() {
         'gemini-2.0',
         'gemini-2.5',
         'gemini-3',
+        'gemini-4',
+        'gemini-helium',
         'gemini-exp-1206',
         'learnlm',
         'gemini-robotics',
@@ -6556,6 +6566,7 @@ export function isImageInliningSupported() {
         'deepseek-flash',
         'deepseek-v4-flash',
         // Z.AI (GLM)
+        'glm-5.4',
         'glm-5.3-flash',
         'glm-4.5v',
         'glm-4.6v',
@@ -6647,8 +6658,11 @@ export function isVideoInliningSupported() {
         'gemini-2.5',
         'gemini-exp-1206',
         'gemini-3',
+        'gemini-4',
+        'gemini-helium',
         'gemma-4',
         // Z.AI (GLM)
+        'glm-5.4',
         'glm-5.3-flash',
         'glm-4.5v',
         'glm-4.6v',
@@ -6686,6 +6700,8 @@ export function isAudioInliningSupported() {
         'gemini-2.0',
         'gemini-2.5',
         'gemini-3',
+        'gemini-4',
+        'gemini-helium',
         'gemini-exp-1206',
         'gpt-4o-audio',
         'gpt-4o-realtime',
@@ -6885,7 +6901,14 @@ function onVertexAIAuthModeChange() {
         const mode = $(this).data('mode');
         $(this).toggle(mode === authMode);
         $(this).find('option').toggle(mode === authMode);
+        $(this).filter('optgroup').prop('disabled', mode !== authMode);
     });
+
+    const modelSelect = $('#model_vertexai_select');
+    const selectedMode = modelSelect.find('option:selected').closest('[data-mode]').data('mode');
+    if (selectedMode && selectedMode !== authMode) {
+        modelSelect.val(default_settings.vertexai_model).trigger('change');
+    }
 
     saveSettingsDebounced();
 }
@@ -7361,6 +7384,32 @@ function initCustomProviderSetup() {
 
 export function initOpenAI() {
     initCustomProviderSetup();
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'openrouter-providers',
+        callback: (_args, value) => {
+            if (value) {
+                const providers = JSON.parse(String(value));
+                if (!Array.isArray(providers) || !providers.every(provider => typeof provider === 'string')) {
+                    throw new Error('OpenRouter providers must be a JSON array of strings.');
+                }
+                oai_settings.openrouter_providers = providers;
+                // Refresh the widget without dropping selected providers disabled for the current model.
+                $('#openrouter_providers_chat').val(providers).trigger('change.select2');
+                updateOpenRouterProvidersWarning('#openrouter_providers_chat');
+                saveSettingsDebounced();
+            }
+            return JSON.stringify(oai_settings.openrouter_providers);
+        },
+        returns: 'JSON array of selected OpenRouter providers',
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({
+                description: 'JSON array of provider names; [] clears the selection',
+                typeList: [ARGUMENT_TYPE.LIST],
+            }),
+        ],
+        helpString: 'Gets or sets the OpenRouter providers for Chat Completion. Omit the argument to read the current selection.',
+    }));
+
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'proxy',
         callback: runProxyCallback,

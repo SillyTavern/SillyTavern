@@ -335,7 +335,7 @@ export async function promptItemize(itemizedPrompts, requestedMesId) {
 export function initItemizedPrompts() {
     registerDebugFunction('clearPrompts', 'Delete itemized prompts', 'Deletes all itemized prompts from the local storage.', async () => {
         await clearItemizedPrompts();
-        toastr.info('Itemized prompts deleted.');
+        toastr.info(t`Itemized prompts deleted.`);
         if (getCurrentChatId()) {
             await reloadCurrentChat();
         }

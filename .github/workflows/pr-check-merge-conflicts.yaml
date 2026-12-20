@@ -19,6 +19,8 @@ jobs:
   check-merge-conflicts:
     name: ⚔️ Check Merge Conflicts
     runs-on: ubuntu-latest
+    # Forks get the push trigger as well, but not the app key
+    if: github.repository == 'SillyTavern/SillyTavern'
 
     permissions: {}
 

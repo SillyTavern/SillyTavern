@@ -352,6 +352,51 @@ export function hasPendingFileAttachment() {
 }
 
 /**
+ * Gets the files waiting in the send form to be attached to the next message.
+ * @returns {File[]} Pending files, in the order they were attached
+ */
+export function getPendingFileAttachments() {
+    const fileInput = document.getElementById('file_form_input');
+    if (!(fileInput instanceof HTMLInputElement)) return [];
+    return Array.from(fileInput.files);
+}
+
+/**
+ * Adds files to the send form, to be attached to the next message, the same way as
+ * choosing, pasting or dropping them. Files already pending are kept; duplicates are skipped.
+ * If any file is not supported, the user is told and the pending files are cleared.
+ * @param {File[]} files Files to attach
+ * @returns {Promise<void>}
+ */
+export async function attachFiles(files) {
+    const fileInput = document.getElementById('file_form_input');
+    if (!(fileInput instanceof HTMLInputElement)) return;
+
+    // Workaround for Firefox: Use a DataTransfer object to indirectly set fileInput.files
+    const dataTransfer = new DataTransfer();
+    for (const file of fileInput.files) {
+        dataTransfer.items.add(file);
+    }
+
+    // Preserve existing non-duplicate files in the input
+    for (const file of files) {
+        if (!Array.from(dataTransfer.files).some(f => isSameFile(f, file))) {
+            dataTransfer.items.add(file);
+        }
+    }
+
+    fileInput.files = dataTransfer.files;
+    await onFileAttach(fileInput.files);
+}
+
+/**
+ * Removes all files waiting in the send form.
+ */
+export function clearPendingFileAttachments() {
+    $('#file_form').trigger('reset');
+}
+
+/**
  * Displays file information in the message sending form.
  * @param {FileList} fileList File object
  * @returns {Promise<void>}
@@ -2409,7 +2454,9 @@ export function initChatUtilities() {
         if (!power_user.click_to_edit) return;
         if (window.getSelection().toString()) return;
         if ($('.edit_textarea').length) return;
-        $(this).closest('.mes').find('.mes_edit').trigger('click');
+        const messageBlock = $(this).closest('.mes');
+        if (messageBlock.hasClass('last_mes') && (document.body.dataset.generating === 'true' || document.body.dataset.swiping === 'true')) return;
+        messageBlock.find('.mes_edit').trigger('click');
         if ($(event.target).closest('.mes_reasoning').length) {
             $('.reasoning_edit_textarea').trigger('focus');
         }
@@ -2503,37 +2550,12 @@ export function initChatUtilities() {
         event.preventDefault();
         event.stopPropagation();
 
-        await handleFileAttach(Array.from(event.clipboardData.files));
+        await attachFiles(Array.from(event.clipboardData.files));
     });
 
     new DragAndDropHandler('#form_sheld', async (files) => {
-        await handleFileAttach(files);
+        await attachFiles(files);
     });
-
-    /**
-     * Common handler for file attachments.
-     * @param {File[]} files Files to attach
-     * @returns {Promise<void>}
-     */
-    async function handleFileAttach(files) {
-        if (!(fileInput instanceof HTMLInputElement)) return;
-
-        // Workaround for Firefox: Use a DataTransfer object to indirectly set fileInput.files
-        const dataTransfer = new DataTransfer();
-        for (const file of fileInput.files) {
-            dataTransfer.items.add(file);
-        }
-
-        // Preserve existing non-duplicate files in the input
-        for (const file of files) {
-            if (!Array.from(dataTransfer.files).some(f => isSameFile(f, file))) {
-                dataTransfer.items.add(file);
-            }
-        }
-
-        fileInput.files = dataTransfer.files;
-        await onFileAttach(fileInput.files);
-    }
 
     eventSource.on(event_types.CHAT_CHANGED, checkForCreatorNotesStyles);
 }
