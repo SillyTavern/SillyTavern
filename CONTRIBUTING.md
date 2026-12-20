@@ -40,7 +40,18 @@ You can still send a pull request for `release` in the following scenarios:
 Project maintainers will test and can change your code before merging. To keep our workflow smooth, please ensure the following:
 
 - The "Allow edits from maintainers" option is checked.
-- Avoid force-pushing your branch once the PR is out of draft state.
+- Don't force-push a branch that others can already see, drafts included. Add new commits, and merge `staging` into your branch instead of rebasing it. Pull requests are squashed when they are merged, so extra commits don't matter.
+
+### The `vibely` branch
+
+`vibely` is a separate branch for big features, large changes, and testing several of them together. The normal workflow stays the same: every pull request targets `staging`, and a feature reaches a release only through `staging`.
+
+- Maintainers merge features into `vibely` while their pull requests are still open. They decide what goes in. If your big feature should be tested there, say so in its issue or pull request.
+- `vibely` is not stable. `staging` should always be usable, but `vibely` can break and can damage data. Run it in a separate folder. If you use an existing installation, make a backup and use a second user account.
+- How often it changes varies. Sometimes it is far ahead of `staging`, and sometimes it is not used at all.
+- The [vibely website](https://sillytavern.github.io/vibely/) lists what is in it, how to test it, and what feedback is wanted.
+
+Features still need testing after they are merged into `staging`.
 
 ### Make contributions small and testable
 

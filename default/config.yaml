@@ -160,6 +160,7 @@ privateAddressWhitelist:
   ## false: always off
   # Loopback stays allowed by default, so backends on the same machine keep working.
   # Backends on other machines in your network need their address or range in allowedRanges.
+  # In Docker, auto also allows the host (host.docker.internal) and the networks of the container.
   mode: auto
   # If true, requests to hosts that cannot be resolved will be allowed instead of blocked.
   allowUnresolvedHosts: false
