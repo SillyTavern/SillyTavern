@@ -16,6 +16,7 @@ Not every agent loads these on its own. **Open the matching file before you edit
 
 | Your task | Skill |
 | --- | --- |
+| **Any text a user can see**: labels, tooltips, toasts, popups, errors, command help | [st-ui-text](.agents/skills/st-ui-text/SKILL.md). Always, even for one string |
 | Write or change a UI extension | [st-writing-extensions](.agents/skills/st-writing-extensions/SKILL.md) |
 | Prompt building, `Generate()`, API settings, presets, providers, streaming, reasoning, tool calls | [st-generation](.agents/skills/st-generation/SKILL.md) |
 | Slash commands or STscript | [st-stscript](.agents/skills/st-stscript/SKILL.md) |
@@ -174,12 +175,13 @@ The docs live in their own repository, [SillyTavern-Docs](https://github.com/Sil
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md). Then:
 
-- [ ] It targets `staging`.
+- [ ] It targets `staging`, also when the feature is already in [`vibely`](CONTRIBUTING.md#the-vibely-branch).
 - [ ] You read your own full diff, and every changed line belongs to this change.
 - [ ] `npm run lint` and the unit tests pass.
 - [ ] You went through [Where else does this happen?](#where-else-does-this-happen)
 - [ ] A bug fix has a test that fails without it, where a test is practical.
-- [ ] New visible text can be translated, and new controls work with the keyboard.
+- [ ] Every new visible text went through the steps in [st-ui-text](.agents/skills/st-ui-text/SKILL.md#do-this-every-time), and can be translated.
+- [ ] New controls work with the keyboard.
 - [ ] The description says why, what changed, and how to test it. Short and in your own words.
 - [ ] It says honestly what was tested, and what was not.
 
