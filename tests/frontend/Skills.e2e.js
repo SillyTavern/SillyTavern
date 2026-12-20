@@ -315,6 +315,14 @@ test.describe('Skills', () => {
         await page.locator('.tool_ask').getByRole('button', { name: 'Run once' }).click();
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('Made again.');
         expect(getPrompt(requests.at(-1)).at(-1)).toContain('new');
+
+        // While the model still has the old instructions, the user is not even asked
+        write({ 'SKILL.md': getSkill('Run make.js twice.') });
+        const result = await page.evaluate(async skill => {
+            const { ToolManager } = await import('./scripts/tool-calling.js');
+            return String(await ToolManager.invokeFunctionTool('run_skill_script', { skill, script: 'make.js' }));
+        }, name);
+        expect(result).toContain('changed in the meantime');
     });
 
     test('do not run what the user refuses', async ({ page }) => {

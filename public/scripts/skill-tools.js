@@ -115,6 +115,10 @@ async function runScriptTool({ skill: name, ...parameters }, { signal }) {
     // What the user allowed counts only for the files that the skill has right now
     await refreshSkills();
     const skill = findSkill(name);
+    const loadedSnapshot = getLoadedSnapshot(skill);
+    if (loadedSnapshot && loadedSnapshot !== skill.snapshot) {
+        return createChangedResult();
+    }
     const run = await getScriptRun(parameters, signal);
     const parts = [
         { title: t`Script`, text: run.script },
