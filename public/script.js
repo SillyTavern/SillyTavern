@@ -4537,7 +4537,17 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     if (selected_group && !is_group_generating) {
         if (!dryRun) {
             // Returns the promise that generateGroupWrapper returns; resolves when generation is done
-            return generateGroupWrapper(false, type, { quiet_prompt, force_chid, signal: abortController.signal, quietImage, jsonSchema });
+            return generateGroupWrapper(false, type, {
+                quiet_prompt,
+                quietToLoud,
+                skipWIAN,
+                force_name2,
+                force_chid,
+                signal: abortController.signal,
+                quietImage,
+                quietName,
+                jsonSchema,
+            });
         }
 
         const characterIndexMap = new Map(characters.map((char, index) => [char.avatar, index]));
@@ -4554,8 +4564,15 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             .map((member) => characterIndexMap.get(member))
             .filter((index) => index !== undefined && index !== null);
 
-        if (memberIds.length > 0) {
-            if (menu_type != 'character_edit') setCharacterId(memberIds[0]);
+        const dryRunChId = (typeof force_chid === 'number' && characters[force_chid])
+            ? force_chid
+            : memberIds[0];
+
+        if (dryRunChId !== undefined) {
+            if (menu_type != 'character_edit') {
+                await unshallowCharacter(dryRunChId);
+                setCharacterId(dryRunChId);
+            }
             setCharacterName('');
         } else {
             console.log('No enabled members found');
