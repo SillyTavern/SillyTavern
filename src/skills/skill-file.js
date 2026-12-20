@@ -3,6 +3,8 @@ import YAML from 'yaml';
 /** Name of the file that makes a folder a skill. */
 export const SKILL_FILE = 'SKILL.md';
 
+// The block with the values, and the instructions after it
+const CONTENT = /^\uFEFF?\s*---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n([\s\S]*))?$/;
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const MAX_NAME_LENGTH = 64;
 const MAX_DESCRIPTION_LENGTH = 1024;
@@ -42,7 +44,7 @@ function parseValues(text) {
  * @returns {{description: SkillDescription, instructions: string}} Description, and the instructions for the model
  */
 export function parseSkillFile(content, folder = '') {
-    const [, block, instructions] = /^\uFEFF?\s*---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n([\s\S]*))?$/.exec(content) ?? [];
+    const [, block, instructions] = CONTENT.exec(content) ?? [];
     if (block === undefined) {
         throw new SkillError(`The ${SKILL_FILE} does not start with a name and description between two lines of "---".`);
     }
@@ -81,4 +83,44 @@ export function parseSkillFile(content, folder = '') {
         },
         instructions: (instructions ?? '').trim(),
     };
+}
+
+/**
+ * Turns what the user entered into a name that follows the specification.
+ * @param {string} name Name, for example "Campaign journal"
+ * @returns {string} Name, for example "campaign-journal"
+ */
+function toSkillName(name) {
+    const result = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, MAX_NAME_LENGTH).replace(/^-|-$/g, '');
+    if (!result) {
+        throw new SkillError('The name must contain letters (a to z) or digits.');
+    }
+    return result;
+}
+
+/**
+ * Writes the content of a SKILL.md.
+ * @param {{name: string, description: string, instructions: string}} skill What the user wrote
+ * @param {string} [previous] Content so far. Its other values, like the license, stay.
+ * @returns {{name: string, content: string}} Name of the skill, and the new content
+ */
+export function createSkillFile(skill, previous = '') {
+    const [name, description, instructions] = [skill.name, skill.description, skill.instructions].map(text => String(text ?? '').trim());
+    if (!description) {
+        throw new SkillError('No description entered.');
+    }
+    if (description.length > MAX_DESCRIPTION_LENGTH) {
+        throw new SkillError(`The description can have at most ${MAX_DESCRIPTION_LENGTH} characters.`);
+    }
+    if (!instructions) {
+        throw new SkillError('No instructions entered.');
+    }
+    const [, block = ''] = CONTENT.exec(previous) ?? [];
+    const parsed = YAML.parseDocument(block);
+    const values = parsed.errors.length ? new YAML.Document(parseValues(block)) : parsed;
+    // A name that was there before can be anything that worked so far
+    const newName = name && name === String(values.get('name') ?? '') ? name : toSkillName(name);
+    values.set('name', newName);
+    values.set('description', description);
+    return { name: newName, content: `---\n${values.toString({ lineWidth: 0 })}---\n\n${instructions}\n` };
 }

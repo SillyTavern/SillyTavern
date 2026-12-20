@@ -88,6 +88,29 @@ test.describe('Skills', () => {
         await expect(entry(page)).toHaveCount(0);
     });
 
+    test('are written and changed by the user in the Tools menu', async ({ page }) => {
+        await setupToolCallChat(page, true, []);
+        await openDrawer(page);
+        await page.getByRole('button', { name: 'Add skill' }).click();
+        await page.getByRole('button', { name: 'Create new' }).click();
+        const form = page.locator('.tools_form');
+        await form.getByLabel('Name').fill(name.replaceAll('-', ' '));
+        await form.getByLabel('Instructions').fill('Look at {{user}} and the moon.');
+        await form.getByRole('button', { name: 'Save' }).click();
+        await expect(form.getByRole('alert')).toContainText('No description entered');
+        await form.getByLabel('Description').fill('Tells when the water is high.');
+        await form.getByRole('button', { name: 'Save' }).click();
+        await expect(entry(page).getByLabel(`State of ${name}`)).toHaveValue('always');
+
+        await entry(page).getByRole('button', { name: 'Use in this chat' }).click();
+        await entry(page).getByRole('button', { name: 'Edit' }).click();
+        await expect(form.getByLabel('Instructions')).toHaveValue('Look at {{user}} and the moon.');
+        await form.getByLabel('Instructions').fill('Look at the stars.');
+        await form.getByRole('button', { name: 'Save' }).click();
+        await expect(form).toHaveCount(0);
+        expect(await page.evaluate(async () => (await import('./scripts/skills.js')).getSkillsPrompt())).toContain('Look at the stars.');
+    });
+
     test('in local folders are on right away, others when the user allows them', async ({ page }) => {
         const getStates = () => page.evaluate(async () => {
             const { getSkillAccess } = await import('./scripts/tool-access.js');

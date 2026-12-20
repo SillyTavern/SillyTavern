@@ -310,6 +310,12 @@
     text-wrap: pretty;
 }
 
+.skill_expand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
 .skill_choices {
     max-height: 45vh;
     overflow-y: auto;

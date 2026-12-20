@@ -152,6 +152,11 @@ router.post('/install', handle(async ({ request, store }) => {
     return { ids };
 }));
 
+router.post('/write', handle(async ({ request, store }) => {
+    const { id, name, description, instructions } = request.body;
+    return { id: store.write(String(id ?? ''), { name, description, instructions }) };
+}));
+
 router.post('/update', handle(async ({ request, store }) => {
     const { id, source } = store.get(request.body.id);
     if (!source?.url) {
