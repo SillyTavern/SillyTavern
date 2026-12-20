@@ -40,7 +40,7 @@ const defaultSettings = {
     position: extension_prompt_types.IN_CHAT,
     depth: 4,
     role: extension_prompt_roles.SYSTEM,
-    prompt: `[Memories of earlier events and conversations, from the oldest to the newest. They may be incomplete. If they contradict each other, the newer one is right. Use them where they fit:\n${MEMORIES_PLACEHOLDER}]`,
+    prompt: `[Memories of earlier events and conversations, from the oldest to the newest. They may be incomplete. If they contradict each other, the newer one is right now. The older one may have been true before. Use them where they fit:\n${MEMORIES_PLACEHOLDER}]`,
 };
 
 const settings = { ...defaultSettings };
