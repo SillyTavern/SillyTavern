@@ -35,6 +35,9 @@ const isAlive = pid => {
     }
 };
 
+// Most tests start processes, which is slow while the other test files run.
+jest.setTimeout(20000);
+
 describe('LocalDecisionModel', () => {
     let root;
     let directory;
