@@ -7,7 +7,6 @@ module.exports = {
     extends: [
         'eslint:recommended',
         'plugin:jest/recommended',
-        'plugin:playwright/recommended',
     ],
     env: {
         es6: true,
@@ -21,6 +20,10 @@ module.exports = {
         sourceType: 'module',
     },
     overrides: [
+        {
+            files: ['**/*.e2e.js', 'frontend/**/*.js'],
+            extends: ['plugin:playwright/recommended'],
+        },
     ],
     ignorePatterns: [
         '*.min.js',
@@ -51,7 +54,7 @@ module.exports = {
     },
     settings: {
         jest: {
-            version: 29,
+            version: 30,
         },
     },
 };
