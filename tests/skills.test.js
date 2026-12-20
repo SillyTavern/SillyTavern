@@ -15,6 +15,8 @@ import { USER_DIRECTORY_TEMPLATE } from '../src/constants.js';
 import { setConfigFilePath } from '../src/util.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
+process.env.SILLYTAVERN_SKILLS_ALLOWSCRIPTS = 'true';
+process.env.ST_TEST_UNRELATED = 'belongs to SillyTavern';
 
 /** Answers of websites by their address. Anything else is not there. */
 const web = new Map();
@@ -34,6 +36,7 @@ const { SkillStore } = await import('../src/skills/store.js');
 const { getUntrustedRequestAgent } = await import('../src/private-request-filter.js');
 
 const getSkill = (name, text = 'Do it well.', more = '') => `---\nname: ${name}\ndescription: Helps with ${name}.\n${more}---\n\n${text}\n`;
+const WORKSPACE = '11111111-2222-4333-8444-555555555555';
 const GITHUB = 'https://api.github.com/repos/harbour/skills/commits/';
 const folders = [];
 let root;
@@ -96,7 +99,10 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-    root = newFolder();
+    // As in the folder of SillyTavern, whose package.json makes every .js file below it an ES module
+    const server = newFolder();
+    write(server, { 'package.json': '{"type": "module"}' });
+    root = path.join(server, 'data');
     global.DATA_ROOT = root;
     Object.values(getDirectories()).forEach(folder => fs.mkdirSync(folder, { recursive: true }));
     admin = true;
@@ -167,6 +173,9 @@ describe('Skills in the folder of the user', () => {
         expect(files).toHaveLength(1);
         write(root, { 'skills/tides/SKILL.md': getSkill('tides', 'Do it bad!') });
         expect((await getSkills())[0].revision).not.toBe(withModule);
+
+        admin = false;
+        expect((await getSkills())[0].revision).toBe('');
     });
 });
 
@@ -337,5 +346,85 @@ describe('Skills in other folders', () => {
         const skills = (await ask('list')).skills.filter(skill => skill.extension === 'third-party/Harbour');
         expect(skills).toEqual([expect.objectContaining({ name: 'tides', kind: 'extension' })]);
         expect((await ask('remove', { id: skills[0].id })).error).toMatch(/belongs to an extension/);
+    });
+});
+
+describe('Scripts of a skill', () => {
+    const run = async (details, options) => ask('run', { id: 'tides', revision: (await getSkills()).find(skill => skill.id === 'tides').revision, workspace: WORKSPACE, args: [], ...details }, options);
+    beforeEach(() => write(root, {
+        'skills/tides/SKILL.md': getSkill('tides'),
+        'skills/tides/template.txt': 'Tide: ',
+        'skills/tides/scripts/make.mjs': `import fs from 'node:fs';
+            const [template, input, output] = process.argv.slice(2);
+            fs.writeFileSync(output, fs.readFileSync(template, 'utf8') + fs.readFileSync(input, 'utf8'));
+            fs.writeFileSync('chart.png', 'image');
+            console.log('done', process.env.ST_TEST_UNRELATED ?? 'nothing known');`,
+        'skills/tides/scripts/fail.js': 'console.error("no water"); process.exit(3);',
+        'skills/tides/scripts/wait.js': 'require("fs").writeFileSync("started", ""); setTimeout(() => require("fs").writeFileSync("finished", ""), 3000);',
+        'skills/tides/scripts/old.pl': 'print 1',
+        'user/files/123.txt': 'high',
+    }));
+
+    test('get the files of the user and return new ones', async () => {
+        const result = await run({ script: 'scripts/make.mjs', args: ['{skill}/template.txt', 'input/water.txt', 'out/tide #1.txt'], files: { 'out/keep.txt': '' }, attachments: [{ name: 'water.txt', url: '/user/files/123.txt' }, { name: 'secret.txt', url: '/user/files/../../secrets.json' }] });
+        expect(result).toMatchObject({ exitCode: 0, output: 'done nothing known\n', errors: '', skipped: [] });
+        expect(result.created.map(file => [file.name, file.isImage])).toEqual([['chart.png', true], ['out/tide #1.txt', false]]);
+        expect(result.created[0].url).toMatch(/^\/user\/images\/skills\/.+\.png$/);
+        expect(fs.readFileSync(path.join(root, result.created[1].url), 'utf8')).toBe('Tide: high');
+        expect(fs.existsSync(path.join(root, '_cache/skills/someone', WORKSPACE, 'input/secret.txt'))).toBe(false);
+    });
+
+    test('get the files that the chat has now, and not those of an earlier run', async () => {
+        write(root, { 'user/files/456.txt': 'low' });
+        const code = { script: 'read.js', isOwnCode: true, files: { 'read.js': 'const fs = require("fs"); console.log(fs.existsSync("input") ? fs.readdirSync("input").map(name => `${name}: ${fs.readFileSync(`input/${name}`)}`).join() : "nothing")' } };
+        const water = { name: 'water.txt', url: '/user/files/123.txt' };
+        const replaced = { name: 'water.txt', url: '/user/files/456.txt' };
+        expect((await run({ ...code, attachments: [water] })).output).toBe('water.txt: high\n');
+        expect((await run({ ...code, attachments: [replaced] })).output).toBe('water.txt: low\n');
+        expect((await run({ ...code, attachments: [] })).output).toBe('nothing\n');
+        expect((await run({ ...code, attachments: [water, replaced] })).error).toMatch(/Two files/);
+    });
+
+    test('can be written by the model', async () => {
+        const result = await run({ script: 'count.js', isOwnCode: true, files: { 'count.js': 'console.log(require("fs").readFileSync("a.txt", "utf8").length)', 'a.txt': 'four' } });
+        expect(result).toMatchObject({ exitCode: 0, output: '4\n', created: [] });
+        expect((await run({ script: 'count.js' })).error).toMatch(/There is no file/);
+        expect((await run({ script: 'a.js', isOwnCode: true, files: { '../a.js': '' } })).error).toMatch(/not allowed/);
+    });
+
+    test('can be shown to the user when the model wrote them earlier', async () => {
+        await run({ script: 'count.js', isOwnCode: true, files: { 'count.js': 'console.log(1)' } });
+        expect((await ask('own-script', { workspace: WORKSPACE, script: 'count.js' })).text).toBe('console.log(1)');
+        expect((await ask('own-script', { workspace: WORKSPACE, script: '../../../../secrets.json' })).error).toMatch(/There is no file|not allowed/);
+        admin = false;
+        expect((await ask('own-script', { workspace: WORKSPACE, script: 'count.js' })).error).toMatch(/admin/);
+    });
+
+    test('do not run when their skill changed after the user allowed it', async () => {
+        const [{ revision }] = await getSkills();
+        write(root, { 'skills/tides/scripts/fail.js': 'require("fs").writeFileSync("changed.txt", "")' });
+        expect((await run({ revision, script: 'scripts/fail.js' })).error).toMatch(/changed in the meantime/);
+        expect(fs.existsSync(path.join(root, '_cache/skills/someone', WORKSPACE, 'changed.txt'))).toBe(false);
+    });
+
+    test('tell what went wrong', async () => {
+        expect(await run({ script: 'scripts/fail.js' })).toMatchObject({ exitCode: 3, errors: 'no water\n' });
+        expect((await run({ script: 'scripts/old.pl' })).error).toMatch(/cannot run/);
+    });
+
+    test('stop when the user stops the reply', async () => {
+        const controller = new AbortController();
+        const result = run({ script: 'scripts/wait.js' }, { signal: controller.signal });
+        const folder = path.join(root, '_cache/skills/someone', WORKSPACE);
+        for (let i = 0; i < 200 && !fs.existsSync(path.join(folder, 'started')); i++) await new Promise(resolve => setTimeout(resolve, 50));
+        controller.abort();
+        await expect(result).rejects.toThrow();
+        await new Promise(resolve => setTimeout(resolve, 4000));
+        expect(fs.existsSync(path.join(folder, 'finished'))).toBe(false);
+    }, 20 * 1000);
+
+    test('are only for admins', async () => {
+        admin = false;
+        expect((await run({ script: 'scripts/fail.js' })).error).toMatch(/admin/);
     });
 });

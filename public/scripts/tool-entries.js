@@ -1,7 +1,7 @@
 import { t } from './i18n.js';
 import { isForModel } from './mcp-apps.js';
 import { getMcpConnections, getMcpStatus, refreshMcpTools, showConnectionError } from './mcp.js';
-import { getSkills } from './skills.js';
+import { getSkillRows, getSkills } from './skills.js';
 import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
 import { enumIcons } from './slash-commands/SlashCommandCommonEnumsProvider.js';
@@ -63,7 +63,7 @@ export function getToolEntries() {
     });
     const skills = getSkills().map(skill => {
         const { entry, state } = getSkillAccess(skill);
-        return { id: entry, title: skill.name, icon: 'fa-book', state, tools: [], skill, extension: getSource(skill.extension) };
+        return { id: entry, title: skill.name, icon: 'fa-book', state, tools: getSkillRows(skill), skill, extension: getSource(skill.extension) };
     });
     const tools = ToolManager.tools.filter(tool => !tool.connection && !isInternalTool(tool.name)).map(tool => {
         const { entry, state, rule } = tool.access;

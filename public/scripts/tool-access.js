@@ -25,6 +25,7 @@ export const FIND_TOOLS = 'find_tools';
 export const SKILL_TOOLS = {
     LOAD: 'load_skill',
     READ: 'read_skill_file',
+    RUN: 'run_skill_script',
 };
 
 /**
@@ -85,13 +86,14 @@ function getAccess(entry, tool, isOn, defaultRule) {
 }
 
 /**
- * Gets the access of a skill. Skills of extensions and in local folders are on right away.
+ * Gets the access of a skill, or of something it can run. Skills of extensions and in local folders are on right away.
  * One that was added from outside has a source. It is turned on when the user allows it.
  * @param {{id: string, source?: object}} skill The skill
+ * @param {'scripts'|'code'} [tool] What it can run: its own scripts, or code the model writes for it
  * @returns {ToolAccess} Access
  */
-export function getSkillAccess({ id, source }) {
-    return getAccess(`skill:${id}`, id, !source, TOOL_RULE.FREE);
+export function getSkillAccess({ id, source }, tool = 'scripts') {
+    return getAccess(`skill:${id}`, tool, !source, TOOL_RULE.ASK);
 }
 
 /**
@@ -220,11 +222,12 @@ export function forgetToolAccess(entry) {
  * @param {object} details What the user is asked about
  * @param {string} details.title Name of the tool for the user
  * @param {string} [details.source] Where the tool is from
- * @param {object} details.parameters What the model wants to call it with
+ * @param {object} [details.parameters] What the model wants to call it with
+ * @param {import('./tool-questions.js').QuestionDetail[]} [details.parts] The same in parts with a title, if it is easier to read like that
  * @param {AbortSignal} signal Closes the question when the reply is stopped
  * @returns {Promise<boolean>} Whether the tool may run
  */
-export async function isAllowedToRun(access, { title, source, parameters }, signal) {
+export async function isAllowedToRun(access, { title, source, parameters, parts }, signal) {
     if (access.state === TOOL_STATE.OFF || access.rule === TOOL_RULE.BLOCKED) {
         return false;
     }
@@ -235,7 +238,7 @@ export async function isAllowedToRun(access, { title, source, parameters }, sign
     const { action, content } = await askUser({
         message: t`Run "${title}"?`,
         source,
-        details: Object.keys(parameters ?? {}).length ? JSON.stringify(parameters, null, 2) : '',
+        details: parts ?? (Object.keys(parameters ?? {}).length ? JSON.stringify(parameters, null, 2) : ''),
         skipLabel: t`Don't run`,
         actions: [{ value: 'always', label: t`Always allow` }, { value: 'once', label: t`Run once` }],
     }, signal);

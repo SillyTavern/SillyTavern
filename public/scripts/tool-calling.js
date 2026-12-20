@@ -42,7 +42,7 @@ const STOP_NOTE = {
 
 /**
  * Something a tool shows to the user. HTML is sanitized like the HTML of a message.
- * @typedef {{ type: 'html', html: string } | { type: 'image', url: string, title?: string } | import('./mcp-apps.js').AppBlock} ToolResultBlock
+ * @typedef {{ type: 'html', html: string } | { type: 'image', url: string, title?: string } | { type: 'file', url: string, name: string, size: number } | import('./mcp-apps.js').AppBlock} ToolResultBlock
  */
 
 /**

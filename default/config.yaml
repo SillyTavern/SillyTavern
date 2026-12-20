@@ -425,6 +425,10 @@ mcp:
   allowLocalPrograms: false
 # -- SKILLS CONFIGURATION --
 skills:
+  # Allow admins to run skill scripts, and code written by the model, on this computer.
+  # Scripts run with the rights of SillyTavern, without a sandbox. Only use skills you trust.
+  # Requires a server restart after changing.
+  allowScripts: false
   # Allow admins to add skills from folders on this computer.
   # Requires a server restart after changing.
   allowFolders: true
