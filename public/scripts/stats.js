@@ -184,7 +184,7 @@ async function getStats() {
     });
 
     if (!response.ok) {
-        toastr.error('Stats could not be loaded. Try reloading the page.');
+        toastr.error(t`Stats could not be loaded. Try reloading the page.`);
         throw new Error('Error getting stats');
     }
     charStats = await response.json();
@@ -207,10 +207,10 @@ async function recreateStats() {
     });
 
     if (!response.ok) {
-        toastr.error('Stats could not be loaded. Try reloading the page.');
+        toastr.error(t`Stats could not be loaded. Try reloading the page.`);
         throw new Error('Error getting stats');
     } else {
-        toastr.success('Stats file recreated successfully!');
+        toastr.success(t`Stats file recreated successfully!`);
     }
 }
 

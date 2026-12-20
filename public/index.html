@@ -1082,6 +1082,41 @@
                                         <input class="neo-range-slider" type="range" id="rep_pen_slope" name="volume" min="0" max="10" step="0.01">
                                         <input class="neo-range-input" type="number" min="0" max="10" step="0.01" data-for="rep_pen_slope" id="rep_pen_slope_counter">
                                     </div>
+                                    <div class="alignitemscenter flex-container flexFlowColumn flexBasis30p flexGrow flexShrink gap0">
+                                        <small>
+                                            <span data-i18n="Smoothing Factor">Smoothing Factor</span>
+                                            <div class="fa-solid fa-circle-info opacity50p" title="Smoothing Factor is quadratic sampling value." data-i18n="[title]Smoothing_Factor_desc"></div>
+                                        </small>
+                                        <input class="neo-range-slider" type="range" id="smoothing_factor" name="volume" min="0" max="10.0" step="0.01">
+                                        <input class="neo-range-input" type="number" min="0" max="10.0" step="0.01" data-for="smoothing_factor" id="smoothing_factor_counter">
+                                    </div>
+                                    <div class="wide100p flex-container flexFlowRow gap10px flexShrink">
+                                        <div class="alignitemscenter flex-container flexFlowColumn flexBasis30p flexGrow flexShrink gap0">
+                                            <small>
+                                                <span data-i18n="Dynamic Temp. Range">Dynamic Temp. Range</span>
+                                            <div class="fa-solid fa-circle-info opacity50p" title="Dynamic temperature range value." data-i18n="[title]Dynatemp_Range_desc"></div>
+                                            </small>
+                                            <input class="neo-range-slider" type="range" id="dynatemp_range" name="volume" min="0" max="5.0" step="0.01">
+                                            <input class="neo-range-input" type="number" min="0" max="5.0" step="0.01" data-for="dynatemp_range" id="dynatemp_range_counter">
+                                        </div>
+                                        <div class="alignitemscenter flex-container flexFlowColumn flexBasis30p flexGrow flexShrink gap0">
+                                            <small>
+                                                <span data-i18n="Dynamic Temp. Exponent">Dynamic Temp. Exponent</span>
+                                            <div class="fa-solid fa-circle-info opacity50p" title="Dynamic temperature exponent value." data-i18n="[title]Dynatemp_Exponent_desc"></div>
+                                            </small>
+                                            <input class="neo-range-slider" type="range" id="dynatemp_exponent" name="volume" min="0" max="5.0" step="0.01">
+                                            <input class="neo-range-input" type="number" min="0" max="5.0" step="0.01" data-for="dynatemp_exponent" id="dynatemp_exponent_counter">
+                                        </div>
+                                    </div>
+                                    <div class="alignitemscenter justifyCenter flex-container flexFlowColumn flexBasis30p flexGrow flexShrink gap0">
+                                        <label class="checkbox_label alignItemsBaseline" for="singleline">
+                                            <input id="singleline" type="checkbox" />
+                                            <span>
+                                                <span data-i18n="Singleline">Singleline</span>
+                                                <small class="fa-solid fa-circle-info opacity50p" title="Output formatting option. When enabled, removes everything after the first line of the output, including the newline." data-i18n="[title]Singleline_desc"></small>
+                                            </span>
+                                        </label>
+                                    </div>
                                     <div name="miroStatBlock-kobold" class="wide100p">
                                         <h4 class="wide100p textAlignCenter" data-i18n="Mirostat">Mirostat</h4>
                                         <div class="flex-container flexFlowRow gap10px flexShrink">
@@ -2150,7 +2185,7 @@
                                             <strong data-i18n="This setting enables or disables reasoning generation by the model." data-source="deepseek,zai,moonshot">
                                                 This setting enables or disables reasoning generation by the model.
                                             </strong>
-                                            <strong data-i18n="This setting affects visibility only." data-source-mode="except" data-source="zai,moonshot,openrouter,deepseek">
+                                            <strong data-i18n="This setting affects visibility only." data-source-mode="except" data-source="zai,moonshot,openrouter,fireworks,deepseek">
                                                 This setting affects visibility only.
                                             </strong>
                                         </div>
@@ -2175,7 +2210,7 @@
                                             <div class="toggle-description justifyLeft marginBot5" data-source="fireworks" data-i18n="Fireworks supports low, medium, high, and max as distinct effort levels. Minimum is aliased to low. Auto does not send an effort level.">
                                                 Fireworks supports low, medium, high, and max as distinct effort levels. Minimum is aliased to low. Auto does not send an effort level.
                                             </div>
-                                            <strong class="toggle-description justifyLeft marginBot5" data-source="openrouter">
+                                            <strong class="toggle-description justifyLeft marginBot5" data-source="openrouter,fireworks">
                                                 Request model reasoning = Off with Reasoning Effort = Minimum disables reasoning entirely on models that support that, but can cause errors with some models.
                                             </strong>
                                             <div class="toggle-description justifyLeft marginBot5" data-source="claude" data-i18n="Selects an effort level on adaptive-thinking models. On older Claude models, it allocates a portion of the response length to thinking. Auto does not request thinking.">
@@ -3164,6 +3199,12 @@
                                     <optgroup id="openai_external_category" label="External">
                                     </optgroup>
                                 </select>
+                                <h4><label for="openai_token_limit_parameter" data-i18n="Output token limit parameter">Output token limit parameter</label></h4>
+                                <select id="openai_token_limit_parameter">
+                                    <option value="auto" data-i18n="Auto">Auto</option>
+                                    <option value="max_tokens">max_tokens</option>
+                                    <option value="max_completion_tokens">max_completion_tokens</option>
+                                </select>
                                 <label for="openai_bypass_status_check" class="checkbox_label">
                                     <input id="openai_bypass_status_check" type="checkbox" />
                                     <span data-i18n="Bypass API status check">Bypass API status check</span>
@@ -3315,6 +3356,11 @@
                             <div>
                                 <h4 data-i18n="Google Model">Google Model</h4>
                                 <select id="model_google_select">
+                                    <optgroup label="Gemini 4">
+                                        <option value="gemini-4-carbon">gemini-4-carbon</option>
+                                        <option value="gemini-4-neon">gemini-4-neon</option>
+                                        <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+                                    </optgroup>
                                     <optgroup label="Gemini 3.8">
                                         <option value="gemini-3.8-flash">gemini-3.8-flash</option>
                                     </optgroup>
@@ -3488,6 +3534,12 @@
                                 <h4 data-i18n="Google Model">Google Model</h4>
                                 <select id="model_vertexai_select">
                                     <!-- data-mode="full" is for models that require a service account -->
+                                    <optgroup label="Gemini 4" data-mode="full">
+                                        <option value="gemini-4-carbon">gemini-4-carbon</option>
+                                        <option value="gemini-4-neon">gemini-4-neon</option>
+                                        <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+                                        <option value="gemini-helium">gemini-helium</option>
+                                    </optgroup>
                                     <optgroup label="Gemini 3.8">
                                         <option value="gemini-3.8-flash">gemini-3.8-flash</option>
                                     </optgroup>
@@ -3600,6 +3652,7 @@
                             <h4 data-i18n="MiniMax Model">MiniMax Model</h4>
                             <select id="model_minimax_select">
                                 <option value="MiniMax-M2.7">MiniMax-M2.7</option>
+                                <option value="MiniMax-M4">MiniMax-M4</option>
                                 <option value="MiniMax-M2.7-highspeed">MiniMax-M2.7-highspeed</option>
                                 <option value="MiniMax-M2.5">MiniMax-M2.5</option>
                                 <option value="MiniMax-M2.5-highspeed">MiniMax-M2.5-highspeed</option>
@@ -4003,6 +4056,7 @@
                             </select>
                             <h4 data-i18n="Z.AI Model">Z.AI Model</h4>
                             <select id="model_zai_select">
+                                <option value="glm-5.4">glm-5.4</option>
                                 <option value="glm-5.3">glm-5.3</option>
                                 <option value="glm-5.3-flash">glm-5.3-flash</option>
                                 <option value="glm-5.2">glm-5.2</option>
@@ -4128,10 +4182,11 @@
                         <div class="flex-container flex">
                             <div id="api_button_openai" class="api_button menu_button menu_button_icon" type="submit" data-i18n="Connect">Connect</div>
                             <div class="api_loading menu_button menu_button_icon" data-i18n="Cancel">Cancel</div>
-                            <div data-source="custom" id="customize_additional_parameters" class="menu_button menu_button_icon" data-i18n="Additional Parameters">Additional Parameters</div>
+                            <div id="customize_additional_parameters" class="menu_button menu_button_icon" title="Power users: add, overwrite or remove fields of the request for this source. Values are sent as they are." data-i18n="[title]Power users: add, overwrite or remove fields of the request for this source. Values are sent as they are."><span data-i18n="Additional Parameters">Additional Parameters</span><span class="additional_parameters_count"></span></div>
                             <div data-source="openrouter" class="menu_button menu_button_icon openrouter_authorize" title="Get your OpenRouter API token using OAuth flow. You will be redirected to openrouter.ai" data-i18n="Authorize;[title]Get your OpenRouter API token using OAuth flow. You will be redirected to openrouter.ai">Authorize</div>
                             <div id="test_api_button" class="menu_button menu_button_icon" title="Verifies your API connection by sending a short test message. This may incur usage charges." data-i18n="Test Message;[title]Verifies your API connection by sending a short test message. This may incur usage charges.">Test Message</div>
                         </div>
+                        <div id="additional_parameters_summary" class="additional_parameters_summary displayNone" role="status"></div>
                         <div class="online_status">
                             <div class="online_status_indicator"></div>
                             <div class="online_status_text" data-i18n="No connection...">No connection...</div>
@@ -7099,18 +7154,10 @@
                 <div class="flex-container wide100p flexGap10">
                     <div class="flex4 flex-container flexFlowColumn flexNoGap">
                         <div class="flex-container justifySpaceBetween">
-                            <small for="characterFilter" data-i18n="Filter to Characters or Tags">
-                                Filter to Characters or Tags
+                            <small for="characterFilter">
+                                <span data-i18n="Filter to Characters, Tags, or Personas">Filter to Characters, Tags, or Personas</span>
+                                <div class="fa-solid fa-circle-info opacity50p" title="Click a selected item to cycle its filter mode: ○ One of (OR) → ✓ Required (AND) → ✗ Excluded (NOT)" data-i18n="[title]Click a selected item to cycle its filter mode: ○ One of (OR) → ✓ Required (AND) → ✗ Excluded (NOT)"></div>
                             </small>
-                            <label class="checkbox_label flexNoGap margin-r5" for="character_exclusion">
-                                <input type="checkbox" name="character_exclusion" />
-                                <span>
-                                    <small title="Switch the Character/Tags filter around to exclude the listed characters and tags from matching for this entry" data-i18n="[title]Switch the Character/Tags filter around to exclude the listed characters and tags from matching for this entry">
-                                        <span data-i18n="Exclude">Exclude</span>
-                                        <div class="fa-solid fa-circle-info opacity50p"></div>
-                                    </small>
-                                </span>
-                            </label>
                         </div>
                         <div class="range-block-range">
                             <select name="characterFilter" multiple>
@@ -7522,6 +7569,7 @@
                         <div class="mes_reasoning"></div>
                     </details>
                     <div class="mes_text"></div>
+                    <div class="mes_swipe_tool_calls"></div>
                     <div class="mes_media_wrapper"></div>
                     <div class="mes_file_wrapper"></div>
                     <div class="mes_bias"></div>
@@ -8142,7 +8190,7 @@
     </div>
     <div id="sheld">
         <div id="sheldheader" class="fa-solid fa-grip drag-grabber"></div>
-        <div id="chat">
+        <div id="chat" data-empty-hint="This chat has no messages. Its file only has chat details, like the creation date and settings. Write a message to start." data-i18n="[data-empty-hint]This chat has no messages. Its file only has chat details, like the creation date and settings. Write a message to start.">
         </div>
         <div id="form_sheld">
             <div id="dialogue_del_mes">

@@ -3,7 +3,7 @@ import { characters, chat_metadata, eventSource, event_types, generateQuietPromp
 import { openThirdPartyExtensionMenu, saveMetadataDebounced } from './extensions.js';
 import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
-import { createThumbnail, flashHighlight, getBase64Async, stringFormat, debounce, setupScrollToTop, saveBase64AsFile, getFileExtension, sortIgnoreCaseAndAccents } from './utils.js';
+import { createThumbnail, escapeHtml, flashHighlight, getBase64Async, stringFormat, debounce, setupScrollToTop, saveBase64AsFile, getFileExtension, sortIgnoreCaseAndAccents } from './utils.js';
 import { debounce_timeout } from './constants.js';
 import { t } from './i18n.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from './popup.js';
@@ -24,6 +24,8 @@ let activeFolderId = null;
 const selectedSystemBackgroundFiles = new Set();
 /** @type {boolean} Whether click-to-select mode is active for system backgrounds */
 let isBackgroundSelectionMode = false;
+/** @type {string|null} CSS url() of the background currently shown */
+let shownBackgroundUrl = null;
 
 // A single transparent PNG pixel used as a placeholder for errored backgrounds
 const PNG_PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
@@ -248,7 +250,7 @@ export function loadBackgroundSettings(settings) {
  */
 async function forceSetBackground(backgroundInfo) {
     saveBackgroundMetadata(backgroundInfo.url);
-    $('#bg1').css('background-image', backgroundInfo.url);
+    showBackgroundImage(backgroundInfo.url);
 
     const list = chat_metadata[LIST_METADATA_KEY] || [];
     const bg = backgroundInfo.path;
@@ -260,10 +262,22 @@ async function forceSetBackground(backgroundInfo) {
     highlightLockedBackground();
 }
 
+/**
+ * Shows a background image and tells listeners when the visible background changes.
+ * @param {string} url CSS `url()` value of the background
+ */
+function showBackgroundImage(url) {
+    $('#bg1').css('background-image', url);
+    if (url !== shownBackgroundUrl) {
+        shownBackgroundUrl = url;
+        eventSource.emit(event_types.BACKGROUND_CHANGED, url);
+    }
+}
+
 async function onChatChanged() {
     const lockedUrl = chat_metadata[BG_METADATA_KEY];
 
-    $('#bg1').css('background-image', lockedUrl || background_settings.url);
+    showBackgroundImage(lockedUrl || background_settings.url);
 
     renderChatBackgrounds();
     highlightLockedBackground();
@@ -325,7 +339,7 @@ function onLockBackgroundClick(event = null) {
     // Take the global background's URL and save it to the chat's metadata.
     const urlToLock = event ? $(event.target).closest('.bg_example').data('url') : background_settings.url;
     saveBackgroundMetadata(urlToLock);
-    $('#bg1').css('background-image', urlToLock);
+    showBackgroundImage(urlToLock);
 
     // Update UI states to reflect the new lock.
     highlightLockedBackground();
@@ -341,7 +355,7 @@ function onUnlockBackgroundClick(_event = null) {
     removeBackgroundMetadata();
 
     // Revert the view to the current global background.
-    $('#bg1').css('background-image', background_settings.url);
+    showBackgroundImage(background_settings.url);
 
     // Update UI states to reflect the removal of the lock.
     highlightLockedBackground();
@@ -380,7 +394,7 @@ function onSelectBackgroundClick(e) {
     if ((isChatBackgroundLocked() || isCustom) && !bypassGlobalLock) {
         // If a background is locked, update the locked background directly
         saveBackgroundMetadata(backgroundCssUrl);
-        $('#bg1').css('background-image', backgroundCssUrl);
+        showBackgroundImage(backgroundCssUrl);
     } else {
         // Otherwise, update the global background setting
         setBackground(bgFile, backgroundCssUrl);
@@ -402,7 +416,7 @@ async function onCopyToSystemBackgroundClick(e) {
     const bgFile = await fetch(bgNames.oldBg);
 
     if (!bgFile.ok) {
-        toastr.warning('Failed to copy background');
+        toastr.warning(t`Failed to copy background`);
         return;
     }
 
@@ -520,7 +534,7 @@ async function onRenameBackgroundClick(e) {
         await getBackgrounds();
         highlightNewBackground(bgNames.newBg);
     } else {
-        toastr.warning('Failed to rename background');
+        toastr.warning(t`Failed to rename background`);
     }
 }
 
@@ -626,7 +640,7 @@ async function autoBackgroundCommand() {
     const bgTitles = Array.from(document.querySelectorAll('#bg_menu_content .BGSampleTitle'));
     const options = bgTitles.map(x => ({ element: x, text: x.innerText.trim() })).filter(x => x.text.length > 0);
     if (options.length == 0) {
-        toastr.warning('No backgrounds to choose from. Please upload some images to the "backgrounds" folder.');
+        toastr.warning(t`No backgrounds to choose from. Please upload some images to the "backgrounds" folder.`);
         return '';
     }
 
@@ -645,7 +659,7 @@ async function autoBackgroundCommand() {
             }
         }
 
-        toastr.warning('No match found. Please try again.');
+        toastr.warning(t`No match found. Please try again.`);
         return '';
     }
 
@@ -1218,7 +1232,7 @@ async function onDeleteFolder(folderId) {
     const folder = folderList.find(f => f.id === folderId);
     if (!folder) return;
 
-    const confirm = await Popup.show.confirm(t`Delete folder "${folder.name}"?`, t`Images will not be deleted, only the folder grouping.`);
+    const confirm = await Popup.show.confirm(t`Delete folder "${escapeHtml(folder.name)}"?`, t`Images will not be deleted, only the folder grouping.`);
     if (!confirm) return;
 
     try {
@@ -1439,7 +1453,7 @@ async function resolveImageUrl(bg, isCustom, isAnimated = null) {
 async function setBackground(bg, url) {
     // Only change the visual background if one is not locked for the current chat.
     if (!isChatBackgroundLocked()) {
-        $('#bg1').css('background-image', url);
+        showBackgroundImage(url);
     }
     background_settings.name = bg;
     background_settings.url = url;

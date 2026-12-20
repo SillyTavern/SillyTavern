@@ -1,4 +1,4 @@
-FROM node:lts-alpine3.23
+FROM node:lts-alpine3.24
 
 # Arguments
 ARG APP_HOME=/home/node/app
