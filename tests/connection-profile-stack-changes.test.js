@@ -95,6 +95,13 @@ describe('what is remembered', () => {
         expect(rememberReplaced({ before: resolve(on('precise')), after: resolve({}), setup: now, replaced: first }).values).toEqual({});
     });
 
+    test('a setting that was changed by hand and then saved as a partial profile goes back to the preset', () => {
+        const changed = { ...setup, values: { ...setup.values, temperature: 0.2 }, presetValues: { temperature: 1 } };
+        const replaced = rememberReplaced({ before: resolve({}), after: resolve(on('precise')), setup: changed });
+        expect(replaced.values).toEqual({});
+        expect(change(on('precise'), {}, { replaced, presetValues: changed.presetValues })).toEqual({ mode: 'cc', values: { temperature: 1 } });
+    });
+
     test('loading a profile remembers what neither it nor its preset replaces', () => {
         expect(rememberReplaced({ before: resolve({}), after: resolve(on('precise', 'stop', 'model')), setup, isLoading: true }).values).toEqual({ 'stop-strings': '["MINE"]' });
     });

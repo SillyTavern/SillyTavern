@@ -138,7 +138,10 @@ export function rememberReplaced({ before, after, setup, replaced = { values: {}
     /** @type {ReplacedSettings} */
     const result = { values: {} };
     const remember = (key, value) => { if (value !== undefined) result.values[key] = structuredClone(value); };
-    Object.keys(after.fields).filter(key => !isUseless(key)).forEach(key => remember(key, before.fields[key] ? replaced.values[key] : setup.values[key]));
+    // Changed by hand, and then saved as a partial profile: the value from before is the one of the settings preset
+    const isAdopted = (key) => !isLoading && isGeneration(key) && !before.fields[key] && setup.presetValues[key] !== undefined
+        && isSameValue(key, after.fields[key].value, setup.values[key]);
+    Object.keys(after.fields).filter(key => !isUseless(key) && !isAdopted(key)).forEach(key => remember(key, before.fields[key] ? replaced.values[key] : setup.values[key]));
     if (hasConnection(after) && !(isLoading && hadConnection)) {
         // Only all of a connection can be restored
         const source = hadConnection ? replaced : setup;
