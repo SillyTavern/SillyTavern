@@ -21,6 +21,8 @@ async function setup(page, replies, profiles = []) {
         settings.firstRun = false;
         settings.main_api = 'kobold';
         settings.extension_settings.connectionManager = { selectedProfile: null, profiles };
+        // A page that is closed can still save what the test before has changed.
+        delete settings.extension_settings.long_term_memory;
         settings.kai_settings = { ...settings.kai_settings, streaming_kobold: false, api_server: 'http://127.0.0.1:1/api' };
         data.settings = JSON.stringify(settings);
         await route.fulfill({ response, json: data });
