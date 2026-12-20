@@ -549,6 +549,21 @@
     display: none;
 }
 
+.extlib-automatic {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+}
+
+.extlib-automatic[hidden] {
+    display: none;
+}
+
+.extlib .extlib-automatic select {
+    width: auto;
+}
+
 .extlib-managed {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -615,7 +630,7 @@
 
 .extlib-details > div {
     display: grid;
-    grid-template-columns: 9em minmax(0, 1fr);
+    grid-template-columns: 10.5em minmax(0, 1fr);
     align-items: center;
     min-height: 42px;
     padding: 3px 0;
@@ -965,6 +980,23 @@
 
     .extlib-touches > div {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .extlib-bar > * {
+        min-width: 0;
+        width: 100%;
+    }
+
+    .extlib-bar .extlib-actions {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        padding: 3px;
+        margin: -3px;
+    }
+
+    .extlib-bar .menu_button {
+        flex: none;
     }
 
     .extlib-find {

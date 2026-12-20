@@ -1,13 +1,13 @@
 /** What can be done with an installed extension besides updating it: its branch, who can use it, its data, and turning several on or off. */
-import { cleanExtension, disableExtension, enableExtension, getExtensionBranches, getExtensionFolder, hasExtensionHook, modules, moveExtension, switchExtensionBranch } from '../extensions.js';
+import { cleanExtension, disableExtension, enableExtension, getExtensionBranches, getExtensionFolder, hasExtensionHook, isAutoUpdated, modules, moveExtension, switchExtensionBranch } from '../extensions.js';
 import { t } from '../i18n.js';
 import { Popup } from '../popup.js';
 import { isAdmin } from '../user.js';
 import { escapeHtml } from '../utils.js';
-import { button, h } from './dom.js';
+import { button, createSwitch, h } from './dom.js';
 import { section } from './page.js';
 import { getLibrarySettings, updateLibrarySettings } from './source.js';
-import { canManage, getUpdateInfo, readBranch } from './updates.js';
+import { canManage, getUpdateInfo, readBranch, setAutoUpdated } from './updates.js';
 
 /** @typedef {import('./inventory.js').LibraryItem} LibraryItem */
 
@@ -30,6 +30,7 @@ export function createInstallation(item, onChanged) {
         manifest.version ? [t`Version`, manifest.version] : null,
         [t`Branch`, isRepository ? branch && commit ? `${branch} (${commit})` : branch : t`Not a Git repository`,
             isRepository && canManage(item) ? button(t`Switch branch`, event => chooseBranch(event.currentTarget, item, onChanged)) : null],
+        isRepository && canManage(item) ? [t`Automatic updates`, null, createSwitch(isAutoUpdated(installed.name), t`Automatic updates`, enabled => setAutoUpdated(item, enabled))] : null,
         [t`Available to`, type === 'global' ? t`All users` : t`Only you`, isAdmin() ? button(t`Change`, () => move(item, onChanged)) : null],
         missing.length ? [t`Optional modules`, missing.join(', ')] : null,
         hasExtensionHook(installed.name, 'clean') ? [t`Data`, null, button(t`Clean extension data`, () => clean(item))] : null,

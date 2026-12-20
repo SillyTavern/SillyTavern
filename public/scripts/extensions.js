@@ -146,7 +146,12 @@ export const extension_settings = {
     apiUrl: defaultUrl,
     apiKey: '',
     autoConnect: false,
+    /** Show once a day which updates there are */
     notifyUpdates: false,
+    /** Install updates once a day */
+    autoUpdate: false,
+    /** By extension name, where it differs from what the author chose. @type {Record<string, boolean>} */
+    autoUpdateChoices: {},
     disabledExtensions: [],
     expressionOverrides: [],
     memory: {},
@@ -678,15 +683,6 @@ async function addExtensionsButtonAndMenu() {
     });
 }
 
-function notifyUpdatesInputHandler() {
-    extension_settings.notifyUpdates = !!$('#extensions_notify_updates').prop('checked');
-    saveSettingsDebounced();
-
-    if (extension_settings.notifyUpdates) {
-        checkForExtensionUpdates(true);
-    }
-}
-
 /**
  * Connects to the Extras API.
  * @param {string} baseUrl Extras API base URL
@@ -832,14 +828,6 @@ function addExtensionLocale(name, manifest) {
         });
 }
 
-
-/**
- * @param {string} extensionName Extension folder name
- * @param {ExtensionUpdateResult} result
- */
-function notifyExtensionUpdated(extensionName, { shortCommitHash }) {
-    toastr.success(t`Extension ${getExtensionFolder(extensionName)} updated to ${shortCommitHash}`, t`Reload the page to apply updates`);
-}
 
 /**
  * @typedef {object} ExtensionUpdateResult
@@ -1212,7 +1200,6 @@ export async function loadExtensionSettings(settings, versionChanged, enableAuto
     $('#extensions_url').val(extension_settings.apiUrl);
     $('#extensions_api_key').val(extension_settings.apiKey);
     $('#extensions_autoconnect').prop('checked', extension_settings.autoConnect);
-    $('#extensions_notify_updates').prop('checked', extension_settings.notifyUpdates);
 
     // Activate offline extensions
     await eventSource.emit(event_types.EXTENSIONS_FIRST_LOAD);
@@ -1243,11 +1230,42 @@ export async function loadExtensionSettings(settings, versionChanged, enableAuto
 
 export function doDailyExtensionUpdatesCheck() {
     setTimeout(() => {
-        if (extension_settings.notifyUpdates) {
-            checkForExtensionUpdates(false);
+        const { notifyUpdates, autoUpdate } = extension_settings;
+        if (!notifyUpdates && !autoUpdate) {
+            return;
         }
+
+        const STORAGE_NAG_KEY = 'extension_update_nag';
+        const currentDate = new Date().toDateString();
+        if (accountStorage.getItem(STORAGE_NAG_KEY) === currentDate) {
+            return;
+        }
+
+        accountStorage.setItem(STORAGE_NAG_KEY, currentDate);
+        void (autoUpdate ? autoUpdateExtensions() : checkForExtensionUpdates());
     }, 1);
 }
+
+/**
+ * Whether an extension takes part in automatic updates and in the daily check for them.
+ * @param {string} name Internal name
+ * @returns {boolean}
+ */
+export function isAutoUpdated(name) {
+    return extension_settings.autoUpdateChoices[name] ?? Boolean(manifests[name]?.auto_update);
+}
+
+/** @returns {string[]} Internal names of the enabled extensions that take part in automatic updates */
+function getAutoUpdated() {
+    const canUpdate = name => ['local', isAdmin() ? 'global' : ''].includes(getExtensionType(name));
+    return Object.keys(manifests).filter(name => canUpdate(name) && isAutoUpdated(name) && !extension_settings.disabledExtensions.includes(name));
+}
+
+/**
+ * @param {string[]} names Internal names
+ * @returns {string} Names to show
+ */
+const listExtensions = names => names.map(name => manifests[name].display_name).join(', ');
 
 const concurrencyLimit = 5;
 let activeRequestsCount = 0;
@@ -1279,98 +1297,35 @@ function processVersionCheckQueue() {
 }
 
 /**
- * Checks if there are updates available for enabled 3rd-party extensions.
- * @param {boolean} force Skip nag check
- * @returns {Promise<any>}
+ * Shows which extensions with automatic updates have one.
+ * @returns {Promise<void>}
  */
-async function checkForExtensionUpdates(force) {
-    if (!force) {
-        const STORAGE_NAG_KEY = 'extension_update_nag';
-        const currentDate = new Date().toDateString();
-
-        // Don't nag more than once a day
-        if (accountStorage.getItem(STORAGE_NAG_KEY) === currentDate) {
-            return;
-        }
-
-        accountStorage.setItem(STORAGE_NAG_KEY, currentDate);
-    }
-
-    const isCurrentUserAdmin = isAdmin();
-    const updatesAvailable = [];
-    const promises = [];
-
-    for (const [id, manifest] of Object.entries(manifests)) {
-        const isDisabled = extension_settings.disabledExtensions.includes(id);
-        if (isDisabled) {
-            console.debug(`Skipping extension: ${manifest.display_name} (${id}) for non-admin user`);
-            continue;
-        }
-        const isGlobal = getExtensionType(id) === 'global';
-        if (isGlobal && !isCurrentUserAdmin) {
-            console.debug(`Skipping global extension: ${manifest.display_name} (${id}) for non-admin user`);
-            continue;
-        }
-
-        if (manifest.auto_update && id.startsWith('third-party')) {
-            const promise = enqueueVersionCheck(async () => {
-                try {
-                    const data = await getExtensionVersion(id.replace('third-party', ''));
-                    if (!data) {
-                        return;
-                    }
-                    if (!data.isUpToDate) {
-                        updatesAvailable.push(manifest.display_name);
-                    }
-                } catch (error) {
-                    console.error('Error checking for extension updates', error);
-                }
-            });
-            promises.push(promise);
-        }
-    }
-
-    await Promise.allSettled(promises);
-
-    if (updatesAvailable.length > 0) {
-        toastr.info(`${updatesAvailable.map(x => `• ${x}`).join('\n')}`, t`Extension updates available`, { onclick: () => openExtensionLibrary({ scope: 'installed' }) });
+async function checkForExtensionUpdates() {
+    const names = getAutoUpdated();
+    const versions = await Promise.all(names.map(name => enqueueVersionCheck(() => getExtensionVersion(name.replace('third-party', '')))));
+    const withUpdate = names.filter((_, i) => versions[i]?.isUpToDate === false);
+    if (withUpdate.length) {
+        toastr.info(listExtensions(withUpdate), t`Extension updates available`, { onclick: () => openExtensionLibrary({ scope: 'installed' }) });
     }
 }
 
 /**
- * Updates all enabled 3rd-party extensions that have auto-update enabled.
+ * Updates the extensions with automatic updates.
  * @returns {Promise<void>}
  */
 async function autoUpdateExtensions() {
-    if (!Object.values(manifests).some(x => x.auto_update)) {
+    const names = getAutoUpdated();
+    if (!names.length) {
         return;
     }
 
     const banner = toastr.info(t`Auto-updating extensions. This may take several minutes.`, t`Please wait...`, { timeOut: 10000, extendedTimeOut: 10000 });
-    const isCurrentUserAdmin = isAdmin();
-    const promises = [];
-    const autoUpdateTimeout = 60 * 1000;
-    for (const [id, manifest] of Object.entries(manifests)) {
-        const isDisabled = extension_settings.disabledExtensions.includes(id);
-        if (isDisabled) {
-            console.debug(`Skipping extension: ${manifest.display_name} (${id}) for non-admin user`);
-            continue;
-        }
-        const isGlobal = getExtensionType(id) === 'global';
-        if (isGlobal && !isCurrentUserAdmin) {
-            console.debug(`Skipping global extension: ${manifest.display_name} (${id}) for non-admin user`);
-            continue;
-        }
-        if (manifest.auto_update && id.startsWith('third-party')) {
-            console.debug(`Auto-updating 3rd-party extension: ${manifest.display_name} (${id})`);
-            const externalId = id.replace('third-party', '');
-            promises.push(updateExtension(externalId, { timeout: autoUpdateTimeout }).then(result => {
-                if (result && !result.isUpToDate) notifyExtensionUpdated(externalId, result);
-            }));
-        }
-    }
-    await Promise.allSettled(promises);
+    const results = await Promise.all(names.map(name => enqueueVersionCheck(() => updateExtension(name.replace('third-party', ''), { timeout: 60 * 1000 }))));
     toastr.clear(banner);
+    const updated = names.filter((_, i) => results[i]?.isUpToDate === false);
+    if (updated.length) {
+        toastr.success(listExtensions(updated), t`Extensions updated. Click to reload.`, { timeOut: 10000, onclick: () => location.reload() });
+    }
 }
 
 /**
@@ -1676,7 +1631,6 @@ export async function initExtensions() {
     $('#extensions_autoconnect').on('input', autoConnectInputHandler);
     $('#extensions_details').on('click', () => openExtensionLibrary({ scope: 'installed' }));
     $(document).on('click', '.open_extension_library', () => openExtensionLibrary());
-    $('#extensions_notify_updates').on('input', notifyUpdatesInputHandler);
 
     /**
      * Handles the click event for the third-party extension import button.
