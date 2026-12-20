@@ -5,6 +5,8 @@ import util from 'node:util';
 import express from 'express';
 import fetch from 'node-fetch';
 import urlJoin from 'url-join';
+import { CustomAuthError, redactCustomKey, resolveCustomAuth } from '../../custom-auth.js';
+import { applyAdditionalBodyParameters, getAdditionalHeaders, getAdditionalParameters } from '../../additional-parameters.js';
 
 import {
     AIMLAPI_HEADERS,
@@ -29,10 +31,10 @@ import {
     tryParse,
     uuidv4,
     mergeObjectWithYaml,
-    excludeKeysByYaml,
     color,
     trimTrailingSlash,
     flattenSchema,
+    isValidHostLabel,
 } from '../../util.js';
 import {
     convertClaudeMessages,
@@ -57,6 +59,7 @@ import {
 } from '../../prompt-converters.js';
 
 import { readSecret, SECRET_KEYS } from '../secrets.js';
+import { NANOGPT_HOST } from '../../nanogpt-host.js';
 import {
     getTokenizerModel,
     getSentencepiceTokenizer,
@@ -69,6 +72,7 @@ import {
 import { getVertexAIAuth, getProjectIdFromServiceAccount } from '../google.js';
 import { getCookieSecret } from '../../users.js';
 import { fetchGoogleModels, GoogleModelsHttpError } from './google-models.js';
+import { addClientNameHeaders } from '../../additional-headers.js';
 
 const API_OPENAI = 'https://api.openai.com/v1';
 const API_CLAUDE = 'https://api.anthropic.com/v1';
@@ -82,7 +86,7 @@ const API_VERTEX_AI = 'https://us-central1-aiplatform.googleapis.com';
 const API_AI21 = 'https://api.ai21.com/studio/v1';
 const API_CHUTES = 'https://llm.chutes.ai/v1';
 const API_ELECTRONHUB = 'https://api.electronhub.ai/v1';
-const API_NANOGPT = 'https://nano-gpt.com/api/v1';
+const API_NANOGPT = `${NANOGPT_HOST}/api/v1`;
 const API_DEEPSEEK = 'https://api.deepseek.com/beta';
 const API_XAI = 'https://api.x.ai/v1';
 const API_AIMLAPI = 'https://api.aimlapi.com/v1';
@@ -250,8 +254,8 @@ async function sendClaudeRequest(request, response) {
         const convertedPrompt = convertClaudeMessages(request.body.messages, request.body.assistant_prefill, useSystemPrompt, useTools, getPromptNames(request));
         // Unanchored to also match prefixed ids passed through proxies, e.g. 'anthropic/claude-fable-5'
         const isFableModel = /claude-fable/.test(request.body.model);
-        const isFable51Model = /claude-fable-5-1/.test(request.body.model);
-        const isClaude5Model = /claude-(opus-5|sonnet-5)/.test(request.body.model);
+        const useNativeJsonOutput = /claude-(fable-5-[12]|opus-5-5|sonnet-5-5|haiku-5-5)/.test(request.body.model);
+        const isClaude5Model = /claude-(opus-5|sonnet-5|haiku-5)/.test(request.body.model);
         const useThinking = /^claude-(3-7|opus-4|sonnet-4|haiku-4-5|opus-4-5|opus-4-6|sonnet-4-6|opus-4-7)/.test(request.body.model) || isFableModel || isClaude5Model;
         const useWebSearch = (/^claude-(3-5|3-7|opus-4|sonnet-4|haiku-4-5|opus-4-5|opus-4-6|sonnet-4-6|opus-4-7)/.test(request.body.model) || isFableModel || isClaude5Model) && Boolean(request.body.enable_web_search);
         const isLimitedSampling = /^claude-(opus-4-1|sonnet-4-5|haiku-4-5|opus-4-5|opus-4-6|sonnet-4-6)/.test(request.body.model);
@@ -299,9 +303,10 @@ async function sendClaudeRequest(request, response) {
             }
         }
 
-        // Fable 5.1 rejects forced tools, but supports native JSON outputs.
+        // Fable 5.1 and 5.2, Opus 5.5 and Sonnet 5.5 reject forced tools. Haiku 5.5 accepts them, but a forced tool skips its thinking.
+        // All of them support native JSON outputs.
         if (request.body.json_schema) {
-            if (isFable51Model) {
+            if (useNativeJsonOutput) {
                 requestBody.output_config = {
                     format: {
                         type: 'json_schema',
@@ -410,12 +415,13 @@ async function sendClaudeRequest(request, response) {
         const generateResponse = await fetch(apiUrl + '/messages', {
             method: 'POST',
             signal: controller.signal,
-            body: JSON.stringify(requestBody),
+            body: JSON.stringify(applyAdditionalBodyParameters(requestBody, getAdditionalParameters(request.body))),
             headers: {
                 'Content-Type': 'application/json',
                 'anthropic-version': '2023-06-01',
                 'x-api-key': apiKey,
                 ...additionalHeaders,
+                ...getAdditionalHeaders(getAdditionalParameters(request.body)),
             },
         });
 
@@ -495,6 +501,8 @@ async function sendMakerSuiteRequest(request, response) {
     const imageSize = String(request.body.request_image_resolution);
     const isGemma3 = /gemma-3/.test(model);
     const isLearnLM = model.includes('learnlm');
+    const isGemini4Model = m => typeof m === 'string' && /^gemini-(?:4|helium)(?:-|$)/.test(m);
+    const isGemini4 = isGemini4Model(model);
 
     const responseMimeType = request.body.responseMimeType ?? (request.body.json_schema ? 'application/json' : undefined);
     const responseSchema = request.body.responseSchema ?? (request.body.json_schema ? request.body.json_schema.value : undefined);
@@ -523,10 +531,10 @@ async function sendMakerSuiteRequest(request, response) {
             'gemini-3.1-flash-image',
         ];
 
-        const isThinkingConfigModel = m => (/^gemini-2.5-(flash|pro)/.test(m) && !/-image(-preview)?$/.test(m)) || (/^gemini-3[.\d]*-(flash|pro)/.test(m));
+        const isThinkingConfigModel = m => isGemini4Model(m) || (/^gemini-2.5-(flash|pro)/.test(m) && !/-image(-preview)?$/.test(m)) || (/^gemini-3[.\d]*-(flash|pro)/.test(m));
         const isImageSizeModel = m => /^gemini-3/.test(m);
         // https://ai.google.dev/gemini-api/docs/latest-model#api-changes-and-parameter-updates
-        const noSamplingModel = /gemini-3\.[67]-flash|gemini-3\.5-flash-lite/.test(model);
+        const noSamplingModel = isGemini4 || /gemini-3\.[678]-flash|gemini-3\.5-flash-lite/.test(model);
 
         const noSearchModels = [
             'gemini-2.0-flash-lite',
@@ -545,6 +553,12 @@ async function sendMakerSuiteRequest(request, response) {
             delete generationConfig.topP;
             delete generationConfig.topK;
             delete generationConfig.candidateCount;
+        }
+
+        // Foreground segment output limit for Gemini 4 Carbon / Argon
+        const gemini4UnaryLimit = stream ? 65536 : 32768;
+        if (/^gemini-4-(?:carbon|argon)(?:-|$)/.test(model) && generationConfig.maxOutputTokens > gemini4UnaryLimit) {
+            generationConfig.maxOutputTokens = gemini4UnaryLimit;
         }
 
         const enableImageModality = requestImages && imageGenerationModels.includes(model);
@@ -609,7 +623,7 @@ async function sendMakerSuiteRequest(request, response) {
             }
 
             if (typeof thinkingBudget === 'string' && thinkingBudget.length > 0) {
-                thinkingConfig.thinkingLevel = thinkingBudget;
+                thinkingConfig.thinkingLevel = isGemini4 ? thinkingBudget.toUpperCase() : thinkingBudget;
             }
 
             // Vertex doesn't allow mixing disabled thinking with includeThoughts
@@ -689,6 +703,10 @@ async function sendMakerSuiteRequest(request, response) {
                 // For Express mode (API key authentication), use the key parameter
                 const keyParam = authHeader.replace('Bearer ', '');
                 const region = request.body.vertexai_region || 'us-central1';
+                if (!isValidHostLabel(region)) {
+                    console.warn('Vertex AI region is not valid');
+                    return response.status(400).send({ error: true });
+                }
                 const projectId = request.body.vertexai_express_project_id;
                 const baseUrl = region === 'global'
                     ? 'https://aiplatform.googleapis.com'
@@ -714,6 +732,10 @@ async function sendMakerSuiteRequest(request, response) {
                     return response.status(400).send({ error: true });
                 }
                 const region = request.body.vertexai_region || 'us-central1';
+                if (!isValidHostLabel(region)) {
+                    console.warn('Vertex AI region is not valid');
+                    return response.status(400).send({ error: true });
+                }
                 // Handle global region differently - no region prefix in hostname
                 if (region === 'global') {
                     url = `https://aiplatform.googleapis.com/v1/projects/${projectId}/locations/${region}/publishers/google/models/${model}:${responseType}${stream ? '?alt=sse' : ''}`;
@@ -731,9 +753,9 @@ async function sendMakerSuiteRequest(request, response) {
         }
 
         const generateResponse = await fetch(url, {
-            body: JSON.stringify(body),
+            body: JSON.stringify(applyAdditionalBodyParameters(body, getAdditionalParameters(request.body))),
             method: 'POST',
-            headers: headers,
+            headers: { ...headers, ...getAdditionalHeaders(getAdditionalParameters(request.body)) },
             signal: controller.signal,
         });
 
@@ -841,8 +863,9 @@ async function sendAI21Request(request, response) {
             accept: 'application/json',
             'content-type': 'application/json',
             Authorization: `Bearer ${apiKey}`,
+            ...getAdditionalHeaders(getAdditionalParameters(request.body)),
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify(applyAdditionalBodyParameters(body, getAdditionalParameters(request.body))),
         signal: controller.signal,
     };
 
@@ -931,8 +954,9 @@ async function sendMistralAIRequest(request, response) {
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': 'Bearer ' + apiKey,
+                ...getAdditionalHeaders(getAdditionalParameters(request.body)),
             },
-            body: JSON.stringify(requestBody),
+            body: JSON.stringify(applyAdditionalBodyParameters(requestBody, getAdditionalParameters(request.body))),
             signal: controller.signal,
             timeout: 0,
         };
@@ -1030,8 +1054,9 @@ async function sendCohereRequest(request, response) {
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': 'Bearer ' + apiKey,
+                ...getAdditionalHeaders(getAdditionalParameters(request.body)),
             },
-            body: JSON.stringify(requestBody),
+            body: JSON.stringify(applyAdditionalBodyParameters(requestBody, getAdditionalParameters(request.body))),
             signal: controller.signal,
             timeout: 0,
         };
@@ -1143,8 +1168,9 @@ async function sendDeepSeekRequest(request, response) {
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': 'Bearer ' + apiKey,
+                ...getAdditionalHeaders(getAdditionalParameters(request.body)),
             },
-            body: JSON.stringify(requestBody),
+            body: JSON.stringify(applyAdditionalBodyParameters(requestBody, getAdditionalParameters(request.body))),
             signal: controller.signal,
         };
 
@@ -1249,8 +1275,9 @@ async function sendXaiRequest(request, response) {
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': 'Bearer ' + apiKey,
+                ...getAdditionalHeaders(getAdditionalParameters(request.body)),
             },
-            body: JSON.stringify(requestBody),
+            body: JSON.stringify(applyAdditionalBodyParameters(requestBody, getAdditionalParameters(request.body))),
             signal: controller.signal,
         };
 
@@ -1354,8 +1381,9 @@ async function sendAimlapiRequest(request, response) {
                 'Content-Type': 'application/json',
                 'Authorization': 'Bearer ' + apiKey,
                 ...AIMLAPI_HEADERS,
+                ...getAdditionalHeaders(getAdditionalParameters(request.body)),
             },
-            body: JSON.stringify(requestBody),
+            body: JSON.stringify(applyAdditionalBodyParameters(requestBody, getAdditionalParameters(request.body))),
             signal: controller.signal,
         };
 
@@ -1466,8 +1494,9 @@ async function sendElectronHubRequest(request, response) {
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': 'Bearer ' + apiKey,
+                ...getAdditionalHeaders(getAdditionalParameters(request.body)),
             },
-            body: JSON.stringify(requestBody),
+            body: JSON.stringify(applyAdditionalBodyParameters(requestBody, getAdditionalParameters(request.body))),
             signal: controller.signal,
         };
 
@@ -1567,8 +1596,9 @@ async function sendChutesRequest(request, response) {
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': 'Bearer ' + apiKey,
+                ...getAdditionalHeaders(getAdditionalParameters(request.body)),
             },
-            body: JSON.stringify(requestBody),
+            body: JSON.stringify(applyAdditionalBodyParameters(requestBody, getAdditionalParameters(request.body))),
             signal: controller.signal,
         };
 
@@ -1648,8 +1678,9 @@ async function sendMinimaxRequest(request, response) {
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': 'Bearer ' + apiKey,
+                ...getAdditionalHeaders(getAdditionalParameters(request.body)),
             },
-            body: JSON.stringify(requestBody),
+            body: JSON.stringify(applyAdditionalBodyParameters(requestBody, getAdditionalParameters(request.body))),
             signal: controller.signal,
         };
 
@@ -1741,8 +1772,9 @@ async function sendAzureOpenAIRequest(request, response) {
         headers: {
             'Content-Type': 'application/json',
             'api-key': apiKey,
+            ...getAdditionalHeaders(getAdditionalParameters(request.body)),
         },
-        body: JSON.stringify(apiRequestBody),
+        body: JSON.stringify(applyAdditionalBodyParameters(apiRequestBody, getAdditionalParameters(request.body))),
         signal: controller.signal,
     };
 
@@ -1778,6 +1810,8 @@ export const router = express.Router();
 router.post('/status', async function (request, statusResponse) {
     try {
         if (!request.body) return statusResponse.sendStatus(400);
+        const customAuth = request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM
+            ? resolveCustomAuth(request.user.directories, request.body) : undefined;
 
         let apiUrl = '';
         let apiKey = '';
@@ -1798,10 +1832,11 @@ router.post('/status', async function (request, statusResponse) {
             apiKey = request.body.reverse_proxy ? request.body.proxy_password : readSecret(request.user.directories, SECRET_KEYS.MISTRALAI, request.body.secret_id);
             headers = {};
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM) {
-            apiUrl = request.body.custom_url;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.CUSTOM, request.body.secret_id);
+            apiUrl = customAuth?.endpoint ?? request.body.custom_url;
+            apiKey = customAuth?.key ?? readSecret(request.user.directories, SECRET_KEYS.CUSTOM, request.body.secret_id);
             headers = {};
             mergeObjectWithYaml(headers, request.body.custom_include_headers);
+            addClientNameHeaders(headers);
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.COHERE) {
             apiUrl = API_COHERE_V1;
             apiKey = readSecret(request.user.directories, SECRET_KEYS.COHERE, request.body.secret_id);
@@ -1877,21 +1912,30 @@ router.post('/status', async function (request, statusResponse) {
                             }))
                         : [];
 
-                    // Add fast router versions for models that have them
-                    const fastRouters = {
-                        'accounts/fireworks/models/glm-5p2': 'accounts/fireworks/routers/glm-5p2-fast',
-                        'accounts/fireworks/models/kimi-k2p6': 'accounts/fireworks/routers/kimi-k2p6-fast',
-                        'accounts/fireworks/models/kimi-k2p7-code': 'accounts/fireworks/routers/kimi-k2p7-code-fast',
-                        'accounts/fireworks/models/kimi-k3': 'accounts/fireworks/routers/kimi-k3-fast',
+                    // Add router versions (fast, ultrafast) for models that have them
+                    const routerVariants = {
+                        fast: {
+                            'accounts/fireworks/models/glm-5p2': 'accounts/fireworks/routers/glm-5p2-fast',
+                            'accounts/fireworks/models/kimi-k2p6': 'accounts/fireworks/routers/kimi-k2p6-fast',
+                            'accounts/fireworks/models/kimi-k2p7-code': 'accounts/fireworks/routers/kimi-k2p7-code-fast',
+                            'accounts/fireworks/models/glm-5p3': 'accounts/fireworks/routers/glm-5p3-fast',
+                            'accounts/fireworks/models/kimi-k3': 'accounts/fireworks/routers/kimi-k3-fast',
+                        },
+                        ultrafast: {
+                            'accounts/fireworks/models/deepseek-v4p1-flash-1017': 'accounts/fireworks/routers/deepseek-v4p1-flash-1017-ultrafast',
+                            'accounts/fireworks/models/kimi-k3p1-pro': 'accounts/fireworks/routers/kimi-k3p1-pro-ultrafast',
+                        },
                     };
-                    for (const [standardId, fastId] of Object.entries(fastRouters)) {
-                        const standard = models.find(m => m.id === standardId);
-                        if (standard) {
-                            models.push({
-                                ...standard,
-                                id: fastId,
-                                name: standard.name + ' (fast)',
-                            });
+                    for (const [variant, routers] of Object.entries(routerVariants)) {
+                        for (const [standardId, routerId] of Object.entries(routers)) {
+                            const standard = models.find(m => m.id === standardId);
+                            if (standard) {
+                                models.push({
+                                    ...standard,
+                                    id: routerId,
+                                    name: `${standard.name} (${variant})`,
+                                });
+                            }
                         }
                     }
 
@@ -2076,9 +2120,10 @@ router.post('/status', async function (request, statusResponse) {
         const response = await fetch(modelsUrl, {
             method: 'GET',
             headers: {
-                'Authorization': 'Bearer ' + apiKey,
+                ...(customAuth ? customAuth.headers : { Authorization: 'Bearer ' + apiKey }),
                 ...headers,
             },
+            redirect: customAuth?.redirect,
         });
 
         if (response.ok) {
@@ -2145,6 +2190,7 @@ router.post('/status', async function (request, statusResponse) {
             statusResponse.send({ error: true, data: { data: [] } });
         }
     } catch (e) {
+        if (e instanceof CustomAuthError) return statusResponse.status(400).send({ error: { message: e.message, code: e.code } });
         console.error(e);
 
         if (!statusResponse.headersSent) {
@@ -2240,8 +2286,12 @@ router.post('/bias', async function (request, response) {
 });
 
 router.post('/generate', async function (request, response) {
+    // Declared outside the try block: the error path below has to remove the key from what it logs and returns too.
+    let customAuth;
     try {
         if (!request.body) return response.status(400).send({ error: true });
+        customAuth = request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM
+            ? resolveCustomAuth(request.user.directories, request.body) : undefined;
 
         const postProcessingType = request.body.custom_prompt_post_processing;
         if (Array.isArray(request.body.messages) && postProcessingType) {
@@ -2364,7 +2414,7 @@ router.post('/generate', async function (request, response) {
                 };
             }
 
-            const isClaude = /^anthropic\/claude/.test(request.body.model);
+            const isClaude = /^~?anthropic\/claude/.test(request.body.model); // "~" marks the "latest" aliases
             const isGemini = /google\/gemini/.test(request.body.model);
             const isCacheableGemini = isGemini && await isOpenRouterModelCacheable(request.body.model);
             const enableGeminiSystemPromptCache = getConfigValue('gemini.enableSystemPromptCache', false, 'boolean');
@@ -2392,8 +2442,8 @@ router.post('/generate', async function (request, response) {
                 bodyParams['safety_settings'] = GEMINI_SAFETY;
             }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM) {
-            apiUrl = request.body.custom_url;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.CUSTOM, request.body.secret_id);
+            apiUrl = customAuth?.endpoint ?? request.body.custom_url;
+            apiKey = customAuth?.key ?? readSecret(request.user.directories, SECRET_KEYS.CUSTOM, request.body.secret_id);
             headers = {};
             bodyParams = {
                 logprobs: request.body.logprobs,
@@ -2406,8 +2456,8 @@ router.post('/generate', async function (request, response) {
                 bodyParams.logprobs = true;
             }
 
-            mergeObjectWithYaml(bodyParams, request.body.custom_include_body);
             mergeObjectWithYaml(headers, request.body.custom_include_headers);
+            addClientNameHeaders(headers);
             embedOpenRouterMedia(request.body.messages, { audio: true, video: false });
             if (request.body.json_schema) {
                 bodyParams['response_format'] = {
@@ -2503,7 +2553,16 @@ router.post('/generate', async function (request, response) {
             }
 
             const isClaude = /(?:^|\/)claude[-_]/.test(request.body.model);
-            if (enableSystemPromptCache && isClaude) {
+            if (isClaude && cachingAtDepth !== -1 && Array.isArray(request.body.messages)) {
+                // Inline markers replace NanoGPT's automatic placement, so the system prompt needs its own
+                if (enableSystemPromptCache) {
+                    cachingSystemPromptForOpenRouter(request.body.messages, cacheTTL);
+                }
+
+                cachingAtDepthForOpenRouterClaude(request.body.messages, cachingAtDepth, cacheTTL);
+            }
+
+            if (isClaude && (enableSystemPromptCache || cachingAtDepth !== -1)) {
                 bodyParams['cache_control'] = {
                     'enabled': true,
                     'ttl': cacheTTL,
@@ -2668,35 +2727,37 @@ router.post('/generate', async function (request, response) {
             ...bodyParams,
         };
 
-        if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM) {
-            excludeKeysByYaml(requestBody, request.body.custom_exclude_body);
-        }
+        // The user's additional parameters come last and win over everything built above.
+        applyAdditionalBodyParameters(requestBody, getAdditionalParameters(request.body));
 
         /** @type {import('node-fetch').RequestInit} */
         const config = {
             method: 'post',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + apiKey,
+                ...(customAuth ? customAuth.headers : { Authorization: 'Bearer ' + apiKey }),
                 ...headers,
+                // Custom merged its own headers above: a Manual connection may set any header.
+                ...(request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM ? {} : getAdditionalHeaders(getAdditionalParameters(request.body))),
             },
             body: JSON.stringify(requestBody),
             signal: controller.signal,
+            redirect: customAuth?.redirect,
         };
 
-        console.debug('Chat Completion request:', requestBody);
+        console.debug('Chat Completion request:', redactCustomKey(customAuth, requestBody));
 
         const fetchResponse = await fetch(endpointUrl, config);
 
         if (request.body.stream) {
             console.info('Streaming request in progress');
-            return await forwardFetchResponse(fetchResponse, response);
+            return await forwardFetchResponse(fetchResponse, response, { transformErrorText: text => redactCustomKey(customAuth, text) });
         }
 
         if (fetchResponse.ok) {
             /** @type {any} */
             const json = await fetchResponse.json();
-            console.debug('Chat Completion response:', json);
+            console.debug('Chat Completion response:', redactCustomKey(customAuth, json));
             return response.send(json);
         } else {
             const responseText = await fetchResponse.text();
@@ -2704,7 +2765,7 @@ router.post('/generate', async function (request, response) {
 
             const message = fetchResponse.statusText || 'Unknown error occurred';
             const quota_error = fetchResponse.status === 429 && errorData?.error?.type === 'insufficient_quota';
-            console.error('Chat completion request error: ', message, responseText);
+            console.error('Chat completion request error: ', message, redactCustomKey(customAuth, responseText));
 
             if (!response.headersSent) {
                 response.send({ error: { message }, quota_error: quota_error });
@@ -2715,13 +2776,20 @@ router.post('/generate', async function (request, response) {
             }
         }
     } catch (error) {
-        console.error('Generation failed', error);
+        if (error instanceof CustomAuthError) return response.status(400).send({ error: { message: error.message, code: error.code } });
+        // A managed Custom key must not reach the log or the client through an error either.
+        const errorMessage = redactCustomKey(customAuth, String(error.message ?? ''));
+        if (customAuth?.key) {
+            console.error('Generation failed', errorMessage, error.code ?? '');
+        } else {
+            console.error('Generation failed', error);
+        }
         const message = error.code === 'ECONNREFUSED'
-            ? `Connection refused: ${error.message}`
-            : error.message || 'Unknown error occurred';
+            ? `Connection refused: ${errorMessage}`
+            : errorMessage || 'Unknown error occurred';
 
         if (!response.headersSent) {
-            response.status(502).send({ error: { message, ...error } });
+            response.status(502).send({ error: customAuth?.key ? { message, code: error.code } : { message, ...error } });
         } else {
             response.end();
         }
@@ -2781,7 +2849,7 @@ multimodalModels.post('/aimlapi', async (_req, res) => {
 
 multimodalModels.post('/nanogpt', async (_req, res) => {
     try {
-        const response = await fetch('https://nano-gpt.com/api/v1/models?detailed=true');
+        const response = await fetch(`${NANOGPT_HOST}/api/v1/models?detailed=true`);
 
         if (!response.ok) {
             return res.json([]);

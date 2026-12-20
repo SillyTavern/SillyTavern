@@ -111,6 +111,8 @@ import {
     loadProxyPresets,
     selected_proxy,
     initOpenAI,
+    isCustomConnectionTransition,
+    deferSettingsSaveForCustomConnection,
 } from './scripts/openai.js';
 
 import {
@@ -247,7 +249,7 @@ import { getBackgrounds, initBackgrounds, loadBackgroundSettings, background_set
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
 import { initTextGenModels } from './scripts/textgen-models.js';
-import { appendFileContent, hasPendingFileAttachment, populateFileAttachment, decodeStyleTags, encodeStyleTags, isExternalMediaAllowed, preserveNeutralChat, restoreNeutralChat, formatCreatorNotes, initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
+import { appendFileContent, attachFiles, clearPendingFileAttachments, getPendingFileAttachments, hasPendingFileAttachment, populateFileAttachment, decodeStyleTags, encodeStyleTags, isExternalMediaAllowed, preserveNeutralChat, restoreNeutralChat, formatCreatorNotes, initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
 import { getPresetManager, initPresetManager } from './scripts/preset-manager.js';
 import { evaluateMacros, getLastMessageId, initMacros } from './scripts/macros.js';
 import { currentUser, setUserControls } from './scripts/user.js';
@@ -296,6 +298,9 @@ globalThis.SillyTavern = {
 };
 
 export {
+    attachFiles,
+    clearPendingFileAttachments,
+    getPendingFileAttachments,
     user_avatar,
     setUserAvatar,
     getUserAvatars,
@@ -335,14 +340,20 @@ export {
 
 /**
  * Wait for page to load before continuing the app initialization.
+ * Not a top-level await: modules evaluated after this one in the import cycle
+ * (e.g. power-user.js) would wait on it, and WebKit may then run the ready
+ * handler below before they initialize, throwing a TDZ ReferenceError.
+ * @returns {Promise<void>}
  */
-await new Promise((resolve) => {
-    if (document.readyState === 'complete') {
-        resolve();
-    } else {
-        window.addEventListener('load', resolve);
-    }
-});
+function waitForPageLoad() {
+    return new Promise((resolve) => {
+        if (document.readyState === 'complete') {
+            resolve();
+        } else {
+            window.addEventListener('load', () => resolve(), { once: true });
+        }
+    });
+}
 
 // Configure toast library:
 toastr.options = {
@@ -417,6 +428,20 @@ export let swipeState = SWIPE_STATE.NONE;
 let chatSaveTimeout;
 let importFlashTimeout;
 export let isChatSaving = false;
+/** Set when a chat could not be loaded. The page reloads next, and until then its chat must not be saved. */
+export let chatLoadFailed = false;
+/**
+ * Set while a chat load has emptied the chat and not yet replaced it with the loaded messages.
+ * A save in that time would replace the chat file with an empty or partial chat.
+ */
+export let isChatLoading = false;
+let chatLoadCount = 0;
+/**
+ * Set while another character is selected for a moment, as /ask does. The chat in memory still belongs to the
+ * character selected before, so a save in that time would write it into the other character's chat file.
+ */
+let areChatSavesPaused = false;
+let chatOpenCount = 0;
 let firstRun = false;
 export let settingsReady = false;
 let currentVersion = '0.0.0';
@@ -629,6 +654,9 @@ export let extension_prompts = {};
 export let main_api;// = "kobold";
 let abortController = new AbortController();
 
+/** Whether a reply is waiting for its tools */
+let isRunningTools = false;
+
 //css
 var css_send_form_display = $('<div id=send_form></div>').css('display');
 
@@ -804,6 +832,7 @@ function initStandaloneMode() {
 }
 
 export function cancelStatusCheck(reason = 'Manually cancelled status check') {
+    if (isCustomConnectionTransition()) return;
     abortStatusCheck?.abort(new AbortReason(reason));
     abortStatusCheck = new AbortController();
     setOnlineStatus('no_connection');
@@ -889,10 +918,14 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
     if (selected_group || String(this_chid) !== String(id)) {
         //if clicked on a different character from what was currently selected
         if (!is_send_press) {
+            const isOpenOutdated = startChatOpen();
             setCharacterId(undefined);
             setCharacterName('');
             resetSelectedGroup();
             await clearChat({ clearData: true });
+            if (isOpenOutdated()) {
+                return;
+            }
             cancelTtsPlay();
             this_edit_mes_id = undefined;
             selected_button = 'character_edit';
@@ -1237,6 +1270,11 @@ export async function getOneCharacter(avatarUrl) {
         const indexOf = characters.findIndex(x => x.avatar === avatarUrl);
 
         if (indexOf !== -1) {
+            // The open chat is the client's to change. A refresh asked for before another chat was opened
+            // would bring back the chat that was open before, and the next save would write into it.
+            if (!selected_group && String(this_chid) === String(indexOf) && characters[indexOf].chat) {
+                getData.chat = characters[indexOf].chat;
+            }
             characters[indexOf] = getData;
         } else {
             toastr.error(t`Character ${avatarUrl} not found in the list`, t`Error`, { timeOut: 5000, preventDuplicates: true });
@@ -1299,6 +1337,7 @@ export async function getCharacters() {
     });
     if (response.ok) {
         const previousAvatar = this_chid !== undefined ? characters[this_chid]?.avatar : null;
+        const previousChat = this_chid !== undefined ? characters[this_chid]?.chat : null;
         characters.splice(0, characters.length);
         const getData = await response.json();
         for (let i = 0; i < getData.length; i++) {
@@ -1316,6 +1355,10 @@ export async function getCharacters() {
         if (previousAvatar) {
             const newCharacterId = characters.findIndex(x => x.avatar === previousAvatar);
             if (newCharacterId >= 0) {
+                // The open chat is the client's to change, as in getOneCharacter.
+                if (previousChat) {
+                    characters[newCharacterId].chat = previousChat;
+                }
                 setCharacterId(newCharacterId);
                 await selectCharacterById(newCharacterId, { switchMenu: false });
             } else {
@@ -1402,16 +1445,26 @@ export async function deleteCharacterChatByName(characterId, fileName) {
 }
 
 export async function replaceCurrentChat() {
+    const isOpenOutdated = startChatOpen();
+    const characterId = this_chid;
+    const isOutdated = () => isOpenOutdated() || selected_group || this_chid !== characterId;
     await clearChat({ clearData: true });
+    if (isOutdated()) {
+        return;
+    }
 
     const chatsResponse = await fetch('/api/characters/chats', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({ avatar_url: characters[this_chid].avatar }),
-    });
+    }).catch(() => null);
+    const chatsData = chatsResponse?.ok ? await chatsResponse.json().catch(() => null) : null;
 
-    if (chatsResponse.ok) {
-        const chats = Object.values(await chatsResponse.json());
+    if (chatsData) {
+        const chats = Object.values(chatsData);
+        if (isOutdated()) {
+            return;
+        }
         chats.sort((a, b) => sortMoments(timestampToMoment(a.last_mes), timestampToMoment(b.last_mes)));
 
         if (chats.length && typeof chats[0] === 'object') {
@@ -1427,6 +1480,9 @@ export async function replaceCurrentChat() {
             saveCharacterDebounced();
             await getChat();
         }
+    } else if (!isOutdated()) {
+        // Without the list of chats there is no chat to open, and a save would recreate the deleted one.
+        await reloadAfterChatLoadError(new Error('The chat list could not be loaded'));
     }
 }
 
@@ -1584,6 +1640,13 @@ export function cancelDebouncedChatSave() {
  * @param {boolean} [options.clearData=false] Optionally clear the chat array's contents.
  */
 export async function clearChat({ clearData = false } = {}) {
+    // Before any wait, so that a clear that finishes late can't empty a chat that was opened in the meantime.
+    // A load of the chat before that is still running is out of date from here on, and must not fill the chat.
+    if (clearData) {
+        chat.length = 0;
+        isChatLoading = true;
+        chatLoadCount++;
+    }
     cancelDebouncedChatSave();
     cancelDebouncedMetadataSave();
     closeMessageEditor();
@@ -1593,6 +1656,7 @@ export async function clearChat({ clearData = false } = {}) {
     }
     //This will also remove non '.mes' elements, e.g. '<div id="show_more_messages">Show more messages</div>'.
     chatElement.children().remove();
+    chatElement.removeClass('chat_opened');
     if ($('.zoomed_avatar[forChar]').length) {
         console.debug('saw avatars to remove');
         $('.zoomed_avatar[forChar]').remove();
@@ -1600,8 +1664,6 @@ export async function clearChat({ clearData = false } = {}) {
 
     await saveItemizedPrompts(getCurrentChatId());
     itemizedPrompts.length = 0;
-
-    if (clearData) chat.length = 0;
 }
 
 export async function deleteLastMessage() {
@@ -1728,8 +1790,10 @@ export async function reloadCurrentChatUnsafe() {
 
 /**
  * Send the message currently typed into the chat box.
+ * @param {object} [options] Send options
+ * @param {number} [options.forceChId] In a group chat, the character ID of the member who replies, instead of the group's reply order. Ignored if that character is not a member
  */
-export async function sendTextareaMessage() {
+export async function sendTextareaMessage({ forceChId } = {}) {
     // don't proceed during swipeGenerate()
     if (swipeState == SWIPE_STATE.EDITING) {
         toastr.warning(t`Confirm the edit to start a generation.`, t`You cannot send a message during a swipe-edit.`);
@@ -1761,9 +1825,39 @@ export async function sendTextareaMessage() {
         await newAssistantChat({ temporary: false });
     }
 
-    let generation = await Generate(generateType);
+    // Generation trusts this ID, so only a member of the open group may get through.
+    let force_chid = undefined;
+    if (selected_group && forceChId !== undefined) {
+        const group = groups.find(x => x.id === selected_group);
+        if (Number.isInteger(forceChId) && group?.members?.includes(characters[forceChId]?.avatar)) {
+            force_chid = forceChId;
+        } else {
+            console.warn(`WARN: Character ${forceChId} is not a member of this group. Using the group's reply order.`);
+        }
+    }
+
+    let generation = await Generate(generateType, { force_chid });
     showSwipeButtons();
     return generation;
+}
+
+const userInputGenerateMutex = new SimpleMutex(sendTextareaMessage);
+
+/**
+ * Sends from the chat box exactly like the send button: slash commands run, attachments go along,
+ * and a generation starts. A send that is already running wins, so concurrent calls are ignored.
+ * @param {string} [text] Text to put into the chat box first. Leave it out to send what is already typed.
+ * @param {object} [options] Send options
+ * @param {number} [options.forceChId] In a group chat, the character ID of the member who replies, instead of the group's reply order. Ignored if that character is not a member
+ * @returns {Promise<void>}
+ */
+export async function sendChatInput(text, { forceChId } = {}) {
+    if (typeof text === 'string') {
+        const textarea = /** @type {HTMLTextAreaElement} */ (document.getElementById('send_textarea'));
+        textarea.value = text;
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    await userInputGenerateMutex.update({ forceChId });
 }
 
 /**
@@ -1848,9 +1942,9 @@ export function messageFormatting(mes, ch_name, isSystem, isUser, messageId, san
         }
 
         const regexPlacement = getRegexPlacement();
-        const usableMessages = chat.map((x, index) => ({ message: x, index: index })).filter(x => !x.message.is_system);
-        const indexOf = usableMessages.findIndex(x => x.index === Number(messageId));
-        const depth = messageId >= 0 && indexOf !== -1 ? (usableMessages.length - indexOf - 1) : undefined;
+        // Hidden messages don't count towards the depth, but have one themselves: the number of visible messages after them
+        const isChatMessage = messageId >= 0 && messageId < chat.length;
+        const depth = isChatMessage ? chat.slice(Number(messageId) + 1).filter(x => !x.is_system).length : undefined;
 
         mes = MessageFormatter.runStage(MessageFormatter.stage.BEFORE_REGEX, mes,
             { ch_name, isSystem, isUser, messageId, isReasoning },
@@ -1982,7 +2076,10 @@ export function messageFormatting(mes, ch_name, isSystem, isUser, messageId, san
 export function createModelIcon(apiName, modelName = '') {
     const image = new Image();
     image.classList.add('icon-svg');
-    image.src = `/img/${apiName}.svg`;
+    // Icons are files in /img/, named after the API. Other names have no icon.
+    if (/^[\w-]+$/.test(apiName)) {
+        image.src = `/img/${apiName}.svg`;
+    }
     image.title = modelName ? `${apiName} - ${modelName}` : apiName;
     return image;
 }
@@ -2537,6 +2634,38 @@ function getMessageTextHTML(message, { messageId = chat.indexOf(message) }) {
 }
 
 /**
+ * Gets the tool calls that belong to the active swipe of a message.
+ * @param {ChatMessage} message Assistant message
+ * @returns {SwipeToolCall[]} Tool calls in the order they were made
+ */
+function getSwipeToolCalls(message) {
+    const calls = message?.extra?.swipe_tool_calls;
+    return Array.isArray(calls) ? calls.filter(call => Array.isArray(call?.tool_invocations)) : [];
+}
+
+/**
+ * Builds the prompt messages for the tool calls of the active swipe: the text written before each call, then the call itself.
+ * @param {ChatMessage} message Assistant message
+ * @returns {ChatMessage[]} Messages that go before the swipe in the prompt
+ */
+function expandSwipeToolCalls(message) {
+    return getSwipeToolCalls(message).flatMap(({ text, tool_invocations, api, model }) => {
+        const toolMessage = { name: systemUserName, is_system: true, is_user: false, mes: '', extra: { tool_invocations, api, model } };
+        return text ? [{ ...message, mes: text, extra: { api, model } }, toolMessage] : [toolMessage];
+    });
+}
+
+function renderSwipeToolCalls(message, messageElement) {
+    const container = messageElement.find('.mes_swipe_tool_calls').empty();
+    for (const call of getSwipeToolCalls(message)) {
+        if (call.text) {
+            container.append(messageFormatting(call.text, message.name, false, false, -1));
+        }
+        container.append(ToolManager.formatToolInvocationMessage(call.tool_invocations));
+    }
+}
+
+/**
  * Adds a single message to the chat.
  * @param {ChatMessage} mes Message object
  * @param {object} [options] Options
@@ -2694,6 +2823,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
 
     appendMediaToMessage(mes, messageElement, adjustMediaScroll);
     messageElement.find('.mes_text').html(messageHTML);
+    renderSwipeToolCalls(mes, messageElement);
     addCopyToCodeBlocks(messageElement);
 
     // Set the swipes counter for all non-user messages.
@@ -3306,14 +3436,15 @@ export async function getExtensionPrompt(position = extension_prompt_types.IN_PR
         }
         return true;
     };
-    const promptPromises = Object.keys(extension_prompts)
+    const candidates = Object.keys(extension_prompts)
         .sort()
         .map((x) => extension_prompts[x])
         .filter(x => x.position == position && x.value)
         .filter(x => depth === undefined || x.depth === undefined || x.depth === depth)
-        .filter(x => role === undefined || x.role === undefined || x.role === role)
-        .filter(filterByFunction);
-    const prompts = await Promise.all(promptPromises);
+        .filter(x => role === undefined || x.role === undefined || x.role === role);
+    // The filter function may be async, so it cannot be passed to Array.filter directly
+    const passes = await Promise.all(candidates.map(filterByFunction));
+    const prompts = candidates.filter((_, index) => passes[index]);
 
     let values = prompts.map(x => x.value.trim()).join(separator);
     if (wrap && values.length && !values.startsWith(separator)) {
@@ -3336,11 +3467,15 @@ export async function getExtensionPrompt(position = extension_prompt_types.IN_PR
  * @param {string} value Input string
  * @param {string?} name1Override Override for name1
  * @param {string?} name2Override Override for name2
+ * @param {Object} [options] Macro substitution options
+ * @param {boolean} [options.deferOriginal=false] Preserve {{original}} for the prompt override pass
  * @returns {string} Processed string
  */
-export function baseChatReplace(value, name1Override = null, name2Override = null) {
+export function baseChatReplace(value, name1Override = null, name2Override = null, { deferOriginal = false } = {}) {
     if (typeof value === 'string' && value.length > 0) {
-        value = substituteParams(value, { name1Override, name2Override, replaceCharacterCard: false });
+        // The experimental engine needs an explicit placeholder until the base prompt is available.
+        const dynamicMacros = deferOriginal && power_user.experimental_macro_engine ? { original: '{{original}}' } : undefined;
+        value = substituteParams(value, { name1Override, name2Override, replaceCharacterCard: false, dynamicMacros });
 
         if (power_user.collapse_newlines) {
             value = collapseNewlines(value);
@@ -3413,11 +3548,11 @@ export function getCharacterCardFieldsLazy({ chid = undefined } = {}) {
         system: () => {
             if (!character) return '';
             const systemPrompt = chat_metadata.system_prompt || character.data?.system_prompt || '';
-            return power_user.prefer_character_prompt ? baseChatReplace(systemPrompt.trim()) : '';
+            return power_user.prefer_character_prompt ? baseChatReplace(systemPrompt.trim(), null, null, { deferOriginal: true }) : '';
         },
         jailbreak: () => {
             if (!character) return '';
-            return power_user.prefer_character_jailbreak ? baseChatReplace(character.data?.post_history_instructions?.trim()) : '';
+            return power_user.prefer_character_jailbreak ? baseChatReplace(character.data?.post_history_instructions?.trim(), null, null, { deferOriginal: true }) : '';
         },
         version: () => character?.data?.character_version ?? '',
         charDepthPrompt: () => {
@@ -3604,7 +3739,7 @@ class StreamingProcessor {
     }
 
     #updateMessageBlockVisibility() {
-        if (this.messageDom instanceof HTMLElement && Array.isArray(this.toolCalls) && this.toolCalls.length > 0) {
+        if (this.type !== 'swipe' && this.messageDom instanceof HTMLElement && Array.isArray(this.toolCalls) && this.toolCalls.length > 0) {
             const shouldHide = ['', '...'].includes(this.result) && !this.reasoningHandler.reasoning;
             this.messageDom.classList.toggle('displayNone', shouldHide);
         }
@@ -3694,7 +3829,7 @@ class StreamingProcessor {
 
             // Token count update.
             const tokenCountText = this.reasoningHandler.reasoning + processedText;
-            const currentTokenCount = isFinal && power_user.message_token_count_enabled ? await getTokenCountAsync(tokenCountText, 0) : 0;
+            const currentTokenCount = isFinal && power_user.message_token_count_enabled ? await this.#getTokenCount(tokenCountText) : 0;
             if (currentTokenCount) {
                 chat[messageId].extra.token_count = currentTokenCount;
                 if (this.messageTokenCounterDom instanceof HTMLElement) {
@@ -3744,6 +3879,29 @@ class StreamingProcessor {
     }
 
     /**
+     * Gets the final message token count, returning promptly if generation is stopped while the count is pending.
+     * A generation that was stopped before this point still gets counted: Stop aborts first and finalizes after,
+     * so bailing out on an already aborted signal would drop the count of every stopped message.
+     * @param {string} text Message text to count
+     * @returns {Promise<number>} Token count, or 0 if generation was aborted while counting
+     */
+    async #getTokenCount(text) {
+        const signal = this.abortController.signal;
+
+        let onAbort;
+        const aborted = new Promise(resolve => {
+            onAbort = () => resolve(0);
+            signal.addEventListener('abort', onAbort, { once: true });
+        });
+
+        try {
+            return await Promise.race([getTokenCountAsync(text, 0), aborted]);
+        } finally {
+            signal.removeEventListener('abort', onAbort);
+        }
+    }
+
+    /**
      * Finalizes an intermediary message after generation is complete, or a tool call is performed.
      * Performs essential message processing (code blocks, reasoning, swipes, attachments, events)
      * without the heavier finish operations (UI unlock - optional, auto-swipe, sound, save chat).
@@ -3765,6 +3923,7 @@ class StreamingProcessor {
             delete swipeInfoExtra.token_count;
             delete swipeInfoExtra.reasoning;
             delete swipeInfoExtra.reasoning_duration;
+            delete swipeInfoExtra.swipe_tool_calls;
             const swipeInfo = {
                 send_date: message.send_date,
                 gen_started: message.gen_started,
@@ -4043,16 +4202,31 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
 
         switch (api) {
             case 'kobold':
-            case 'koboldhorde':
+            case 'koboldhorde': {
+                const isHorde = api === 'koboldhorde';
+                let maxLength = Number(amount_gen);
+                let maxContext = max_context;
+
+                if (isHorde && (horde_settings.auto_adjust_context_length || horde_settings.auto_adjust_response_length)) {
+                    const adjustedParams = await adjustHordeGenerationParams(max_context, amount_gen);
+                    if (horde_settings.auto_adjust_response_length) {
+                        maxLength = Math.min(maxLength, adjustedParams.maxLength);
+                        maxLength = Math.max(maxLength, MIN_LENGTH); // prevent validation errors
+                    }
+                    if (horde_settings.auto_adjust_context_length) {
+                        maxContext = adjustedParams.maxContextLength;
+                    }
+                }
+
                 if (kai_settings.preset_settings === 'gui') {
-                    generateData = { prompt: prompt, gui_settings: true, max_length: amount_gen, max_context_length: max_context, api_server: kai_settings.api_server };
+                    generateData = { prompt: prompt, gui_settings: true, max_length: maxLength, max_context_length: maxContext, api_server: kai_settings.api_server };
                 } else {
-                    const isHorde = api === 'koboldhorde';
                     const koboldSettings = koboldai_settings[koboldai_setting_names[kai_settings.preset_settings]];
-                    generateData = getKoboldGenerationData(prompt.toString(), koboldSettings, amount_gen, max_context, isHorde, 'quiet');
+                    generateData = getKoboldGenerationData(prompt.toString(), koboldSettings, maxLength, maxContext, isHorde, 'quiet');
                 }
                 TempResponseLength.restore(api);
                 break;
+            }
             case 'novel': {
                 const novelSettings = novelai_settings[novelai_setting_names[nai_settings.preset_settings_novel]];
                 generateData = getNovelGenerationData(prompt, novelSettings, amount_gen, false, false, null, 'quiet');
@@ -4279,6 +4453,14 @@ function removeLastMessage() {
  * @property {JsonSchema} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
  */
 
+function canContinueMessage() {
+    if (chat.length && chat.length - 1 === this_edit_mes_id) {
+        toastr.warning(t`Finish the edit before starting a generation.`, t`You cannot continue the message you are editing.`);
+        return false;
+    }
+    return true;
+}
+
 /**
  * MARK:Generate()
  * Runs a generation using the current chat context.
@@ -4339,6 +4521,11 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             unblockGeneration(type);
             toastr.error(t`Verify that the server is running and accessible.`, t`ST Server cannot be reached`);
             throw new Error('Server unreachable');
+        }
+
+        if (type === 'continue' && !canContinueMessage()) {
+            unblockGeneration(type);
+            return;
         }
 
         // Hide swipes if not in a dry run.
@@ -4414,18 +4601,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
     const isContinue = type == 'continue';
 
-    // Rewrite the generation timer to account for the time passed for all the continuations.
-    if (isContinue && chat.length) {
-        const prevFinished = lastMessage.gen_finished;
-        const prevStarted = lastMessage.gen_started;
-
-        if (prevFinished && prevStarted) {
-            const timePassed = Number(prevFinished) - Number(prevStarted);
-            generation_started = new Date(Date.now() - timePassed);
-            lastMessage.gen_started = generation_started;
-        }
-    }
-
     if (!dryRun) {
         deactivateSendButtons();
     }
@@ -4485,17 +4660,45 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         setExtensionPrompt(inject_ids.DEPTH_PROMPT, depthPromptText, extension_prompt_types.IN_CHAT, depthPromptDepth, extension_settings.note.allowWIScan, depthPromptRole);
     }
 
-    // First message in fresh 1-on-1 chat reacts to user/character settings changes
-    if (chat.length) {
-        chat[0].mes = substituteParams(chat[0].mes);
-    }
-
     // Collect messages with usable content
     const canUseTools = ToolManager.isToolCallingSupported();
     const canPerformToolCalls = !dryRun && ToolManager.canPerformToolCalls(type) && depth < ToolManager.RECURSE_LIMIT;
-    let coreChat = chat.filter(x => !x.is_system || (canUseTools && Array.isArray(x.extra?.tool_invocations)));
-    if (type === 'swipe') {
-        coreChat.pop();
+    const coreMessages = [];
+    for (let i = chat.length - 1; i >= 0; i--) {
+        const message = chat[i];
+        const isToolMessage = message.is_system && Array.isArray(message.extra?.tool_invocations);
+        const isSwipeTarget = type === 'swipe' && i === chat.length - 1;
+        const swipeToolCalls = canUseTools && (!isSwipeTarget || depth) ? expandSwipeToolCalls(message) : [];
+        if (isSwipeTarget) {
+            coreMessages.push(...swipeToolCalls.reverse());
+        } else if (!message.is_system || (canUseTools && isToolMessage)) {
+            coreMessages.push(message, ...swipeToolCalls.reverse());
+        }
+    }
+    let coreChat = coreMessages.reverse();
+
+    // Continue writes to the last chat message, so it must also be the last message in the prompt.
+    if (isContinue && !dryRun && coreChat.at(-1) !== chat.at(-1)) {
+        toastr.warning(t`Cannot continue a hidden message. Unhide it first.`, undefined, { preventDuplicates: true });
+        unblockGeneration(type);
+        return Promise.resolve();
+    }
+
+    // Rewrite the generation timer to account for the time passed for all the continuations.
+    if (isContinue && lastMessage) {
+        const prevFinished = lastMessage.gen_finished;
+        const prevStarted = lastMessage.gen_started;
+
+        if (prevFinished && prevStarted) {
+            const timePassed = Number(prevFinished) - Number(prevStarted);
+            generation_started = new Date(Date.now() - timePassed);
+            lastMessage.gen_started = generation_started;
+        }
+    }
+
+    // First message in fresh 1-on-1 chat reacts to user/character settings changes
+    if (chat.length) {
+        chat[0].mes = substituteParams(chat[0].mes);
     }
 
     coreChat = await Promise.all(coreChat.map(async (/** @type {ChatMessage} */ chatItem, index) => {
@@ -4524,6 +4727,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         return {
             ...chatItem,
             mes: regexedMessage,
+            original_mes: message,
             index,
         };
     }));
@@ -4774,7 +4978,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             chat2[i] = coreChat[j].mes;
             if (i === 0 && isContinue) {
                 chat2[i] = chat2[i].slice(0, chat2[i].lastIndexOf(coreChat[j].mes) + coreChat[j].mes.length);
-                continue_mag = coreChat[j].mes;
+                continue_mag = coreChat[j].original_mes ?? coreChat[j].mes;
             }
             continue;
         }
@@ -4807,7 +5011,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             chat2[i] = chat2[i].includes(FORMAT_TOKEN)
                 ? chat2[i].slice(0, chat2[i].lastIndexOf(FORMAT_TOKEN))
                 : chat2[i].slice(0, chat2[i].lastIndexOf(coreChat[j].mes) + coreChat[j].mes.length);
-            continue_mag = coreChat[j].mes;
+            continue_mag = coreChat[j].original_mes ?? coreChat[j].mes;
         }
 
         if (coreChat[j].is_user) {
@@ -5383,7 +5587,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         console.debug(`pushed prompt bits to itemizedPrompts array. Length is now: ${itemizedPrompts.length}`);
 
         if (isStreamingEnabled() && type !== 'quiet') {
-            continue_mag = promptReasoning.removePrefix(continue_mag);
             streamingProcessor = new StreamingProcessor(type, force_name2, generation_started, continue_mag, promptReasoning);
             if (isContinue) {
                 // Save reply does add cycle text to the prompt, so it's not needed here
@@ -5415,9 +5618,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 if (hasToolCalls && !shouldDeleteMessage) {
                     await streamingProcessor.finalizeIntermediaryMessage(streamingProcessor.messageId, getMessage, { unlockUI: false });
                 }
-                const invocationResult = await ToolManager.invokeFunctionTools(streamingProcessor.toolCalls, {
-                    reasoningText: streamingProcessor.reasoningHandler.reasoning,
-                });
+                const invocationResult = await runTools(streamingProcessor.toolCalls, streamingProcessor.reasoningHandler.reasoning);
                 const shouldStopGeneration = (!invocationResult.invocations.length && shouldDeleteMessage) || invocationResult.stealthCalls.length;
                 if (hasToolCalls) {
                     if (shouldStopGeneration) {
@@ -5430,15 +5631,17 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                     }
 
                     streamingProcessor = null;
-                    depth = depth + 1;
-                    await ToolManager.saveFunctionToolInvocations(invocationResult.invocations);
-                    return Generate('normal', { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, depth }, dryRun);
+                    return followUpToolCalls(invocationResult);
                 }
             }
 
             if (isStreamFinished) {
-                await streamingProcessor.onFinishStreaming(streamingProcessor.messageId, getMessage);
-                streamingProcessor = null;
+                const finishedProcessor = streamingProcessor;
+                await finishedProcessor.onFinishStreaming(finishedProcessor.messageId, getMessage);
+                // This also saves the chat. A swipe may have started meanwhile, with a processor of its own.
+                if (streamingProcessor === finishedProcessor) {
+                    streamingProcessor = null;
+                }
                 triggerAutoContinue(messageChunk, isImpersonate);
                 return Object.defineProperties(new String(getMessage), {
                     'messageChunk': { value: messageChunk },
@@ -5451,6 +5654,44 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     }
 
     return finishGenerating().then(onSuccess, onError);
+
+    /**
+     * Runs the tools that the model called, until they are done or the user stops the reply.
+     * @param {any} data Response data or streamed tool calls
+     * @param {string?} reasoningText Reasoning that came with the calls
+     * @returns {Promise<import('./scripts/tool-calling.js').ToolInvocationResult & { isStopped: boolean }>} Results
+     */
+    async function runTools(data, reasoningText) {
+        // A tool can generate text itself, which replaces the global abort controller
+        const toolAbortController = new AbortController();
+        const { signal } = toolAbortController;
+        const stopTools = () => toolAbortController.abort();
+        eventSource.on(event_types.GENERATION_STOPPED, stopTools);
+        isRunningTools = true;
+        try {
+            const result = await ToolManager.invokeFunctionTools(data, { reasoningText, signal });
+            return { ...result, isStopped: signal.aborted };
+        } finally {
+            isRunningTools = false;
+            eventSource.removeListener(event_types.GENERATION_STOPPED, stopTools);
+        }
+    }
+
+    async function followUpToolCalls({ invocations, isStopped }) {
+        const swipeMessage = type === 'swipe' ? chat.at(-1) : null;
+        await ToolManager.saveFunctionToolInvocations(invocations, swipeMessage);
+        if (swipeMessage && invocations.length) {
+            syncMesToSwipe();
+            renderSwipeToolCalls(swipeMessage, chatElement.children('.mes').last());
+            await eventSource.emit(event_types.TOOL_CALLS_RENDERED, invocations);
+        }
+        if (isStopped) {
+            await saveChatConditional();
+            unblockGeneration(type);
+            return;
+        }
+        return Generate(swipeMessage ? 'swipe' : 'normal', { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, depth: depth + 1 }, dryRun);
+    }
 
     /**
      * Handles the successful response from the generation API.
@@ -5507,7 +5748,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         }
 
         if (isContinue) {
-            continue_mag = promptReasoning.removePrefix(continue_mag);
             getMessage = continue_mag + getMessage;
         }
 
@@ -5542,7 +5782,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             const hasToolCalls = ToolManager.hasToolCalls(data);
             const shouldDeleteMessage = type !== 'swipe' && ['', '...'].includes(getMessage) && !reasoning;
             hasToolCalls && shouldDeleteMessage && await deleteLastMessage();
-            const invocationResult = await ToolManager.invokeFunctionTools(data, { reasoningText: reasoning });
+            const invocationResult = await runTools(data, reasoning);
             const shouldStopGeneration = (!invocationResult.invocations.length && shouldDeleteMessage) || invocationResult.stealthCalls.length;
             if (hasToolCalls) {
                 if (shouldStopGeneration) {
@@ -5553,9 +5793,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                     return;
                 }
 
-                depth = depth + 1;
-                await ToolManager.saveFunctionToolInvocations(invocationResult.invocations);
-                return Generate('normal', { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, depth }, dryRun);
+                return followUpToolCalls(invocationResult);
             }
         }
 
@@ -5691,8 +5929,8 @@ function flushWIInjections() {
  * @param {string} [type] Generation type (optional)
  */
 function unblockGeneration(type) {
-    // Don't unblock if a parallel stream is still running
-    if (type === 'quiet' && streamingProcessor && !streamingProcessor.isFinished) {
+    // Don't unblock if a parallel stream is still running, or if a tool of a reply generated this
+    if (type === 'quiet' && (isRunningTools || (streamingProcessor && !streamingProcessor.isFinished))) {
         return;
     }
 
@@ -6256,6 +6494,7 @@ function parseAndSaveLogprobs(data, continueFrom) {
                 case textgen_types.INFERMATICAI:
                 case textgen_types.APHRODITE:
                 case textgen_types.MANCER:
+                case textgen_types.GENERIC:
                 case textgen_types.TABBY: {
                     logprobs = parseTabbyLogprobs(data) || null;
                 } break;
@@ -6670,8 +6909,7 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
     const generationFinished = new Date();
     if (type === 'swipe') {
         oldMessage = lastMessage.mes;
-        lastMessage.swipes.length++;
-        if (lastMessage.swipe_id === lastMessage.swipes.length - 1) {
+        if (lastMessage.swipe_id >= lastMessage.swipes.length - 1) {
             lastMessage.title = title;
             lastMessage.mes = getMessage;
             lastMessage.gen_started = generation_started;
@@ -6813,6 +7051,7 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         delete swipeInfoExtra.token_count;
         delete swipeInfoExtra.reasoning;
         delete swipeInfoExtra.reasoning_duration;
+        delete swipeInfoExtra.swipe_tool_calls;
         const swipeInfo = {
             send_date: item.send_date,
             gen_started: item.gen_started,
@@ -7149,6 +7388,7 @@ export function setCharacterName(value) {
  * @param {string|'no_connection'} value Connection status value
  */
 export function setOnlineStatus(value) {
+    if (isCustomConnectionTransition()) return;
     const previousStatus = online_status;
     online_status = value;
     displayOnlineStatus();
@@ -7389,10 +7629,20 @@ export function saveChatDebounced() {
  * @param {number} [options.mesId] The message ID to save the chat up to
  * @param {boolean} [options.force] Force the saving despite the integrity check result
  * @param {ChatMessage[]} [options.chatData] Chat snapshot to save instead of the current in-memory chat
+ * @param {boolean} [options.newChat] The chat was just started, so it must not replace a chat file that has messages
  *
  * @returns {Promise<void>}
  */
-export async function saveChat({ chatName, withMetadata, mesId, force = false, chatData = undefined } = {}) {
+export async function saveChat({ chatName, withMetadata, mesId, force = false, chatData = undefined, newChat = false } = {}) {
+    if (chatLoadFailed) {
+        return;
+    }
+
+    if (areChatSavesPaused) {
+        console.warn('saveChat skipped: another character is selected for a moment');
+        return;
+    }
+
     if (selected_group) {
         toastr.error(t`Operation was aborted to prevent data corruption.`, t`saveChat called for a group chat`);
         throw new Error('saveChat called for a group chat');
@@ -7405,6 +7655,9 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
 
     const metadata = { ...chat_metadata, ...(withMetadata || {}) };
     const fileName = chatName ?? characters[this_chid]?.chat;
+    const characterId = this_chid;
+    const chatId = getCurrentChatId();
+    const isLoadStarted = watchChatLoads();
 
     if (!fileName && name2 === neutralCharacterName) {
         // TODO: Do something for a temporary chat with no character.
@@ -7413,6 +7666,12 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
 
     if (!fileName) {
         console.warn('saveChat called without chat_name and no chat file found');
+        return;
+    }
+
+    // A chat snapshot passed in is saved as given. The chat in memory is incomplete while a chat loads.
+    if (isChatLoading && !Array.isArray(chatData)) {
+        console.warn('saveChat skipped: the chat is still loading');
         return;
     }
 
@@ -7442,6 +7701,7 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
                 chat: [chatHeader, ...trimmedChat],
                 avatar_url: characters[this_chid].avatar,
                 force: force,
+                new_chat: newChat,
             }),
         });
         const result = await fetch('/api/chats/save', saveChatRequest);
@@ -7454,6 +7714,11 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
         const isIntegrityError = errorData?.error === 'integrity' && !force;
         if (!isIntegrityError) {
             throw new Error(result.statusText);
+        }
+
+        // A new chat is refused when the chat file has messages that were not loaded.
+        if (newChat) {
+            return await reloadAfterChatLoadError(new Error('A new chat would replace an existing chat file'));
         }
 
         const popupResult = await Popup.show.input(
@@ -7472,7 +7737,14 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
             return;
         }
 
-        await saveChat({ chatName, withMetadata, mesId, force: true });
+        // Another chat may have been opened, or this one reloaded, while the popup was up. The retry must not save over it.
+        if (this_chid !== characterId || getCurrentChatId() !== chatId || isLoadStarted()) {
+            console.warn('The chat changed before the overwrite was confirmed. Reloading the page.');
+            window.location.reload();
+            return;
+        }
+
+        await saveChat({ chatName: fileName, withMetadata: metadata, mesId, force: true, chatData: trimmedChat });
     } catch (error) {
         console.error(error);
         toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Chat could not be saved`);
@@ -7632,17 +7904,28 @@ export async function unshallowCharacter(characterId) {
 }
 
 export async function getChat() {
+    // An open that was overtaken before its load started must not make the newer load look out of date.
+    if (selected_group || this_chid === undefined) {
+        return;
+    }
+    const isOutdated = startChatLoad();
+    const characterId = this_chid;
+    // A load that is answered after the user opened another chat must not fill that chat.
+    const isStale = () => isOutdated() || selected_group || this_chid !== characterId;
+
+    let data;
     try {
-        await unshallowCharacter(this_chid);
+        await unshallowCharacter(characterId);
+        const chatName = characters[characterId].chat;
 
         const response = await fetch('/api/chats/get', {
             method: 'POST',
             headers: getRequestHeaders(),
             cache: 'no-cache',
             body: JSON.stringify({
-                ch_name: characters[this_chid].name,
-                file_name: characters[this_chid].chat,
-                avatar_url: characters[this_chid].avatar,
+                ch_name: characters[characterId].name,
+                file_name: chatName,
+                avatar_url: characters[characterId].avatar,
             }),
         });
 
@@ -7650,7 +7933,21 @@ export async function getChat() {
             throw new Error('Chat could not be loaded');
         }
 
-        const data = await response.json();
+        data = await response.json();
+    } catch (error) {
+        if (isStale()) {
+            console.warn('Ignored an error from a chat load that is out of date:', error);
+            return;
+        }
+        return await reloadAfterChatLoadError(error);
+    }
+
+    if (isStale()) {
+        console.warn('Ignored a chat load that is out of date');
+        return;
+    }
+
+    try {
         if (Array.isArray(data) && data.length > 0) {
             /** @type {ChatHeader} */
             const chatHeader = data.shift();
@@ -7658,13 +7955,14 @@ export async function getChat() {
             chat.splice(0, chat.length, ...data);
             chat.forEach(ensureMessageMediaIsArray);
         } else {
-            // An empty/corrupted chat file
+            // An empty chat file
             chat.splice(0, chat.length);
             chat_metadata = {};
         }
         if (!chat_metadata.integrity) {
             chat_metadata.integrity = uuidv4();
         }
+        isChatLoading = false;
         await getChatResult();
         eventSource.emit(event_types.CHAT_LOADED, { detail: { id: this_chid, character: characters[this_chid] } });
 
@@ -7676,9 +7974,83 @@ export async function getChat() {
             $('#send_textarea').trigger('click').trigger('focus');
         });
     } catch (error) {
+        if (isStale()) {
+            console.warn('Ignored a display error from a chat load that is out of date:', error);
+            return;
+        }
+        isChatLoading = false;
         await getChatResult();
         console.log(error);
     }
+}
+
+/**
+ * Starts a character or group chat load.
+ * @returns {() => boolean} Tells whether another chat load has started, or the chat has been cleared, since.
+ */
+export function startChatLoad() {
+    chatLoadCount++;
+    return watchChatLoads();
+}
+
+/**
+ * @returns {() => boolean} Tells whether a character or group chat load has started, or the chat has been cleared, since.
+ */
+export function watchChatLoads() {
+    const loadNumber = chatLoadCount;
+    return () => loadNumber !== chatLoadCount;
+}
+
+/**
+ * Starts opening a chat. Code that opens a chat calls this first, and after each wait it stops if another chat has been opened since.
+ * @returns {() => boolean} Tells whether another chat has been opened since.
+ */
+export function startChatOpen() {
+    const openNumber = ++chatOpenCount;
+    return () => openNumber !== chatOpenCount;
+}
+
+/**
+ * Pauses or resumes chat saves while another character is selected for a moment. See {@link areChatSavesPaused}.
+ * @param {boolean} value
+ */
+export function setChatSavesPaused(value) {
+    areChatSavesPaused = value;
+}
+
+/**
+ * Sets whether a chat load is in progress. See {@link isChatLoading}.
+ * @param {boolean} value
+ */
+export function setChatLoading(value) {
+    isChatLoading = value;
+}
+
+/**
+ * Tells the user that a chat could not be loaded, then reloads the page.
+ * Showing a fresh chat instead would save it over the real chat file.
+ * @param {Error} error The load error
+ * @returns {Promise<never>} Never settles, so that the caller doesn't go on with the chat that was not loaded.
+ */
+export async function reloadAfterChatLoadError(error) {
+    console.error('Chat could not be loaded:', error);
+    // The popup for an earlier load error is already open.
+    if (chatLoadFailed) {
+        return new Promise(() => { });
+    }
+    chatLoadFailed = true;
+    try {
+        await Popup.show.text(t`ERROR: Chat could not be loaded.`, t`<p>After you click OK, the page will be reloaded to prevent data corruption.</p>`);
+        // Block input until the reload. Don't auto-load the same chat after it, or a chat that can't be read would show this on every page load.
+        document.body.inert = true;
+        setActiveCharacter(null);
+        setActiveGroup(null);
+        await Promise.race([saveSettings(), delay(debounce_timeout.relaxed)]);
+    } catch (reloadError) {
+        console.error('Error before reloading the page:', reloadError);
+    }
+    window.location.reload();
+    return new Promise(() => { });
 }
 
 async function getChatResult() {
@@ -7691,7 +8063,7 @@ async function getChatResult() {
             freshChat = true;
         }
         // Make sure the chat appears on the server
-        await saveChatConditional();
+        await saveChatConditional({ newChat: true });
     }
     await loadItemizedPrompts(getCurrentChatId());
     await printMessages();
@@ -7742,11 +8114,28 @@ function getFirstMessage() {
 }
 
 export async function openCharacterChat(file_name) {
+    if (selected_group || this_chid === undefined) {
+        return;
+    }
+    const isOpenOutdated = startChatOpen();
+    const characterId = this_chid;
+    // Once another chat or character is opened, this open stops, so that it doesn't clear that chat or make its own chat the character's chat again.
+    const isOutdated = () => isOpenOutdated() || selected_group || this_chid !== characterId;
+
     await waitUntilCondition(() => !isChatSaving, debounce_timeout.extended, 10);
+    if (isOutdated()) {
+        return;
+    }
     await clearChat({ clearData: true });
-    characters[this_chid].chat = file_name;
+    if (isOutdated()) {
+        return;
+    }
+    characters[characterId].chat = file_name;
     chat_metadata = {};
     await getChat();
+    if (isOutdated() || characters[characterId].chat !== file_name) {
+        return;
+    }
     $('#selected_chat_pole').val(file_name);
     await createOrEditCharacter(new CustomEvent('newChat'));
 }
@@ -8049,8 +8438,9 @@ export async function getSettings(initLoaderHandle = null) {
 
 //MARK: saveSettings()
 export async function saveSettings(loopCounter = 0) {
+    if (deferSettingsSaveForCustomConnection()) return;
     if (!settingsReady) {
-        console.warn('Settings not ready, scheduling another save');
+        console.debug('Settings not ready, scheduling another save');
         saveSettingsDebounced();
         return;
     }
@@ -8138,8 +8528,10 @@ export function setGenerationParamsFromPreset(preset) {
 // Common code for message editor done and auto-save
 function updateMessage(div) {
     const mesBlock = div.closest('.mes_block');
-    let text = mesBlock.find('.edit_textarea').val()
-        ?? mesBlock.find('.mes_text').text();
+    let text = mesBlock.find('.edit_textarea').val();
+    if (typeof text !== 'string') {
+        return;
+    }
     const mesElement = div.closest('.mes');
     const mes = chat[mesElement.attr('mesid')];
 
@@ -8216,7 +8608,11 @@ function openMessageDelete(fromSlashCommand, deleteToolCalls = true) {
 }
 
 function messageEditAuto(div) {
-    const { mesBlock, text, mes, bias } = updateMessage(div);
+    const updatedMessage = updateMessage(div);
+    if (!updatedMessage) {
+        return;
+    }
+    const { mesBlock, text, mes, bias } = updatedMessage;
 
     mesBlock.find('.mes_text').val('');
     mesBlock.find('.mes_text').val(messageFormatting(
@@ -8400,7 +8796,13 @@ async function messageEditDone(div) {
         return;
     }
 
-    let { mesBlock, text, mes, bias } = updateMessage(div);
+    const updatedMessage = updateMessage(div);
+    if (!updatedMessage) {
+        // The editor textarea is gone, so there is nothing to save. Close the editor instead of leaving it half open.
+        await messageEditCancel(this_edit_mes_id);
+        return;
+    }
+    let { mesBlock, text, mes, bias } = updatedMessage;
 
     await eventSource.emit(event_types.MESSAGE_EDITED, this_edit_mes_id);
     text = chat[this_edit_mes_id]?.mes ?? text;
@@ -8607,7 +9009,9 @@ async function displayChats(searchQuery, currentChat, displayName, avatarImg, se
             template.find('.select_chat_block_filename').text(chat.file_name);
             template.find('.chat_file_size').text(`(${chat.file_size},`);
             template.find('.chat_messages_num').text(`${chat.message_count} 💬)`);
-            template.find('.select_chat_block_mes').text(chat.preview_message);
+            template.find('.select_chat_block_mes')
+                .text(chat.is_empty ? t`No messages, only chat details` : chat.preview_message)
+                .toggleClass('empty_chat_preview', !!chat.is_empty);
             template.find('.PastChat_cross').attr('file_name', chat.file_name);
             template.find('.chat_messages_date').text(timestampToMoment(chat.last_mes).format('lll'));
 
@@ -8625,7 +9029,7 @@ async function displayChats(searchQuery, currentChat, displayName, avatarImg, se
         }
     } catch (error) {
         console.error('Error loading chats:', error);
-        toastr.error('Could not load chat data. Try reloading the page.');
+        toastr.error(t`Could not load chat data. Try reloading the page.`);
     }
 }
 
@@ -9409,11 +9813,40 @@ export async function saveMetadata() {
     return await saveChatConditional();
 }
 
-export async function saveChatConditional() {
+/**
+ * Hard ceiling on how long saveChatConditional() will hold the save lock, in ms.
+ * Guards against an await inside saveChat() that never settles.
+ * @type {number}
+ */
+const SAVE_CHAT_HARD_TIMEOUT = 60000;
+
+/**
+ * Saves the current chat after any save in progress has finished.
+ * After a chat failed to load, it saves nothing and never settles, so that the caller doesn't go on with that chat.
+ * @param {object} [options] Additional options
+ * @param {boolean} [options.newChat] The chat was just started, so it must not replace a chat file that has messages
+ */
+export async function saveChatConditional({ newChat = false } = {}) {
+    const chatId = getCurrentChatId();
+    const characterId = this_chid;
+    const groupId = selected_group;
+    const isSameChat = () => getCurrentChatId() === chatId && this_chid === characterId && selected_group === groupId;
     try {
-        await waitUntilCondition(() => !isChatSaving, DEFAULT_SAVE_EDIT_TIMEOUT, 100);
+        // A chat that fails to load ends the wait, since nothing is saved after that.
+        await waitUntilCondition(() => !isChatSaving || chatLoadFailed, DEFAULT_SAVE_EDIT_TIMEOUT, 100);
     } catch {
-        console.warn('Timeout waiting for chat to save');
+        if (!chatLoadFailed) {
+            console.warn('Timeout waiting for chat to save');
+            return;
+        }
+    }
+
+    if (chatLoadFailed) {
+        return new Promise(() => { });
+    }
+
+    // A save is only for the chat it was asked for. Another chat may have been opened while it waited.
+    if (!isSameChat()) {
         return;
     }
 
@@ -9422,19 +9855,37 @@ export async function saveChatConditional() {
 
         isChatSaving = true;
 
-        if (selected_group) {
-            await saveGroupChat(selected_group, true);
-        } else {
-            await saveChat();
+        // saveChat() can await a promise that never settles - notably the chat
+        // integrity Popup.show.input(), which waits on user input with no timeout.
+        // If that never resolves, the finally block below never runs, isChatSaving
+        // stays true for the life of the page, and every subsequent call bails out
+        // at the guard above and silently returns without saving. Race it so the
+        // lock is always released.
+        const savePromise = selected_group ? saveGroupChat(selected_group, true, false, newChat) : saveChat({ newChat });
+        let saveTimer;
+        const saveTimeout = new Promise((_, reject) => {
+            saveTimer = setTimeout(() => reject(new Error('saveChat did not settle within the timeout; releasing the save lock')), SAVE_CHAT_HARD_TIMEOUT);
+        });
+        try {
+            await Promise.race([savePromise, saveTimeout]);
+        } finally {
+            clearTimeout(saveTimer);
         }
 
-        // Save token and prompts cache to IndexedDB storage
-        saveTokenCache();
-        saveItemizedPrompts(getCurrentChatId());
+        // Save token and prompts cache to IndexedDB storage, but not under another chat or while a chat loads
+        if (isSameChat() && !isChatLoading) {
+            saveTokenCache();
+            saveItemizedPrompts(chatId);
+        }
     } catch (error) {
         console.error('Error saving chat', error);
     } finally {
         isChatSaving = false;
+    }
+
+    // The save can end in a load error, whose popup can outlast the timeout above.
+    if (chatLoadFailed) {
+        return new Promise(() => { });
     }
 }
 
@@ -9552,7 +10003,7 @@ function updateAlternateGreetingsHintVisibility(root) {
 async function openCharacterWorldPopup() {
     const chid = $('#set_character_world').data('chid');
     if (menu_type != 'create' && chid === undefined) {
-        toastr.error('Does not have an Id for this character in world select menu.');
+        toastr.error(t`Does not have an Id for this character in world select menu.`);
         return;
     }
 
@@ -9623,7 +10074,7 @@ function openAlternateGreetings() {
     const chid = $('.open_alternate_greetings').data('chid');
 
     if (menu_type != 'create' && chid === undefined) {
-        toastr.error('Does not have an Id for this character in editor menu.');
+        toastr.error(t`Does not have an Id for this character in editor menu.`);
         return;
     } else {
         // If the character does not have alternate greetings, create an empty array
@@ -9774,7 +10225,7 @@ export async function createOrEditCharacter(e) {
             return;
         }
         try {
-            //if the character name text area isn't empty (only posible when creating a new character)
+            //if the character name text area isn't empty (only possible when creating a new character)
             let url = '/api/characters/create';
 
             if (crop_data != undefined) {
@@ -9992,7 +10443,6 @@ export async function swipe(event, direction, { source, repeated, message = chat
     // Cancel pending save to prevent accidental swipe_id overwrites.
     cancelDebouncedChatSave();
 
-    swipeState = SWIPE_STATE.SWIPING;
     let generation;
 
     const thisMesDiv = chatElement.children('.mes').filter(`[mesid="${mesId}"]`);
@@ -10003,6 +10453,11 @@ export async function swipe(event, direction, { source, repeated, message = chat
         console.error(`Message #${mesId}'s DOM element is not valid.`);
         return;
     }
+
+    swipeState = SWIPE_STATE.SWIPING;
+    // After each wait, check this before using the chat. Message #mesId may be another message by then, or not exist.
+    const isChatOutdated = watchChatLoads();
+
     const originalSwipeId = Number(chat[mesId]?.swipe_id ?? 0);
     let newSwipeId = Number(forceSwipeId ?? originalSwipeId);
 
@@ -10032,6 +10487,13 @@ export async function swipe(event, direction, { source, repeated, message = chat
     const thisMesDivWidth = thisMesDiv.width() + 30;
     let swipeRange = (direction === SWIPE_DIRECTION.RIGHT) ? -thisMesDivWidth : thisMesDivWidth;
 
+    /** Allows for another swipe, and for sending messages. */
+    function releaseSwipe() {
+        swipeState = SWIPE_STATE.NONE;
+        delete document.body.dataset.swiping;
+        showSwipeButtons();
+    }
+
     /**
      * Waits for the generation to end, reverts the swipe if swipe_id has not changed.
      * @param {boolean} revert Attept to revert the swipe without saving.
@@ -10046,6 +10508,11 @@ export async function swipe(event, direction, { source, repeated, message = chat
             }
         } catch (error) {
             console.warn(`Swipe failed, Swiping back. ${error}`);
+        }
+
+        if (isChatOutdated()) {
+            releaseSwipe();
+            return;
         }
 
         //Clamp Id between swipes.
@@ -10067,6 +10534,11 @@ export async function swipe(event, direction, { source, repeated, message = chat
                 await Promise.race([thisMesDiv.find('.swipes-counter').animate({ color: 'red' }, flashTime).animate({ color: '' }).promise(), createTimeout(flashTime * 4, `The shake animation did not end within ${flashTime * 4}ms`)].filter(Boolean));
             } catch (error) {
                 console.warn(error);
+            }
+
+            if (isChatOutdated()) {
+                releaseSwipe();
+                return;
             }
         }
 
@@ -10095,10 +10567,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
             saveChatDebounced();
         }
 
-        //Allow for another swipe.
-        swipeState = SWIPE_STATE.NONE;
-        delete document.body.dataset.swiping;
-        showSwipeButtons();
+        releaseSwipe();
     }
 
     async function standardSwipe(newSwipeId) {
@@ -10128,6 +10597,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
             delete message.extra.negative;
             delete message.extra.title;
             delete message.extra.append_title;
+            delete message.extra.swipe_tool_calls;
         }
         delete message.gen_started;
         delete message.gen_finished;
@@ -10272,13 +10742,14 @@ export async function swipe(event, direction, { source, repeated, message = chat
         if (!skipSwipeOut) {
             //Swipe out.
             await animateSwipeTransition(mesId, { xEnd: `${swipeRange}px`, duration: swipeDuration });
+            if (isChatOutdated()) return;
         }
-
 
         if (run_generate) {
             await updateSwipeCounter(mesId);
             //shows "..." while generating
             thisMesDiv.find('.mes_text').html('...');
+            renderSwipeToolCalls(chat[mesId], thisMesDiv);
             // resets the timer
             thisMesDiv.find('.mes_timer').html('');
             thisMesDiv.find('.tokenCounterDisplay').text('');
@@ -10299,6 +10770,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
 
                 const tokenCountText = (chat[mesId]?.extra?.reasoning || '') + chat[mesId].mes;
                 const tokenCount = await getTokenCountAsync(tokenCountText, 0);
+                if (isChatOutdated()) return;
                 chat[mesId].extra.token_count = tokenCount;
                 thisMesDiv.find('.tokenCounterDisplay').text(`${tokenCount}t`);
             }
@@ -10313,6 +10785,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
         }
 
         await eventSource.emit(event_types.MESSAGE_SWIPED, (mesId));
+        if (isChatOutdated()) return;
 
         if (run_generate && !is_send_press) {
             is_send_press = true;
@@ -10331,6 +10804,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
     }
 
     if (isHordeGenerationNotAllowed()) {
+        releaseSwipe();
         return unblockGeneration();
     }
 
@@ -10456,7 +10930,7 @@ export async function swipe_right(event = null, { source, repeated, message } = 
  * Imports supported files dropped into the app window.
  * @param {File[]} files Array of files to process
  * @param {Map<File, string>} [data] Extra data to pass to the import function
- * @returns {Promise<void>}
+ * @returns {Promise<string[]>} Avatar file names of the imported characters. Files that could not be imported are left out.
  */
 export async function processDroppedFiles(files, data = new Map()) {
     const allowedMimeTypes = [
@@ -10491,6 +10965,8 @@ export async function processDroppedFiles(files, data = new Map()) {
         await importCharactersTags(avatarFileNames);
         selectImportedChar(avatarFileNames[avatarFileNames.length - 1]);
     }
+
+    return avatarFileNames;
 }
 
 /**
@@ -10621,8 +11097,13 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
         return;
     }
 
+    const isOpenOutdated = startChatOpen();
+
     //Fix it; New chat doesn't create while open create character menu
     await waitUntilCondition(() => !isChatSaving, debounce_timeout.extended, 10);
+    if (isOpenOutdated()) {
+        return;
+    }
     await clearChat({ clearData: true });
 
     chat_file_for_del = getCurrentChatDetails()?.sessionName;
@@ -10630,6 +11111,10 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
     // Make it easier to find in backups
     if (deleteCurrentChat) {
         await saveChatConditional();
+    }
+
+    if (isOpenOutdated()) {
+        return;
     }
 
     if (selected_group) {
@@ -10641,6 +11126,9 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
         characters[this_chid].chat = `${name2} - ${humanizedDateTime()}`;
         $('#selected_chat_pole').val(characters[this_chid].chat);
         await getChat();
+        if (isOpenOutdated()) {
+            return;
+        }
         await createOrEditCharacter(new CustomEvent('newChat'));
         if (deleteCurrentChat) await delChat(chat_file_for_del + '.jsonl');
     }
@@ -11099,6 +11587,10 @@ function initCharacterSearch() {
 
 // MARK: DOM Handlers Start
 jQuery(async function () {
+    eventSource.on(event_types.CHAT_CHANGED, chatId => chatElement.toggleClass('chat_opened', !!chatId));
+
+    await waitForPageLoad();
+
     setTimeout(function () {
         $('#groupControlsToggle').trigger('click');
         $('#groupCurrentMemberListToggle .inline-drawer-icon').trigger('click');
@@ -11156,9 +11648,8 @@ jQuery(async function () {
         $('#option_continue').trigger('click');
     });
 
-    const userInputGenerateMutex = new SimpleMutex(sendTextareaMessage);
     $('#send_but').on('click', async function () {
-        await userInputGenerateMutex.update();
+        await sendChatInput();
     });
 
     //menu buttons setup
@@ -11412,7 +11903,7 @@ jQuery(async function () {
 
     $('#delete_button').on('click', async function () {
         if (this_chid === undefined || !characters[this_chid]) {
-            toastr.warning('No character selected.');
+            toastr.warning(t`No character selected.`);
             return;
         }
 
@@ -11650,8 +12141,7 @@ jQuery(async function () {
                 toastr.warning(t`Confirm the edit to start a generation.`, t`You cannot send a message during a swipe-edit.`);
                 return;
             }
-            if (chat.length && chat.length - 1 === this_edit_mes_id) {
-                toastr.warning(t`Finish the edit before starting a generation.`, t`You cannot continue the message you are editing.`);
+            if (!canContinueMessage()) {
                 return;
             }
 
@@ -11747,7 +12237,7 @@ jQuery(async function () {
         cancelStatusCheck('Canceled because main api changed');
         changeMainAPI();
         saveSettingsDebounced();
-        await eventSource.emit(event_types.MAIN_API_CHANGED, { apiId: main_api });
+        if (!isCustomConnectionTransition()) await eventSource.emit(event_types.MAIN_API_CHANGED, { apiId: main_api });
     });
 
     ////////////////// OPTIMIZED RANGE SLIDER LISTENERS////////////////
@@ -11817,7 +12307,7 @@ jQuery(async function () {
                 const messageId = $(this).closest('.mes').attr('mesid');
                 const text = chat[messageId].mes;
                 await copyText(text);
-                toastr.info('Copied!', '', { timeOut: 2000 });
+                toastr.info(t`Copied!`, '', { timeOut: 2000 });
             } catch (err) {
                 console.error('Failed to copy: ', err);
             }
@@ -12369,23 +12859,60 @@ jQuery(async function () {
                 break;
             case 'character_source': {
                 const source = getCharacterSource(this_chid);
-                if (source && isValidUrl(source)) {
-                    const url = new URL(source);
-                    const confirm = await Popup.show.confirm('Open Source', `<span>Do you want to open the link to ${url.hostname} in a new tab?</span><var>${url}</var>`);
+                const url = source && isValidUrl(source) ? new URL(source) : null;
+                // A source is a web page. Anything else is not offered as a link.
+                if (url && ['http:', 'https:'].includes(url.protocol)) {
+                    const confirm = await Popup.show.confirm('Open Source', `<span>Do you want to open the link to ${escapeHtml(url.hostname)} in a new tab?</span><var>${escapeHtml(url.href)}</var>`);
                     if (confirm) {
-                        window.open(source, '_blank');
+                        window.open(url.href, '_blank');
                     }
                 } else {
-                    toastr.info('This character doesn\'t seem to have a source.');
+                    toastr.info(t`This character doesn\'t seem to have a source.`);
                 }
             } break;
             case 'replace_update': {
+                // The dropdown is reset at the end of this handler, but the file
+                // picker suspends the page on iOS, so reset before the first await.
+                $('#char-management-dropdown').prop('selectedIndex', 0);
+
                 let onlineUrl = getCharacterSource(this_chid);
 
                 const POPUP_RESULT_URL = POPUP_RESULT.CUSTOM1, POPUP_RESULT_FILE = POPUP_RESULT.CUSTOM2;
+
+                // Remember the chat currently selected, so we can reload it after the replacement
+                const currentChatFile = characters[this_chid].chat;
+                async function postReplace() {
+                    await openCharacterChat(currentChatFile);
+                }
+
+                async function uploadReplacementCard(e) {
+                    const file = e.target.files[0];
+                    if (!file) {
+                        return;
+                    }
+
+                    try {
+                        const data = new Map();
+                        data.set(file, characters[this_chid].avatar);
+                        await processDroppedFiles([file], data);
+                        await postReplace();
+                    } catch {
+                        toastr.error(t`Failed to replace the character card.`, 'Something went wrong');
+                    }
+                }
+
+                let pickerOpened = false;
+                function openReplacementPicker() {
+                    pickerOpened = true;
+                    $('#character_replace_file')
+                        .off('change')
+                        .on('change', uploadReplacementCard)
+                        .trigger('click');
+                }
+
                 const result = await Popup.show.confirm(t`Replace Character`,
                     `<p>${t`Choose a new character card to replace this character with.`}</p>` +
-                    `<p>${t`You can also replace this character with the one from the online source.`}${onlineUrl ? `<br />This character was downloaded from: <var>${onlineUrl}</var>` : ''}</p>` +
+                    `<p>${t`You can also replace this character with the one from the online source.`}${onlineUrl ? `<br />This character was downloaded from: <var>${escapeHtml(onlineUrl)}</var>` : ''}</p>` +
                     `<p>${t`All chats, assets and group memberships will be preserved, but local changes to the character data will be lost.`}<br />${t`Proceed?`}</p>`,
                     {
                         okButton: false,
@@ -12397,40 +12924,28 @@ jQuery(async function () {
                             text: t`Replace with File`,
                             result: POPUP_RESULT_FILE,
                             classes: ['popup-button-ok'],
+                            // Open the picker from the button's own click. Once
+                            // the popup promise resolves the browser no longer
+                            // treats it as a user gesture, and iOS silently
+                            // ignores a file input click without one.
+                            action: openReplacementPicker,
                         }],
                         defaultResult: onlineUrl ? POPUP_RESULT_URL : POPUP_RESULT_FILE,
                     });
 
-                // Remember the chat currently selected, so we can reload it after the replacement
-                const currentChatFile = characters[this_chid].chat;
-                async function postReplace() {
-                    await openCharacterChat(currentChatFile);
-                }
-
                 switch (result) {
                     case POPUP_RESULT_FILE: {
-                        async function uploadReplacementCard(e) {
-                            const file = e.target.files[0];
-                            if (!file) {
-                                return;
-                            }
-
-                            try {
-                                const data = new Map();
-                                data.set(file, characters[this_chid].avatar);
-                                await processDroppedFiles([file], data);
-                                await postReplace();
-                            } catch {
-                                toastr.error('Failed to replace the character card.', 'Something went wrong');
-                            }
+                        // A click on the button has opened the picker already.
+                        // Confirming with the keyboard does not click it.
+                        if (!pickerOpened) {
+                            openReplacementPicker();
                         }
-                        $('#character_replace_file').off('change').on('change', uploadReplacementCard).trigger('click');
                         break;
                     }
                     case POPUP_RESULT_URL: {
                         const inputUrl = await Popup.show.input(t`Replace Character from URL`,
                             `<p>${t`Enter the URL of the character card to replace this character with.`}</p>` +
-                            (onlineUrl ? `<p>${t`This character was downloaded from: <var>${onlineUrl}</var>`}</p>` : ''),
+                            (onlineUrl ? `<p>${t`This character was downloaded from: <var>${escapeHtml(onlineUrl)}</var>`}</p>` : ''),
                             onlineUrl);
                         if (!inputUrl) {
                             break;

@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, afterEach, describe, test, expect } from '@jest/globals';
+import { beforeAll, beforeEach, afterEach, describe, test, expect, jest } from '@jest/globals';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -61,14 +61,41 @@ describe('trySaveChat integrity check', () => {
         fs.rmSync(tmpDir, { recursive: true, force: true });
     });
 
-    function save(chatData, { force = false } = {}) {
-        return chats.trySaveChat(chatData, chatFile, force, 'default-user', 'Char', backupDir);
+    function save(chatData, { force = false, newChat = false } = {}) {
+        return chats.trySaveChat(chatData, chatFile, force, 'default-user', 'Char', backupDir, newChat);
     }
 
     test('writes a new file when none exists', async () => {
         const chatData = makeChat(SLUG);
         await save(chatData);
         expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(chatData));
+    });
+
+    // Windows refuses to rename over a file another handle has open, so the replace race only exists on POSIX.
+    test.each(process.platform === 'win32' ? ['delete'] : ['replace', 'delete'])('rejects a save if another writer performs a %s during the header read', async action => {
+        fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG)));
+        const newer = toJsonl(makeChat(OTHER_SLUG));
+        const openStream = fs.createReadStream;
+        const spy = jest.spyOn(fs, 'createReadStream').mockImplementationOnce((file, options) => {
+            const stream = openStream(file, options);
+            // The reader now has a descriptor for the old file, even if its path changes.
+            stream.once('open', () => {
+                if (action === 'delete') {
+                    fs.unlinkSync(chatFile);
+                } else {
+                    fs.writeFileSync(chatFile + '.new', newer);
+                    fs.renameSync(chatFile + '.new', chatFile);
+                }
+            });
+            return stream;
+        });
+        try {
+            await expect(save(makeChat(SLUG))).rejects.toThrow(/integrity check failed/i);
+            const remaining = fs.existsSync(chatFile) ? fs.readFileSync(chatFile, 'utf8') : null;
+            expect(remaining).toBe(action === 'delete' ? null : newer);
+        } finally {
+            spy.mockRestore();
+        }
     });
 
     test('overwrites when the integrity slug matches', async () => {
@@ -158,10 +185,99 @@ describe('trySaveChat integrity check', () => {
         expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newChat));
     });
 
-    test('skips the check when the incoming chat has no integrity slug (existing behavior)', async () => {
-        fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG)));
+    test('refuses to overwrite an existing chat with an integrity slug when the incoming chat has no slug', async () => {
+        const originalBytes = toJsonl(makeChat(SLUG));
+        fs.writeFileSync(chatFile, originalBytes);
+        await expect(save(makeChat(null))).rejects.toThrow(/integrity check failed/i);
+        expect(fs.readFileSync(chatFile, 'utf8')).toBe(originalBytes);
+    });
+
+    test('still allows saving without an integrity slug to a new or legacy file', async () => {
         const newChat = makeChat(null);
         await save(newChat);
         expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newChat));
+    });
+
+    test('refuses a new chat over a file that already has messages, with or without a slug', async () => {
+        for (const slug of [SLUG, null]) {
+            const originalBytes = toJsonl(makeChat(slug));
+            fs.writeFileSync(chatFile, originalBytes);
+            await expect(save(makeChat(slug ?? OTHER_SLUG), { newChat: true })).rejects.toThrow(/integrity check failed/i);
+            expect(fs.readFileSync(chatFile, 'utf8')).toBe(originalBytes);
+        }
+    });
+
+    test('allows a new chat over a missing file or a file with only a header', async () => {
+        const newChat = makeChat(SLUG);
+        await save(newChat, { newChat: true });
+        expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newChat));
+        fs.writeFileSync(chatFile, toJsonl([makeChat(SLUG)[0]]));
+        await save(newChat, { newChat: true });
+        expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newChat));
+    });
+});
+
+describe('getChatData', () => {
+    let tmpDir;
+
+    beforeEach(() => {
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-chat-get-'));
+    });
+
+    afterEach(() => {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    test('returns an empty array for a missing file', () => {
+        expect(chats.getChatData(path.join(tmpDir, 'missing.jsonl'))).toEqual([]);
+    });
+
+    test('returns the parsed lines of an existing file', () => {
+        const chat = makeChat(SLUG);
+        const file = path.join(tmpDir, 'chat.jsonl');
+        fs.writeFileSync(file, toJsonl(chat));
+        expect(chats.getChatData(file)).toEqual(chat);
+    });
+
+    test('throws instead of returning an empty chat when the file cannot be read', () => {
+        // A directory named like a chat file exists but cannot be read as a file
+        const file = path.join(tmpDir, 'chat.jsonl');
+        fs.mkdirSync(file);
+        expect(() => chats.getChatData(file)).toThrow();
+    });
+
+    test('throws instead of returning an empty chat when the path cannot be read', () => {
+        // Any error other than a missing file, here a folder where the file should be (EISDIR on every platform)
+        const folder = path.join(tmpDir, 'chat.jsonl');
+        fs.mkdirSync(folder);
+        expect(() => chats.getChatData(folder)).toThrow();
+    });
+
+    test('returns a file that has only a header', () => {
+        const header = makeChat(SLUG)[0];
+        const file = path.join(tmpDir, 'chat.jsonl');
+        fs.writeFileSync(file, toJsonl([header]) + '\n');
+        expect(chats.getChatData(file)).toEqual([header]);
+    });
+
+    test('throws instead of returning only the header when no message line can be parsed', () => {
+        const file = path.join(tmpDir, 'chat.jsonl');
+        fs.writeFileSync(file, toJsonl([makeChat(SLUG)[0]]) + '\n{"name":"Char","mes":"Hel');
+        expect(() => chats.getChatData(file)).toThrow();
+    });
+
+    test('throws instead of leaving out a message line that cannot be parsed', () => {
+        const lines = makeChat(SLUG).map(m => JSON.stringify(m));
+        lines.splice(1, 0, '{"name":"Char","mes":"Hel');
+        const file = path.join(tmpDir, 'chat.jsonl');
+        fs.writeFileSync(file, lines.join('\n'));
+        expect(() => chats.getChatData(file)).toThrow();
+    });
+
+    test('reads the header of a file that starts with a byte order mark', () => {
+        const chat = makeChat(null);
+        const file = path.join(tmpDir, 'chat.jsonl');
+        fs.writeFileSync(file, '\uFEFF' + toJsonl(chat));
+        expect(chats.getChatData(file)).toEqual(chat);
     });
 });

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, test, expect, jest } from '@jest/globa
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { getImages } from '../src/util';
+import { getImages, readFirstLine } from '../src/util';
 import { MEDIA_REQUEST_TYPE } from '../src/constants';
 
 describe('getImages', () => {
@@ -132,5 +132,40 @@ describe('getImages', () => {
     test('returns empty array for an empty directory', () => {
         expect(getImages(tmpDir, 'name')).toEqual([]);
         expect(getImages(tmpDir, 'date')).toEqual([]);
+    });
+});
+
+describe('readFirstLine', () => {
+    let tmpDir;
+
+    beforeEach(() => {
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-firstline-'));
+    });
+
+    afterEach(() => {
+        jest.restoreAllMocks();
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    test.each([
+        ['a file with more lines', 'first\nsecond', 'first'],
+        ['Windows line endings', 'first\r\nsecond', 'first'],
+        ['a line without an end', 'first', 'first'],
+        ['an empty file', '', ''],
+        ['a line that is longer than one read', `${'x'.repeat(200000)}\nsecond`, 'x'.repeat(200000)],
+    ])('reads %s and closes it', async (_name, text, expected) => {
+        const filePath = path.join(tmpDir, 'chat.jsonl');
+        fs.writeFileSync(filePath, text);
+        const open = jest.spyOn(fs, 'createReadStream');
+
+        expect(await readFirstLine(filePath)).toBe(expected);
+
+        // Windows could not replace the file if it was still open.
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(open.mock.results[0].value.closed).toBe(true);
+    });
+
+    test('rejects if the file can not be read', async () => {
+        await expect(readFirstLine(path.join(tmpDir, 'missing.jsonl'))).rejects.toThrow('ENOENT');
     });
 });

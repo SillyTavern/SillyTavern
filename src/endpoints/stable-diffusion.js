@@ -9,10 +9,12 @@ import urlJoin from 'url-join';
 import _ from 'lodash';
 import mime from 'mime-types';
 
-import { delay, getBasicAuthHeader, isValidUrl, tryParse } from '../util.js';
+import { delay, getBasicAuthHeader, isValidUrl, mergeObjectWithYaml, tryParse } from '../util.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
+import { NANOGPT_HOST } from '../nanogpt-host.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
-import { AIMLAPI_HEADERS } from '../constants.js';
+import { AIMLAPI_HEADERS, MINIMAX_ENDPOINT } from '../constants.js';
+import { getUntrustedRequestAgent } from '../private-request-filter.js';
 
 /**
  * Gets the comfy workflows.
@@ -1397,7 +1399,7 @@ nanogpt.post('/models', async (request, response) => {
             return response.sendStatus(400);
         }
 
-        const modelsResponse = await fetch('https://nano-gpt.com/api/models', {
+        const modelsResponse = await fetch(`${NANOGPT_HOST}/api/models`, {
             method: 'GET',
             headers: {
                 'x-api-key': key,
@@ -1438,7 +1440,7 @@ nanogpt.post('/generate', async (request, response) => {
 
         console.debug('NanoGPT request:', request.body);
 
-        const result = await fetch('https://nano-gpt.com/api/generate-image', {
+        const result = await fetch(`${NANOGPT_HOST}/api/generate-image`, {
             method: 'POST',
             body: JSON.stringify(request.body),
             headers: {
@@ -1448,14 +1450,26 @@ nanogpt.post('/generate', async (request, response) => {
         });
 
         if (!result.ok) {
-            console.warn('NanoGPT returned an error.');
-            return response.sendStatus(500);
+            const text = await result.text();
+            console.warn('NanoGPT returned an error.', text);
+            return response.status(500).send(text);
         }
 
         /** @type {any} */
         const data = await result.json();
+        const choice = data?.data?.[0];
+        let image = choice?.b64_json;
 
-        const image = data?.data?.[0]?.b64_json;
+        // Large images are returned as a download URL instead of inline base64.
+        if (!image && choice?.url) {
+            const imageResult = await fetch(choice.url);
+            if (!imageResult.ok) {
+                console.warn('NanoGPT image download failed.', imageResult.status);
+                return response.sendStatus(500);
+            }
+            image = Buffer.from(await imageResult.arrayBuffer()).toString('base64');
+        }
+
         if (!image) {
             console.warn('NanoGPT returned invalid data.');
             return response.sendStatus(500);
@@ -1875,6 +1889,148 @@ aimlapi.post('/generate-image', async (req, res) => {
     }
 });
 
+const customOpenai = express.Router();
+
+/**
+ * Checks that a value is a web address (http or https).
+ * @param {unknown} value Value to check
+ * @returns {boolean} True if the value is an http(s) URL
+ */
+function isWebUrl(value) {
+    if (typeof value !== 'string' || !isValidUrl(value)) {
+        return false;
+    }
+    return ['http:', 'https:'].includes(new URL(value).protocol);
+}
+
+/**
+ * Detects the format of an image from its first bytes.
+ * @param {Buffer} buffer Image data
+ * @returns {string} File extension of the image, 'png' if not recognized
+ */
+function detectImageFormat(buffer) {
+    if (buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) {
+        return 'jpg';
+    }
+    if (buffer.subarray(0, 4).toString('latin1') === 'RIFF' && buffer.subarray(8, 12).toString('latin1') === 'WEBP') {
+        return 'webp';
+    }
+    if (buffer.subarray(0, 3).toString('latin1') === 'GIF') {
+        return 'gif';
+    }
+    return 'png';
+}
+
+/**
+ * Downloads an image that the endpoint answered with as a link.
+ * Links to another host than the configured endpoint may not lead to private addresses.
+ * @param {string} imageUrl Address of the image
+ * @param {string} endpointUrl Configured endpoint URL
+ * @returns {Promise<Buffer>} Image data
+ */
+async function downloadCustomImage(imageUrl, endpointUrl) {
+    if (!isWebUrl(imageUrl)) {
+        throw new Error('The endpoint returned an image link that is not a web address.');
+    }
+
+    const isSameHost = new URL(imageUrl).host === new URL(endpointUrl).host;
+    const imageResponse = await fetch(imageUrl, isSameHost ? {} : { agent: getUntrustedRequestAgent() });
+
+    if (!imageResponse.ok) {
+        throw new Error('Failed to fetch generated image.');
+    }
+
+    return Buffer.from(await imageResponse.arrayBuffer());
+}
+
+customOpenai.post('/models', async (request, response) => {
+    try {
+        const { url } = request.body;
+
+        if (!isWebUrl(url)) {
+            console.warn('Custom OpenAI-compatible endpoint: invalid URL.');
+            return response.sendStatus(400);
+        }
+
+        const key = readSecret(request.user.directories, SECRET_KEYS.CUSTOM_OPENAI_SD);
+
+        const modelsResponse = await fetch(urlJoin(url, '/models'), {
+            method: 'GET',
+            headers: key ? { Authorization: `Bearer ${key}` } : {},
+        });
+
+        if (!modelsResponse.ok) {
+            console.warn('Custom OpenAI-compatible endpoint returned an error while listing models.');
+            return response.sendStatus(500);
+        }
+
+        /** @type {any} */
+        const data = await modelsResponse.json();
+        const models = (data.data || [])
+            .filter(model => !model.type || model.type === 'image')
+            .map(model => ({ value: model.id, text: model.name || model.id }));
+
+        return response.send({ data: models });
+    } catch (error) {
+        console.error(error);
+        return response.sendStatus(500);
+    }
+});
+
+customOpenai.post('/generate', async (request, response) => {
+    try {
+        const { url, custom_params, ...body } = request.body;
+
+        if (!isWebUrl(url)) {
+            console.warn('Custom OpenAI-compatible endpoint: invalid URL.');
+            return response.sendStatus(400);
+        }
+
+        const key = readSecret(request.user.directories, SECRET_KEYS.CUSTOM_OPENAI_SD);
+        mergeObjectWithYaml(body, custom_params);
+
+        console.debug('Custom OpenAI-compatible image request:', body);
+
+        const generateResponse = await fetch(urlJoin(url, '/images/generations'), {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(key ? { Authorization: `Bearer ${key}` } : {}),
+            },
+            body: JSON.stringify(body),
+        });
+
+        if (!generateResponse.ok) {
+            const text = await generateResponse.text();
+            console.warn('Custom OpenAI-compatible endpoint returned an error.', text);
+            return response.status(500).send(text);
+        }
+
+        /** @type {any} */
+        const data = await generateResponse.json();
+        const image = data?.data?.[0];
+
+        if (!image) {
+            console.warn('Custom OpenAI-compatible endpoint did not return an image.');
+            return response.sendStatus(500);
+        }
+
+        if (!image.b64_json && !image.url) {
+            console.warn('Custom OpenAI-compatible endpoint returned an unsupported image format.');
+            return response.sendStatus(500);
+        }
+
+        const buffer = image.b64_json
+            ? Buffer.from(image.b64_json, 'base64')
+            : await downloadCustomImage(image.url, url);
+
+        return response.send({ format: detectImageFormat(buffer), data: buffer.toString('base64') });
+    } catch (error) {
+        console.error(error);
+        return response.sendStatus(500);
+    }
+});
+
 const zai = express.Router();
 
 zai.post('/generate', async (request, response) => {
@@ -2196,6 +2352,75 @@ workersai.post('/generate', async (request, response) => {
     }
 });
 
+const minimax = express.Router();
+
+minimax.post('/generate', async (request, response) => {
+    try {
+        const key = readSecret(request.user.directories, SECRET_KEYS.MINIMAX);
+
+        if (!key) {
+            console.warn('MiniMax key not found.');
+            return response.sendStatus(400);
+        }
+
+        /** @type {Record<string, any>} */
+        const body = {
+            model: request.body.model,
+            prompt: request.body.prompt,
+            aspect_ratio: request.body.aspect_ratio,
+            response_format: 'base64',
+            n: 1,
+            prompt_optimizer: !!request.body.prompt_optimizer,
+        };
+
+        if (Number.isInteger(request.body.seed) && request.body.seed >= 0) {
+            body.seed = request.body.seed;
+        }
+
+        if (request.body.model === 'image-01-live' && request.body.style_type) {
+            body.style = {
+                style_type: request.body.style_type,
+                style_weight: 0.8,
+            };
+        }
+
+        console.debug('MiniMax request:', body);
+
+        const apiHost = request.body.minimax_endpoint === MINIMAX_ENDPOINT.CN
+            ? 'https://api.minimaxi.com' : 'https://api.minimax.io';
+
+        const result = await fetch(`${apiHost}/v1/image_generation`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${key}`,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(body),
+        });
+
+        /** @type {any} */
+        const data = await result.json().catch(() => ({}));
+
+        if (!result.ok || (data?.base_resp && data.base_resp.status_code !== 0)) {
+            const message = data?.base_resp?.status_msg
+                || data?.message
+                || await result.text().catch(() => `HTTP ${result.status}`);
+            console.error('MiniMax error:', message);
+            return response.status(500).json({ error: message });
+        }
+
+        const image = data?.data?.image_base64?.[0];
+        if (!image) {
+            return response.status(500).json({ error: 'MiniMax did not return image data.' });
+        }
+
+        return response.send({ image, format: 'jpeg' });
+    } catch (error) {
+        console.error('MiniMax error:', error);
+        return response.sendStatus(500);
+    }
+});
+
 router.use('/comfy', comfy);
 router.use('/comfyrunpod', comfyRunPod);
 router.use('/together', together);
@@ -2211,5 +2436,7 @@ router.use('/bfl', bfl);
 router.use('/falai', falai);
 router.use('/xai', xai);
 router.use('/aimlapi', aimlapi);
+router.use('/custom-openai', customOpenai);
 router.use('/zai', zai);
 router.use('/workersai', workersai);
+router.use('/minimax', minimax);

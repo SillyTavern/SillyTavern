@@ -1082,6 +1082,41 @@
                                         <input class="neo-range-slider" type="range" id="rep_pen_slope" name="volume" min="0" max="10" step="0.01">
                                         <input class="neo-range-input" type="number" min="0" max="10" step="0.01" data-for="rep_pen_slope" id="rep_pen_slope_counter">
                                     </div>
+                                    <div class="alignitemscenter flex-container flexFlowColumn flexBasis30p flexGrow flexShrink gap0">
+                                        <small>
+                                            <span data-i18n="Smoothing Factor">Smoothing Factor</span>
+                                            <div class="fa-solid fa-circle-info opacity50p" title="Smoothing Factor is quadratic sampling value." data-i18n="[title]Smoothing_Factor_desc"></div>
+                                        </small>
+                                        <input class="neo-range-slider" type="range" id="smoothing_factor" name="volume" min="0" max="10.0" step="0.01">
+                                        <input class="neo-range-input" type="number" min="0" max="10.0" step="0.01" data-for="smoothing_factor" id="smoothing_factor_counter">
+                                    </div>
+                                    <div class="wide100p flex-container flexFlowRow gap10px flexShrink">
+                                        <div class="alignitemscenter flex-container flexFlowColumn flexBasis30p flexGrow flexShrink gap0">
+                                            <small>
+                                                <span data-i18n="Dynamic Temp. Range">Dynamic Temp. Range</span>
+                                            <div class="fa-solid fa-circle-info opacity50p" title="Dynamic temperature range value." data-i18n="[title]Dynatemp_Range_desc"></div>
+                                            </small>
+                                            <input class="neo-range-slider" type="range" id="dynatemp_range" name="volume" min="0" max="5.0" step="0.01">
+                                            <input class="neo-range-input" type="number" min="0" max="5.0" step="0.01" data-for="dynatemp_range" id="dynatemp_range_counter">
+                                        </div>
+                                        <div class="alignitemscenter flex-container flexFlowColumn flexBasis30p flexGrow flexShrink gap0">
+                                            <small>
+                                                <span data-i18n="Dynamic Temp. Exponent">Dynamic Temp. Exponent</span>
+                                            <div class="fa-solid fa-circle-info opacity50p" title="Dynamic temperature exponent value." data-i18n="[title]Dynatemp_Exponent_desc"></div>
+                                            </small>
+                                            <input class="neo-range-slider" type="range" id="dynatemp_exponent" name="volume" min="0" max="5.0" step="0.01">
+                                            <input class="neo-range-input" type="number" min="0" max="5.0" step="0.01" data-for="dynatemp_exponent" id="dynatemp_exponent_counter">
+                                        </div>
+                                    </div>
+                                    <div class="alignitemscenter justifyCenter flex-container flexFlowColumn flexBasis30p flexGrow flexShrink gap0">
+                                        <label class="checkbox_label alignItemsBaseline" for="singleline">
+                                            <input id="singleline" type="checkbox" />
+                                            <span>
+                                                <span data-i18n="Singleline">Singleline</span>
+                                                <small class="fa-solid fa-circle-info opacity50p" title="Output formatting option. When enabled, removes everything after the first line of the output, including the newline." data-i18n="[title]Singleline_desc"></small>
+                                            </span>
+                                        </label>
+                                    </div>
                                     <div name="miroStatBlock-kobold" class="wide100p">
                                         <h4 class="wide100p textAlignCenter" data-i18n="Mirostat">Mirostat</h4>
                                         <div class="flex-container flexFlowRow gap10px flexShrink">
@@ -1283,7 +1318,7 @@
                                         <input class="neo-range-slider" type="range" id="top_p_textgenerationwebui" name="volume" min="0" max="1" step="0.01">
                                         <input class="neo-range-input" type="number" min="0" max="1" step="0.01" data-for="top_p_textgenerationwebui" id="top_p_counter_textgenerationwebui">
                                     </div>
-                                    <div data-tg-type-mode="except" data-tg-type="generic" data-tg-samplers="typical_p" class="alignitemscenter flex-container flexFlowColumn flexBasis30p flexGrow flexShrink gap0">
+                                    <div data-tg-type-mode="except" data-tg-type="generic,ollama" data-tg-samplers="typical_p" class="alignitemscenter flex-container flexFlowColumn flexBasis30p flexGrow flexShrink gap0">
                                         <small>
                                             <span data-i18n="Typical P">Typical P</span>
                                             <div class="fa-solid fa-circle-info opacity50p" title="Typical P Sampling prioritizes tokens based on their deviation from the average entropy of the set.&#13;It maintains tokens whose cumulative probability is close to a predefined threshold (e.g., 0.5), emphasizing those with average information content.&#13;Set to 1.0 to disable." data-i18n="[title]Typical_P_desc"></div>
@@ -2053,7 +2088,7 @@
                                             </em>
                                         </div>
                                     </div>
-                                    <div class="range-block" data-source="openai,aimlapi,openrouter,mistralai,makersuite,vertexai,claude,custom,xai,pollinations,moonshot,cohere,cometapi,nanogpt,electronhub,azure_openai,zai,siliconflow,chutes,workers_ai">
+                                    <div class="range-block" data-source="openai,aimlapi,openrouter,mistralai,makersuite,vertexai,claude,custom,xai,pollinations,moonshot,cohere,cometapi,nanogpt,electronhub,azure_openai,zai,siliconflow,chutes,workers_ai,deepseek">
                                         <label for="openai_media_inlining" class="checkbox_label flexWrap widthFreeExpand">
                                             <input id="openai_media_inlining" type="checkbox" />
                                             <span data-i18n="Send inline media">Send inline media</span>
@@ -2150,7 +2185,7 @@
                                             <strong data-i18n="This setting enables or disables reasoning generation by the model." data-source="deepseek,zai,moonshot">
                                                 This setting enables or disables reasoning generation by the model.
                                             </strong>
-                                            <strong data-i18n="This setting affects visibility only." data-source-mode="except" data-source="zai,moonshot,openrouter,deepseek">
+                                            <strong data-i18n="This setting affects visibility only." data-source-mode="except" data-source="zai,moonshot,openrouter,fireworks,deepseek">
                                                 This setting affects visibility only.
                                             </strong>
                                         </div>
@@ -2175,7 +2210,7 @@
                                             <div class="toggle-description justifyLeft marginBot5" data-source="fireworks" data-i18n="Fireworks supports low, medium, high, and max as distinct effort levels. Minimum is aliased to low. Auto does not send an effort level.">
                                                 Fireworks supports low, medium, high, and max as distinct effort levels. Minimum is aliased to low. Auto does not send an effort level.
                                             </div>
-                                            <strong class="toggle-description justifyLeft marginBot5" data-source="openrouter">
+                                            <strong class="toggle-description justifyLeft marginBot5" data-source="openrouter,fireworks">
                                                 Request model reasoning = Off with Reasoning Effort = Minimum disables reasoning entirely on models that support that, but can cause errors with some models.
                                             </strong>
                                             <div class="toggle-description justifyLeft marginBot5" data-source="claude" data-i18n="Selects an effort level on adaptive-thinking models. On older Claude models, it allocates a portion of the response length to thinking. Auto does not request thinking.">
@@ -2920,11 +2955,11 @@
                             Chat Completion Source
                         </h4>
                         <select id="chat_completion_source">
-                            <optgroup>
+                            <optgroup label="OpenAI-compatible" data-i18n="[label]OpenAI-compatible">
                                 <option value="openai">OpenAI</option>
                                 <option value="custom" data-i18n="Custom (OpenAI-compatible)">Custom (OpenAI-compatible)</option>
                             </optgroup>
-                            <optgroup>
+                            <optgroup label="Other Providers" data-i18n="[label]Other Providers">
                                 <option value="ai21">AI21</option>
                                 <option value="aimlapi">AI/ML API</option>
                                 <option value="azure_openai">Azure OpenAI</option>
@@ -3067,7 +3102,11 @@
                                 <h4 data-i18n="OpenAI Model">OpenAI Model</h4>
                                 <select id="model_openai_select">
                                     <optgroup label="GPT-6">
+                                        <option value="gpt-6.1-sol">gpt-6.1-sol</option>
+                                        <option value="gpt-6.1-terra">gpt-6.1-terra</option>
                                         <option value="gpt-6-astra">gpt-6-astra</option>
+                                        <option value="gpt-6-sol">gpt-6-sol</option>
+                                        <option value="gpt-6-luna">gpt-6-luna</option>
                                     </optgroup>
                                     <optgroup label="GPT-5.6">
                                         <option value="gpt-5.6">gpt-5.6</option>
@@ -3098,12 +3137,12 @@
                                     <optgroup label="GPT-5.1">
                                         <option value="gpt-5.1">gpt-5.1</option>
                                         <option value="gpt-5.1-2025-11-13">gpt-5.1-2025-11-13</option>
-                                        <option value="gpt-5.1-chat-latest">gpt-5.1-chat-latest</option>
+                                        <option value="gpt-5.1-chat-latest">gpt-5.1-chat-latest (deprecated)</option>
                                     </optgroup>
                                     <optgroup label="GPT-5">
                                         <option value="gpt-5">gpt-5</option>
                                         <option value="gpt-5-2025-08-07">gpt-5-2025-08-07 (deprecated)</option>
-                                        <option value="gpt-5-chat-latest">gpt-5-chat-latest</option>
+                                        <option value="gpt-5-chat-latest">gpt-5-chat-latest (deprecated)</option>
                                         <option value="gpt-5-mini">gpt-5-mini</option>
                                         <option value="gpt-5-mini-2025-08-07">gpt-5-mini-2025-08-07 (deprecated)</option>
                                         <option value="gpt-5-nano">gpt-5-nano</option>
@@ -3154,11 +3193,17 @@
                                         <option value="gpt-3.5-turbo-instruct">gpt-3.5-turbo-instruct (deprecated)</option>
                                     </optgroup>
                                     <optgroup label="Other">
-                                        <option value="babbage-002">babbage-002</option>
-                                        <option value="davinci-002">davinci-002</option>
+                                        <option value="babbage-002">babbage-002 (deprecated)</option>
+                                        <option value="davinci-002">davinci-002 (deprecated)</option>
                                     </optgroup>
                                     <optgroup id="openai_external_category" label="External">
                                     </optgroup>
+                                </select>
+                                <h4><label for="openai_token_limit_parameter" data-i18n="Output token limit parameter">Output token limit parameter</label></h4>
+                                <select id="openai_token_limit_parameter">
+                                    <option value="auto" data-i18n="Auto">Auto</option>
+                                    <option value="max_tokens">max_tokens</option>
+                                    <option value="max_completion_tokens">max_completion_tokens</option>
                                 </select>
                                 <label for="openai_bypass_status_check" class="checkbox_label">
                                     <input id="openai_bypass_status_check" type="checkbox" />
@@ -3186,24 +3231,24 @@
                                 <h4 data-i18n="Claude Model">Claude Model</h4>
                                 <select id="model_claude_select">
                                     <optgroup label="Versions">
+                                        <option value="claude-fable-5-2">claude-fable-5-2</option>
                                         <option value="claude-fable-5-1">claude-fable-5-1</option>
                                         <option value="claude-fable-5">claude-fable-5</option>
+                                        <option value="claude-opus-5-5">claude-opus-5-5</option>
                                         <option value="claude-opus-5">claude-opus-5</option>
+                                        <option value="claude-sonnet-5-5">claude-sonnet-5-5</option>
                                         <option value="claude-sonnet-5">claude-sonnet-5</option>
+                                        <option value="claude-haiku-5-5">claude-haiku-5-5</option>
                                         <option value="claude-opus-4-8">claude-opus-4-8</option>
                                         <option value="claude-opus-4-7">claude-opus-4-7</option>
                                         <option value="claude-opus-4-6">claude-opus-4-6</option>
                                         <option value="claude-opus-4-5">claude-opus-4-5</option>
                                         <option value="claude-opus-4-5-20251101">claude-opus-4-5-20251101</option>
                                         <option value="claude-sonnet-4-6">claude-sonnet-4-6</option>
-                                        <option value="claude-sonnet-4-5">claude-sonnet-4-5</option>
-                                        <option value="claude-sonnet-4-5-20250929">claude-sonnet-4-5-20250929</option>
+                                        <option value="claude-sonnet-4-5">claude-sonnet-4-5 (deprecated)</option>
+                                        <option value="claude-sonnet-4-5-20250929">claude-sonnet-4-5-20250929 (deprecated)</option>
                                         <option value="claude-haiku-4-5">claude-haiku-4-5</option>
                                         <option value="claude-haiku-4-5-20251001">claude-haiku-4-5-20251001</option>
-                                        <option value="claude-opus-4-0">claude-opus-4-0 (deprecated)</option>
-                                        <option value="claude-opus-4-20250514">claude-opus-4-20250514 (deprecated)</option>
-                                        <option value="claude-sonnet-4-0">claude-sonnet-4-0 (deprecated)</option>
-                                        <option value="claude-sonnet-4-20250514">claude-sonnet-4-20250514 (deprecated)</option>
                                     </optgroup>
                                 </select>
                             </div>
@@ -3311,6 +3356,14 @@
                             <div>
                                 <h4 data-i18n="Google Model">Google Model</h4>
                                 <select id="model_google_select">
+                                    <optgroup label="Gemini 4">
+                                        <option value="gemini-4-carbon">gemini-4-carbon</option>
+                                        <option value="gemini-4-neon">gemini-4-neon</option>
+                                        <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+                                    </optgroup>
+                                    <optgroup label="Gemini 3.8">
+                                        <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+                                    </optgroup>
                                     <optgroup label="Gemini 3.7">
                                         <option value="gemini-3.7-flash">gemini-3.7-flash</option>
                                     </optgroup>
@@ -3481,6 +3534,15 @@
                                 <h4 data-i18n="Google Model">Google Model</h4>
                                 <select id="model_vertexai_select">
                                     <!-- data-mode="full" is for models that require a service account -->
+                                    <optgroup label="Gemini 4" data-mode="full">
+                                        <option value="gemini-4-carbon">gemini-4-carbon</option>
+                                        <option value="gemini-4-neon">gemini-4-neon</option>
+                                        <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+                                        <option value="gemini-helium">gemini-helium</option>
+                                    </optgroup>
+                                    <optgroup label="Gemini 3.8">
+                                        <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+                                    </optgroup>
                                     <optgroup label="Gemini 3.7">
                                         <option value="gemini-3.7-flash">gemini-3.7-flash</option>
                                     </optgroup>
@@ -3590,6 +3652,7 @@
                             <h4 data-i18n="MiniMax Model">MiniMax Model</h4>
                             <select id="model_minimax_select">
                                 <option value="MiniMax-M2.7">MiniMax-M2.7</option>
+                                <option value="MiniMax-M4">MiniMax-M4</option>
                                 <option value="MiniMax-M2.7-highspeed">MiniMax-M2.7-highspeed</option>
                                 <option value="MiniMax-M2.5">MiniMax-M2.5</option>
                                 <option value="MiniMax-M2.5-highspeed">MiniMax-M2.5-highspeed</option>
@@ -3700,7 +3763,8 @@
                             <div>
                                 <h4 data-i18n="DeepSeek Model">DeepSeek Model</h4>
                                 <select id="model_deepseek_select">
-                                    <option value="" data-i18n="-- Connect to the API --">-- Connect to the API --</option>
+                                    <option value="deepseek-flash">deepseek-flash</option>
+                                    <option value="deepseek-v4-pro">deepseek-v4-pro</option>
                                 </select>
                             </div>
                         </div>
@@ -3807,6 +3871,30 @@
                             </div>
                         </form>
                         <form id="custom_form" data-source="custom">
+                            <div id="custom_provider_card" class="custom_provider_card displayNone">
+                                <div class="flex-container alignItemsCenter justifySpaceBetween">
+                                    <h3 id="custom_provider_name" class="margin0"></h3>
+                                    <div class="flex-container alignItemsCenter">
+                                        <a id="custom_provider_documentation" class="menu_button menu_button_icon margin0" target="_blank" rel="noopener noreferrer">
+                                            <i class="fa-solid fa-book"></i>
+                                            <span data-i18n="Documentation">Documentation</span>
+                                        </a>
+                                        <a id="custom_provider_support" class="menu_button menu_button_icon margin0" target="_blank" rel="noopener noreferrer">
+                                            <i class="fa-solid fa-life-ring"></i>
+                                            <span data-i18n="Support">Support</span>
+                                        </a>
+                                    </div>
+                                </div>
+                                <div class="custom_provider_origin">
+                                    <i class="fa-solid fa-puzzle-piece"></i>
+                                    <span data-i18n="Added by the extension">Added by the extension</span>
+                                    <b id="custom_provider_owner"></b>
+                                </div>
+                                <small id="custom_provider_info"></small>
+                                <div id="custom_provider_extension_settings"></div>
+                            </div>
+                            <div id="custom_provider_error" role="status" aria-live="polite"></div>
+                            <div id="custom_endpoint_block">
                             <h4 data-i18n="Custom Endpoint (Base URL)">Custom Endpoint (Base URL)</h4>
                             <div class="flex-container">
                                 <input id="custom_api_url_text" class="text_pole wide100p" value="" autocomplete="off" data-i18n="[placeholder]Example: http://localhost:1234/v1" placeholder="Example: http://localhost:1234/v1">
@@ -3817,10 +3905,16 @@
                                     <b data-i18n="completions note prefix"></b><code>/chat/completions</code> <b data-i18n="suffix will be added automatically.">suffix will be added automatically.</b>
                                 </small>
                             </div>
+                            </div>
+                            <div id="custom_key_block">
                             <h4>
-                                <span data-i18n="Custom API Key">Custom API Key</span>
-                                <small data-i18n="(Optional)">(Optional)</small>
+                                <span id="custom_key_title" data-i18n="Custom API Key">Custom API Key</span>
+                                <small id="custom_key_optional" data-i18n="(Optional)">(Optional)</small>
                             </h4>
+                            <div id="custom_credential_binding" class="displayNone">
+                                <select id="custom_credential_select" class="text_pole wide100p" aria-describedby="custom_credential_info"></select>
+                                <small id="custom_credential_info" data-i18n="Pick one of your saved keys, or enter a new one below and click Connect.">Pick one of your saved keys, or enter a new one below and click Connect.</small>
+                            </div>
                             <div class="flex-container">
                                 <input id="api_key_custom" name="api_key_custom" class="text_pole flex1" value="" type="text" autocomplete="off">
                                 <div title="Manage API keys" data-i18n="[title]Manage API keys" class="menu_button fa-solid fa-key fa-fw manage-api-keys" data-key="api_key_custom"></div>
@@ -3828,14 +3922,31 @@
                             <div data-for="api_key_custom" class="neutral_warning" data-i18n="For privacy reasons, your API key will be hidden after you click 'Connect'.">
                                 For privacy reasons, your API key will be hidden after you click 'Connect'.
                             </div>
+                            </div>
+                            <div id="custom_model_id_block">
                             <h4 data-i18n="Enter a Model ID">Enter a Model ID</h4>
                             <div class="flex-container">
                                 <input list="model_custom_select_fill" id="custom_model_id" class="text_pole wide100p" value="" autocomplete="off" data-i18n="[placeholder]Example: gpt-4o" placeholder="Example: gpt-4o">
                                 <datalist id="model_custom_select_fill" class="text_pole model_custom_select"></datalist>
                             </div>
-                            <h4 data-i18n="Available Models">Available Models</h4>
+                            </div>
+                            <div id="custom_model_select_block">
+                            <h4 id="custom_model_select_title" data-i18n="Available Models">Available Models</h4>
                             <div class="flex-container">
                                 <select id="model_custom_select" class="text_pole model_custom_select"></select>
+                            </div>
+                            </div>
+                            <div id="custom_provider_advanced" class="displayNone">
+                                <label id="custom_provider_details" class="checkbox_label" for="custom_provider_details_toggle">
+                                    <input id="custom_provider_details_toggle" type="checkbox" />
+                                    <span data-i18n="Advanced: show endpoint and connection details">Advanced: show endpoint and connection details</span>
+                                </label>
+                                <div id="custom_provider_actions" class="flex-container alignItemsCenter displayNone">
+                                    <small id="custom_provider_modified"></small>
+                                    <button id="custom_provider_reset" type="button" class="menu_button menu_button_icon" data-i18n="Reset provider defaults">Reset provider defaults</button>
+                                    <button id="custom_provider_detach" type="button" class="menu_button menu_button_icon" data-i18n="Use these settings manually">Use these settings manually</button>
+                                    <button id="custom_provider_forget" type="button" class="menu_button menu_button_icon" data-i18n="Forget saved setup">Forget saved setup</button>
+                                </div>
                             </div>
                         </form>
                         <div id="xai_form" data-source="xai">
@@ -3945,6 +4056,9 @@
                             </select>
                             <h4 data-i18n="Z.AI Model">Z.AI Model</h4>
                             <select id="model_zai_select">
+                                <option value="glm-5.4">glm-5.4</option>
+                                <option value="glm-5.3">glm-5.3</option>
+                                <option value="glm-5.3-flash">glm-5.3-flash</option>
                                 <option value="glm-5.2">glm-5.2</option>
                                 <option value="glm-5-turbo">glm-5-turbo</option>
                                 <option value="glm-5v-turbo">glm-5v-turbo</option>
@@ -4068,10 +4182,11 @@
                         <div class="flex-container flex">
                             <div id="api_button_openai" class="api_button menu_button menu_button_icon" type="submit" data-i18n="Connect">Connect</div>
                             <div class="api_loading menu_button menu_button_icon" data-i18n="Cancel">Cancel</div>
-                            <div data-source="custom" id="customize_additional_parameters" class="menu_button menu_button_icon" data-i18n="Additional Parameters">Additional Parameters</div>
+                            <div id="customize_additional_parameters" class="menu_button menu_button_icon" title="Power users: add, overwrite or remove fields of the request for this source. Values are sent as they are." data-i18n="[title]Power users: add, overwrite or remove fields of the request for this source. Values are sent as they are."><span data-i18n="Additional Parameters">Additional Parameters</span><span class="additional_parameters_count"></span></div>
                             <div data-source="openrouter" class="menu_button menu_button_icon openrouter_authorize" title="Get your OpenRouter API token using OAuth flow. You will be redirected to openrouter.ai" data-i18n="Authorize;[title]Get your OpenRouter API token using OAuth flow. You will be redirected to openrouter.ai">Authorize</div>
-                            <div id="test_api_button" class="menu_button menu_button_icon" title="Verifies your API connection by sending a short test message. Be aware that you'll be credited for it!" data-i18n="Test Message;[title]Verifies your API connection by sending a short test message. Be aware that you'll be credited for it!">Test Message</div>
+                            <div id="test_api_button" class="menu_button menu_button_icon" title="Verifies your API connection by sending a short test message. This may incur usage charges." data-i18n="Test Message;[title]Verifies your API connection by sending a short test message. This may incur usage charges.">Test Message</div>
                         </div>
+                        <div id="additional_parameters_summary" class="additional_parameters_summary displayNone" role="status"></div>
                         <div class="online_status">
                             <div class="online_status_indicator"></div>
                             <div class="online_status_text" data-i18n="No connection...">No connection...</div>
@@ -5320,6 +5435,9 @@
                             <div id="CustomCSS-block" class="flex-container flexFlowColumn">
                                 <h4 class="title_restorable" title="Apply a custom CSS style to all of the ST GUI." data-i18n="[title]Apply a custom CSS style to all of the ST GUI">
                                     <span data-i18n="Custom CSS">Custom CSS</span>
+                                    <label class="checkbox_label margin0" for="customCSSEnabled" title="Apply the Custom CSS. Uncheck to turn it off without deleting it." data-i18n="[title]Apply the Custom CSS. Uncheck to turn it off without deleting it.">
+                                        <input id="customCSSEnabled" type="checkbox" checked />
+                                    </label>
                                     <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="customCSS" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
                                 </h4>
                                 <div id="CustomCSS-textAreaBlock" class="flex-container flexnowrap alignitemscenter">
@@ -7036,18 +7154,10 @@
                 <div class="flex-container wide100p flexGap10">
                     <div class="flex4 flex-container flexFlowColumn flexNoGap">
                         <div class="flex-container justifySpaceBetween">
-                            <small for="characterFilter" data-i18n="Filter to Characters or Tags">
-                                Filter to Characters or Tags
+                            <small for="characterFilter">
+                                <span data-i18n="Filter to Characters, Tags, or Personas">Filter to Characters, Tags, or Personas</span>
+                                <div class="fa-solid fa-circle-info opacity50p" title="Click a selected item to cycle its filter mode: ○ One of (OR) → ✓ Required (AND) → ✗ Excluded (NOT)" data-i18n="[title]Click a selected item to cycle its filter mode: ○ One of (OR) → ✓ Required (AND) → ✗ Excluded (NOT)"></div>
                             </small>
-                            <label class="checkbox_label flexNoGap margin-r5" for="character_exclusion">
-                                <input type="checkbox" name="character_exclusion" />
-                                <span>
-                                    <small title="Switch the Character/Tags filter around to exclude the listed characters and tags from matching for this entry" data-i18n="[title]Switch the Character/Tags filter around to exclude the listed characters and tags from matching for this entry">
-                                        <span data-i18n="Exclude">Exclude</span>
-                                        <div class="fa-solid fa-circle-info opacity50p"></div>
-                                    </small>
-                                </span>
-                            </label>
                         </div>
                         <div class="range-block-range">
                             <select name="characterFilter" multiple>
@@ -7158,7 +7268,7 @@
                                 <div class="flex-container alignitemscenter wide100p">
                                     <div class="WIEntryTitleAndStatus flex-container flex1 alignitemscenter">
                                         <div class="flex-container flex1">
-                                            <textarea class="text_pole" rows="1" name="comment" data-i18n="[placeholder]Entry Title/Memo" placeholder="Entry Title/Memo"></textarea>
+                                            <textarea class="text_pole" rows="1" name="comment" placeholder="Entry Title/Memo"></textarea>
                                         </div>
                                         <!-- <span class="world_entry_form_position_value"></span> -->
                                         <select data-i18n="[title]WI Entry Status:🔵 Constant🟢 Normal🔗 Vectorized" title="WI Entry Status:&#13;🔵 Constant&#13;🟢 Normal&#13;🔗 Vectorized" name="entryStateSelector" class="text_pole widthNatural margin0">
@@ -7459,6 +7569,7 @@
                         <div class="mes_reasoning"></div>
                     </details>
                     <div class="mes_text"></div>
+                    <div class="mes_swipe_tool_calls"></div>
                     <div class="mes_media_wrapper"></div>
                     <div class="mes_file_wrapper"></div>
                     <div class="mes_bias"></div>
@@ -8079,7 +8190,7 @@
     </div>
     <div id="sheld">
         <div id="sheldheader" class="fa-solid fa-grip drag-grabber"></div>
-        <div id="chat">
+        <div id="chat" data-empty-hint="This chat has no messages. Its file only has chat details, like the creation date and settings. Write a message to start." data-i18n="[data-empty-hint]This chat has no messages. Its file only has chat details, like the creation date and settings. Write a message to start.">
         </div>
         <div id="form_sheld">
             <div id="dialogue_del_mes">

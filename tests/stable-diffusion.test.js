@@ -7,6 +7,8 @@ jest.unstable_mockModule('../src/endpoints/secrets.js', () => ({
     SECRET_KEYS: {},
 }));
 
+jest.unstable_mockModule('../src/nanogpt-host.js', () => ({ NANOGPT_HOST: 'https://nano-gpt.com' }));
+
 describe('ComfyUI generation', () => {
     /** @type {import('node:http').Server} */
     let server;

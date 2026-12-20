@@ -6,11 +6,12 @@ Because I don't know how, or if you can, and/or maybe I am just too lazy to impl
 Exported for use in extension index.js, and added to providers list in index.js
 1. generateTts(text, voiceId)
 2. fetchTtsVoiceObjects()
-3. onRefreshClick()
-4. checkReady()
-5. loadSettings(settingsObject)
-6. settings field
-7. settingsHtml field
+3. getVoice(voiceName)
+4. onRefreshClick()
+5. checkReady()
+6. loadSettings(settingsObject)
+7. settings field
+8. settingsHtml field
 
 #### Optional
 1. previewTtsVoice()
@@ -28,7 +29,7 @@ Required.
 Used by the TTS extension to get a list of voice objects from the provider.
 Must return an list of voice objects representing the available voices.
 1. name: a friendly user facing name to assign to characters. Shows in dropdown list next to user.
-2. voice_id: the provider specific id of the voice used in fetchTtsGeneration() call
+2. voice_id: the provider-specific ID passed as the second argument to `generateTts()`
 3. preview_url: a URL to a local audio file that will be used to sample voices
 4. lang: OPTIONAL language string
 
@@ -36,7 +37,7 @@ Must return an list of voice objects representing the available voices.
 Required.
 Must return a single voice object matching the provided voiceName. The voice object must have the following at least:
 1. name: a friendly user facing name to assign to characters. Shows in dropdown list next to user.
-2. voice_id: the provider specific id of the voice used in fetchTtsGeneration() call
+2. voice_id: the provider-specific ID passed as the second argument to `generateTts()`
 3. preview_url: a URL to a local audio file that will be used to sample voices
 4. lang: OPTIONAL language indicator
 
@@ -47,8 +48,8 @@ Responds to the user clicking the refresh button, which is intended to re-initia
 
 ### checkReady()
 Required.
-Return without error to let TTS extension know that the provider is ready.
-Return an error to block the main TTS extension for initializing the provider and UI. The error will be put in the TTS extension UI directly.
+Throw an error or return a rejected promise to stop voice map initialization and display the error in the TTS UI.
+The extension ignores the return value, so returning an `Error` object marks the provider as ready.
 
 ### loadSettings(settingsObject)
 Required.
@@ -57,7 +58,7 @@ Put code in here to load your provider settings.
 
 ### settings field
 Required, used for storing any provider state that needs to be saved.
-Anything stored in this field is automatically persisted under extension_settings[providerName] by the main extension in `saveTtsProviderSettings()`, as well as loaded when the provider is selected in `loadTtsProvider(provider)`.
+`saveTtsProviderSettings()` stores this field in `extension_settings.tts[ttsProviderName]`. When the provider is selected, `loadTtsProvider(provider)` passes the saved settings to `loadSettings()`.
 TTS extension doesn't expect any specific contents.
 
 ### settingsHtml field

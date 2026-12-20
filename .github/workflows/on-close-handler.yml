@@ -1,39 +1,64 @@
 name: 🚪 Issues/PRs On Close Handler
 
+# Security notes:
+# - `pull_request_target` runs the workflow from the base branch with secrets available.
+#   This workflow never checks out or runs code from the pull request.
+# - Event data reaches the script through `context.payload`, never through `${{ }}` inside script text.
+# - The app token is scoped to this repository (no `owner`/`repositories` input) and to the listed permissions.
+
 on:
   issues:
     types: [closed]
   pull_request_target:
     types: [closed]
 
-permissions:
-  contents: read
-  issues: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   remove-labels:
     name: 🗑️ Remove Pending Labels on Close
     runs-on: ubuntu-latest
-    if: always()
+
+    permissions: {}
 
     steps:
       - name: Mint App Token
         id: app
-        # Create a GitHub App token
         # https://github.com/marketplace/actions/create-github-app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         with:
           app-id: ${{ vars.ST_BOT_APP_ID }}
           private-key: ${{ secrets.ST_BOT_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          permission-issues: write
+          permission-pull-requests: write
 
       - name: Remove Pending Labels on Close
-        # 🤖 Issues Helper
-        # https://github.com/marketplace/actions/issues-helper
-        uses: actions-cool/issues-helper@a610082f8ac0cf03e357eb8dd0d5e2ba075e017e # v3.6.0
+        # https://github.com/marketplace/actions/github-script
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
-          actions: remove-labels
-          token: ${{ steps.app.outputs.token }}
-          issue-number: ${{ github.event.issue.number || github.event.pull_request.number }}
-          labels: '🚏 Awaiting User Response,🧑‍💻 In Progress,📌 Keep Open,🚫 Merge Conflicts,🔬 Needs Testing,🔨 Needs Work,⚰️ Stale,⛔ Waiting For External/Upstream'
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const pendingLabels = [
+              '🚏 Awaiting User Response',
+              '🧑‍💻 In Progress',
+              '📌 Keep Open',
+              '🚫 Merge Conflicts',
+              '🔬 Needs Testing',
+              '🔨 Needs Work',
+              '⚰️ Stale',
+              '⛔ Waiting For External/Upstream',
+            ];
+            const item = context.payload.issue ?? context.payload.pull_request;
+            const present = item.labels.map(label => label.name).filter(name => pendingLabels.includes(name));
+            if (present.length === 0) {
+              core.info('No pending labels to remove.');
+              return;
+            }
+            for (const name of present) {
+              try {
+                await github.rest.issues.removeLabel({ ...context.repo, issue_number: item.number, name });
+                core.info(`Removed: ${name}`);
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+            }
