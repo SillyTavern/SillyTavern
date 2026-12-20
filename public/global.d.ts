@@ -35,6 +35,9 @@ declare global {
         generation_mode_join_suffix?: string;
         activation_strategy?: number;
         auto_mode_delay?: number;
+        decision_profile?: string;
+        decision_max_replies?: number;
+        decision_fallback?: number;
         allow_self_responses?: boolean;
         avatar_url?: string;
         hideMutedSprites?: boolean;

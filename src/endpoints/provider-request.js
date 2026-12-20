@@ -1,7 +1,7 @@
 import { pipeline } from 'node:stream/promises';
 import express from 'express';
 import fetch from 'node-fetch';
-import { getHostSecretKey, readSecret } from './secrets.js';
+import { SECRET_KEYS, getHostSecretKey, readSecret } from './secrets.js';
 
 export const router = express.Router();
 
@@ -12,6 +12,9 @@ const HEADER_VALUE = /^[\x20-\x7e]{0,2048}$/;
 const AUTH_PREFIX = /^[\x20-\x7e]{0,32}$/;
 // Headers that carry credentials or belong to the connection. They cannot be set by the caller.
 const RESERVED_HEADERS = ['authorization', 'proxy-authorization', 'cookie', 'set-cookie', 'x-api-key', 'api-key', 'host', 'content-length', 'connection', 'transfer-encoding'];
+// Routes that use the key of a built-in connection, so that it is not saved twice. Only these exact addresses,
+// so that other requests to the same host still need a key that was saved for it.
+const BUILT_IN_ROUTE_KEYS = Object.freeze({ 'https://api.openai.com/v1/decisions': SECRET_KEYS.OPENAI });
 const ERROR_BODY_LIMIT = 16 * 1024;
 const REQUEST_TIMEOUT = 5 * 60 * 1000;
 
@@ -30,17 +33,18 @@ export class ProviderRequestError extends Error {
 /**
  * Validates the auth description of a provider request.
  * @param {any} auth Auth description from the request body
- * @returns {{mode: string, name: string, prefix: string}} Normalized auth description
+ * @returns {{mode: string, name: string, prefix: string, optional: boolean}} Normalized auth description
  */
 function normalizeAuth(auth) {
     if (auth === undefined || auth === null) {
-        return { mode: 'bearer', name: 'Authorization', prefix: 'Bearer ' };
+        return { mode: 'bearer', name: 'Authorization', prefix: 'Bearer ', optional: false };
     }
     if (typeof auth !== 'object' || !AUTH_MODES.includes(auth.mode)) {
         throw new ProviderRequestError('auth.mode must be "bearer" or "header".');
     }
+    const optional = auth.optional === true;
     if (auth.mode === 'bearer') {
-        return { mode: 'bearer', name: 'Authorization', prefix: 'Bearer ' };
+        return { mode: 'bearer', name: 'Authorization', prefix: 'Bearer ', optional };
     }
     if (typeof auth.name !== 'string' || !HEADER_NAME.test(auth.name)) {
         throw new ProviderRequestError('auth.name must be a valid header name.');
@@ -49,7 +53,7 @@ function normalizeAuth(auth) {
     if (typeof prefix !== 'string' || !AUTH_PREFIX.test(prefix)) {
         throw new ProviderRequestError('auth.prefix must be a short text.');
     }
-    return { mode: 'header', name: auth.name, prefix };
+    return { mode: 'header', name: auth.name, prefix, optional };
 }
 
 /**
@@ -84,7 +88,7 @@ function normalizeHeaders(headers, authHeader) {
  * Turns the body of a provider request into what is sent to the provider.
  * Checks everything that does not need the stored key.
  * @param {any} input Request body sent by the browser
- * @returns {{url: URL, secretKey: string, method: string, headers: Record<string, string>, body: string|undefined, auth: {mode: string, name: string, prefix: string}}} Request description
+ * @returns {{url: URL, secretKey: string, secretId: string|null, method: string, headers: Record<string, string>, body: string|undefined, auth: {mode: string, name: string, prefix: string, optional: boolean}}} Request description
  */
 export function parseProviderRequest(input) {
     if (!input || typeof input !== 'object') {
@@ -130,7 +134,12 @@ export function parseProviderRequest(input) {
         }
     }
 
-    return { url, secretKey: getHostSecretKey(url.host), method, headers, body, auth };
+    if (input.secretId !== undefined && input.secretId !== null && (typeof input.secretId !== 'string' || !input.secretId)) {
+        throw new ProviderRequestError('secretId must be the id of a saved key.');
+    }
+
+    const secretKey = BUILT_IN_ROUTE_KEYS[url.origin + url.pathname] ?? getHostSecretKey(url.host);
+    return { url, secretKey, secretId: input.secretId ?? null, method, headers, body, auth };
 }
 
 /**
@@ -155,18 +164,21 @@ router.post('/send', async (request, response) => {
     let key = '';
 
     try {
-        const { url, secretKey, method, headers, body, auth } = parseProviderRequest(request.body);
+        const { url, secretKey, secretId, method, headers, body, auth } = parseProviderRequest(request.body);
 
-        key = readSecret(request.user.directories, secretKey) ?? '';
-        if (!key) {
-            throw new ProviderRequestError(`No key is saved for ${url.host}.`);
+        key = readSecret(request.user.directories, secretKey, secretId) ?? '';
+        // A local server often has no key. Without one, only a JSON request or its list of models can be asked for, as with a Custom connection.
+        const isJsonRequest = method === 'POST' && typeof request.body.body === 'object' && request.body.body !== null;
+        const isModelList = method === 'GET' && url.pathname.endsWith('/models');
+        if (!key && (secretId || !(auth.optional && (isJsonRequest || isModelList)))) {
+            throw new ProviderRequestError(secretId ? `The selected key for ${url.host} is not saved anymore.` : `No key is saved for ${url.host}.`);
         }
 
         console.debug(`Provider request: ${method} ${url.origin}${url.pathname}`);
 
         const result = await fetch(url, {
             method,
-            headers: { ...headers, [auth.name]: `${auth.prefix}${key}` },
+            headers: key ? { ...headers, [auth.name]: `${auth.prefix}${key}` } : headers,
             body,
             // A request that carries a key is not passed on to another address.
             redirect: 'error',
@@ -179,6 +191,10 @@ router.post('/send', async (request, response) => {
         const contentType = result.headers.get('content-type');
         if (contentType) {
             response.set('Content-Type', contentType);
+        }
+        const retryAfter = result.headers.get('retry-after');
+        if (retryAfter) {
+            response.set('Retry-After', retryAfter);
         }
 
         if (!result.ok) {
@@ -200,6 +216,7 @@ router.post('/send', async (request, response) => {
             return response.destroy();
         }
         response.removeHeader('X-Provider-Status');
+        response.removeHeader('Retry-After');
         if (error instanceof ProviderRequestError) {
             return response.status(error.status).json({ error: error.message });
         }

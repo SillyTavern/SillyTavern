@@ -27,13 +27,21 @@
                     <option value="1" data-i18n="Extras">Extras (deprecated)</option>
                     <option value="2" data-i18n="Main API">Main API</option>
                     <option value="3" data-i18n="WebLLM Extension">WebLLM Extension</option>
+                    <option value="4" data-i18n="Decision Model">Decision Model</option>
                 </select>
             </div>
-            <div class="expression_llm_prompt_block m-b-1 m-t-1">
-                <label class="checkbox_label" for="expressions_filter_available" title="When using LLM or WebLLM classifier, only show and use expressions that have sprites assigned to them." data-i18n="[title]When using LLM or WebLLM classifier, only show and use expressions that have sprites assigned to them.">
+            <div class="expression_decision_block m-b-1 m-t-1">
+                <label for="expression_decision_profile" data-i18n="Decision Profile">Decision Profile</label>
+                <small data-i18n="The finished message is sent to this connection.">The finished message is sent to this connection.</small>
+                <select id="expression_decision_profile" class="flex1 margin0"></select>
+            </div>
+            <div class="expression_filter_block m-t-1">
+                <label class="checkbox_label" for="expressions_filter_available" title="When using LLM, WebLLM or Decision Model classifier, only show and use expressions that have sprites assigned to them." data-i18n="[title]When using LLM, WebLLM or Decision Model classifier, only show and use expressions that have sprites assigned to them.">
                     <input id="expressions_filter_available" type="checkbox">
                     <span data-i18n="Filter expressions for available sprites">Filter expressions for available sprites</span>
                 </label>
+            </div>
+            <div class="expression_llm_prompt_block m-b-1 m-t-1">
                 <label for="expression_llm_prompt" class="title_restorable m-t-1">
                     <span data-i18n="LLM Prompt">LLM Prompt</span>
                     <div id="expression_llm_prompt_restore" title="Restore default value" class="right_menu_button">

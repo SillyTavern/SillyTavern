@@ -69,7 +69,7 @@ import {
     textValueMatcher,
     uuidv4,
 } from './utils.js';
-import { countTokensOpenAIAsync, getTokenizerModel } from './tokenizers.js';
+import { countTokensOpenAIAsync, getTokenCountAsync, getTokenizerModel } from './tokenizers.js';
 import { isMobile } from './RossAscends-mods.js';
 import { saveLogprobsForActiveMessage } from './logprobs.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
@@ -174,6 +174,8 @@ const textCompletionModels = [
 
 let biasCache = undefined;
 export let model_list = [];
+/** @type {Map<string, any[]>} Models of every source that was connected since the page was loaded */
+const loadedModelLists = new Map();
 
 export const chat_completion_sources = {
     OPENAI: 'openai',
@@ -538,28 +540,114 @@ export let openai_settings;
 /** @type {import('./PromptManager.js').PromptManager} */
 export let promptManager = null;
 
-async function validateReverseProxy() {
-    if (!oai_settings.reverse_proxy) {
+/**
+ * Everything building and sending a Chat Completion request depends on. Normally that is what is selected in the
+ * interface. A reply that uses another saved profile gets its own connection, so nothing has to be switched for it.
+ * @typedef {object} GenerationConnection
+ * @property {string} api Main API. Only the selected connection can be something else than 'openai' (Chat Completion).
+ * @property {ChatCompletionSettings} settings Settings of the connection and its preset
+ * @property {import('./PromptManager.js').PromptManager} promptManager Prompt Manager with the prompts of these settings
+ * @property {TokenHandler} tokenHandler Counts tokens for the model of these settings
+ * @property {typeof power_user} powerUser User settings with what the connection changes, such as stopping strings
+ * @property {string|null} secretId Stored key to use, or null for the active one
+ * @property {(text: string, padding?: number) => Promise<number>} countTokens Counts the tokens of a text
+ * @property {GenerationRoute|null} route Which profile was used and why, or null for the selected connection
+ */
+
+/**
+ * Saved with a message and each of its swipes. It never contains an address, a key or a prompt.
+ * @typedef {object} GenerationRoute
+ * @property {string} profileId Profile that wrote the reply
+ * @property {string} name Name of the profile at that time
+ * @property {string} reason Why this profile was used
+ * @property {string} [routeId] Adaptive profile that chose it
+ * @property {string} [classId] Class of the adaptive profile that was chosen
+ * @property {Record<string, string>} [choices] What was chosen in the stack of the profile: profile ids by the path of each adaptive profile
+ */
+
+/** @type {GenerationConnection} The connection selected in the interface. Always reads the current settings. */
+export const selectedConnection = Object.freeze({
+    get api() { return main_api; },
+    get settings() { return oai_settings; },
+    get promptManager() { return promptManager; },
+    get tokenHandler() { return tokenHandler; },
+    get powerUser() { return power_user; },
+    get secretId() { return null; },
+    countTokens: (text, padding) => getTokenCountAsync(text, padding),
+    route: null,
+});
+
+/**
+ * Creates a connection for a request that does not use the selected one.
+ * @param {ChatCompletionSettings} settings Complete settings. They belong to the connection from now on.
+ * @param {object} [options] Options
+ * @param {Partial<typeof power_user>} [options.powerUser] User settings that are different for this connection
+ * @param {string|null} [options.secretId] Stored key to use
+ * @param {GenerationRoute|null} [options.route] Which profile this is and why it is used
+ * @returns {GenerationConnection} Connection
+ */
+export function createGenerationConnection(settings, { powerUser = {}, secretId = null, route = null } = {}) {
+    const ownTokenHandler = new TokenHandler((messages, full) => countTokensOpenAIAsync(messages, full, settings));
+    // The character, configuration and methods are shared. What a request sets lands on this copy and not in the panel.
+    const ownPromptManager = Object.create(promptManager, {
+        serviceSettings: { value: settings },
+        tokenHandler: { value: ownTokenHandler },
+        render: { value: () => { } },
+    });
+    ownPromptManager.sanitizeServiceSettings();
+    return Object.freeze({
+        api: 'openai',
+        settings,
+        promptManager: ownPromptManager,
+        tokenHandler: ownTokenHandler,
+        powerUser: Object.assign(Object.create(power_user), powerUser),
+        secretId,
+        countTokens: (text, padding) => getTokenCountAsync(text, padding, settings),
+        route,
+    });
+}
+
+/**
+ * Gets the models of the source of these settings. A list is only loaded when the source is connected.
+ * @param {ChatCompletionSettings} settings Settings to use
+ * @returns {any[]} Models with the information of the provider, or an empty list if nothing is known
+ */
+export function getModelList(settings) {
+    const models = settings.chat_completion_source === oai_settings.chat_completion_source ? model_list : loadedModelLists.get(settings.chat_completion_source);
+    return Array.isArray(models) ? models : [];
+}
+
+/**
+ * Checks the reverse proxy address and asks for permission to use it, once per address.
+ * @param {ChatCompletionSettings} settings Settings with the address
+ */
+async function validateReverseProxy(settings) {
+    // A request of another connection says nothing about the selected one
+    const disconnect = () => {
+        if (settings.reverse_proxy !== oai_settings.reverse_proxy) return;
+        setOnlineStatus('no_connection');
+        resultCheckStatus();
+    };
+
+    if (!settings.reverse_proxy) {
         return;
     }
 
     try {
-        new URL(oai_settings.reverse_proxy);
+        new URL(settings.reverse_proxy);
     } catch (err) {
         toastr.error(t`Entered reverse proxy address is not a valid URL`);
-        setOnlineStatus('no_connection');
-        resultCheckStatus();
+        disconnect();
         throw err;
     }
-    const rememberKey = `Proxy_SkipConfirm_${getStringHash(oai_settings.reverse_proxy)}`;
+    const rememberKey = `Proxy_SkipConfirm_${getStringHash(settings.reverse_proxy)}`;
     const skipConfirm = accountStorage.getItem(rememberKey) === 'true';
 
-    const confirmation = skipConfirm || await Popup.show.confirm(t`Connecting To Proxy`, await renderTemplateAsync('proxyConnectionWarning', { proxyURL: DOMPurify.sanitize(oai_settings.reverse_proxy) }));
+    const confirmation = skipConfirm || await Popup.show.confirm(t`Connecting To Proxy`, await renderTemplateAsync('proxyConnectionWarning', { proxyURL: DOMPurify.sanitize(settings.reverse_proxy) }));
 
     if (!confirmation) {
         toastr.error(t`Update or remove your reverse proxy settings.`);
-        setOnlineStatus('no_connection');
-        resultCheckStatus();
+        disconnect();
         throw new Error('Proxy connection denied.');
     }
 
@@ -569,15 +657,16 @@ async function validateReverseProxy() {
 /**
  * Formats chat messages into chat completion messages.
  * @param {ChatMessage[]} chat - Array containing all messages.
+ * @param {GenerationConnection} connection - Connection the messages are for
  * @returns {object[]} - Array containing all messages formatted for chat completion.
  */
-function setOpenAIMessages(chat) {
+function setOpenAIMessages(chat, connection = selectedConnection) {
     let j = 0;
     // clean openai msgs
     const messages = [];
     // Get current API and model for thought signature validation
-    const currentApi = oai_settings.chat_completion_source;
-    const currentModel = getChatCompletionModel();
+    const currentApi = connection.settings.chat_completion_source;
+    const currentModel = getChatCompletionModel(connection.settings);
 
     for (let i = chat.length - 1; i >= 0; i--) {
         let role = chat[j].is_user ? 'user' : 'assistant';
@@ -596,7 +685,7 @@ function setOpenAIMessages(chat) {
         }
 
         // for groups or sendas command - prepend a character's name
-        switch (oai_settings.names_behavior) {
+        switch (connection.settings.names_behavior) {
             case character_names_behavior.NONE:
                 break;
             case character_names_behavior.DEFAULT:
@@ -885,8 +974,9 @@ async function populationInjectionPrompts(prompts, messages) {
  * @param {ChatCompletion} chatCompletion - An instance of ChatCompletion class that will be populated with the prompts.
  * @param type
  * @param cyclePrompt
+ * @param {GenerationConnection} connection - Connection the prompt is for
  */
-async function populateChatHistory(messages, prompts, chatCompletion, type = null, cyclePrompt = null) {
+async function populateChatHistory(messages, prompts, chatCompletion, type = null, cyclePrompt = null, connection = selectedConnection) {
     if (!prompts.has('chatHistory')) {
         return;
     }
@@ -894,25 +984,25 @@ async function populateChatHistory(messages, prompts, chatCompletion, type = nul
     chatCompletion.add(new MessageCollection('chatHistory'), prompts.index('chatHistory'));
 
     // Reserve budget for new chat message
-    const newChat = selected_group ? oai_settings.new_group_chat_prompt : oai_settings.new_chat_prompt;
-    const newChatMessage = await Message.createAsync('system', substituteParams(newChat), 'newMainChat');
+    const newChat = selected_group ? connection.settings.new_group_chat_prompt : connection.settings.new_chat_prompt;
+    const newChatMessage = await Message.createAsync('system', substituteParams(newChat), 'newMainChat', connection);
     chatCompletion.reserveBudget(newChatMessage);
 
     // Reserve budget for group nudge
     let groupNudgeMessage = null;
     const noGroupNudgeTypes = ['impersonate'];
     if (selected_group && prompts.has('groupNudge') && !noGroupNudgeTypes.includes(type)) {
-        groupNudgeMessage = await Message.fromPromptAsync(prompts.get('groupNudge'));
+        groupNudgeMessage = await Message.fromPromptAsync(prompts.get('groupNudge'), connection);
         chatCompletion.reserveBudget(groupNudgeMessage);
     }
 
     // Reserve budget for continue nudge
     let continueMessageCollection = null;
-    if (type === 'continue' && cyclePrompt && !oai_settings.continue_prefill) {
+    if (type === 'continue' && cyclePrompt && !connection.settings.continue_prefill) {
         const promptObject = {
             identifier: 'continueNudge',
             role: 'system',
-            content: substituteParamsExtended(oai_settings.continue_nudge_prompt, { lastChatMessage: String(cyclePrompt).trim() }),
+            content: substituteParamsExtended(connection.settings.continue_nudge_prompt, { lastChatMessage: String(cyclePrompt).trim() }),
             system_prompt: true,
         };
         continueMessageCollection = new MessageCollection('continueNudge');
@@ -920,30 +1010,30 @@ async function populateChatHistory(messages, prompts, chatCompletion, type = nul
         if (continueMessageIndex >= 0) {
             const continueMessage = messages.splice(continueMessageIndex, 1)[0];
             const prompt = new Prompt(continueMessage);
-            const chatMessage = await Message.fromPromptAsync(promptManager.preparePrompt(prompt));
+            const chatMessage = await Message.fromPromptAsync(connection.promptManager.preparePrompt(prompt), connection);
             continueMessageCollection.add(chatMessage);
         }
         const continueNudgePrompt = new Prompt(promptObject);
-        const preparedNudgePrompt = promptManager.preparePrompt(continueNudgePrompt);
-        const continueNudgeMessage = await Message.fromPromptAsync(preparedNudgePrompt);
+        const preparedNudgePrompt = connection.promptManager.preparePrompt(continueNudgePrompt);
+        const continueNudgeMessage = await Message.fromPromptAsync(preparedNudgePrompt, connection);
         continueMessageCollection.add(continueNudgeMessage);
         chatCompletion.reserveBudget(continueMessageCollection);
     }
 
     const lastChatPrompt = messages[messages.length - 1];
-    const message = await Message.createAsync('user', oai_settings.send_if_empty, 'emptyUserMessageReplacement');
-    if (lastChatPrompt && lastChatPrompt.role === 'assistant' && oai_settings.send_if_empty && chatCompletion.canAfford(message)) {
+    const message = await Message.createAsync('user', connection.settings.send_if_empty, 'emptyUserMessageReplacement', connection);
+    if (lastChatPrompt && lastChatPrompt.role === 'assistant' && connection.settings.send_if_empty && chatCompletion.canAfford(message)) {
         chatCompletion.insert(message, 'chatHistory');
     }
 
-    const imageInlining = isImageInliningSupported();
-    const videoInlining = isVideoInliningSupported();
-    const audioInlining = isAudioInliningSupported();
-    const canUseTools = ToolManager.isToolCallingSupported();
-    const includeSignature = isReasoningSignatureSupported();
-    const isToolReasoningProvider = interleaved_reasoning_providers.includes(oai_settings.chat_completion_source);
+    const imageInlining = isImageInliningSupported(connection.settings);
+    const videoInlining = isVideoInliningSupported(connection.settings);
+    const audioInlining = isAudioInliningSupported(connection.settings);
+    const canUseTools = ToolManager.isToolCallingSupported(connection.settings);
+    const includeSignature = isReasoningSignatureSupported(connection.settings);
+    const isToolReasoningProvider = interleaved_reasoning_providers.includes(connection.settings.chat_completion_source);
     const toolReasoningMode = isToolReasoningProvider
-        ? getEffectiveToolReasoningMode()
+        ? getEffectiveToolReasoningMode(connection.settings)
         : tool_reasoning_modes.DISABLED;
     const includeToolReasoning = toolReasoningMode !== tool_reasoning_modes.DISABLED;
     const lastUserIdx = messages.findLastIndex(x => x.role === 'user');
@@ -956,10 +1046,10 @@ async function populateChatHistory(messages, prompts, chatCompletion, type = nul
         // We do not want to mutate the prompt
         const prompt = new Prompt(chatPrompt);
         prompt.identifier = `chatHistory-${messages.length - index}`;
-        const chatMessage = await Message.fromPromptAsync(promptManager.preparePrompt(prompt));
+        const chatMessage = await Message.fromPromptAsync(connection.promptManager.preparePrompt(prompt), connection);
 
-        if (promptManager.serviceSettings.names_behavior === character_names_behavior.COMPLETION && prompt.name) {
-            const messageName = promptManager.isValidName(prompt.name) ? prompt.name : promptManager.sanitizeName(prompt.name);
+        if (connection.promptManager.serviceSettings.names_behavior === character_names_behavior.COMPLETION && prompt.name) {
+            const messageName = connection.promptManager.isValidName(prompt.name) ? prompt.name : connection.promptManager.sanitizeName(prompt.name);
             await chatMessage.setName(messageName);
         }
 
@@ -1052,8 +1142,8 @@ async function populateChatHistory(messages, prompts, chatCompletion, type = nul
                 }
                 return clone;
             });
-            const toolCallMessage = await Message.createAsync(chatMessage.role, undefined, 'toolCall-' + chatMessage.identifier);
-            const toolResultMessages = await Promise.all(invocations.slice().reverse().map((invocation) => Message.createAsync('tool', invocation.result || '[No content]', invocation.id)));
+            const toolCallMessage = await Message.createAsync(chatMessage.role, undefined, 'toolCall-' + chatMessage.identifier, connection);
+            const toolResultMessages = await Promise.all(invocations.slice().reverse().map((invocation) => Message.createAsync('tool', invocation.result || '[No content]', invocation.id, connection)));
             await toolCallMessage.setToolCalls(invocations, includeSignature, includeToolReasoning);
             if (chatCompletion.canAffordAll([toolCallMessage, ...toolResultMessages])) {
                 for (const resultMessage of toolResultMessages) {
@@ -1101,15 +1191,16 @@ async function populateChatHistory(messages, prompts, chatCompletion, type = nul
  * @param {import('./PromptManager').PromptCollection} prompts - Map object containing all prompts where the key is the prompt identifier and the value is the prompt object.
  * @param {ChatCompletion} chatCompletion - An instance of ChatCompletion class that will be populated with the prompts.
  * @param {Object[]} messageExamples - Array containing all message examples.
+ * @param {GenerationConnection} connection - Connection the prompt is for
  */
-async function populateDialogueExamples(prompts, chatCompletion, messageExamples) {
+async function populateDialogueExamples(prompts, chatCompletion, messageExamples, connection = selectedConnection) {
     if (!prompts.has('dialogueExamples')) {
         return;
     }
 
     chatCompletion.add(new MessageCollection('dialogueExamples'), prompts.index('dialogueExamples'));
     if (Array.isArray(messageExamples) && messageExamples.length) {
-        const newExampleChat = await Message.createAsync('system', substituteParams(oai_settings.new_example_chat_prompt), 'newChat');
+        const newExampleChat = await Message.createAsync('system', substituteParams(connection.settings.new_example_chat_prompt), 'newChat', connection);
         for (const dialogue of [...messageExamples]) {
             const dialogueIndex = messageExamples.indexOf(dialogue);
             const chatMessages = [];
@@ -1120,7 +1211,7 @@ async function populateDialogueExamples(prompts, chatCompletion, messageExamples
                 const content = prompt.content || '';
                 const identifier = `dialogueExamples ${dialogueIndex}-${promptIndex}`;
 
-                const chatMessage = await Message.createAsync(role, content, identifier);
+                const chatMessage = await Message.createAsync(role, content, identifier, connection);
                 await chatMessage.setName(prompt.name);
                 chatMessages.push(chatMessage);
             }
@@ -1184,29 +1275,30 @@ export function getPromptRole(role) {
  * @param {string} options.cyclePrompt - The last prompt in the conversation.
  * @param {object[]} options.messages - Array containing all messages.
  * @param {object[]} options.messageExamples - Array containing all message examples.
+ * @param {GenerationConnection} connection - Connection the prompt is for
  * @returns {Promise<void>}
  */
-async function populateChatCompletion(prompts, chatCompletion, { bias, quietPrompt, quietImage, type, cyclePrompt, messages, messageExamples }) {
+async function populateChatCompletion(prompts, chatCompletion, { bias, quietPrompt, quietImage, type, cyclePrompt, messages, messageExamples }, connection = selectedConnection) {
     // Helper function for preparing a prompt, that already exists within the prompt collection, for completion
     const addToChatCompletion = async (source, target = null) => {
         // We need the prompts array to determine a position for the source.
         if (false === prompts.has(source)) return;
 
-        if (promptManager.isPromptDisabledForActiveCharacter(source) && source !== 'main') {
-            promptManager.log(`Skipping prompt ${source} because it is disabled`);
+        if (connection.promptManager.isPromptDisabledForActiveCharacter(source) && source !== 'main') {
+            connection.promptManager.log(`Skipping prompt ${source} because it is disabled`);
             return;
         }
 
         const prompt = prompts.get(source);
 
         if (prompt.injection_position === INJECTION_POSITION.ABSOLUTE) {
-            promptManager.log(`Skipping prompt ${source} because it is an absolute prompt`);
+            connection.promptManager.log(`Skipping prompt ${source} because it is an absolute prompt`);
             return;
         }
 
         const index = target ? prompts.index(target) : prompts.index(source);
         const collection = new MessageCollection(source);
-        const message = await Message.fromPromptAsync(prompt);
+        const message = await Message.fromPromptAsync(prompt, connection);
         collection.add(message);
         chatCompletion.add(collection, index);
     };
@@ -1225,14 +1317,14 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
     chatCompletion.setOverriddenPrompts(prompts.overriddenPrompts);
     const controlPrompts = new MessageCollection('controlPrompts');
 
-    const impersonateMessage = await Message.fromPromptAsync(prompts.get('impersonate')) ?? null;
+    const impersonateMessage = await Message.fromPromptAsync(prompts.get('impersonate'), connection) ?? null;
     if (type === 'impersonate') controlPrompts.add(impersonateMessage);
 
     // Add quiet prompt to control prompts
     // This should always be last, even in control prompts. Add all further control prompts BEFORE this prompt
-    const quietPromptMessage = await Message.fromPromptAsync(prompts.get('quietPrompt')) ?? null;
+    const quietPromptMessage = await Message.fromPromptAsync(prompts.get('quietPrompt'), connection) ?? null;
     if (quietPromptMessage && quietPromptMessage.content) {
-        if (isImageInliningSupported() && quietImage) {
+        if (isImageInliningSupported(connection.settings) && quietImage) {
             await quietPromptMessage.addImage(quietImage);
         }
 
@@ -1268,7 +1360,7 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
 
     const injectToMain = async (/** @type {Prompt} */ prompt, /** @type {string|number} */ position) => {
         if (chatCompletion.has('main')) {
-            const message = await Message.fromPromptAsync(prompt);
+            const message = await Message.fromPromptAsync(prompt, connection);
             chatCompletion.insert(message, 'main', position);
         } else {
             // Convert the relative prompt to an injection and place it relative to main prompt
@@ -1311,25 +1403,25 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
     }
 
     // Pre-allocation of tokens for tool data
-    if (ToolManager.canPerformToolCalls(type)) {
+    if (ToolManager.canPerformToolCalls(type, connection.settings)) {
         const toolData = {};
         await ToolManager.registerFunctionToolsOpenAI(toolData);
         const toolMessage = [{ role: 'user', content: JSON.stringify(toolData) }];
-        const toolTokens = await tokenHandler.countAsync(toolMessage);
+        const toolTokens = await connection.tokenHandler.countAsync(toolMessage);
         chatCompletion.reserveBudget(toolTokens);
     }
 
     // Displace the message to be continued from its original position before performing in-chat injections
     // In case if it is an assistant message, we want to prepend the users assistant prefill on the message
-    if (type === 'continue' && oai_settings.continue_prefill && messages.length) {
+    if (type === 'continue' && connection.settings.continue_prefill && messages.length) {
         const chatMessage = messages.shift();
         const isAssistantRole = chatMessage.role === 'assistant';
-        const supportsAssistantPrefill = oai_settings.chat_completion_source === chat_completion_sources.CLAUDE;
-        const namesInCompletion = oai_settings.names_behavior === character_names_behavior.COMPLETION;
-        const assistantPrefill = isAssistantRole && supportsAssistantPrefill ? substituteParams(oai_settings.assistant_prefill) : '';
+        const supportsAssistantPrefill = connection.settings.chat_completion_source === chat_completion_sources.CLAUDE;
+        const namesInCompletion = connection.settings.names_behavior === character_names_behavior.COMPLETION;
+        const assistantPrefill = isAssistantRole && supportsAssistantPrefill ? substituteParams(connection.settings.assistant_prefill) : '';
         const messageContent = [assistantPrefill, chatMessage.content].filter(x => x).join('\n\n');
-        const continueMessage = await Message.createAsync(chatMessage.role, messageContent, 'continuePrefill');
-        chatMessage.name && namesInCompletion && await continueMessage.setName(promptManager.sanitizeName(chatMessage.name));
+        const continueMessage = await Message.createAsync(chatMessage.role, messageContent, 'continuePrefill', connection);
+        chatMessage.name && namesInCompletion && await continueMessage.setName(connection.promptManager.sanitizeName(chatMessage.name));
         controlPrompts.add(continueMessage);
         chatCompletion.reserveBudget(continueMessage);
     }
@@ -1339,11 +1431,11 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
 
     // Decide whether dialogue examples should always be added
     if (power_user.pin_examples) {
-        await populateDialogueExamples(prompts, chatCompletion, messageExamples);
-        await populateChatHistory(messages, prompts, chatCompletion, type, cyclePrompt);
+        await populateDialogueExamples(prompts, chatCompletion, messageExamples, connection);
+        await populateChatHistory(messages, prompts, chatCompletion, type, cyclePrompt, connection);
     } else {
-        await populateChatHistory(messages, prompts, chatCompletion, type, cyclePrompt);
-        await populateDialogueExamples(prompts, chatCompletion, messageExamples);
+        await populateChatHistory(messages, prompts, chatCompletion, type, cyclePrompt, connection);
+        await populateDialogueExamples(prompts, chatCompletion, messageExamples, connection);
     }
 
     chatCompletion.freeBudget(controlPrompts);
@@ -1366,19 +1458,20 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
  * @param {string} options.systemPromptOverride - Character card override of the main prompt
  * @param {string} options.jailbreakPromptOverride - Character card override of the PHI
  * @param {string} options.type - The type of generation that triggered the prompt
+ * @param {GenerationConnection} connection - Connection the prompt is for
  * @returns {Promise<Object>} prompts - The prepared and merged system and user-defined prompts.
  */
-async function preparePromptsForChatCompletion({ scenario, charPersonality, name2, worldInfoBefore, worldInfoAfter, charDescription, quietPrompt, bias, extensionPrompts, systemPromptOverride, jailbreakPromptOverride, type }) {
-    const scenarioText = scenario && oai_settings.scenario_format ? substituteParams(oai_settings.scenario_format) : (scenario || '');
-    const charPersonalityText = charPersonality && oai_settings.personality_format ? substituteParams(oai_settings.personality_format) : (charPersonality || '');
-    const groupNudge = substituteParams(oai_settings.group_nudge_prompt);
-    const impersonationPrompt = oai_settings.impersonation_prompt ? substituteParams(oai_settings.impersonation_prompt) : '';
+async function preparePromptsForChatCompletion({ scenario, charPersonality, name2, worldInfoBefore, worldInfoAfter, charDescription, quietPrompt, bias, extensionPrompts, systemPromptOverride, jailbreakPromptOverride, type }, connection = selectedConnection) {
+    const scenarioText = scenario && connection.settings.scenario_format ? substituteParams(connection.settings.scenario_format) : (scenario || '');
+    const charPersonalityText = charPersonality && connection.settings.personality_format ? substituteParams(connection.settings.personality_format) : (charPersonality || '');
+    const groupNudge = substituteParams(connection.settings.group_nudge_prompt);
+    const impersonationPrompt = connection.settings.impersonation_prompt ? substituteParams(connection.settings.impersonation_prompt) : '';
 
     // Create entries for system prompts
     const systemPrompts = [
         // Ordered prompts for which a marker should exist
-        { role: 'system', content: formatWorldInfo(worldInfoBefore), identifier: 'worldInfoBefore' },
-        { role: 'system', content: formatWorldInfo(worldInfoAfter), identifier: 'worldInfoAfter' },
+        { role: 'system', content: formatWorldInfo(worldInfoBefore, { wiFormat: connection.settings.wi_format }), identifier: 'worldInfoBefore' },
+        { role: 'system', content: formatWorldInfo(worldInfoAfter, { wiFormat: connection.settings.wi_format }), identifier: 'worldInfoAfter' },
         { role: 'system', content: charDescription, identifier: 'charDescription' },
         { role: 'system', content: charPersonalityText, identifier: 'charPersonality' },
         { role: 'system', content: scenarioText, identifier: 'scenario' },
@@ -1471,7 +1564,7 @@ async function preparePromptsForChatCompletion({ scenario, charPersonality, name
     }
 
     // This is the prompt order defined by the user
-    const prompts = promptManager.getPromptCollection(type);
+    const prompts = connection.promptManager.getPromptCollection(type);
 
     // Merge system prompts with prompt manager prompts
     systemPrompts.forEach(prompt => {
@@ -1489,7 +1582,7 @@ async function preparePromptsForChatCompletion({ scenario, charPersonality, name
             prompt.role = collectionPrompt.role ?? prompt.role;
         }
 
-        const newPrompt = promptManager.preparePrompt(prompt);
+        const newPrompt = connection.promptManager.preparePrompt(prompt);
         const markerIndex = prompts.index(prompt.identifier);
 
         if (-1 !== markerIndex) prompts.collection[markerIndex] = newPrompt;
@@ -1498,21 +1591,21 @@ async function preparePromptsForChatCompletion({ scenario, charPersonality, name
 
     // Apply character-specific main prompt
     const systemPrompt = prompts.get('main') ?? null;
-    const isSystemPromptDisabled = promptManager.isPromptDisabledForActiveCharacter('main');
+    const isSystemPromptDisabled = connection.promptManager.isPromptDisabledForActiveCharacter('main');
     if (systemPromptOverride && systemPrompt && systemPrompt.forbid_overrides !== true && !isSystemPromptDisabled) {
         const mainOriginalContent = systemPrompt.content;
         systemPrompt.content = systemPromptOverride;
-        const mainReplacement = promptManager.preparePrompt(systemPrompt, mainOriginalContent);
+        const mainReplacement = connection.promptManager.preparePrompt(systemPrompt, mainOriginalContent);
         prompts.override(mainReplacement, prompts.index('main'));
     }
 
     // Apply character-specific jailbreak
     const jailbreakPrompt = prompts.get('jailbreak') ?? null;
-    const isJailbreakPromptDisabled = promptManager.isPromptDisabledForActiveCharacter('jailbreak');
+    const isJailbreakPromptDisabled = connection.promptManager.isPromptDisabledForActiveCharacter('jailbreak');
     if (jailbreakPromptOverride && jailbreakPrompt && jailbreakPrompt.forbid_overrides !== true && !isJailbreakPromptDisabled) {
         const jbOriginalContent = jailbreakPrompt.content;
         jailbreakPrompt.content = jailbreakPromptOverride;
-        const jbReplacement = promptManager.preparePrompt(jailbreakPrompt, jbOriginalContent);
+        const jbReplacement = connection.promptManager.preparePrompt(jailbreakPrompt, jbOriginalContent);
         prompts.override(jbReplacement, prompts.index('jailbreak'));
     }
 
@@ -1541,6 +1634,7 @@ async function preparePromptsForChatCompletion({ scenario, charPersonality, name
  * @param {object[]} content.messages - An array of messages to be used as chat history.
  * @param {string[]} content.messageExamples - An array of messages to be used as dialogue examples.
  * @param dryRun - Whether this is a live call or not.
+ * @param {GenerationConnection} [connection] - Connection the prompt is for
  * @returns {Promise<(any[]|boolean)[]>} An array where the first element is the prepared chat and the second element is a boolean flag.
  */
 export async function prepareOpenAIMessages({
@@ -1560,14 +1654,14 @@ export async function prepareOpenAIMessages({
     jailbreakPromptOverride,
     messages,
     messageExamples,
-}, dryRun) {
+}, dryRun, connection = selectedConnection) {
     // Without a character selected, there is no way to accurately calculate tokens
-    if (!promptManager.activeCharacter && dryRun) return [null, false];
+    if (!connection.promptManager.activeCharacter && dryRun) return [null, false];
 
-    const chatCompletion = new ChatCompletion();
+    const chatCompletion = new ChatCompletion(connection);
     if (power_user.console_log_prompts) chatCompletion.enableLogging();
 
-    const userSettings = promptManager.serviceSettings;
+    const userSettings = connection.promptManager.serviceSettings;
     chatCompletion.setTokenBudget(userSettings.openai_max_context, userSettings.openai_max_tokens);
 
     try {
@@ -1585,19 +1679,19 @@ export async function prepareOpenAIMessages({
             systemPromptOverride,
             jailbreakPromptOverride,
             type,
-        });
+        }, connection);
 
         // Fill the chat completion with as much context as the budget allows
-        await populateChatCompletion(prompts, chatCompletion, { bias, quietPrompt, quietImage, type, cyclePrompt, messages, messageExamples });
+        await populateChatCompletion(prompts, chatCompletion, { bias, quietPrompt, quietImage, type, cyclePrompt, messages, messageExamples }, connection);
     } catch (error) {
         if (error instanceof TokenBudgetExceededError) {
             toastr.error(t`Mandatory prompts exceed the context size.`);
             chatCompletion.log('Mandatory prompts exceed the context size.');
-            promptManager.error = t`Not enough free tokens for mandatory prompts. Raise your token limit or disable custom prompts.`;
+            connection.promptManager.error = t`Not enough free tokens for mandatory prompts. Raise your token limit or disable custom prompts.`;
         } else if (error instanceof InvalidCharacterNameError) {
             toastr.warning(t`An error occurred while counting tokens: Invalid character name`);
             chatCompletion.log('Invalid character name');
-            promptManager.error = t`The name of at least one character contained whitespaces or special characters. Please check your user and character name.`;
+            connection.promptManager.error = t`The name of at least one character contained whitespaces or special characters. Please check your user and character name.`;
         } else {
             toastr.error(t`An unknown error occurred while counting tokens. Further information may be available in console.`);
             chatCompletion.log('----- Unexpected error while preparing prompts -----');
@@ -1607,14 +1701,14 @@ export async function prepareOpenAIMessages({
         }
     } finally {
         // Pass chat completion to prompt manager for inspection
-        promptManager.setChatCompletion(chatCompletion);
+        connection.promptManager.setChatCompletion(chatCompletion);
 
-        if (oai_settings.squash_system_messages && dryRun == false) {
+        if (connection.settings.squash_system_messages && dryRun == false) {
             await chatCompletion.squashSystemMessages();
         }
 
         // All information is up-to-date, render.
-        if (false === dryRun) promptManager.render(false);
+        if (false === dryRun) connection.promptManager.render(false);
     }
 
     const chat = chatCompletion.getChat();
@@ -1624,7 +1718,7 @@ export async function prepareOpenAIMessages({
 
     openai_messages_count = chat.filter(x => !x?.tool_calls && ['user', 'assistant', 'tool'].includes(x?.role)).length || 0;
 
-    return [chat, promptManager.tokenHandler.counts];
+    return [chat, connection.promptManager.tokenHandler.counts];
 }
 
 /**
@@ -1718,6 +1812,36 @@ function checkModerationError(data, { quiet = false } = {}) {
     }
 }
 
+/** Setting with the model of each source */
+const MODEL_SETTINGS = Object.freeze({
+    [chat_completion_sources.CLAUDE]: 'claude_model',
+    [chat_completion_sources.OPENAI]: 'openai_model',
+    [chat_completion_sources.MAKERSUITE]: 'google_model',
+    [chat_completion_sources.VERTEXAI]: 'vertexai_model',
+    [chat_completion_sources.OPENROUTER]: 'openrouter_model',
+    [chat_completion_sources.AI21]: 'ai21_model',
+    [chat_completion_sources.MISTRALAI]: 'mistralai_model',
+    [chat_completion_sources.CUSTOM]: 'custom_model',
+    [chat_completion_sources.COHERE]: 'cohere_model',
+    [chat_completion_sources.PERPLEXITY]: 'perplexity_model',
+    [chat_completion_sources.GROQ]: 'groq_model',
+    [chat_completion_sources.SILICONFLOW]: 'siliconflow_model',
+    [chat_completion_sources.MINIMAX]: 'minimax_model',
+    [chat_completion_sources.ELECTRONHUB]: 'electronhub_model',
+    [chat_completion_sources.CHUTES]: 'chutes_model',
+    [chat_completion_sources.NANOGPT]: 'nanogpt_model',
+    [chat_completion_sources.DEEPSEEK]: 'deepseek_model',
+    [chat_completion_sources.AIMLAPI]: 'aimlapi_model',
+    [chat_completion_sources.XAI]: 'xai_model',
+    [chat_completion_sources.POLLINATIONS]: 'pollinations_model',
+    [chat_completion_sources.COMETAPI]: 'cometapi_model',
+    [chat_completion_sources.MOONSHOT]: 'moonshot_model',
+    [chat_completion_sources.FIREWORKS]: 'fireworks_model',
+    [chat_completion_sources.AZURE_OPENAI]: 'azure_openai_model',
+    [chat_completion_sources.ZAI]: 'zai_model',
+    [chat_completion_sources.WORKERS_AI]: 'workers_ai_model',
+});
+
 /**
  * Gets the API model for the selected chat completion source.
  * @param {ChatCompletionSettings} settings Chat completion settings
@@ -1726,63 +1850,21 @@ function checkModerationError(data, { quiet = false } = {}) {
 export function getChatCompletionModel(settings = null) {
     settings = settings ?? oai_settings;
     const source = settings.chat_completion_source;
-    switch (source) {
-        case chat_completion_sources.CLAUDE:
-            return settings.claude_model;
-        case chat_completion_sources.OPENAI:
-            return settings.openai_model;
-        case chat_completion_sources.MAKERSUITE:
-            return settings.google_model;
-        case chat_completion_sources.VERTEXAI:
-            return settings.vertexai_model;
-        case chat_completion_sources.OPENROUTER:
-            return settings.openrouter_model !== openrouter_website_model ? settings.openrouter_model : null;
-        case chat_completion_sources.AI21:
-            return settings.ai21_model;
-        case chat_completion_sources.MISTRALAI:
-            return settings.mistralai_model;
-        case chat_completion_sources.CUSTOM:
-            return settings.custom_model;
-        case chat_completion_sources.COHERE:
-            return settings.cohere_model;
-        case chat_completion_sources.PERPLEXITY:
-            return settings.perplexity_model;
-        case chat_completion_sources.GROQ:
-            return settings.groq_model;
-        case chat_completion_sources.SILICONFLOW:
-            return settings.siliconflow_model;
-        case chat_completion_sources.MINIMAX:
-            return settings.minimax_model;
-        case chat_completion_sources.ELECTRONHUB:
-            return settings.electronhub_model;
-        case chat_completion_sources.CHUTES:
-            return settings.chutes_model;
-        case chat_completion_sources.NANOGPT:
-            return settings.nanogpt_model;
-        case chat_completion_sources.DEEPSEEK:
-            return settings.deepseek_model;
-        case chat_completion_sources.AIMLAPI:
-            return settings.aimlapi_model;
-        case chat_completion_sources.XAI:
-            return settings.xai_model;
-        case chat_completion_sources.POLLINATIONS:
-            return settings.pollinations_model;
-        case chat_completion_sources.COMETAPI:
-            return settings.cometapi_model;
-        case chat_completion_sources.MOONSHOT:
-            return settings.moonshot_model;
-        case chat_completion_sources.FIREWORKS:
-            return settings.fireworks_model;
-        case chat_completion_sources.AZURE_OPENAI:
-            return settings.azure_openai_model;
-        case chat_completion_sources.ZAI:
-            return settings.zai_model;
-        case chat_completion_sources.WORKERS_AI:
-            return settings.workers_ai_model;
-        default:
-            console.error(`Unknown chat completion source: ${source}`);
-            return '';
+    if (!Object.hasOwn(MODEL_SETTINGS, source)) {
+        console.error(`Unknown chat completion source: ${source}`);
+        return '';
     }
+    const model = settings[MODEL_SETTINGS[source]];
+    return source === chat_completion_sources.OPENROUTER && model === openrouter_website_model ? null : model;
+}
+
+/**
+ * Sets the API model in settings that are not the selected ones. Nothing in the interface changes.
+ * @param {ChatCompletionSettings} settings Chat completion settings with the source
+ * @param {string} model API model
+ */
+export function setChatCompletionModel(settings, model) {
+    settings[MODEL_SETTINGS[settings.chat_completion_source]] = model;
 }
 
 function getOpenRouterModelTemplate(option) {
@@ -2408,6 +2490,8 @@ function saveModelList(data) {
 
         $('#model_moonshot_select').val(oai_settings.moonshot_model).trigger('change');
     }
+
+    loadedModelLists.set(oai_settings.chat_completion_source, model_list);
 }
 
 /**
@@ -2720,7 +2804,8 @@ export function applyOpenAITokenLimit(payload, settings, limit) {
  * @param {import('../script.js').AdditionalRequestOptions} options Additional request options
  * @returns {Promise<object>} Final generation parameters object appropriate for the chat completion source
  */
-export async function createGenerationParameters(settings, model, type, messages, { jsonSchema = null } = {}) {
+export async function createGenerationParameters(settings, model, type, messages, { jsonSchema = null, connection = selectedConnection } = {}) {
+    const isSelected = settings === oai_settings;
     if (settings === oai_settings && customConnectionTransition) throw new Error('A connection profile is still being applied.');
     // The provider this request belongs to, fixed now: by the time the request is ready, another one may be selected.
     const customProviderId = settings.chat_completion_source === chat_completion_sources.CUSTOM
@@ -2830,8 +2915,7 @@ export async function createGenerationParameters(settings, model, type, messages
         && logitBiasSources.includes(settings.chat_completion_source)
         && Array.isArray(settings.bias_presets[settings.bias_preset_selected])
         && settings.bias_presets[settings.bias_preset_selected].length) {
-        logit_bias = biasCache || await calculateLogitBias();
-        biasCache = logit_bias;
+        logit_bias = await getLogitBias(settings, isSelected);
     }
 
     if (Object.keys(logit_bias).length === 0) {
@@ -2849,7 +2933,7 @@ export async function createGenerationParameters(settings, model, type, messages
         'max_tokens': settings.openai_max_tokens,
         'stream': stream,
         'logit_bias': logit_bias,
-        'stop': getCustomStoppingStrings(openai_max_stop_strings),
+        'stop': getCustomStoppingStrings(openai_max_stop_strings, connection.powerUser),
         'chat_completion_source': settings.chat_completion_source,
         'n': canMultiSwipe ? settings.n : undefined,
         'user_name': name1,
@@ -2864,6 +2948,10 @@ export async function createGenerationParameters(settings, model, type, messages
         'custom_prompt_post_processing': settings.custom_prompt_post_processing,
         'verbosity': getVerbosity(settings),
     };
+
+    if (connection.secretId) {
+        generate_data.secret_id = connection.secretId;
+    }
 
     if (settings.chat_completion_source === chat_completion_sources.AZURE_OPENAI) {
         generate_data.azure_base_url = settings.azure_base_url;
@@ -2885,7 +2973,7 @@ export async function createGenerationParameters(settings, model, type, messages
     }
 
     if (settings.reverse_proxy && proxySupportedSources.includes(settings.chat_completion_source)) {
-        await validateReverseProxy();
+        await validateReverseProxy(settings);
         generate_data.reverse_proxy = settings.reverse_proxy;
         generate_data.proxy_password = settings.proxy_password;
     }
@@ -2910,7 +2998,7 @@ export async function createGenerationParameters(settings, model, type, messages
     if (settings.chat_completion_source === chat_completion_sources.CLAUDE) {
         generate_data.top_k = Number(settings.top_k_openai);
         generate_data.use_sysprompt = settings.use_sysprompt;
-        generate_data.stop = getCustomStoppingStrings(); // Claude shouldn't have limits on stop strings.
+        generate_data.stop = getCustomStoppingStrings(undefined, connection.powerUser); // Claude shouldn't have limits on stop strings.
         // Don't add a prefill on quiet gens (summarization) and when using continue prefill.
         if (type !== 'quiet' && !(type === 'continue' && settings.continue_prefill)) {
             generate_data.assistant_prefill = type === 'impersonate'
@@ -2943,7 +3031,7 @@ export async function createGenerationParameters(settings, model, type, messages
     if ([chat_completion_sources.MAKERSUITE, chat_completion_sources.VERTEXAI].includes(settings.chat_completion_source)) {
         const stopStringsLimit = 5;
         generate_data.top_k = Number(settings.top_k_openai);
-        generate_data.stop = getCustomStoppingStrings(stopStringsLimit).slice(0, stopStringsLimit).filter(x => x.length >= 1 && x.length <= 16);
+        generate_data.stop = getCustomStoppingStrings(stopStringsLimit, connection.powerUser).slice(0, stopStringsLimit).filter(x => x.length >= 1 && x.length <= 16);
         generate_data.use_sysprompt = settings.use_sysprompt;
         if (settings.chat_completion_source === chat_completion_sources.VERTEXAI) {
             generate_data.vertexai_auth_mode = settings.vertexai_auth_mode;
@@ -2954,7 +3042,7 @@ export async function createGenerationParameters(settings, model, type, messages
 
     if (settings.chat_completion_source === chat_completion_sources.MISTRALAI) {
         generate_data.safe_prompt = false; // already defaults to false, but just incase they change that in the future.
-        generate_data.stop = getCustomStoppingStrings(); // Mistral shouldn't have limits on stop strings.
+        generate_data.stop = getCustomStoppingStrings(undefined, connection.powerUser); // Mistral shouldn't have limits on stop strings.
     }
 
     if (settings.chat_completion_source === chat_completion_sources.CUSTOM) {
@@ -2978,7 +3066,7 @@ export async function createGenerationParameters(settings, model, type, messages
         // Clamp to 0 -> 1
         generate_data.frequency_penalty = Math.min(Math.max(Number(settings.freq_pen_openai), 0), 1);
         generate_data.presence_penalty = Math.min(Math.max(Number(settings.pres_pen_openai), 0), 1);
-        generate_data.stop = getCustomStoppingStrings(5);
+        generate_data.stop = getCustomStoppingStrings(5, connection.powerUser);
     }
 
     if (settings.chat_completion_source === chat_completion_sources.PERPLEXITY) {
@@ -3031,13 +3119,13 @@ export async function createGenerationParameters(settings, model, type, messages
         generate_data.min_p = Number(settings.min_p_openai);
         generate_data.top_k = settings.top_k_openai > 0 ? Number(settings.top_k_openai) : undefined;
         generate_data.repetition_penalty = Number(settings.repetition_penalty_openai);
-        generate_data.stop = getCustomStoppingStrings();
+        generate_data.stop = getCustomStoppingStrings(undefined, connection.powerUser);
     }
 
     // https://docs.z.ai/api-reference/llm/chat-completion
     if (settings.chat_completion_source === chat_completion_sources.ZAI) {
         generate_data.top_p = generate_data.top_p || 0.01;
-        generate_data.stop = getCustomStoppingStrings(1);
+        generate_data.stop = getCustomStoppingStrings(1, connection.powerUser);
         generate_data.zai_endpoint = settings.zai_endpoint || ZAI_ENDPOINT.COMMON;
         delete generate_data.presence_penalty;
         delete generate_data.frequency_penalty;
@@ -3184,14 +3272,14 @@ export async function createGenerationParameters(settings, model, type, messages
  * @returns {Promise<unknown>}
  * @throws {Error}
  */
-async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } = {}) {
+async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, connection = selectedConnection } = {}) {
     // Provide default abort signal
     if (!signal) {
         signal = new AbortController().signal;
     }
 
-    const model = getChatCompletionModel(oai_settings);
-    const { generate_data, stream, canMultiSwipe, customProviderId } = await createGenerationParameters(oai_settings, model, type, messages, { jsonSchema });
+    const model = getChatCompletionModel(connection.settings);
+    const { generate_data, stream, canMultiSwipe, customProviderId } = await createGenerationParameters(connection.settings, model, type, messages, { jsonSchema, connection });
     // The second argument tells a provider extension whose request this is. The selected provider may have changed since.
     await eventSource.emit(event_types.CHAT_COMPLETION_SETTINGS_READY, generate_data, { customProviderId });
 
@@ -3227,14 +3315,14 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
                 if (canMultiSwipe && Array.isArray(parsed?.choices) && parsed?.choices?.[0]?.index > 0) {
                     const swipeIndex = parsed.choices[0].index - 1;
                     // FIXME: state.reasoning should be an array to support multi-swipe
-                    swipes[swipeIndex] = (swipes[swipeIndex] || '') + getStreamingReply(parsed, state, { overrideShowThoughts: false });
+                    swipes[swipeIndex] = (swipes[swipeIndex] || '') + getStreamingReply(parsed, state, { chatCompletionSource: connection.settings.chat_completion_source, overrideShowThoughts: false });
                 } else {
-                    text += getStreamingReply(parsed, state);
+                    text += getStreamingReply(parsed, state, { chatCompletionSource: connection.settings.chat_completion_source, overrideShowThoughts: connection.settings.show_thoughts });
                 }
 
-                ToolManager.parseToolCalls(toolCalls, parsed, state.toolSignatures);
+                ToolManager.parseToolCalls(toolCalls, parsed, state.toolSignatures, connection.settings);
 
-                yield { text, swipes: swipes, logprobs: parseChatCompletionLogprobs(parsed), toolCalls: toolCalls, state: state };
+                yield { text, swipes: swipes, logprobs: parseChatCompletionLogprobs(parsed, connection.settings), toolCalls: toolCalls, state: state };
             }
         };
     } else {
@@ -3250,7 +3338,7 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
         }
 
         if (type !== 'quiet') {
-            const logprobs = parseChatCompletionLogprobs(data);
+            const logprobs = parseChatCompletionLogprobs(data, connection.settings);
             // Delay is required to allow the active message to be updated to
             // the one we are generating (happens right after sendOpenAIRequest)
             delay(1).then(() => saveLogprobsForActiveMessage(logprobs, null));
@@ -3359,14 +3447,15 @@ export function getStreamingReply(data, state, { chatCompletionSource = null, ov
  * parseChatCompletionLogprobs converts the response data returned from a chat
  * completions-like source into an array of TokenLogprobs found in the response.
  * @param {Object} data - response data from a chat completions-like source
+ * @param {ChatCompletionSettings} settings - settings of the request
  * @returns {import('./logprobs.js').TokenLogprobs[] | null} converted logprobs
  */
-function parseChatCompletionLogprobs(data) {
+function parseChatCompletionLogprobs(data, settings) {
     if (!data) {
         return null;
     }
 
-    switch (oai_settings.chat_completion_source) {
+    switch (settings.chat_completion_source) {
         case chat_completion_sources.AIMLAPI:
             return Object.keys(data?.choices?.[0]?.logprobs ?? {}).includes('content')
                 ? parseOpenAIChatLogprobs(data.choices[0]?.logprobs)
@@ -3383,7 +3472,7 @@ function parseChatCompletionLogprobs(data) {
             }
             // OpenAI Text Completion API is treated as a chat completion source
             // by SillyTavern, hence its presence in this function.
-            return textCompletionModels.includes(getChatCompletionModel())
+            return textCompletionModels.includes(getChatCompletionModel(settings))
                 ? parseOpenAITextLogprobs(data.choices[0]?.logprobs)
                 : parseOpenAIChatLogprobs(data.choices[0]?.logprobs);
         default:
@@ -3448,12 +3537,24 @@ function parseOpenAITextLogprobs(logprobs) {
     });
 }
 
-async function calculateLogitBias() {
-    const body = JSON.stringify(oai_settings.bias_presets[oai_settings.bias_preset_selected]);
+/**
+ * Gets the logit bias of the selected bias preset.
+ * @param {ChatCompletionSettings} settings Settings with the preset and the model
+ * @param {boolean} isSelected Whether these are the selected settings. Only their bias is kept for later.
+ * @returns {Promise<Record<string, number>>} Bias by token
+ */
+async function getLogitBias(settings, isSelected) {
+    if (!isSelected) return await calculateLogitBias(settings);
+    biasCache = biasCache || await calculateLogitBias(settings);
+    return biasCache;
+}
+
+async function calculateLogitBias(settings) {
+    const body = JSON.stringify(settings.bias_presets[settings.bias_preset_selected]);
     let result = {};
 
     try {
-        const reply = await fetch(`/api/backends/chat-completions/bias?model=${getTokenizerModel()}`, {
+        const reply = await fetch(`/api/backends/chat-completions/bias?model=${getTokenizerModel(settings)}`, {
             method: 'POST',
             headers: getRequestHeaders(),
             body,
@@ -3577,15 +3678,19 @@ class Message {
     signature = null;
     /** @type {string?} */
     reasoning = null;
+    /** @type {GenerationConnection} Connection the message is for. It decides how tokens are counted. */
+    #connection;
 
     /**
      * @constructor
      * @param {string} role - The role of the entity creating the message.
      * @param {string} content - The actual content of the message.
      * @param {string} identifier - A unique identifier for the message.
+     * @param {GenerationConnection} connection - Connection the message is for
      * @private Don't use this constructor directly. Use createAsync instead.
      */
-    constructor(role, content, identifier) {
+    constructor(role, content, identifier, connection) {
+        this.#connection = connection;
         this.identifier = identifier;
         this.role = role;
         this.content = content;
@@ -3603,13 +3708,14 @@ class Message {
      * @param {string} role
      * @param {string} content
      * @param {string} identifier
+     * @param {GenerationConnection} [connection] Connection the message is for
      * @returns {Promise<Message>} Message instance
      */
-    static async createAsync(role, content, identifier) {
-        const message = new Message(role, content, identifier);
+    static async createAsync(role, content, identifier, connection = selectedConnection) {
+        const message = new Message(role, content, identifier, connection);
 
         if (typeof message.content === 'string' && message.content.length > 0) {
-            message.tokens = await tokenHandler.countAsync({ role: message.role, content: message.content });
+            message.tokens = await connection.tokenHandler.countAsync({ role: message.role, content: message.content });
         }
 
         return message;
@@ -3634,7 +3740,7 @@ class Message {
         }));
         const fallbackReasoning = invocations.find(i => typeof i.reasoning === 'string' && i.reasoning.length > 0)?.reasoning || null;
         this.reasoning = includeReasoning ? fallbackReasoning : null;
-        this.tokens = await tokenHandler.countAsync({
+        this.tokens = await this.#connection.tokenHandler.countAsync({
             role: this.role,
             tool_calls: JSON.stringify(this.tool_calls),
             ...(this.reasoning ? { reasoning: this.reasoning } : {}),
@@ -3648,7 +3754,7 @@ class Message {
      */
     async setName(name) {
         this.name = name;
-        this.tokens = await tokenHandler.countAsync({ role: this.role, content: this.content, name: this.name });
+        this.tokens = await this.#connection.tokenHandler.countAsync({ role: this.role, content: this.content, name: this.name });
     }
 
     /**
@@ -3688,7 +3794,7 @@ class Message {
 
         image = await this.compressImage(image);
 
-        const quality = oai_settings.inline_image_quality || default_settings.inline_image_quality;
+        const quality = this.#connection.settings.inline_image_quality || default_settings.inline_image_quality;
         this.content.push({ type: 'image_url', image_url: { 'url': image, 'detail': quality } });
 
         try {
@@ -3721,7 +3827,7 @@ class Message {
         }
 
         // Note: No compression for videos (unlike images)
-        const quality = oai_settings.inline_image_quality || default_settings.inline_image_quality;
+        const quality = this.#connection.settings.inline_image_quality || default_settings.inline_image_quality;
         this.content.push({ type: 'video_url', video_url: { 'url': video, 'detail': quality } });
 
         try {
@@ -3785,7 +3891,7 @@ class Message {
         const dataSize = image.length * 0.75;
         const safeMimeTypes = ['image/jpeg', 'image/png', 'image/webp'];
         const mimeType = image?.split(';')?.[0]?.split(':')?.[1];
-        if (compressImageSources.includes(oai_settings.chat_completion_source) && dataSize > sizeThreshold) {
+        if (compressImageSources.includes(this.#connection.settings.chat_completion_source) && dataSize > sizeThreshold) {
             const maxSide = 2048;
             image = await createThumbnail(image, maxSide, maxSide);
         } else if (!safeMimeTypes.includes(mimeType)) {
@@ -3837,10 +3943,11 @@ class Message {
      * Create a new Message instance from a prompt asynchronously.
      * @static
      * @param {Object} prompt - The prompt object.
+     * @param {GenerationConnection} [connection] - Connection the message is for
      * @returns {Promise<Message>} A new instance of Message.
      */
-    static fromPromptAsync(prompt) {
-        return Message.createAsync(prompt.role, prompt.content, prompt.identifier);
+    static fromPromptAsync(prompt, connection = selectedConnection) {
+        return Message.createAsync(prompt.role, prompt.content, prompt.identifier, connection);
     }
 
     /**
@@ -3965,6 +4072,9 @@ class MessageCollection {
  *
  */
 export class ChatCompletion {
+    /** @type {GenerationConnection} Connection the prompt is for */
+    #connection;
+
     /**
      * Combines consecutive system messages into one if they have no name attached.
      * @returns {Promise<void>}
@@ -3989,7 +4099,7 @@ export class ChatCompletion {
             if (shouldSquash(message)) {
                 if (lastMessage && shouldSquash(lastMessage)) {
                     lastMessage.content += '\n' + message.content;
-                    lastMessage.tokens = await tokenHandler.countAsync({ role: lastMessage.role, content: lastMessage.content });
+                    lastMessage.tokens = await this.#connection.tokenHandler.countAsync({ role: lastMessage.role, content: lastMessage.content });
                 } else {
                     squashedMessages.push(message);
                     lastMessage = message;
@@ -4006,8 +4116,10 @@ export class ChatCompletion {
     /**
      * Initializes a new instance of ChatCompletion.
      * Sets up the initial token budget and a new message collection.
+     * @param {GenerationConnection} [connection] Connection the prompt is for
      */
-    constructor() {
+    constructor(connection = selectedConnection) {
+        this.#connection = connection;
         this.tokenBudget = 0;
         this.messages = new MessageCollection('root');
         this.loggingEnabled = false;
@@ -4321,7 +4433,7 @@ export class ChatCompletion {
  * Migrate old Chat Completion settings to new format.
  * @param {ChatCompletionSettings} settings Settings to migrate
  */
-function migrateChatCompletionSettings(settings) {
+export function migrateChatCompletionSettings(settings) {
     if (Object.hasOwn(settings, 'openai_token_limit_parameter') && !['auto', 'max_tokens', 'max_completion_tokens'].includes(settings.openai_token_limit_parameter)) {
         settings.openai_token_limit_parameter = default_settings.openai_token_limit_parameter;
     }
@@ -4570,7 +4682,7 @@ async function getStatusOpen() {
         chat_completion_sources.MOONSHOT,
     ];
     if (oai_settings.reverse_proxy && validateProxySources.includes(oai_settings.chat_completion_source)) {
-        await validateReverseProxy();
+        await validateReverseProxy(oai_settings);
     }
 
     if (oai_settings.chat_completion_source === chat_completion_sources.CUSTOM) {
@@ -6492,12 +6604,12 @@ async function onCustomizeParametersClick() {
  * Check if the model supports image inlining
  * @returns {boolean} True if the model supports image inlining
  */
-export function isImageInliningSupported() {
-    if (main_api !== 'openai') {
+export function isImageInliningSupported(settings = oai_settings) {
+    if (settings === oai_settings && main_api !== 'openai') {
         return false;
     }
 
-    if (!oai_settings.media_inlining) {
+    if (!settings.media_inlining) {
         return false;
     }
 
@@ -6580,60 +6692,60 @@ export function isImageInliningSupported() {
         'zai-org/GLM-4.5V',
     ];
 
-    switch (oai_settings.chat_completion_source) {
+    switch (settings.chat_completion_source) {
         case chat_completion_sources.OPENAI:
         case chat_completion_sources.AZURE_OPENAI: {
-            const modelToCheck = oai_settings.chat_completion_source === chat_completion_sources.AZURE_OPENAI
-                ? oai_settings.azure_openai_model
-                : oai_settings.openai_model;
+            const modelToCheck = settings.chat_completion_source === chat_completion_sources.AZURE_OPENAI
+                ? settings.azure_openai_model
+                : settings.openai_model;
             return visionSupportedModels.some(model =>
                 modelToCheck.includes(model)
                 && ['gpt-4-turbo-preview', 'o1-mini', 'o3-mini'].some(x => !modelToCheck.includes(x)),
             );
         }
         case chat_completion_sources.MAKERSUITE:
-            return visionSupportedModels.some(model => oai_settings.google_model.includes(model));
+            return visionSupportedModels.some(model => settings.google_model.includes(model));
         case chat_completion_sources.VERTEXAI:
-            return visionSupportedModels.some(model => oai_settings.vertexai_model.includes(model));
+            return visionSupportedModels.some(model => settings.vertexai_model.includes(model));
         case chat_completion_sources.CLAUDE:
-            return visionSupportedModels.some(model => oai_settings.claude_model.includes(model));
+            return visionSupportedModels.some(model => settings.claude_model.includes(model));
         case chat_completion_sources.OPENROUTER:
-            return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.openrouter_model)?.architecture?.input_modalities?.includes('image'));
+            return (getModelList(settings).find(m => m.id === settings.openrouter_model)?.architecture?.input_modalities?.includes('image'));
         case chat_completion_sources.CUSTOM:
             return true;
         case chat_completion_sources.MISTRALAI:
-            return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.mistralai_model)?.capabilities?.vision);
+            return (getModelList(settings).find(m => m.id === settings.mistralai_model)?.capabilities?.vision);
         case chat_completion_sources.COHERE:
-            return visionSupportedModels.some(model => oai_settings.cohere_model.includes(model));
+            return visionSupportedModels.some(model => settings.cohere_model.includes(model));
         case chat_completion_sources.XAI:
             // TODO: xAI's /models endpoint doesn't return modality info
-            return visionSupportedModels.some(model => oai_settings.xai_model.includes(model));
+            return visionSupportedModels.some(model => settings.xai_model.includes(model));
         case chat_completion_sources.AIMLAPI:
-            return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.aimlapi_model)?.features?.includes('openai/chat-completion.vision'));
+            return (getModelList(settings).find(m => m.id === settings.aimlapi_model)?.features?.includes('openai/chat-completion.vision'));
         case chat_completion_sources.CHUTES:
-            return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.chutes_model)?.input_modalities?.includes('image'));
+            return (getModelList(settings).find(m => m.id === settings.chutes_model)?.input_modalities?.includes('image'));
         case chat_completion_sources.ELECTRONHUB:
-            return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.electronhub_model)?.metadata?.vision);
+            return (getModelList(settings).find(m => m.id === settings.electronhub_model)?.metadata?.vision);
         case chat_completion_sources.POLLINATIONS:
-            return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.pollinations_model)?.input_modalities?.includes('image'));
+            return (getModelList(settings).find(m => m.id === settings.pollinations_model)?.input_modalities?.includes('image'));
         case chat_completion_sources.COMETAPI:
             return true;
         case chat_completion_sources.MOONSHOT:
-            return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.moonshot_model)?.supports_image_in);
+            return (getModelList(settings).find(m => m.id === settings.moonshot_model)?.supports_image_in);
         case chat_completion_sources.NANOGPT:
-            return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.nanogpt_model)?.capabilities?.vision);
+            return (getModelList(settings).find(m => m.id === settings.nanogpt_model)?.capabilities?.vision);
         case chat_completion_sources.ZAI:
-            return visionSupportedModels.some(model => oai_settings.zai_model.includes(model));
+            return visionSupportedModels.some(model => settings.zai_model.includes(model));
         case chat_completion_sources.SILICONFLOW:
-            return visionSupportedModels.some(model => oai_settings.siliconflow_model.includes(model));
+            return visionSupportedModels.some(model => settings.siliconflow_model.includes(model));
         case chat_completion_sources.DEEPSEEK:
-            return visionSupportedModels.some(model => oai_settings.deepseek_model.includes(model));
+            return visionSupportedModels.some(model => settings.deepseek_model.includes(model));
         case chat_completion_sources.WORKERS_AI: {
-            const waiModel = Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.workers_ai_model);
+            const waiModel = getModelList(settings).find(m => m.id === settings.workers_ai_model);
             return Boolean(waiModel && Array.isArray(waiModel.properties) && waiModel.properties.some(p => p.property_id === 'vision' && p.value === 'true'));
         }
         case chat_completion_sources.FIREWORKS:
-            return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.fireworks_model)?.supports_image_input);
+            return (getModelList(settings).find(m => m.id === settings.fireworks_model)?.supports_image_input);
         default:
             return false;
     }
@@ -6643,12 +6755,12 @@ export function isImageInliningSupported() {
  * Check if the model supports video inlining
  * @returns {boolean} True if the model supports video inlining
  */
-export function isVideoInliningSupported() {
-    if (main_api !== 'openai') {
+export function isVideoInliningSupported(settings = oai_settings) {
+    if (settings === oai_settings && main_api !== 'openai') {
         return false;
     }
 
-    if (!oai_settings.media_inlining) {
+    if (!settings.media_inlining) {
         return false;
     }
 
@@ -6669,15 +6781,15 @@ export function isVideoInliningSupported() {
         'glm-5v-turbo',
     ];
 
-    switch (oai_settings.chat_completion_source) {
+    switch (settings.chat_completion_source) {
         case chat_completion_sources.MAKERSUITE:
-            return videoSupportedModels.some(model => oai_settings.google_model.includes(model));
+            return videoSupportedModels.some(model => settings.google_model.includes(model));
         case chat_completion_sources.VERTEXAI:
-            return videoSupportedModels.some(model => oai_settings.vertexai_model.includes(model));
+            return videoSupportedModels.some(model => settings.vertexai_model.includes(model));
         case chat_completion_sources.OPENROUTER:
-            return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.openrouter_model)?.architecture?.input_modalities?.includes('video'));
+            return (getModelList(settings).find(m => m.id === settings.openrouter_model)?.architecture?.input_modalities?.includes('video'));
         case chat_completion_sources.ZAI:
-            return videoSupportedModels.some(model => oai_settings.zai_model.includes(model));
+            return videoSupportedModels.some(model => settings.zai_model.includes(model));
         default:
             return false;
     }
@@ -6687,12 +6799,12 @@ export function isVideoInliningSupported() {
  * Check if the model supports video inlining
  * @returns {boolean} True if the model supports audio inlining
  */
-export function isAudioInliningSupported() {
-    if (main_api !== 'openai') {
+export function isAudioInliningSupported(settings = oai_settings) {
+    if (settings === oai_settings && main_api !== 'openai') {
         return false;
     }
 
-    if (!oai_settings.media_inlining) {
+    if (!settings.media_inlining) {
         return false;
     }
 
@@ -6711,15 +6823,15 @@ export function isAudioInliningSupported() {
         'gpt-realtime',
     ];
 
-    switch (oai_settings.chat_completion_source) {
+    switch (settings.chat_completion_source) {
         case chat_completion_sources.OPENAI:
-            return audioSupportedModels.some(model => oai_settings.openai_model.includes(model));
+            return audioSupportedModels.some(model => settings.openai_model.includes(model));
         case chat_completion_sources.MAKERSUITE:
-            return audioSupportedModels.some(model => oai_settings.google_model.includes(model));
+            return audioSupportedModels.some(model => settings.google_model.includes(model));
         case chat_completion_sources.VERTEXAI:
-            return audioSupportedModels.some(model => oai_settings.vertexai_model.includes(model));
+            return audioSupportedModels.some(model => settings.vertexai_model.includes(model));
         case chat_completion_sources.OPENROUTER:
-            return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.openrouter_model)?.architecture?.input_modalities?.includes('audio'));
+            return (getModelList(settings).find(m => m.id === settings.openrouter_model)?.architecture?.input_modalities?.includes('audio'));
         case chat_completion_sources.CUSTOM:
             return true;
         default:

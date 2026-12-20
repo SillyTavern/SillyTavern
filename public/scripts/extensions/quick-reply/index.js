@@ -307,7 +307,7 @@ const onNewChat = async () => {
 eventSource.on(event_types.CHAT_CREATED, (...args) => executeIfReadyElseQueue(onNewChat, args));
 eventSource.on(event_types.GROUP_CHAT_CREATED, (...args) => executeIfReadyElseQueue(onNewChat, args));
 
-const onBeforeGeneration = async (_generationType, _options = {}, isDryRun = false) => {
+const onBeforeGeneration = async (generationType, _options = {}, isDryRun = false) => {
     if (isDryRun) {
         log('Before-generation hook skipped due to dryRun.');
         return;
@@ -316,6 +316,6 @@ const onBeforeGeneration = async (_generationType, _options = {}, isDryRun = fal
         log('Before-generation hook skipped for event before group wrapper.');
         return;
     }
-    await autoExec.handleBeforeGeneration();
+    await autoExec.handleBeforeGeneration(generationType);
 };
 eventSource.on(event_types.GENERATION_AFTER_COMMANDS, (...args) => executeIfReadyElseQueue(onBeforeGeneration, args));

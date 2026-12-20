@@ -120,6 +120,15 @@ import { IGNORE_SYMBOL } from './constants.js';
 import { macros } from './macros/macro-system.js';
 import { MessageFormatter } from './message-formatter.js';
 import { listActions, registerAction } from './actions.js';
+import { DECISION_API_VERSION } from './extensions/decision-models/contract.js';
+import { getActiveRoute, getPinnedProfileId, pinNextReply, setRoute, testRoute } from './extensions/decision-models/routing.js';
+import { selectConnectionProfile } from './extensions/decision-models/selection.js';
+import { isDecisionModelsEnabled } from './extensions/decision-models/settings.js';
+import { listModelsOfProfile } from './extensions/decision-models/models.js';
+import { evaluateDecisions, getDecisionCapabilities, getDecisionDiagnostics, listDecisionProfiles } from './extensions/decision-models/service.js';
+import { getWorldInfoDecisionReport } from './extensions/decision-models/world-info.js';
+import { deleteProfile, duplicateProfile, exportProfilesById, getProfileMetadataById, importProfilesFromData, isConnectionManagerEnabled, listProfileMetadata, saveProfile, setProfileDescription } from './connection-profiles/store.js';
+import { addToProfileStack, chooseInProfileStack, getSharedConnection, getStack, getStackChoice, moveInProfileStack, removeFromProfileStack, savePartialProfile, setSharedConnection, setStackedEnabled } from './extensions/connection-manager/stacks.js';
 
 /**
  * Registers a Custom provider for the extension the call comes from.
@@ -152,6 +161,21 @@ export function getContext() {
          * The key stays on the server.
          */
         providerRequests: { apiVersion: PROVIDER_REQUEST_API_VERSION, send: sendProviderRequest, hasKey: hasProviderKey, getKeyName: getProviderKeyName, createKeyButton: createProviderKeyButton },
+        /**
+         * Decisions: ask a saved connection structured questions about any text or data, apart from the chat.
+         * The result is data. It is never run as a command.
+         * Users can switch the extension "Decision Models" off. Then `isEnabled()` is false, and every answer has the error `disabled`.
+         */
+        decisions: { apiVersion: DECISION_API_VERSION, isEnabled: isDecisionModelsEnabled, evaluate: evaluateDecisions, selectConnectionProfile, getCapabilities: getDecisionCapabilities, listProfiles: listDecisionProfiles, listModels: listModelsOfProfile, getDiagnostics: getDecisionDiagnostics, getWorldInfoReport: getWorldInfoDecisionReport, routing: { getActive: getActiveRoute, set: setRoute, pinNextReply, getPinned: getPinnedProfileId, test: testRoute } },
+        /**
+         * Saved connection profiles of all kinds, without addresses and keys. These do not change the active connection.
+         * `stack` is about what is on top of a profile, and is also used right away if the profile is in use.
+         * Without the Connection Manager (`stack.isEnabled()` is false) stacks can be read, but a change is rejected.
+         */
+        connectionProfiles: {
+            list: listProfileMetadata, get: getProfileMetadataById, save: saveProfile, setDescription: setProfileDescription, duplicate: duplicateProfile, delete: deleteProfile, export: exportProfilesById, import: importProfilesFromData,
+            stack: { isEnabled: isConnectionManagerEnabled, get: getStack, add: addToProfileStack, remove: removeFromProfileStack, setEnabled: setStackedEnabled, getChoice: getStackChoice, choose: chooseInProfileStack, move: moveInProfileStack, savePartial: savePartialProfile, getSharedConnection, setSharedConnection },
+        },
         accountStorage,
         chat,
         characters,

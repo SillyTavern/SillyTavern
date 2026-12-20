@@ -1,0 +1,34 @@
+<div class="decision_models_editor">
+    <h3 data-field="title"></h3>
+    <label>
+        <span data-i18n="Service">Service</span>
+        <select data-field="service" class="text_pole"></select>
+    </label>
+    <label data-for="url">
+        <span data-i18n="API URL">API URL</span>
+        <input data-field="url" type="url" class="text_pole">
+        <small data-i18n="decision_models_url_hint">Full endpoint URL, including the path.</small>
+    </label>
+    <div data-field="key"></div>
+    <div class="decision_models_editor_model" data-for="models">
+        <label>
+            <span data-i18n="Model">Model</span>
+            <select data-field="model-choice" class="text_pole"></select>
+        </label>
+        <label data-for="model">
+            <span data-i18n="Model Name">Model Name</span>
+            <input data-field="model" type="text" class="text_pole">
+        </label>
+        <small data-field="model-status" role="status"></small>
+    </div>
+    <label>
+        <span data-i18n="Name">Name</span>
+        <input data-field="name" type="text" class="text_pole">
+    </label>
+    <details>
+        <summary data-i18n="Server Limits">Server Limits</summary>
+        <small data-i18n="Leave empty to use the default.">Leave empty to use the default.</small>
+        <div data-field="limits"></div>
+    </details>
+    <div data-field="problems" role="alert"></div>
+</div>

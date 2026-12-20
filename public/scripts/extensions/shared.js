@@ -1,6 +1,7 @@
 import { CONNECT_API_MAP, createModelIcon, getRequestHeaders, substituteParams } from '../../script.js';
 import { extension_settings, openThirdPartyExtensionMenu } from '../extensions.js';
 import { t } from '../i18n.js';
+import { flattenProfile } from '../connection-profiles/resolve.js';
 import { oai_settings, proxies, ZAI_ENDPOINT, POLLINATIONS_ENDPOINT, isCustomConnectionTransition } from '../openai.js';
 import { SECRET_KEYS, secret_state } from '../secrets.js';
 import { getCustomAuth, getProfileCustomConnection, resolveLegacyCustomConnection } from '../custom-providers.js';
@@ -403,7 +404,7 @@ export async function getWebLlmContextSize() {
  * @param {object} profile Connection profile
  * @returns {{additional_parameters?: object}} Field to spread into the request data
  */
-function getProfileAdditionalParameters(profile) {
+export function getProfileAdditionalParameters(profile) {
     const saved = profile?.['additional-parameters'];
     if (typeof saved !== 'string') return {};
     if (!saved.trim()) return { additional_parameters: {} };
@@ -413,6 +414,22 @@ function getProfileAdditionalParameters(profile) {
     } catch {
         return {};
     }
+}
+
+/** Where presets keep the generation settings of a profile. The caller of a request decides about its length and streaming. */
+const PRESET_FIELDS = Object.freeze({
+    openai: { 'temperature': 'temperature', 'top-p': 'top_p', 'reasoning-effort': 'reasoning_effort', 'web-search': 'enable_web_search' },
+    textgenerationwebui: { 'temperature': 'temp', 'top-p': 'top_p' },
+});
+
+/**
+ * @param {Record<string, any>} [values] Generation settings of a profile
+ * @param {'openai'|'textgenerationwebui'} type Type of API
+ * @returns {Record<string, any>|undefined} The same settings by the names that presets use, or undefined if there are none
+ */
+function getPresetOverrides(values, type) {
+    const entries = Object.entries(PRESET_FIELDS[type]).filter(([key]) => values?.[key] !== undefined && values[key] !== null);
+    return entries.length ? Object.fromEntries(entries.map(([key, field]) => [field, values[key]])) : undefined;
 }
 
 export class ConnectionManagerRequestService {
@@ -447,14 +464,29 @@ export class ConnectionManagerRequestService {
      * @returns {Promise<import('../custom-request.js').ExtractedData | (() => AsyncGenerator<import('../custom-request.js').StreamResponse>)>} If not streaming, returns extracted data; if streaming, returns a function that creates an AsyncGenerator
      */
     static async sendRequest(profileId, prompt, maxTokens, custom = this.defaultSendRequestParams, overridePayload = {}) {
-        const { stream, signal, extractData, includePreset, includeInstruct, instructSettings } = { ...this.defaultSendRequestParams, ...custom };
-
         const context = SillyTavern.getContext();
         if (context.extensionSettings.disabledExtensions.includes('connection-manager')) {
             throw new Error('Connection Manager is not available');
         }
 
-        const profile = this.getProfile(profileId);
+        return await this.sendProfileRequest(this.getProfile(profileId), prompt, maxTokens, custom, overridePayload);
+    }
+
+    /**
+     * Sends a request with the given profile data. Unlike `sendRequest`, this works with a copy of a profile,
+     * so a request keeps its connection when the saved profile changes, and it does not need the Connection Manager interface.
+     * @param {import('./connection-manager/index.js').ConnectionProfile} profile Profile data
+     * @param {string | (import('../custom-request.js').ChatCompletionMessage & {ignoreInstruct?: boolean})[]} prompt See `sendRequest`
+     * @param {number} maxTokens See `sendRequest`
+     * @param {object} [custom] See `sendRequest`
+     * @param {Record<string, any>} [overridePayload] See `sendRequest`
+     * @returns {Promise<import('../custom-request.js').ExtractedData | (() => AsyncGenerator<import('../custom-request.js').StreamResponse>)>} See `sendRequest`
+     */
+    static async sendProfileRequest(profile, prompt, maxTokens, custom = this.defaultSendRequestParams, overridePayload = {}) {
+        const { stream, signal, extractData, includePreset, includeInstruct, instructSettings } = { ...this.defaultSendRequestParams, ...custom };
+
+        const context = SillyTavern.getContext();
+        profile = flattenProfile(profile);
         const selectedApiMap = this.validateProfile(profile);
 
         try {
@@ -480,6 +512,7 @@ export class ConnectionManagerRequestService {
                         delete overrides.custom_connection;
                         return await context.ChatCompletionService.processRequest({ stream, messages, max_tokens: maxTokens, ...overrides }, {
                             presetName: includePreset ? profile.preset : undefined,
+                            presetOverrides: includePreset ? getPresetOverrides(profile.values, 'openai') : undefined,
                             customConnection,
                         }, extractData, signal);
                     }
@@ -505,6 +538,7 @@ export class ConnectionManagerRequestService {
                         ...overridePayload,
                     }, {
                         presetName: includePreset ? profile.preset : undefined,
+                        presetOverrides: includePreset ? getPresetOverrides(profile.values, 'openai') : undefined,
                     }, extractData, signal);
                 }
                 case 'textgenerationwebui': {
@@ -524,6 +558,7 @@ export class ConnectionManagerRequestService {
                     }, {
                         instructName: includeInstruct ? profile.instruct : undefined,
                         presetName: includePreset ? profile.preset : undefined,
+                        presetOverrides: includePreset ? getPresetOverrides(profile.values, 'textgenerationwebui') : undefined,
                         instructSettings: includeInstruct ? instructSettings : undefined,
                     }, extractData, signal);
                 }
@@ -545,7 +580,7 @@ export class ConnectionManagerRequestService {
     */
     static constructPrompt(prompt, profileId, instructSettings = null) {
         const context = SillyTavern.getContext();
-        const profile = this.getProfile(profileId);
+        const profile = flattenProfile(this.getProfile(profileId));
         const selectedApiMap = this.validateProfile(profile);
         const instructName = profile.instruct;
 
@@ -609,7 +644,7 @@ export class ConnectionManagerRequestService {
         if (!id) return null;
 
         try {
-            const profile = this.getProfile(id);
+            const profile = flattenProfile(this.getProfile(id));
             if (!profile?.api) return null;
             return createModelIcon(profile.api, profile.model);
         } catch {
@@ -622,6 +657,13 @@ export class ConnectionManagerRequestService {
      * @returns {boolean}
      */
     static isProfileSupported(profile) {
+        try {
+            profile = flattenProfile(profile);
+        } catch {
+            // A part of it is missing, so it cannot be used until the user repairs it
+            return false;
+        }
+
         if (!profile || !profile.api) {
             return false;
         }
@@ -651,6 +693,7 @@ export class ConnectionManagerRequestService {
         if (!profile) {
             throw new Error('Could not find profile.');
         }
+        profile = flattenProfile(profile);
         if (!profile.api) {
             throw new Error('Select a connection profile that has an API');
         }
