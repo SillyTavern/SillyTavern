@@ -31,6 +31,7 @@ import { countWebLlmTokens, generateWebLlmChatPrompt, getWebLlmContextSize, isWe
 import { commonEnumProviders } from '../../slash-commands/SlashCommandCommonEnumsProvider.js';
 import { removeReasoningFromString } from '../../reasoning.js';
 import { MacrosParser } from '/scripts/macros.js';
+import { t } from '../../i18n.js';
 export { MODULE_NAME };
 
 const MODULE_NAME = '1_memory';
@@ -477,14 +478,14 @@ async function onChatEvent() {
  */
 async function forceSummarizeChat(quiet) {
     if (extension_settings.memory.source === summary_sources.extras) {
-        toastr.warning('Force summarization is not supported for Extras API');
+        toastr.warning(t`Force summarization is not supported for Extras API`);
         return;
     }
 
     const context = getContext();
     const skipWIAN = extension_settings.memory.SkipWIAN;
 
-    const toast = quiet ? jQuery() : toastr.info('Summarizing chat...', 'Please wait', { timeOut: 0, extendedTimeOut: 0 });
+    const toast = quiet ? jQuery() : toastr.info(t`Summarizing chat...`, 'Please wait', { timeOut: 0, extendedTimeOut: 0 });
     const value = extension_settings.memory.source === summary_sources.main
         ? await summarizeChatMain(context, true, skipWIAN)
         : await summarizeChatWebLLM(context, true);
@@ -492,7 +493,7 @@ async function forceSummarizeChat(quiet) {
     toastr.clear(toast);
 
     if (!value) {
-        toastr.warning('Failed to summarize chat');
+        toastr.warning(t`Failed to summarize chat`);
         return '';
     }
 
@@ -528,7 +529,7 @@ async function summarizeCallback(args, text) {
                 return await generateWebLlmChatPrompt(messages, params);
             }
             default:
-                toastr.warning('Invalid summarization source specified');
+                toastr.warning(t`Invalid summarization source specified`);
                 return '';
         }
     } catch (error) {
@@ -640,7 +641,7 @@ async function summarizeChatWebLLM(context, force) {
 
     if (lastUsedIndex === null || lastUsedIndex === -1) {
         if (force) {
-            toastr.info('To try again, remove the latest summary.', 'No messages found to summarize');
+            toastr.info(t`To try again, remove the latest summary.`, 'No messages found to summarize');
         }
 
         return null;
@@ -716,7 +717,7 @@ async function summarizeChatMain(context, force, skipWIAN) {
 
             if (lastUsedIndex === null || lastUsedIndex === -1) {
                 if (force) {
-                    toastr.info('To try again, remove the latest summary.', 'No messages found to summarize');
+                    toastr.info(t`To try again, remove the latest summary.`, 'No messages found to summarize');
                 }
 
                 return null;

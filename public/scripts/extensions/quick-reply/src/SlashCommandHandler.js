@@ -11,6 +11,7 @@ import { isTrueBoolean } from '../../../utils.js';
 import { QuickReplyApi } from '../api/QuickReplyApi.js';
 import { QuickReply } from './QuickReply.js';
 import { QuickReplySet } from './QuickReplySet.js';
+import { t } from '../../../i18n.js';
 
 export class SlashCommandHandler {
     /** @type {QuickReplyApi} */ api;
@@ -86,7 +87,7 @@ export class SlashCommandHandler {
         }));
         SlashCommandParser.addCommandObject(SlashCommand.fromProps({ name: 'qrset',
             callback: () => {
-                toastr.warning('The command /qrset has been deprecated. Use /qr-set, /qr-set-on, and /qr-set-off instead.');
+                toastr.warning(t`The command /qrset has been deprecated. Use /qr-set, /qr-set-on, and /qr-set-off instead.`);
                 return '';
             },
             helpString: '<strong>DEPRECATED</strong> – The command /qrset has been deprecated. Use /qr-set, /qr-set-on, and /qr-set-off instead.',
@@ -878,7 +879,7 @@ export class SlashCommandHandler {
     }
     getQuickReply(args) {
         if (!args.id && !args.label) {
-            toastr.error('Please provide a valid id or label.');
+            toastr.error(t`Please provide a valid id or label.`);
             return '';
         }
         try {

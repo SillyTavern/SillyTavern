@@ -8,6 +8,7 @@ import {
     context_presets,
 } from './power-user.js';
 import { onlyUnique, regexFromString, resetScrollHeight } from './utils.js';
+import { t } from './i18n.js';
 
 /**
  * @type {InstructSettings[]} Instruct mode presets.
@@ -219,7 +220,7 @@ export function selectInstructPreset(preset, { quiet = false, isAuto = false } =
     if (!power_user.instruct.enabled) {
         power_user.instruct.enabled = true;
         $('#instruct_enabled').prop('checked', true).trigger('change');
-        !quiet && toastr.info('Instruct Mode enabled');
+        !quiet && toastr.info(t`Instruct Mode enabled`);
     }
 
     updateBindModelTemplatesState();

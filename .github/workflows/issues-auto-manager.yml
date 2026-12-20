@@ -96,6 +96,11 @@ jobs:
                 remove: ['🤔 Unsure', '🤔 Under Consideration'],
               },
               {
+                // ✅ "Done" replaces "Done (staging)" once the change is released
+                when: ['✅ Done'],
+                remove: ['✅ Done (staging)'],
+              },
+              {
                 // ❌ Remove no-bug labels when "🪲 Confirmed" is added
                 when: ['🪲 Confirmed'],
                 remove: ['✖️ Not Reproducible', '✖️ Not A Bug'],
@@ -174,9 +179,19 @@ jobs:
         with:
           github-token: ${{ steps.app.outputs.token }}
           script: |
-            const labelsToRemove = ['⚰️ Stale', '🕸️ Inactive', '🚏 Awaiting User Response', '🛑 No Response'];
-            const issue = context.payload.issue;
-            const present = issue.labels.map(label => label.name).filter(name => labelsToRemove.includes(name));
+            const { issue, comment } = context.payload;
+            const labels = issue.labels.map(label => label.name);
+            const labelsToRemove = ['⚰️ Stale', '🕸️ Inactive'];
+
+            // The question itself often comes from a maintainer, right after setting the label. Only an answer counts.
+            const isMaintainer = ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(comment.author_association);
+            if (!isMaintainer || comment.user.id === issue.user.id) {
+              labelsToRemove.push('🚏 Awaiting User Response', '🛑 No Response');
+              // The stale job asked whether the alternative helped. After an answer, it must not ask again
+              if (labels.includes('🚏 Awaiting User Response')) labelsToRemove.push('🚧 Alternative Exists');
+            }
+
+            const present = labels.filter(name => labelsToRemove.includes(name));
             for (const name of present) {
               try {
                 await github.rest.issues.removeLabel({ ...context.repo, issue_number: issue.number, name });

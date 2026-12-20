@@ -782,6 +782,7 @@ export async function askForPersonaSelection(title, text, personas, { okButton =
 
                 saveSettingsDebounced();
                 updatePersonaConnectionsAvatarList();
+                void emitPersonaLockChanged('character');
                 if (power_user.persona_show_notifications) {
                     const name = targetedChar.type == 'character' ? characters[targetedChar.id]?.name : groups[targetedChar.id]?.name;
                     toastr.info(t`All connections to ${name} have been removed.`, t`Personas Unlocked`);
@@ -939,6 +940,7 @@ async function selectCurrentPersona({ toastPersonaNameChange = true } = {}) {
             }
             saveMetadataDebounced();
             updatePersonaUIStates();
+            await emitPersonaLockChanged('chat');
         }
 
         // As the last step, inform user if the persona is only temporarily chosen
@@ -991,6 +993,10 @@ export function isPersonaLocked(type = 'chat') {
  * @returns {Promise<void>}
  */
 export async function setPersonaLockState(state, type = 'chat') {
+    // Locking and unlocking the default both toggle it, so the wanted state must not be there already
+    if (type === 'default' && isPersonaLocked(type) === state) {
+        return;
+    }
     return state ? await lockPersona(type) : await unlockPersona(type);
 }
 
@@ -1007,6 +1013,16 @@ export async function togglePersonaLock(type = 'chat') {
         await lockPersona(type);
         return true;
     }
+}
+
+/**
+ * Tells listeners that persona locks changed. Locking one persona can unlock others, so the event names only the kind
+ * of lock. Use {@link getPersonaStates} to read the new state of a persona.
+ * @param {PersonaLockType} type - Lock type
+ * @returns {Promise<void>}
+ */
+async function emitPersonaLockChanged(type) {
+    await eventSource.emit(event_types.PERSONA_LOCK_CHANGED, { type });
 }
 
 /**
@@ -1051,6 +1067,9 @@ async function unlockPersona(type = 'chat') {
     }
 
     updatePersonaUIStates();
+    if (type !== 'default') {
+        await emitPersonaLockChanged(type);
+    }
 }
 
 /**
@@ -1130,6 +1149,9 @@ async function lockPersona(type = 'chat') {
     }
 
     updatePersonaUIStates();
+    if (type !== 'default') {
+        await emitPersonaLockChanged(type);
+    }
 }
 
 
@@ -1405,6 +1427,7 @@ async function toggleDefaultPersona(avatarId, { quiet = false } = {}) {
     saveSettingsDebounced();
     await getUserAvatars(true, avatarId);
     updatePersonaUIStates();
+    await emitPersonaLockChanged('default');
 }
 
 /**
@@ -1417,7 +1440,7 @@ async function toggleDefaultPersona(avatarId, { quiet = false } = {}) {
  * @param {string} avatarId - The avatar id of the persona to get the state for
  * @returns {PersonaState} An object describing the state of the given persona
  */
-function getPersonaStates(avatarId) {
+export function getPersonaStates(avatarId) {
     const isDefaultPersona = power_user.default_persona === avatarId;
     const hasChatLock = chat_metadata.persona == avatarId;
 
@@ -1612,9 +1635,23 @@ async function loadPersonaForCurrentChat({ doRender = false } = {}) {
                 console.warn('More than one persona is connected to this character.Using the first available persona for this chat.');
                 chatPersona = connectedPersonas[0];
             } else {
-                chatPersona = await askForPersonaSelection(t`Select Persona`,
-                    t`Multiple personas are connected to this character.\nSelect a persona to use for this chat.`,
-                    connectedPersonas, { highlightPersonas: true, targetedChar: getCurrentConnectionObj() });
+                /** @type {{personas: string[], connection: PersonaConnection, selected: string?|undefined}} */
+                const request = { personas: [...connectedPersonas], connection: getCurrentConnectionObj(), selected: undefined };
+                await eventSource.emit(event_types.PERSONA_SELECTION_REQUESTED, request);
+
+                // Listeners can answer with one of the personas, or with null for none of them
+                if (request.selected === null || connectedPersonas.includes(request.selected)) {
+                    chatPersona = request.selected;
+                } else {
+                    chatPersona = await askForPersonaSelection(t`Select Persona`,
+                        t`Multiple personas are connected to this character.\nSelect a persona to use for this chat.`,
+                        connectedPersonas, { highlightPersonas: true, targetedChar: getCurrentConnectionObj() });
+                }
+
+                // The answer belongs to the chat it was asked for
+                if (getCurrentChatId() !== currentChatId) {
+                    return false;
+                }
             }
         }
 
@@ -1707,6 +1744,7 @@ export async function showCharConnections() {
                 });
                 saveSettingsDebounced();
                 updatePersonaConnectionsAvatarList();
+                void emitPersonaLockChanged('character');
                 if (power_user.persona_show_notifications) {
                     toastr.info(t`User persona ${power_user.personas[personaId]} is now unlocked from the current character ${name2}.`, t`Persona unlocked`);
                 }
@@ -2408,12 +2446,12 @@ async function lockPersonaCallback(_args, value) {
  */
 async function setNameCallback({ mode = 'all' }, name) {
     if (!name) {
-        toastr.warning('You must specify a name to change to');
+        toastr.warning(t`You must specify a name to change to`);
         return '';
     }
 
     if (!['lookup', 'temp', 'all'].includes(mode)) {
-        toastr.warning('Mode must be one of "lookup", "temp" or "all"');
+        toastr.warning(t`Mode must be one of "lookup", "temp" or "all"`);
         return '';
     }
 

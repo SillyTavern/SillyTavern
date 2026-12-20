@@ -99,3 +99,16 @@ router.post('/verify', async (request, response) => {
         return response.sendStatus(500);
     }
 });
+
+router.post('/list', async (request, response) => {
+    try {
+        // Only names that start with the prefix are returned. Without a prefix, all files are
+        const prefix = String(request.body?.prefix ?? '');
+        const entries = await fs.promises.readdir(request.user.directories.files, { withFileTypes: true });
+        const fileNames = entries.filter(entry => entry.isFile() && entry.name.startsWith(prefix)).map(entry => entry.name);
+        return response.send(fileNames);
+    } catch (error) {
+        console.error('Failed to list user files:', error);
+        return response.sendStatus(500);
+    }
+});

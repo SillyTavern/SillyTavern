@@ -92,6 +92,10 @@ export async function getMultimodalCaption(base64Img, prompt) {
     }
 
     if (isLlamaCpp) {
+        if (extension_settings.caption.multimodal_model === 'llamacpp_current') {
+            requestBody.model = textgenerationwebui_settings.llamacpp_model;
+        }
+
         requestBody.server_url = extension_settings.caption.alt_endpoint_enabled
             ? extension_settings.caption.alt_endpoint_url
             : textgenerationwebui_settings.server_urls[textgen_types.LLAMACPP];
@@ -309,7 +313,7 @@ export function isWebLlmSupported() {
     if (!('gpu' in navigator)) {
         const warningKey = 'webllm_browser_warning_shown';
         if (!sessionStorage.getItem(warningKey)) {
-            toastr.error('Your browser does not support the WebGPU API. Please use a different browser.', 'WebLLM', {
+            toastr.error(t`Your browser does not support the WebGPU API. Please use a different browser.`, 'WebLLM', {
                 preventDuplicates: true,
                 timeOut: 0,
                 extendedTimeOut: 0,
@@ -322,7 +326,7 @@ export function isWebLlmSupported() {
     if (!('llm' in SillyTavern)) {
         const warningKey = 'webllm_extension_warning_shown';
         if (!sessionStorage.getItem(warningKey)) {
-            toastr.error('WebLLM extension is not installed. Click here to install it.', 'WebLLM', {
+            toastr.error(t`WebLLM extension is not installed. Click here to install it.`, 'WebLLM', {
                 timeOut: 0,
                 extendedTimeOut: 0,
                 preventDuplicates: true,
@@ -486,6 +490,8 @@ export class ConnectionManagerRequestService {
                         model: profile.model,
                         chat_completion_source: selectedApiMap.source,
                         ...getProfileAdditionalParameters(profile),
+                        ...(selectedApiMap.source === 'openrouter' && profile['openrouter-providers']
+                            ? { provider: JSON.parse(profile['openrouter-providers']) } : {}),
                         secret_id: profile['secret-id'],
                         custom_url: profile['api-url'],
                         vertexai_region: profile['api-url'],

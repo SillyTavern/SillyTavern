@@ -29,9 +29,11 @@ import { SlashCommandScope } from './SlashCommandScope.js';
 export class SlashCommand {
     /**
      * Creates a SlashCommand from a properties object.
+     * @template {NamedArguments|NamedArgumentsCapture} NA
+     *
      * @param {Object} props
      * @param {string} [props.name]
-     * @param {(namedArguments:NamedArguments|NamedArgumentsCapture, unnamedArguments:string|SlashCommandClosure|(string|SlashCommandClosure)[])=>string|SlashCommandClosure|Promise<string|SlashCommandClosure>} [props.callback]
+     * @param {(namedArguments:NA, unnamedArguments:string|SlashCommandClosure|(string|SlashCommandClosure)[])=>string|SlashCommandClosure|Promise<string|SlashCommandClosure>} [props.callback]
      * @param {string} [props.helpString]
      * @param {boolean} [props.splitUnnamedArgument]
      * @param {Number} [props.splitUnnamedArgumentCount]

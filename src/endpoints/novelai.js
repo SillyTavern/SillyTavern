@@ -455,13 +455,21 @@ router.post('/generate-voice', async (request, response) => {
     }
 
     try {
-        const url = `${API_NOVELAI}/ai/generate-voice?text=${encodeURIComponent(text)}&voice=-1&seed=${encodeURIComponent(voice)}&opus=false&version=v2`;
-        const result = await fetch(url, {
-            method: 'GET',
+        // text.novelai.net only accepts POST here. The old GET request on api.novelai.net was turned off.
+        const result = await fetch(`${TEXT_NOVELAI}/ai/generate-voice`, {
+            method: 'POST',
             headers: {
                 'Authorization': `Bearer ${token}`,
                 'Accept': 'audio/mpeg',
+                'Content-Type': 'application/json',
             },
+            body: JSON.stringify({
+                text: text,
+                voice: -1,
+                seed: voice,
+                opus: false,
+                version: 'v2',
+            }),
         });
 
         if (!result.ok) {
