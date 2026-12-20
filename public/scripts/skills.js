@@ -26,6 +26,7 @@ import { hideMacros, uuidv4 } from './utils.js';
  * @property {string} [error] Why it cannot be used
  * @property {{path: string, size: number}[]} files Its files
  * @property {string} revision Identifies the current content of its files, empty if scripts are not allowed
+ * @property {string} [snapshot] Identifies the current state of its files, quicker but less exact than the revision
  */
 
 /** @typedef {{root: string, name: string, description: string, files: number, problems: string[], error?: string}} FoundSkill A skill that can be added */
@@ -44,9 +45,15 @@ let canUseFolders = false;
 
 /**
  * What the server gave last for the skills in use, for prompts that are only counted.
- * @type {Map<string, {instructions: string, files: {path: string, size: number}[]}>}
+ * @type {Map<string, {instructions: string, files: {path: string, size: number}[], snapshot: string}>}
  */
 const loadedContents = new Map();
+
+/**
+ * Ids of the skills by the names that the model got with the last prompt. A name can stand for another skill as soon as one is added or removed.
+ * @type {Map<string, string>}
+ */
+let sentNames = new Map();
 
 const onChanged = () => toolEvents.dispatchEvent(new Event('change'));
 
@@ -138,6 +145,26 @@ export function getOfferedSkills() {
     return getSkills().filter(skill => isUsable(skill) && (getState(skill) === TOOL_STATE.ALWAYS || isFound(skill) || isSkillLoaded(skill)));
 }
 
+/**
+ * Finds the skill that the model means.
+ * @param {any} name Name that the model gave
+ * @returns {Skill|undefined} The skill, if the model can use it
+ */
+export function findOfferedSkill(name) {
+    const offered = getOfferedSkills();
+    const names = [...sentNames, ...offered.map(skill => [skill.modelName, skill.id])];
+    const wanted = String(name ?? '').trim().toLowerCase();
+    const [, id] = names.find(([x]) => x === name) ?? names.find(([x]) => x.toLowerCase() === wanted) ?? [];
+    return offered.find(skill => skill.id === id);
+}
+
+/**
+ * Gets the state of a skill whose instructions the model has.
+ * @param {Skill} skill The skill
+ * @returns {string|undefined} Identifies the state of its files
+ */
+export const getLoadedSnapshot = skill => loadedContents.get(skill.id)?.snapshot;
+
 /** @param {object} changes Changes for what this chat remembers about skills */
 function changeMetadata(changes) {
     chat_metadata[METADATA_KEY] = { ...chat_metadata[METADATA_KEY], ...changes };
@@ -208,6 +235,9 @@ export function getSkillsPrompt(settings = undefined) {
  * @param {import('./openai.js').ChatCompletionSettings} [settings] Settings of the request, defaults to the selected ones
  */
 export async function addSkillsToPrompt(isDryRun, settings = undefined) {
+    if (!isDryRun) {
+        sentNames = new Map(getOfferedSkills().map(skill => [skill.modelName, skill.id]));
+    }
     const toLoad = getSkills().filter(skill => isSkillLoaded(skill) && !(isDryRun && loadedContents.has(skill.id)));
     await Promise.all(toLoad.map(async skill => {
         try {

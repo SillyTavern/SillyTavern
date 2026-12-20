@@ -187,6 +187,31 @@ test.describe('Tools of an MCP server', () => {
         expect(server.mcp.seen.filter(x => x === 'resources/read')).toHaveLength(1);
     });
 
+    test('can link to the same address as another server, which is another file', async ({ page }) => {
+        const read = (id, more = {}) => ({ tool_calls: [toolCall(id, 'read_linked_file', { uri: 'harbour://logs/year', ...more })] });
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'files_read', { links: true })] }, { content: 'Links.' },
+            read('call_2'), read('call_3', { tool: 'files_read' }), { content: 'Read it.' },
+        ]);
+        await connect(page, { 'files.read': 'free', '(linked files)': 'free' });
+        await page.evaluate(async () => (await import('./scripts/openai.js')).oai_settings.openai_max_context = 100000);
+        await send(page, 'How was the year?');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Links.');
+        const other = await page.evaluate(async url => {
+            const { saveMcpConnection } = await import('./scripts/mcp.js');
+            const { id, target } = await saveMcpConnection({ name: 'Other harbour', type: 'http', url, auth: { mode: 'auto' } });
+            const { chat } = await import('./script.js');
+            chat[0].extra = { ...chat[0].extra, tool_invocations: [{ id: 'old', name: 'other_logs', parameters: '{}', result: '', links: [{ connection: id, target, uri: 'harbour://logs/year', name: 'year' }] }] };
+            return id;
+        }, `${url}/other`);
+        await send(page, 'Open the file.');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Read it.');
+        expect(getPrompt(requests[3]).at(-1)).toContain('whose file you need: files_read, other_logs');
+        expect(getPrompt(requests[4]).at(-1)).toContain('calm');
+        expect(server.mcp.seen.filter(x => x === 'resources/read')).toHaveLength(1);
+        await page.evaluate(async id => (await import('./scripts/mcp.js')).deleteMcpConnection(id), other);
+    });
+
     test('can link to files that are no text', async ({ page }) => {
         const uris = ['harbour://rules.pdf', 'harbour://chart.png', 'harbour://crew'];
         const requests = await setupToolCallChat(page, true, [
