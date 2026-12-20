@@ -235,6 +235,8 @@ test.describe('Adaptive writer', () => {
             expect(JSON.stringify(request.messages)).toContain('QUALITY MAIN PROMPT');
         }
         expect(JSON.stringify(written[1].messages)).toContain('A dark ale');
+        expect((await getLast(page)).extra).toMatchObject({ api: 'claude', model: 'claude-sonnet-4-5' });
+        expect((await getLast(page)).extra.swipe_tool_calls).toMatchObject([{ api: 'claude', model: 'claude-sonnet-4-5', tool_invocations: [{ name: 'look_up' }] }]);
     });
 
     test('stopping while it decides writes nothing and keeps the message', async ({ page }) => {
