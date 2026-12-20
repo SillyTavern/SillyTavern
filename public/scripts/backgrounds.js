@@ -1534,6 +1534,7 @@ async function convertFileIfVideo(formData) {
             extendedTimeOut: 0,
             onclick: () => openThirdPartyExtensionMenu('https://github.com/SillyTavern/Extension-VideoBackgroundLoader'),
         });
+        formData.delete('avatar');
         return;
     }
 
