@@ -5,12 +5,16 @@ import { areLocalProgramsAllowed, deleteMcpConnection, finishMcpSignIn, getMcpRe
 import { oai_settings } from './openai.js';
 import { Popup, POPUP_RESULT } from './popup.js';
 import { power_user } from './power-user.js';
+import { registerSkillCommand } from './skill-command.js';
+import { getSkills, getSkillsPrompt, getSkillsToLookUp, isSkillLoaded, refreshSkills } from './skills.js';
+import { createSkillDetails, createSkillForm, createSkillStatus } from './skills-panel.js';
 import { getTokenCountAsync } from './tokenizers.js';
 import { getPageRule, getSelectedToolsProfile, getWebsiteAnswers, setPageRule, setToolRule, toolEvents, TOOL_RULE, TOOL_STATE } from './tool-access.js';
 import { createSourceMark } from './tool-call-display.js';
 import { ToolManager } from './tool-calling.js';
 import { getToolsToLookUp } from './tool-lookup.js';
 import { changeToolState, getToolEntries, registerToolStateCommand } from './tool-entries.js';
+import { create, createArea, createButton, createField, createIcon, createInput, createSelect } from './tools-ui.js';
 import { createToolsProfile, deleteToolsProfile, findToolsProfile, isToolsProfileChanged, registerToolsProfileCommand, renameToolsProfile, selectToolsProfile, updateToolsProfile } from './tools-profiles.js';
 import { escapeHtml } from './utils.js';
 
@@ -30,43 +34,6 @@ let search = '';
 /** @type {{root: HTMLElement, useTools: HTMLInputElement, totals: HTMLElement, profile: HTMLElement, form: HTMLElement, list: HTMLElement}} */
 let elements;
 let totalsRun = 0;
-
-/**
- * Creates an element. All texts are added as text, never as HTML.
- * @param {string} tag Tag name
- * @param {Record<string, any>} [attributes] Attributes, and event listeners that start with "on"
- * @param {...(Node|string|null|false|undefined)} children Content
- * @returns {any} The element
- */
-function create(tag, attributes = {}, ...children) {
-    const element = document.createElement(tag);
-    for (const [name, value] of Object.entries(attributes)) {
-        if (name.startsWith('on')) {
-            element.addEventListener(name.slice(2), value);
-        } else if (value !== undefined && value !== null && value !== false) {
-            element.setAttribute(name, value === true ? '' : value);
-        }
-    }
-    element.append(...children.filter(Boolean));
-    return element;
-}
-
-const createIcon = name => create('i', { class: `fa-solid fa-fw ${name}`, 'aria-hidden': 'true' });
-const createButton = (label, onclick, key) => create('button', { type: 'button', class: 'menu_button', 'data-key': key, onclick }, label);
-
-/**
- * Creates a select for one of a few values.
- * @param {Record<string, string>} options Labels by value
- * @param {string} value Current value
- * @param {string} label What is chosen, for screen readers
- * @param {string} key Identifies the select when the list is drawn again
- * @param {(value: string) => void} onchange Called with the new value
- * @returns {HTMLSelectElement} The select
- */
-function createSelect(options, value, label, key, onchange) {
-    return create('select', { class: 'text_pole tools_select', 'aria-label': label, 'data-value': value, 'data-key': key, onchange: event => onchange(event.target.value) },
-        ...Object.entries(options).map(([name, text]) => create('option', { value: name, selected: name === value }, text)));
-}
 
 /**
  * Moves the focus to the control with a key, if it is there.
@@ -207,16 +174,39 @@ function createRow(title, about, control) {
 const createToolRow = (entry, tool) => createRow(tool.title, tool.about, createRuleSelect(entry, tool));
 
 /**
+ * Creates what an opened entry shows.
+ * @param {ToolEntry} entry The entry
+ * @returns {HTMLElement[]} Content
+ */
+function createDetails(entry) {
+    if (entry.connection) {
+        return createConnectionDetails(entry);
+    }
+    if (entry.skill) {
+        const { about, actions } = createSkillDetails(entry);
+        return [...about, ...entry.tools.map(tool => createToolRow(entry, tool)), actions];
+    }
+    const [tool] = entry.tools;
+    return [create('div', { class: 'tools_tool' }, create('div', { class: 'tools_tool_text' }, tool.about), createRuleSelect(entry, tool))];
+}
+
+/**
+ * Creates what is next to the name of an entry: its status and where it is from.
+ * @param {ToolEntry} entry The entry
+ * @returns {(HTMLElement|null)[]} Content
+ */
+function createMeta(entry) {
+    return [entry.connection ? createStatusText(entry) : entry.skill ? createSkillStatus(entry) : null, createSourceMark(entry.extension)];
+}
+
+/**
  * Creates one entry of the list.
  * @param {ToolEntry} entry The entry
  * @returns {HTMLElement} The entry
  */
 function createEntry(entry) {
-    const [tool] = entry.tools;
     const isOpen = openEntries.has(entry.id);
-    const details = create('div', { class: 'tools_fold_content', inert: !isOpen }, ...(entry.connection
-        ? createConnectionDetails(entry)
-        : [create('div', { class: 'tools_tool' }, create('div', { class: 'tools_tool_text' }, tool.about), createRuleSelect(entry, tool))]));
+    const details = create('div', { class: 'tools_fold_content', inert: !isOpen }, ...createDetails(entry));
     const onToggle = () => {
         const open = !openEntries.has(entry.id);
         open ? openEntries.add(entry.id) : openEntries.delete(entry.id);
@@ -228,7 +218,7 @@ function createEntry(entry) {
         createIcon(entry.icon),
         create('span', { class: 'tools_label' },
             create('span', { class: 'tools_name' }, entry.title),
-            create('span', { class: 'tools_meta' }, entry.connection ? createStatusText(entry) : createSourceMark(entry.extension))));
+            create('span', { class: 'tools_meta' }, ...createMeta(entry))));
 
     return create('div', { class: 'tools_entry', 'data-state': entry.state },
         create('div', { class: 'tools_entry_head' },
@@ -303,15 +293,17 @@ function draw() {
     const focused = document.activeElement;
     const focusKey = focused instanceof HTMLElement && elements.root.contains(focused) ? focused.dataset.key : null;
     elements.profile.replaceChildren(...createProfileLine());
-    const entries = getToolEntries().filter(entry => [entry.title, entry.extension?.name, ...entry.tools.flatMap(tool => [tool.title, tool.tool])]
+    const entries = getToolEntries().filter(entry => [entry.title, entry.skill?.description, entry.extension?.name, ...entry.tools.flatMap(tool => [tool.title, tool.tool])]
         .join(' ').toLowerCase().includes(search.toLowerCase()));
     const addButton = create('button', { type: 'button', class: 'menu_button', 'data-key': 'add', onclick: () => showForm() }, createIcon('fa-plus'), t`Add connection`);
+    const addSkillButton = create('button', { type: 'button', class: 'menu_button', 'data-key': 'add skill', onclick: showSkillForm }, createIcon('fa-plus'), t`Add skill`);
 
     elements.useTools.checked = oai_settings.function_calling;
     elements.list.classList.toggle('tools_disabled', !oai_settings.function_calling);
     elements.list.replaceChildren(...[
         createSection(t`Connections`, entries.filter(entry => entry.connection), t`MCP servers provide tools for the model.`, addButton),
-        createSection(t`Tools`, entries.filter(entry => !entry.connection), t`No tools from extensions.`),
+        createSection(t`Skills`, entries.filter(entry => entry.skill), t`Skills are instructions that the model loads when needed.`, addSkillButton),
+        createSection(t`Tools`, entries.filter(entry => !entry.connection && !entry.skill), t`No tools from extensions.`),
         !entries.length && search && create('p', { class: 'tools_quiet' }, t`No results for "${search}".`),
     ].filter(Boolean));
     focusKey && focusControl(focusKey);
@@ -345,14 +337,18 @@ async function getTotalsText() {
     const now = offered.length === 1
         ? t`1 tool sent with each request, about ${tokens} tokens.`
         : t`${offered.length} tools sent with each request, about ${tokens} tokens.`;
-    const { length: more } = await getToolsToLookUp();
+    const more = (await getToolsToLookUp()).length + getSkillsToLookUp().length;
     return more ? `${now} ${t`${more} more on demand.`}` : now;
 }
 
 /** Updates the text with the totals. A slower, older count does not replace a newer one. */
 async function drawTotals() {
     const run = ++totalsRun;
-    const text = await getTotalsText();
+    const { length: skills } = getSkills().filter(isSkillLoaded);
+    const prompt = getSkillsPrompt();
+    const tokens = prompt && (await getTokenCountAsync(prompt)).toLocaleString();
+    const skillsText = !prompt ? '' : skills === 1 ? t`1 skill in use, about ${tokens} tokens.` : t`${skills} skills in use, about ${tokens} tokens.`;
+    const text = [await getTotalsText(), skillsText].filter(Boolean).join(' ');
     if (run === totalsRun && elements.totals.textContent !== text) {
         elements.totals.textContent = text;
     }
@@ -420,9 +416,18 @@ function createLoginFields(connection, headers) {
     ];
 }
 
-const createField = (label, input, hint = '') => create('label', { class: 'tools_field' }, create('span', {}, label), input, hint && create('span', { class: 'tools_quiet' }, hint));
-const createInput = (name, value = '', attributes = {}) => create('input', { class: 'text_pole', type: 'text', name, value, autocomplete: 'off', ...attributes });
-const createArea = (name, lines, placeholder) => create('textarea', { class: 'text_pole', name, rows: 3, placeholder, spellcheck: 'false' }, lines.join('\n'));
+/** Shows the form to add skills. */
+function showSkillForm() {
+    const form = createSkillForm(added => {
+        form.remove();
+        added.length === 1 && openEntries.add(`skill:${added[0].id}`);
+        draw();
+        focusControl(added.length ? `toggle skill:${added[0].id}` : 'add skill');
+    });
+    elements.form.replaceChildren(form);
+    form.scrollIntoView({ block: 'nearest' });
+    form.querySelector('[name="address"]').focus();
+}
 
 /**
  * Shows the form to add or change a connection.
@@ -517,7 +522,7 @@ export function initToolsDrawer() {
         },
     });
     const searchInput = create('input', {
-        class: 'text_pole', type: 'search', placeholder: t`Search tools`, 'aria-label': t`Search tools`,
+        class: 'text_pole', type: 'search', placeholder: t`Search tools and skills`, 'aria-label': t`Search tools and skills`,
         oninput: () => {
             search = searchInput.value.trim();
             draw();
@@ -540,7 +545,11 @@ export function initToolsDrawer() {
         elements.list,
     );
 
-    document.querySelector('#tools-settings-button .drawer-toggle').addEventListener('click', draw);
+    document.querySelector('#tools-settings-button .drawer-toggle').addEventListener('click', () => {
+        draw();
+        // Skills can also be put into their folder by hand
+        refreshSkills().catch(error => console.error('[Skills] Could not load the skills:', error));
+    });
     // A redraw while a button is pressed would replace the button, and the click would be lost. So it waits for the release.
     let isPressed = false;
     let isDrawDue = false;
@@ -558,4 +567,5 @@ export function initToolsDrawer() {
     toolEvents.addEventListener('change', drawIfVisible);
     registerToolStateCommand();
     registerToolsProfileCommand();
+    registerSkillCommand();
 }

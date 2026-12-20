@@ -1,0 +1,248 @@
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { PassThrough } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
+import { expect, test } from '@playwright/test';
+import archiver from 'archiver';
+import { testSetup } from './frontent-test-utils.js';
+import { getPrompt, send, setupToolCallChat, toolCall } from './tool-call-test-utils.js';
+
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+
+test.describe('Skills', () => {
+    // One after another: the tests share the user, and a skill in a local folder is on right away
+    test.describe.configure({ mode: 'default' });
+
+    let folder;
+    let name;
+
+    const getSkill = (instructions, description = 'Tells when the water is high.') => `---\nname: ${name}\ndescription: ${description}\nlicense: MIT\n---\n\n${instructions}\n`;
+    const write = files => Object.entries(files).forEach(([file, content]) => {
+        fs.mkdirSync(path.dirname(path.join(folder, file)), { recursive: true });
+        fs.writeFileSync(path.join(folder, file), content);
+    });
+    const getSystemPrompt = request => request.messages.filter(message => message.role === 'system').map(message => message.content).join('\n');
+    const getTools = request => Object.fromEntries((request.tools ?? []).map(tool => [tool.function.name, tool.function.description]));
+    const openDrawer = page => page.locator('#tools-settings-button .drawer-toggle').click();
+    const entry = page => page.locator('.tools_entry').filter({ has: page.locator('.tools_name', { hasText: name }) });
+    const addSkill = page => page.evaluate(async folder => {
+        const { addSkills, findSkills } = await import('./scripts/skills.js');
+        const { token, skills } = await findSkills(folder);
+        await addSkills(token, skills.map(x => x.root));
+    }, folder);
+
+    test.beforeEach(async ({ page }) => {
+        folder = fs.mkdtempSync(path.join(os.tmpdir(), 'st-skill-'));
+        name = `tides-${randomUUID().slice(0, 8)}`;
+        await testSetup.awaitST({ page });
+    });
+
+    test.afterEach(async ({ page }) => {
+        await page.evaluate(async name => {
+            const { getSkills, refreshSkills, removeSkill } = await import('./scripts/skills.js');
+            await refreshSkills();
+            for (const skill of getSkills().filter(x => x.name.startsWith(name))) await removeSkill(skill);
+        }, name);
+        fs.rmSync(folder, { recursive: true, force: true });
+    });
+
+    test('are added from a file, shown and removed in the Tools menu', async ({ page }) => {
+        await setupToolCallChat(page, true, []);
+        const archive = archiver('zip');
+        const output = archive.pipe(new PassThrough());
+        archive.append(getSkill('Look at {{user}} and the moon.'), { name: 'pack/tides/SKILL.md' });
+        archive.append('Round.', { name: 'pack/tides/moon.md' });
+        archive.append('---\nname: broken\n---\n', { name: 'pack/broken/SKILL.md' });
+        const [data] = await Promise.all([buffer(output), archive.finalize(), once(archive, 'end')]);
+
+        await openDrawer(page);
+        await page.getByRole('button', { name: 'Add skill' }).click();
+        await page.locator('.tools_form input[type=file]').setInputFiles({ name: 'tides.skill', mimeType: 'application/zip', buffer: data });
+        await expect(page.locator('.skill_choice').filter({ hasText: 'broken' }).getByRole('checkbox')).toBeDisabled();
+        await expect(page.locator('.skill_choice').filter({ hasText: name }).getByRole('checkbox')).toBeChecked();
+        const add = page.locator('.tools_form').getByRole('button', { name: 'Add', exact: true });
+        await add.click();
+        const question = page.locator('dialog[open]');
+        await expect(question).toContainText(`Allow the skill "${name}"?`);
+        await expect(question).toContainText('Source: tides.skill');
+        await question.getByText('Don\'t allow').click();
+        await expect(question).toHaveCount(0);
+        await expect(entry(page)).toHaveCount(0);
+        await add.click();
+        await question.getByText('Allow', { exact: true }).click();
+
+        await expect(entry(page).getByLabel(`State of ${name}`)).toHaveValue('always');
+        await expect(entry(page)).toContainText('License: MIT');
+        await entry(page).getByRole('button', { name: 'View' }).click();
+        await expect(page.locator('dialog[open] .skill_text')).toHaveText('Look at {{user}} and the moon.');
+        await expect(page.locator('dialog[open]')).toContainText('moon.md (6 B)');
+        await page.locator('dialog[open] .popup-button-ok').click();
+
+        await entry(page).getByRole('button', { name: 'Remove' }).click();
+        await page.locator('dialog[open] .popup-button-ok').click();
+        await expect(entry(page)).toHaveCount(0);
+    });
+
+    test('in local folders are on right away, others when the user allows them', async ({ page }) => {
+        const getStates = () => page.evaluate(async () => {
+            const { getSkillAccess } = await import('./scripts/tool-access.js');
+            return [getSkillAccess({ id: 'local' }).state, getSkillAccess({ id: 'web', source: { url: 'https://example.com/skill.zip' } }).state];
+        });
+        expect(await getStates()).toEqual(['always', 'off']);
+    });
+
+    test('show why nothing was found', async ({ page }) => {
+        await setupToolCallChat(page, true, []);
+        await openDrawer(page);
+        await page.getByRole('button', { name: 'Add skill' }).click();
+        await page.getByLabel('Skill source').fill(folder);
+        await page.getByRole('button', { name: 'Find skills' }).click();
+        await expect(page.locator('.tools_form [role=alert]')).toContainText('No SKILL.md found');
+        await page.locator('.tools_form').getByRole('button', { name: 'Cancel' }).click();
+        await expect(page.getByRole('button', { name: 'Add skill' })).toBeFocused();
+    });
+
+    test('are offered to the model, which loads them and reads their files', async ({ page }) => {
+        write({ 'SKILL.md': getSkill('Read table.md. Greet {{user}}, {{char}} and <USER> like this: \\{hi\\}.'), 'table.md': 'High at noon.', 'map.png': PIXEL });
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'load_skill', { skill: name })] },
+            { tool_calls: [toolCall('call_2', 'read_skill_file', { skill: name, path: 'table.md' }), { ...toolCall('call_3', 'read_skill_file', { skill: name, path: 'map.png' }), index: 1 }] },
+            { content: 'At noon.' },
+            { content: 'Still noon.' },
+        ]);
+        await addSkill(page);
+        await send(page, 'When is the water high?');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('At noon.');
+
+        expect(getTools(requests[0]).load_skill).toContain(`- ${name}: Tells when the water is high.`);
+        expect(getTools(requests[0])).not.toHaveProperty('read_skill_file');
+        expect(getSystemPrompt(requests[0])).not.toContain('Read table.md');
+        expect(getSystemPrompt(requests[1])).toContain('Read table.md. Greet {{user}}, {{char}} and <USER> like this: \\{hi\\}.');
+        expect(getTools(requests[1])).not.toHaveProperty('load_skill');
+        expect(getPrompt(requests[2])).toContain('result call_2: High at noon.');
+        await expect(page.locator('.last_mes .tool_call_block img')).toHaveCount(1);
+
+        // Stays in the chat, with the newest state of its files
+        write({ 'SKILL.md': getSkill('Look at the moon now.') });
+        await send(page, 'And tomorrow?');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Still noon.');
+        expect(getSystemPrompt(requests[3])).toContain('Look at the moon now.');
+    });
+
+    test('keep the model from mixing old instructions with new files, or one skill with another', async ({ page }) => {
+        write({ 'one/SKILL.md': getSkill('Read table.md.'), 'one/table.md': 'High at noon.', 'two/SKILL.md': getSkill('Read table.md.'), 'two/table.md': 'Of the second.' });
+        const load = (id, skill) => ({ tool_calls: [toolCall(id, 'load_skill', { skill })] });
+        await setupToolCallChat(page, true, [load('call_1', name), load('call_2', `${name}-2`), { content: 'Ready.' }, { content: 'Still ready.' }]);
+        await addSkill(page);
+        const read = skill => page.evaluate(async skill => {
+            const { ToolManager } = await import('./scripts/tool-calling.js');
+            return String(await ToolManager.invokeFunctionTool('read_skill_file', { skill, path: 'table.md' }));
+        }, skill);
+        await send(page, 'Get ready.');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Ready.');
+        const [first, second] = [await read(name), await read(`${name}-2`)];
+        expect([first, second].sort()).toEqual(['High at noon.', 'Of the second.']);
+
+        const changed = first.startsWith('High') ? 'one' : 'two';
+        write({ [`${changed}/SKILL.md`]: getSkill('Read the new table.md.'), [`${changed}/table.md`]: 'High at midnight.' });
+        expect(await read(name)).toContain('changed in the meantime');
+        await send(page, 'And now?');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Still ready.');
+        expect(await read(name)).toBe('High at midnight.');
+
+        // The second one now has the name of the first one, but the model does not know that yet
+        await page.evaluate(async name => {
+            const { getSkills, removeSkill } = await import('./scripts/skills.js');
+            await removeSkill(getSkills().find(x => x.modelName === name));
+        }, name);
+        expect(await read(name)).toContain('There is no skill');
+        expect(await read(`${name}-2`)).toBe(second);
+    });
+
+    test('are no longer listed for the model once they are in use', async ({ page }) => {
+        write({ 'tides/SKILL.md': getSkill('Look at the moon.'), 'moon/SKILL.md': getSkill('It is round.', 'Tells how the moon looks.').replace(name, `${name}-moon`) });
+        const requests = await setupToolCallChat(page, true, [{ tool_calls: [toolCall('call_1', 'load_skill', { skill: name })] }, { content: 'At noon.' }]);
+        await addSkill(page);
+        await send(page, 'When is the water high?');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('At noon.');
+        expect(requests.map(request => [name, `${name}-moon`].map(x => getTools(request).load_skill.includes(`- ${x}:`)))).toEqual([[true, true], [false, true]]);
+    });
+
+    test('add nothing to the prompt when there are none, or when they are off', async ({ page }) => {
+        write({ 'SKILL.md': getSkill('Read table.md.') });
+        const requests = await setupToolCallChat(page, true, [{ content: 'One.' }, { content: 'Two.' }]);
+        await send(page, 'First');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('One.');
+        await addSkill(page);
+        await page.evaluate(async name => {
+            const { SlashCommandParser } = await import('./scripts/slash-commands/SlashCommandParser.js');
+            const { executeSlashCommandsWithOptions } = SillyTavern.getContext();
+            if (!SlashCommandParser.commands.skill) throw new Error('No command');
+            await executeSlashCommandsWithOptions(`/skill ${name}`);
+            await executeSlashCommandsWithOptions(`/tools-state state=off ${name}`);
+        }, name);
+        await send(page, 'Second');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Two.');
+        for (const request of requests) {
+            expect(Object.keys(getTools(request)).filter(tool => tool.includes('skill'))).toEqual([]);
+            expect(JSON.stringify(request)).not.toContain('table.md');
+        }
+    });
+
+    test('on demand are found with a search', async ({ page }) => {
+        write({ 'SKILL.md': getSkill('Read table.md.') });
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'find_tools', { query: 'water' })] },
+            { tool_calls: [toolCall('call_2', 'load_skill', { skill: name })] },
+            { content: 'Done.' },
+        ]);
+        await addSkill(page);
+        await page.evaluate(name => SillyTavern.getContext().executeSlashCommandsWithOptions(`/tools-state state=demand ${name}`), name);
+        await send(page, 'When is the water high?');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Done.');
+        expect(getTools(requests[0])).not.toHaveProperty('load_skill');
+        expect(JSON.stringify(requests[0])).not.toContain(name);
+        expect(getPrompt(requests[1]).at(-1)).toContain(`- ${name}: Tells when`);
+        expect(getSystemPrompt(requests[2])).toContain('Read table.md.');
+    });
+
+    test('are used and stopped by the user', async ({ page }) => {
+        write({ 'SKILL.md': getSkill('Read table.md.') });
+        const requests = await setupToolCallChat(page, true, [{ content: 'One.' }, { content: 'Two.' }]);
+        await addSkill(page);
+        await openDrawer(page);
+        await entry(page).getByRole('button', { name }).click();
+        await entry(page).getByRole('button', { name: 'Use in this chat' }).click();
+        await expect(entry(page)).toContainText('In use');
+        await expect(page.locator('.tools_totals')).toContainText(/1 skill in use, about \d+ tokens\./);
+        await openDrawer(page);
+        await send(page, 'First');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('One.');
+        expect(getSystemPrompt(requests[0])).toContain('Read table.md.');
+
+        const inUse = await page.evaluate(async name => (await SillyTavern.getContext().executeSlashCommandsWithOptions(`/skill stop=true ${name}`)).pipe, name);
+        expect(inUse).toBe('[]');
+        await send(page, 'Second');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Two.');
+        expect(getSystemPrompt(requests[1])).not.toContain('Read table.md.');
+    });
+
+    test('keep their templates in text completion', async ({ page }) => {
+        write({ 'SKILL.md': getSkill('Greet {{user}} like this: \\{hi\\}.') });
+        await setupToolCallChat(page, true, []);
+        await addSkill(page);
+        const prompt = await page.evaluate(async name => {
+            const { eventSource, event_types, changeMainAPI, Generate } = await import('./script.js');
+            await SillyTavern.getContext().executeSlashCommandsWithOptions(`/skill ${name}`);
+            changeMainAPI('textgenerationwebui');
+            const prompts = [];
+            eventSource.on(event_types.GENERATE_AFTER_COMBINE_PROMPTS, data => prompts.push(data.prompt));
+            await Generate('normal', {}, true);
+            return prompts.at(-1);
+        }, name);
+        expect(prompt).toContain('Greet {{user}} like this: \\{hi\\}.');
+    });
+});
