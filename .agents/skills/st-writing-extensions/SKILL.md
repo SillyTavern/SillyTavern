@@ -125,4 +125,6 @@ The extension should also work without it for now. Check that the new part exist
 
 ## Get it listed
 
-A finished extension can be added to the official list, which people install from inside SillyTavern with **Download Extensions & Assets**. If your extension meets the [submission rules](https://github.com/SillyTavern/SillyTavern-Content#extension-submissions), suggest this to its author and open a pull request there when they agree. Read the rules at that time; they can change. An extension does not have to be listed to be shared. A link to its repository is enough to install it.
+Describe the extension in a `listing.json` and name this file as `listing` in the manifest. The extension library then shows what it does, how to start, and what it can access. Users see these texts in the interface, so write them with the rules of [st-ui-text](../st-ui-text/SKILL.md). Answer the six questions from the code, and leave out what you do not know. The format is in [Extension Listings](https://docs.sillytavern.app/for-contributors/extension-listings/).
+
+A finished extension can be added to the official list, which people install from the extension library inside SillyTavern. If your extension meets the [submission rules](https://github.com/SillyTavern/SillyTavern-Content#extension-submissions), suggest this to its author and open a pull request there when they agree. Read the rules at that time; they can change. An extension does not have to be listed to be shared. A link to its repository is enough to install it.
