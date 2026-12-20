@@ -99,33 +99,26 @@ function getDisplayRemoteUrl(remoteUrl) {
 }
 
 /**
- * This function checks if the local repository is up-to-date with the remote repository.
- * @param {string} extensionPath - The path of the extension folder
- * @returns {Promise<Object>} - Returns the extension information as an object
+ * Checks whether the remote has commits that the current branch does not have.
+ * Own commits are not an update. Without a remote, or a branch of the same name there, there is nothing to update from.
+ * @param {import('simple-git').SimpleGit} git Git instance of the extension repository
+ * @returns {Promise<{isUpToDate: boolean, remoteUrl: string}>} The remote URL is empty if there is no origin remote
  */
-async function checkIfRepoIsUpToDate(extensionPath) {
-    const git = openRepository(extensionPath);
-    await git.fetch('origin');
-    const currentBranch = await git.branch();
-    const currentCommitHash = await git.revparse(['HEAD']);
-    const log = await git.log({
-        from: currentCommitHash,
-        to: `origin/${currentBranch.current}`,
-    });
-
-    // Fetch remote repository information
-    const remotes = await git.getRemotes(true);
-    if (remotes.length === 0) {
-        return {
-            isUpToDate: true,
-            remoteUrl: '',
-        };
+async function checkIfRepoIsUpToDate(git) {
+    const remotes = await git.getRemotes();
+    if (!remotes.some(x => x.name === 'origin')) {
+        return { isUpToDate: true, remoteUrl: '' };
     }
 
-    return {
-        isUpToDate: log.total === 0,
-        remoteUrl: getDisplayRemoteUrl(remotes[0].refs.fetch), // URL of the remote repository
-    };
+    await prepareOriginRemote(git);
+    await git.fetch('origin');
+    const { current, all } = await git.branch(['--all']);
+    const hasRemoteBranch = all.includes(`remotes/origin/${current}`);
+    const newCommits = hasRemoteBranch ? Number(await git.raw(['rev-list', '--count', `HEAD..refs/remotes/origin/${current}`])) : 0;
+
+    const remoteUrl = String(await git.remote(['get-url', 'origin'])).trim();
+
+    return { isUpToDate: newCommits === 0, remoteUrl: getDisplayRemoteUrl(remoteUrl) };
 }
 
 /**
@@ -281,8 +274,7 @@ router.post('/update', async (request, response) => {
         if (!isRepo) {
             throw new Error(`Directory is not a Git repository at ${extensionPath}`);
         }
-        await prepareOriginRemote(git);
-        const { isUpToDate, remoteUrl } = await checkIfRepoIsUpToDate(extensionPath);
+        const { isUpToDate, remoteUrl } = await checkIfRepoIsUpToDate(git);
         const currentBranch = await git.branch();
         if (!isUpToDate) {
             await git.pull('origin', currentBranch.current);
@@ -290,7 +282,6 @@ router.post('/update', async (request, response) => {
         } else {
             console.info(`Extension is up to date at ${extensionPath}`);
         }
-        await git.fetch('origin');
         const fullCommitHash = await git.revparse(['HEAD']);
         const shortCommitHash = fullCommitHash.slice(0, 7);
 
@@ -506,10 +497,8 @@ router.post('/version', async (request, response) => {
         const currentBranch = await git.branch();
         // get only the working branch
         const currentBranchName = currentBranch.current;
-        await prepareOriginRemote(git);
-        await git.fetch('origin');
         console.debug(extensionNameSanitized, currentBranchName, currentCommitHash);
-        const { isUpToDate, remoteUrl } = await checkIfRepoIsUpToDate(extensionPath);
+        const { isUpToDate, remoteUrl } = await checkIfRepoIsUpToDate(git);
 
         return response.send({ currentBranchName, currentCommitHash, isUpToDate, remoteUrl });
     } catch (error) {
