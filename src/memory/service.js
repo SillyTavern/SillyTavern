@@ -548,7 +548,7 @@ export class MemoryService {
         const isAlwaysSkipped = new Set(this.state.skipped);
         for (const [id, { since, skipped, deleted }] of Object.entries(this.state.chats)) {
             const view = this.#views.get(id);
-            if (!view || view.mode === CHAT_MODE.OFF) {
+            if (!view) {
                 continue;
             }
             const isSkipped = new Set(skipped);

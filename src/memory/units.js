@@ -36,7 +36,7 @@ export const CHAT_MODE = Object.freeze({
     BRANCH: 'branch',
     /** Only knows itself. */
     ISOLATED: 'isolated',
-    /** Not remembered, and gets no memories. */
+    /** Learns nothing and gets no memories. What was learned from it before is kept, but not used anywhere. */
     OFF: 'off',
 });
 

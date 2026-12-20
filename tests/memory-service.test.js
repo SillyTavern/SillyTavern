@@ -20,7 +20,7 @@ const KEY = process.env.HINDSIGHT_TEST_KEY ?? '';
 const WAIT_TIME = REAL_URL ? 60000 : 4000;
 const onlyFake = REAL_URL ? test.skip : test;
 
-jest.setTimeout(REAL_URL ? 180000 : 10000);
+jest.setTimeout(REAL_URL ? 180000 : 30000);
 
 /** @type {typeof import('../src/memory/service.js').MemoryService} */
 let MemoryService;
@@ -68,8 +68,8 @@ async function start({ settleTime = 0, enable = true, learningVersion = undefine
     return service;
 }
 
-async function until(check) {
-    const end = Date.now() + WAIT_TIME;
+async function until(check, waitTime = WAIT_TIME) {
+    const end = Date.now() + waitTime;
     while (!await check()) {
         if (Date.now() > end) {
             throw new Error(`Waited too long for ${check}`);
@@ -89,10 +89,10 @@ async function finish(service) {
     await until(async () => !await client.isConsolidating());
 }
 
-/** Like `finish`, if there are no summaries. */
+/** Like `finish`, if there are no summaries. It can be a lot to learn, so a slow computer gets more time. */
 async function finishLearning(service, ready) {
     service.wake();
-    await until(() => Object.values(service.state.documents).filter(x => x.state === 'ready').length === ready);
+    await until(() => Object.values(service.state.documents).filter(x => x.state === 'ready').length === ready, Math.max(WAIT_TIME, 20000));
 }
 
 const says = (name, mes, persona = null) => ({
@@ -479,6 +479,69 @@ describe('who knows what', () => {
         await service.setChatLearned(sera('one'), true);
         await finish(service);
         expect(await recall(service, sera('other'))).toContain('harbor');
+    });
+
+    test('a chat that is disabled keeps its memories, but nobody gets them until it is enabled again', async () => {
+        const service = await start();
+        const chat = sera('one');
+        const before = [...exchange('I play the cello.', 'How nice.'), ...exchange('I live in the lighthouse.', 'I know.')];
+        save(chat, before);
+        save(sera('other'), exchange('I bought an amulet.', 'Show me.'));
+        await service.open(chat);
+        await service.setChatLearned(chat, true);
+        await service.open(sera('other'));
+        await finish(service);
+        const edited = await service.edit(await findId(service, chat, 'cello'), { text: 'Wolf plays the violin.' }, chat, 'avatar:wolf.png');
+        expect(edited).toBeTruthy();
+        await finish(service);
+        const known = Object.keys(service.state.documents).sort();
+
+        const during = exchange('The harbor is my secret.', 'I will tell nobody.');
+        save(chat, [...before, ...during], withMode('off'));
+        await service.open(chat);
+        await finish(service);
+        expect(Object.keys(service.state.documents).sort()).toEqual(known);
+        expect(await recall(service, chat)).toBe('');
+        expect(await recall(service, sera('other'), { query: 'violin lighthouse amulet' })).toMatch(/^(?=[^]*amulet)(?![^]*violin)(?![^]*lighthouse)/);
+        expect(await list(service, chat, 'known')).toEqual([]);
+        // The user can still find and delete them.
+        expect((await list(service, chat)).map(x => x.text).join()).toMatch(/(?=[^]*violin)(?=[^]*lighthouse)/);
+        expect((await service.getStatus(chat)).chat).toMatchObject({ mode: 'off', learns: false, total: 3, ready: 2 });
+
+        // A message that is deleted takes its memories with it, as always.
+        const left = [...before.slice(0, 2), ...during];
+        save(chat, left, withMode('off'));
+        await finish(service);
+        expect(Object.keys(service.state.documents)).toHaveLength(3);
+
+        save(chat, left, withMode('shared'));
+        await service.open(chat);
+        await finish(service);
+        expect(await recall(service, sera('other'), { query: 'violin harbor amulet' })).toMatch(/^(?=[^]*violin)(?=[^]*amulet)(?![^]*harbor)/);
+        expect(Object.keys(service.state.documents)).toHaveLength(3);
+
+        save(chat, left, withMode('off'));
+        await service.open(chat);
+        await service.setChatLearned(chat, false);
+        await finish(service);
+        expect(Object.keys(service.state.documents)).toHaveLength(1);
+    });
+
+    onlyFake('nothing is sent from a chat that is disabled while it is learned', async () => {
+        const chat = sera('one');
+        const messages = Array.from({ length: 8 }, (_, i) => exchange(`Number ${i}.`, `Yes, ${i}.`)).flat();
+        save(chat, messages);
+        const service = await start();
+        await service.open(chat);
+        server.isLearningHeld = true;
+        await service.setChatLearned(chat, true);
+        await until(() => server.learned.length === 4);
+        save(chat, messages, withMode('off'));
+        await service.open(chat);
+        server.release();
+        await finish(service);
+        expect(server.learned).toHaveLength(4);
+        expect((await service.getStatus(chat)).requested).toBeNull();
     });
 
     onlyFake('what is private or forgotten is not sent as context of what follows', async () => {
@@ -1379,7 +1442,7 @@ describe('changes while Hindsight is answering', () => {
             const fresh = await start({ enable: false });
             return {
                 service: fresh,
-                get: () => name === 'recall' ? recall(fresh, chat) : list(fresh, chat).then(x => x.map(({ text }) => text).join('\n')),
+                get: () => name === 'recall' ? recall(fresh, chat) : list(fresh, chat, 'known').then(x => x.map(({ text }) => text).join('\n')),
             };
         };
         const changes = [

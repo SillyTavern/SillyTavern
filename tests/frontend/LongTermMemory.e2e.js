@@ -416,6 +416,8 @@ test('scripts and other extensions can use memory, and a chat can be private', a
 
     await openCharacter(page, `Ines ${Date.now()}`);
     await say(page, 'My sister plays the cello in Kyoto.');
+    const getChatId = () => page.evaluate(() => window.SillyTavern.getContext().getCurrentChatId());
+    const firstChat = await getChatId();
     await newChat(page);
     await waitForMemory(page, 1);
     const id = await run(page, '/memory-add scope=character Ines is afraid of storms.');
@@ -431,6 +433,20 @@ test('scripts and other extensions can use memory, and a chat can be private', a
     expect(await run(page, '/memory-list from=chat')).toBe('');
     expect(JSON.parse(await run(page, '/memory-list return=object'))[0]).toMatchObject({ id, state: 'ready', facts: [{ id, isPinned: true }], source: { note: 'character' } });
     await waitForMemory(page, 2);
+
+    // A disabled chat keeps its memories, but nobody gets them until it is enabled again.
+    const secondChat = await getChatId();
+    const openChat = async file => {
+        await page.evaluate(file => window.SillyTavern.getContext().openCharacterChat(file), file);
+        await expect.poll(() => run(page, '/memory-chat-mode')).not.toBe('');
+    };
+    for (const mode of ['off', 'shared']) {
+        await openChat(firstChat);
+        expect(await run(page, `/memory-chat-mode ${mode}`)).toBe(mode);
+        await openChat(secondChat);
+        await waitForMemory(page, 2);
+        expect((await run(page, '/memory-search Where does my sister live?')).includes('Kyoto')).toBe(mode === 'shared');
+    }
 
     // A private chat knows what the others know, but tells them nothing.
     await say(page, 'Nice to see you.');
