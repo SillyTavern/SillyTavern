@@ -154,6 +154,23 @@ test('partial profiles go on top and off again with one click', async () => {
     await expect(pill('Calm')).toBeChecked();
 });
 
+test('a partial profile is only offered for the profiles it is available for', async () => {
+    const extra = Array.from({ length: 8 }, (_, i) => ({ ...QUICK, id: `extra-${i}`, name: `Extra ${i}` }));
+    await setProfiles([STORY, QUICK, CALM, { ...WILD, onlyFor: ['story'] }, ...extra]);
+    await expect(tile('Wild'), 'no profile is in use').toBeVisible();
+    await tile('Quick').click();
+    await expect(tile('Quick')).toHaveAttribute('aria-current', 'true');
+    await expect(tile('Calm')).toBeVisible();
+    await expect(tile('Wild')).toHaveCount(0);
+    const search = drawer().getByRole('searchbox');
+    await search.fill('wild');
+    await expect(tile('Wild')).toBeVisible();
+    await search.fill('');
+    await tile('Story').click();
+    await expect(tile('Story')).toHaveAttribute('aria-current', 'true');
+    await expect(tile('Wild')).toBeVisible();
+});
+
 test('the old controls are out of sight, and still there for extensions', async () => {
     for (const id of ['connection_profiles', 'view_connection_profile', 'create_connection_profile', 'update_connection_profile', 'edit_connection_profile', 'reload_connection_profile', 'delete_connection_profile']) {
         await expect(page.locator(`#${id}`)).toBeAttached();

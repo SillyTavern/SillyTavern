@@ -246,7 +246,9 @@ class ProfileDrawer {
             .sort((a, b) => Number(favorites.has(b.id)) - Number(favorites.has(a.id)) || a.name.localeCompare(b.name));
         const isPartial = (profile) => getPresentation(profile) === 'partial';
         const main = found.filter(profile => !isPartial(profile));
-        const partial = found.filter(profile => isPartial(profile) && !onTop.includes(profile.id));
+        // Searching still finds the ones that are only for other profiles
+        const isOffered = ({ id, onlyFor }) => !selected || id === selected.id || !onlyFor?.length || onlyFor.includes(selected.id) || Boolean(this.#query);
+        const partial = found.filter(profile => isPartial(profile) && !onTop.includes(profile.id) && isOffered(profile));
 
         const hasSearch = profiles.length >= SEARCH_FROM;
         const search = hasSearch && create('input', {
