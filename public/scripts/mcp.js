@@ -1,5 +1,6 @@
 import { lodash } from '../lib.js';
 import { getRequestHeaders } from '../script.js';
+import { getConverter, uploadFileAttachment } from './chats.js';
 import { t } from './i18n.js';
 import { extension_settings } from './extensions.js';
 import { getAppAddress, isForApps, isForModel, openNewApp } from './mcp-apps.js';
@@ -33,6 +34,7 @@ import { saveBase64AsFile } from './utils.js';
  * @property {McpTool[]} tools Tools the server offered last
  * @property {(Error & {needsLogin?: boolean})|null} error Why the server cannot be used
  * @property {boolean} isLoading Whether the server is being asked for its tools
+ * @property {boolean} hasFiles Whether the server has files that tools can link to
  * @property {string} icon Icon of the server as a data address, empty if there is none
  */
 
@@ -45,7 +47,27 @@ import { saveBase64AsFile } from './utils.js';
  * @property {Record<string, any>} [_meta] More about the tool, for example the page that shows its results
  */
 
-const IMAGE_FOLDER = 'mcp';
+const MEDIA_FOLDER = 'mcp';
+/** A tool result has at most this much text of a file that is no text, like a PDF. */
+const MAX_FILE_TEXT_LENGTH = 20 * 1000;
+/** Images and sounds that can be shown, with the extension of their files. */
+const MEDIA_TYPES = {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+    'image/bmp': 'bmp',
+    'audio/mpeg': 'mp3',
+    'audio/mp3': 'mp3',
+    'audio/wav': 'wav',
+    'audio/x-wav': 'wav',
+    'audio/wave': 'wav',
+    'audio/ogg': 'ogg',
+    'audio/flac': 'flac',
+    'audio/aac': 'aac',
+    'audio/mp4': 'm4a',
+    'audio/webm': 'webm',
+};
 // Same name as in the page that the server shows after a sign-in
 const SIGN_IN_CHANNEL = 'mcp-sign-in';
 // What the model providers accept as the name of a tool.
@@ -106,7 +128,7 @@ export function getMcpRedirectUrl() {
  * @returns {McpStatus} Status
  */
 export function getMcpStatus(id) {
-    return statuses.get(id) ?? { tools: [], error: null, isLoading: false, icon: '' };
+    return statuses.get(id) ?? { tools: [], error: null, isLoading: false, hasFiles: false, icon: '' };
 }
 
 /**
@@ -217,12 +239,12 @@ export async function refreshMcpTools(id) {
 
     updateStatus(id, { isLoading: true, error: null });
     try {
-        const { tools } = await request('tools', { id });
+        const { tools, hasFiles } = await request('tools', { id });
         // It may have been turned off, changed or removed while the server was answering
         if (connections.includes(connection) && isOn(id)) {
             unregisterTools(id);
             tools.filter(isForModel).forEach(tool => registerTool(connection, tool));
-            updateStatus(id, { tools, isLoading: false });
+            updateStatus(id, { tools, hasFiles, isLoading: false });
             loadIcon(connection).catch(error => console.warn(`[MCP] No icon for ${connection.name}:`, error));
         }
     } catch (error) {
@@ -389,23 +411,9 @@ function isSameJson(text, value) {
  */
 async function createToolResult(result, tool, connection) {
     const { content = [], structuredContent, isError = false } = result;
-    const texts = [];
-    const blocks = [];
-    for (const item of content) {
-        if (item.type === 'text') {
-            texts.push(item.text);
-        } else if (item.type === 'image') {
-            const url = await saveImage(item);
-            url && blocks.push({ type: 'image', url, title: tool.title || tool.name });
-            texts.push(url ? '[An image, shown to the user.]' : '[An image that cannot be shown.]');
-        } else if (item.type === 'resource' && typeof item.resource?.text === 'string') {
-            texts.push(item.resource.text);
-        } else if (item.type === 'resource_link') {
-            texts.push(`${item.title || item.name}: ${item.uri}`);
-        } else {
-            texts.push(`[Content of the type "${item.type}" that cannot be shown.]`);
-        }
-    }
+    const { texts, blocks } = await convertContent(content, tool.title || tool.name, MAX_FILE_TEXT_LENGTH);
+    const links = content.filter(item => item.type === 'resource_link' && item.uri).map(({ uri, title, name }) => (
+        { connection: connection.id, target: connection.target, uri: String(uri), name: String(title || name || getFileName(String(uri))) }));
     // Servers should repeat it as text. Many do, others only write a short summary. With an app it is data for the page.
     const isForPage = getAppAddress(tool) && texts.length;
     if (structuredContent && !isForPage && !texts.some(text => isSameJson(text, structuredContent))) {
@@ -414,26 +422,139 @@ async function createToolResult(result, tool, connection) {
     if (getAppAddress(tool) && !isError) {
         blocks.push(openNewApp(connection, tool, result));
     }
-    return new ToolResult(texts.join('\n\n'), { blocks, isError });
+    return new ToolResult(texts.join('\n\n'), { blocks, isError, links });
 }
 
 /**
- * Saves an image of a tool result with the images of the user, so that the chat only has to keep a link.
- * @param {{data: string, mimeType: string}} image Image of the server
- * @returns {Promise<string>} Address of the image, empty if it could not be saved
+ * Turns content of a server into text for the model and blocks for the user.
+ * @param {any[]} content Content as it is in the result of a tool
+ * @param {string} title Title for images and sounds
+ * @param {number} [maxFileText] How much text of a file that is no text, like a PDF, the model gets
+ * @returns {Promise<{texts: string[], blocks: import('./tool-calling.js').ToolResultBlock[]}>} Texts and blocks
  */
-async function saveImage({ data, mimeType }) {
-    const format = /^image\/(png|jpeg|webp|gif|bmp|avif)$/.exec(mimeType)?.[1];
-    if (!format) {
+async function convertContent(content, title, maxFileText = Infinity) {
+    const texts = [];
+    const blocks = [];
+    for (const item of content) {
+        if (item.type === 'text') {
+            texts.push(item.text);
+        } else if (item.type === 'image' || item.type === 'audio') {
+            const url = await saveMedia(item);
+            url && blocks.push({ type: item.type, url, title });
+            const isImage = item.type === 'image';
+            texts.push(url ? `[${isImage ? 'An image' : 'A sound'}, shown to the user.]` : `[${isImage ? 'An image' : 'A sound'} that cannot be shown.]`);
+        } else if (item.type === 'resource' && typeof item.resource?.text === 'string') {
+            texts.push(item.resource.text);
+        } else if (item.type === 'resource' && item.resource?.blob) {
+            const { uri, mimeType, blob } = item.resource;
+            const name = getFileName(String(uri));
+            const url = await saveFile(blob);
+            url && blocks.push({ type: 'file', url, name, size: getBase64Size(blob) });
+            const about = `The file "${name}" (${mimeType || 'unknown type'}), ${url ? 'which the user can download' : 'which could not be saved'}.`;
+            const text = await readFileText(blob, name, mimeType);
+            if (!text) {
+                texts.push(`[${about} You cannot see what is in it.]`);
+            } else {
+                texts.push(`[${about} This is its text:]`, text.slice(0, maxFileText));
+                text.length > maxFileText && texts.push(`[This is not all. The text has ${text.length} characters.]`);
+            }
+        } else if (item.type === 'resource_link') {
+            const type = item.mimeType ? ` (${item.mimeType})` : '';
+            texts.push([`[Linked file] ${item.title || item.name}${type}: ${item.uri}`, item.description].filter(Boolean).join('\n'));
+        } else {
+            texts.push(`[Content of the type "${item.type}" that cannot be shown.]`);
+        }
+    }
+    return { texts, blocks };
+}
+
+/**
+ * Reads a file that a tool result links to.
+ * @param {import('./mcp-files.js').LinkedFile} link The link
+ * @param {AbortSignal} signal Cancels the request
+ * @returns {Promise<{text: string, blocks: import('./tool-calling.js').ToolResultBlock[]}>} Text for the model and blocks for the user
+ */
+export async function readLinkedFile(link, signal) {
+    const { contents } = await readMcpResource(link, link.uri, signal);
+    const items = contents.map(resource => {
+        const { blob, mimeType } = resource;
+        const isMedia = blob && getMediaExtension(mimeType);
+        return isMedia ? { type: mimeType.split('/')[0].toLowerCase(), data: blob, mimeType } : { type: 'resource', resource };
+    });
+    const { texts, blocks } = await convertContent(items, link.name);
+    return { text: texts.join('\n\n'), blocks };
+}
+
+const getMediaExtension = mimeType => MEDIA_TYPES[String(mimeType).split(';')[0].trim().toLowerCase()];
+
+const getUniqueFileName = () => `${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
+
+/**
+ * Saves an image or a sound of a tool result with the images of the user, so that the chat only has to keep a link.
+ * @param {{data: string, mimeType: string}} media What the server sent
+ * @returns {Promise<string>} Address, empty if it could not be saved
+ */
+async function saveMedia({ data, mimeType }) {
+    const extension = getMediaExtension(mimeType);
+    if (!extension) {
         return '';
     }
     try {
-        return await saveBase64AsFile(data, IMAGE_FOLDER, `${Date.now()}_${crypto.randomUUID().slice(0, 8)}`, format === 'jpeg' ? 'jpg' : format);
+        return await saveBase64AsFile(data, MEDIA_FOLDER, getUniqueFileName(), extension);
     } catch (error) {
-        console.error('[MCP] Could not save an image of a tool:', error);
+        console.error('[MCP] Could not save what a tool returned:', error);
         return '';
     }
 }
+
+/**
+ * Saves a file of a tool result with the files of the user.
+ * Its real name is only used for the download, because not every kind of file can be uploaded.
+ * @param {string} data Content as base64
+ * @returns {Promise<string>} Address, empty if it could not be saved
+ */
+async function saveFile(data) {
+    return await uploadFileAttachment(`mcp_${getUniqueFileName()}.bin`, data) ?? '';
+}
+
+/**
+ * Gets the text of a file that a server sent as data.
+ * @param {string} data Content as base64
+ * @param {string} name Name of the file
+ * @param {string} [mimeType] Type of the file
+ * @returns {Promise<string>} Text, empty if there is none
+ */
+async function readFileText(data, name, mimeType = '') {
+    const type = mimeType.split(';')[0].trim().toLowerCase();
+    const converter = getConverter(type);
+    try {
+        const bytes = await (await fetch(`data:application/octet-stream;base64,${data}`)).arrayBuffer();
+        if (converter && !type.startsWith('text/')) {
+            return await converter(new File([bytes], name, { type }));
+        }
+        // Servers also send text like this, often without its type
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return text.includes('\0') ? '' : text;
+    } catch (error) {
+        console.debug(`[MCP] No text in ${name}:`, error);
+        return '';
+    }
+}
+
+/**
+ * @param {string} uri Address on the server, of any kind
+ * @returns {string} Name of the file
+ */
+function getFileName(uri) {
+    const name = uri.split(/[?#]/)[0].split('/').pop() || 'file';
+    try {
+        return decodeURIComponent(name);
+    } catch {
+        return name;
+    }
+}
+
+const getBase64Size = data => Math.floor(data.replace(/=+$/, '').length * 3 / 4);
 
 /**
  * @param {McpConnection} connection Connection with the problem

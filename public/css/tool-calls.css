@@ -181,6 +181,10 @@
     border-radius: 8px;
 }
 
+.tool_call_block audio {
+    max-width: 100%;
+}
+
 /* A file that a tool made. */
 .tool_call_file {
     display: inline-flex;

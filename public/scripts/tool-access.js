@@ -21,6 +21,12 @@ export const TOOL_RULE = {
 /** Name of the tool that looks up other tools. It is not listed, because it follows from the states of the others. */
 export const FIND_TOOLS = 'find_tools';
 
+/** Name of the tool that reads the files that MCP servers link to. It is not listed, because every connection has an own permission for it. */
+export const READ_LINKED_FILE = 'read_linked_file';
+
+/** Stands for the linked files among the tools of a connection. No tool can have this name. */
+export const LINKED_FILES = '(linked files)';
+
 /** Names of the tools with which the model uses skills. They are not listed either, because they follow from the states of the skills. */
 export const SKILL_TOOLS = {
     LOAD: 'load_skill',
@@ -33,7 +39,7 @@ export const SKILL_TOOLS = {
  * @param {string} name Name of the tool
  * @returns {boolean} Whether it does
  */
-export const isInternalTool = name => [FIND_TOOLS, ...Object.values(SKILL_TOOLS)].includes(name);
+export const isInternalTool = name => [FIND_TOOLS, READ_LINKED_FILE, ...Object.values(SKILL_TOOLS)].includes(name);
 
 /** Name of the tool with which the model asks the user something. It changes how the model replies, so it is off until the user turns it on. */
 export const ASK_USER = 'ask_user';

@@ -240,6 +240,12 @@ function createResultBlock(block, invocation) {
         image.setAttribute('src', String(block.url ?? ''));
         image.alt = image.title = block.title ?? '';
         html = image.outerHTML;
+    } else if (block?.type === 'audio') {
+        const audio = document.implementation.createHTMLDocument('').createElement('audio');
+        audio.setAttribute('src', String(block.url ?? ''));
+        audio.controls = true;
+        audio.title = block.title ?? '';
+        html = audio.outerHTML;
     } else {
         console.warn('[ToolManager] Unknown tool result block:', block);
     }
