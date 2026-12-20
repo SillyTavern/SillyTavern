@@ -7,6 +7,7 @@ import { getStringHash } from './utils.js';
 import { kai_flags, kai_settings } from './kai-settings.js';
 import { textgen_types, textgenerationwebui_settings as textgen_settings, getTextGenServer, getTextGenModel } from './textgen-settings.js';
 import { getCurrentDreamGenModelTokenizer, getCurrentOpenRouterModelTokenizer, openRouterModels } from './textgen-models.js';
+import { t } from './i18n.js';
 export { BYTES_PER_TOKEN as CHARACTERS_PER_TOKEN_RATIO };
 
 export const BYTES_PER_TOKEN = 3.35;
@@ -238,7 +239,7 @@ async function resetTokenCache() {
         // recreates an empty entry, matching the previous always-write behavior.
         tokenCacheDirty = true;
         tokenCacheGeneration++;
-        toastr.success('Token cache cleared. Please reload the chat to re-tokenize it.');
+        toastr.success(t`Token cache cleared. Please reload the chat to re-tokenize it.`);
     } catch (e) {
         console.log('Chat Completions: unable to reset token cache', e);
     }
