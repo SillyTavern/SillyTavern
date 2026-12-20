@@ -10,6 +10,7 @@ import { versionCompare } from '../utils.js';
  * @property {'current'|'available'|'updating'|'updated'|'failed'|'unsupported'} status `unsupported` means that it is not a Git repository
  * @property {string} [branch]
  * @property {string} [commit]
+ * @property {boolean} [changed] Whether other files are on this server now than the ones that run
  */
 
 /** By internal name. @type {Map<string, UpdateInfo>} */
@@ -24,8 +25,8 @@ export const canManage = ({ installed }) => installed?.type === 'local' || (inst
 export const getUpdateProgress = () => progress;
 export const wasChecked = () => checked;
 
-/** Whether an update only runs after a reload. */
-export const isReloadNeeded = () => [...updates.values()].some(x => x.status === 'updated');
+/** Whether a new version or another branch only runs after a reload. */
+export const isReloadNeeded = () => [...updates.values()].some(x => x.changed);
 
 /** @param {LibraryItem} item @returns {UpdateInfo|undefined} */
 export const getUpdateInfo = item => updates.get(item.installed?.name);
@@ -57,12 +58,21 @@ export async function checkForUpdates(items, onProgress) {
         // The leading slash keeps similar folder names apart
         const version = await enqueueVersionCheck(() => getExtensionVersion(`/${getExtensionFolder(name)}`));
         // It may have been updated in the meantime
-        if (!['updating', 'updated'].includes(updates.get(name)?.status)) updates.set(name, readVersion(version));
+        if (!['updating', 'updated'].includes(updates.get(name)?.status)) updates.set(name, { ...readVersion(version), changed: updates.get(name)?.changed });
         progress.done++;
         onProgress();
     }));
     progress = null;
     checked = true;
+}
+
+/**
+ * Reads the state of an extension after its branch was switched.
+ * @param {LibraryItem} item
+ * @param {string} branch The chosen one. A branch that is only on this server cannot be checked
+ */
+export async function readBranch({ installed: { name } }, branch) {
+    updates.set(name, { branch, ...readVersion(await getExtensionVersion(`/${getExtensionFolder(name)}`)), changed: true });
 }
 
 /** @returns {UpdateInfo} */
@@ -88,7 +98,7 @@ export async function installUpdates(items, onProgress) {
         const result = await enqueueVersionCheck(() => updateExtension(`/${getExtensionFolder(item.installed.name)}`));
         const old = before.get(item);
         if (!result) updates.set(item.installed.name, { ...old, status: 'available' });
-        else updates.set(item.installed.name, { ...old, commit: result.shortCommitHash, status: result.isUpToDate ? 'current' : 'updated' });
+        else updates.set(item.installed.name, { ...old, commit: result.shortCommitHash, ...result.isUpToDate ? { status: 'current' } : { status: 'updated', changed: true } });
         onProgress();
         return Boolean(result) && !result.isUpToDate;
     }));

@@ -19,17 +19,17 @@ import { button, formatAge, formatDate, formatNumber, h, icon, isOwnFile, link, 
  * @property {(item: LibraryItem) => (() => void)|null} getSettingsOpener
  * @property {(item: LibraryItem, forAll: boolean) => Promise<void>} install
  * @property {(item: LibraryItem, enabled: boolean) => Promise<void>} setEnabled
- * @property {(item: LibraryItem) => Promise<void>} remove
+ * @property {((item: LibraryItem) => Promise<void>)|null} remove
  * @property {(item: LibraryItem) => HTMLElement|null} createUpdateButton
  * @property {(item: LibraryItem) => boolean} isUpdated Whether an update was installed that only runs after a reload
- * @property {() => void} manage
+ * @property {(item: LibraryItem) => HTMLElement|null} createInstallation
  * @property {() => void} reload
  */
 
 /** Loaded and wanted states differ until the next reload. */
 export const isPending = ({ enabled, active, error }) => enabled !== active && !error;
 
-const section = (title, ...children) => h('section', {}, h('h4', {}, title), children);
+export const section = (title, ...children) => h('section', {}, h('h4', {}, title), children);
 
 /** @param {LibraryItem} item */
 function createFacts(item) {
@@ -88,7 +88,7 @@ function createInstalledFooter(item, actions) {
                 event.currentTarget.disabled = true;
                 return actions.setEnabled(item, !installed.enabled);
             }),
-            item.origin === 'core' ? null : [button(t`Delete`, () => actions.remove(item)), button(t`Manage extensions`, actions.manage)]));
+            actions.remove ? button(t`Delete`, () => actions.remove(item)) : null));
 }
 
 /**
@@ -152,6 +152,7 @@ export function createPage(item, actions) {
         item.notes.length ? section(t`Notes`, h('ul', { class: 'extlib-steps' }, item.notes.map(x => h('li', {}, prose(x))))) : null,
         item.commands.length ? section(t`Commands`, h('p', { class: 'extlib-commands' }, item.commands.map(x => [h('code', {}, x), ' ']))) : null,
         createTouches(item),
+        actions.createInstallation(item),
         item.docs ? h('p', {}, link(t`Documentation`, item.docs)) : null),
     createFooter(item, actions)];
 }
