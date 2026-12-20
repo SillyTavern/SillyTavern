@@ -1,0 +1,894 @@
+.extlib-popup {
+    width: min(1400px, calc(100dvw - 2em)) !important;
+    height: calc(100dvh - 2em) !important;
+    padding: 0;
+    aspect-ratio: auto;
+}
+
+.extlib-popup .popup-body {
+    max-height: none !important;
+    padding: 0;
+}
+
+.extlib-popup .popup-content {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+}
+
+.extlib-popup .popup-button-close {
+    top: 12px;
+    right: 14px;
+}
+
+.extlib {
+    --extlib-quiet: color-mix(in srgb, var(--SmartThemeBodyColor) 72%, transparent);
+    --extlib-line: color-mix(in srgb, var(--SmartThemeBodyColor) 14%, transparent);
+    --extlib-fill: color-mix(in srgb, var(--SmartThemeBodyColor) 8%, transparent);
+    --extlib-chosen: color-mix(in srgb, var(--SmartThemeBodyColor) 15%, transparent);
+    --extlib-pad: 18px;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    font-size: var(--mainFontSize);
+    line-height: 1.45;
+}
+
+.extlib :is(h2, h3, h4, p, ul, ol, dl, dd, figure) {
+    margin: 0;
+}
+
+.extlib :is(ul, ol) {
+    padding: 0;
+    list-style: none;
+}
+
+.extlib h2 {
+    font-size: 1.2em;
+    font-weight: 600;
+}
+
+.extlib h3 {
+    font-size: 1.25em;
+    font-weight: 600;
+    line-height: 1.25;
+    text-wrap: balance;
+}
+
+.extlib h4 {
+    font-size: 1em;
+    font-weight: 600;
+}
+
+.extlib .menu_button {
+    width: auto;
+    margin: 0;
+    min-height: 34px;
+    padding: 4px 12px;
+    white-space: nowrap;
+    font-size: 1em;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+}
+
+.extlib button:not(.menu_button) {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    text-align: start;
+    cursor: pointer;
+}
+
+.extlib :is(button, a, select, input):focus-visible {
+    outline: 2px solid var(--interactable-outline-color, currentColor);
+    outline-offset: -2px;
+}
+
+.extlib .extlib-primary {
+    background: var(--SmartThemeBodyColor);
+    color: var(--SmartThemeBlurTintColor);
+    font-weight: 600;
+}
+
+.extlib .extlib-primary:disabled {
+    opacity: .6;
+}
+
+.extlib .text_pole {
+    margin: 0;
+    min-height: 34px;
+    width: 100%;
+    font-size: 1em;
+}
+
+.extlib a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.extlib code {
+    font-size: .92em;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--extlib-fill);
+}
+
+.extlib-quiet, .extlib small {
+    color: var(--extlib-quiet);
+    font-size: .9em;
+}
+
+.extlib .extlib-warn {
+    color: var(--SmartThemeQuoteColor);
+}
+
+.extlib-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 52px 12px var(--extlib-pad);
+    border-bottom: 1px solid var(--extlib-line);
+}
+
+.extlib-list {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-align: end;
+}
+
+.extlib-body {
+    display: grid;
+    grid-template-columns: minmax(0, 48fr) minmax(0, 52fr);
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+}
+
+.extlib-gallery .extlib-body {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.extlib-gallery.extlib-open .extlib-body {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 520px);
+}
+
+.extlib-gallery:not(.extlib-open) .extlib-pane {
+    display: none;
+}
+
+.extlib-pane {
+    border-inline-start: 1px solid var(--extlib-line);
+}
+
+.extlib-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 12px var(--extlib-pad) 10px;
+    border-bottom: 1px solid var(--extlib-line);
+}
+
+.extlib-find {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 13em) auto;
+    gap: 8px;
+}
+
+.extlib-views {
+    display: flex;
+    border: 1px solid var(--extlib-line);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.extlib .extlib-views button {
+    width: 40px;
+    min-height: 34px;
+    text-align: center;
+    color: var(--extlib-quiet);
+}
+
+.extlib .extlib-views button:hover {
+    background: var(--extlib-fill);
+}
+
+.extlib .extlib-views button[aria-pressed=true] {
+    background: var(--extlib-chosen);
+    color: var(--SmartThemeBodyColor);
+}
+
+.extlib-scopebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.extlib-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 24px;
+}
+
+.extlib-filters > div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.extlib-filters small {
+    white-space: nowrap;
+}
+
+.extlib-scopes {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.extlib .extlib-scopes button {
+    padding: 5px 10px;
+    border-radius: 6px;
+    white-space: nowrap;
+    min-height: 34px;
+    color: var(--extlib-quiet);
+}
+
+.extlib .extlib-scopes button:hover {
+    background: var(--extlib-fill);
+}
+
+.extlib .extlib-scopes button[aria-pressed=true] {
+    background: var(--extlib-chosen);
+    color: var(--SmartThemeBodyColor);
+    font-weight: 600;
+}
+
+.extlib-scopes span {
+    font-variant-numeric: tabular-nums;
+    font-weight: 400;
+}
+
+.extlib-count {
+    color: var(--extlib-quiet);
+    font-size: .9em;
+    white-space: nowrap;
+    min-width: 6.5em;
+    text-align: end;
+}
+
+/* Tags keep SillyTavern's own look. These rules only fit them into rows and covers. */
+.extlib .tags {
+    gap: 4px;
+    align-items: center;
+}
+
+.extlib .tag {
+    border-color: color-mix(in srgb, currentColor 28%, transparent);
+    padding: 1px 6px;
+    font-size: .82em;
+    line-height: 1.35;
+}
+
+.extlib .tag.extlib-toggle {
+    cursor: pointer;
+    padding: 3px 8px;
+    font-size: .88em;
+}
+
+.extlib .tag.extlib-toggle:hover {
+    filter: brightness(1.18);
+}
+
+.extlib .extlib-some .tag:not([aria-pressed=true]) {
+    opacity: .6;
+}
+
+.extlib .tag[aria-pressed=true] {
+    box-shadow: 0 0 0 2px var(--SmartThemeBodyColor);
+}
+
+.extlib .tag.extlib-more {
+    border-color: transparent;
+    background: none;
+    padding-inline: 2px;
+}
+
+.extlib-marker {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: .78em;
+    flex: none;
+}
+
+.extlib-marker img {
+    width: 13px;
+    height: 13px;
+}
+
+.extlib-core {
+    color: #51a351;
+}
+
+.extlib-official {
+    color: #30a0f0;
+}
+
+.extlib-third {
+    color: #f89406;
+}
+
+.extlib-origin {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 .35em;
+}
+
+.extlib-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.extlib-name strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+}
+
+.extlib-text {
+    color: var(--extlib-quiet);
+    font-size: .92em;
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.extlib-tile {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 8px;
+    flex: none;
+    color: #fff;
+    background: oklch(.42 var(--tint, 0) var(--hue, 250));
+}
+
+.extlib-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
+    gap: 6px;
+}
+
+.extlib .extlib-cards {
+    padding: 8px 0 0;
+}
+
+.extlib .extlib-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr auto;
+    gap: 8px;
+    width: 100%;
+    height: 100%;
+    padding: 10px;
+    border-radius: 10px;
+    align-content: start;
+}
+
+.extlib .extlib-card:hover {
+    background: var(--extlib-fill);
+}
+
+.extlib .extlib-card[aria-current] {
+    background: var(--extlib-chosen);
+}
+
+.extlib-card .extlib-name {
+    justify-content: space-between;
+}
+
+.extlib-card .extlib-text {
+    -webkit-line-clamp: 2;
+    align-self: start;
+}
+
+.extlib-card .tags {
+    white-space: nowrap;
+    min-height: 1.6em;
+}
+
+.extlib-picture {
+    display: block;
+    position: relative;
+}
+
+.extlib-badge {
+    position: absolute;
+    inset-inline-end: 8px;
+    top: 8px;
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    color: #fff;
+    background: rgb(12 12 16 / .86);
+    font-size: .92em;
+    font-variant-numeric: tabular-nums;
+}
+
+.extlib-badge:empty {
+    display: none;
+}
+
+.extlib .extlib-badge :is(small, .extlib-state) {
+    color: #ddd;
+}
+
+.extlib .extlib-badge .fa-star {
+    color: #ffb13d;
+}
+
+.extlib-cover.extlib-nameplate {
+    display: grid;
+    place-items: center start;
+    padding: 14px 18px;
+    color: oklch(.9 .07 var(--hue));
+    background: oklch(.3 .07 var(--hue));
+}
+
+.extlib-nameplate span {
+    font-size: 1.55em;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.extlib-cover {
+    display: block;
+    position: relative;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border-radius: 6px;
+    background: oklch(.22 0 0);
+}
+
+.extlib-cover :is(img, svg) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top;
+}
+
+.extlib-contain img {
+    object-fit: contain;
+    object-position: center;
+}
+
+.extlib-emblem {
+    position: absolute;
+    inset-inline-start: 12px;
+    bottom: 12px;
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    border-radius: 10px;
+    font-size: 22px;
+    color: #fff;
+    background: oklch(.16 .02 var(--hue, 250) / .88);
+}
+
+.extlib-rows {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 8px 16px;
+    overscroll-behavior: contain;
+}
+
+.extlib-rows h4 {
+    padding: 20px 10px 6px;
+    color: var(--extlib-quiet);
+}
+
+.extlib-rows h4 span {
+    font-weight: 400;
+}
+
+.extlib .extlib-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0 10px;
+    width: 100%;
+    padding: 9px 10px;
+    border-radius: 8px;
+    align-items: start;
+}
+
+.extlib .extlib-row:has(.extlib-rank) {
+    grid-template-columns: 1.7em auto minmax(0, 1fr) auto;
+}
+
+.extlib .extlib-row:hover {
+    background: var(--extlib-fill);
+}
+
+.extlib .extlib-row[aria-current] {
+    background: var(--extlib-chosen);
+}
+
+.extlib-rank {
+    text-align: end;
+    font-size: 1.1em;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--extlib-quiet);
+    line-height: 38px;
+}
+
+.extlib-what {
+    display: grid;
+    gap: 2px;
+}
+
+.extlib-what .tags {
+    margin-top: 3px;
+}
+
+.extlib-metric {
+    display: grid;
+    justify-items: end;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.extlib-stars {
+    font-weight: 600;
+}
+
+.extlib-stars i, .extlib-facts i {
+    font-size: .78em;
+    color: var(--SmartThemeQuoteColor);
+}
+
+.extlib-facts .fa-cube {
+    color: inherit;
+}
+
+.extlib-state {
+    font-size: .9em;
+    color: var(--extlib-quiet);
+}
+
+.extlib-empty {
+    padding: 24px 10px;
+    display: grid;
+    gap: 12px;
+    justify-items: start;
+    color: var(--extlib-quiet);
+}
+
+.extlib-pane {
+    overflow-y: auto;
+    padding: 18px 22px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overscroll-behavior: contain;
+    outline: 0;
+}
+
+.extlib-pane > :last-child:not(footer) {
+    padding-bottom: 24px;
+}
+
+.extlib:not(.extlib-gallery) .extlib-narrow {
+    display: none;
+}
+
+.extlib .extlib-back {
+    display: none;
+    align-self: start;
+}
+
+.extlib-gallery .extlib-back {
+    display: inline-flex;
+}
+
+.extlib-gallery .extlib-narrow {
+    display: grid;
+    padding: 12px 10px 18px;
+}
+
+.extlib-offer {
+    display: grid;
+    gap: 10px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--extlib-line);
+    margin-bottom: 4px;
+}
+
+.extlib-url {
+    font-family: var(--monoFontFamily, monospace);
+    font-size: .85em;
+    overflow-wrap: anywhere;
+    color: var(--extlib-quiet);
+}
+
+.extlib-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.extlib .extlib-purposes button {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    width: calc(100% + 20px);
+    margin: 0 -10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    gap: 0 12px;
+}
+
+.extlib .extlib-purposes button:hover {
+    background: var(--extlib-fill);
+}
+
+.extlib-purposes strong {
+    font-weight: 600;
+}
+
+.extlib-number {
+    color: var(--extlib-quiet);
+    font-variant-numeric: tabular-nums;
+}
+
+.extlib-names {
+    grid-column: 1;
+    color: var(--extlib-quiet);
+    font-size: .92em;
+}
+
+.extlib-choice {
+    display: grid;
+    gap: 4px;
+}
+
+.extlib-choice p, .extlib .extlib-choice .text_pole {
+    margin-inline-start: 26px;
+    width: auto;
+    font-size: .92em;
+    overflow-wrap: anywhere;
+}
+
+.extlib .extlib-choice .menu_button {
+    width: fit-content;
+    margin: 6px 0 0 26px;
+}
+
+.extlib-choice p {
+    color: var(--extlib-quiet);
+}
+
+.extlib article {
+    display: grid;
+    gap: 16px;
+    max-width: 68ch;
+}
+
+.extlib article header {
+    display: flex;
+    align-items: start;
+    gap: 12px;
+}
+
+.extlib article header > div {
+    flex: 1;
+    min-width: 0;
+}
+
+.extlib article section {
+    display: grid;
+    gap: 6px;
+}
+
+.extlib-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 20px;
+}
+
+.extlib figure > :is(img, .extlib-cover) {
+    --height: 340px;
+    border-radius: 6px;
+    border: 1px solid var(--extlib-line);
+}
+
+.extlib figure > img {
+    max-width: 100%;
+    max-height: var(--height);
+}
+
+/* The picture inside fills its frame, so the frame is what has to stay small enough */
+.extlib figure > .extlib-cover {
+    max-width: calc(var(--height) * 16 / 9);
+}
+
+.extlib .extlib-steps {
+    padding-inline-start: 1.4em;
+    list-style: revert;
+    display: grid;
+    gap: 4px;
+}
+
+.extlib-commands {
+    line-height: 2;
+}
+
+.extlib-touches > div {
+    display: grid;
+    grid-template-columns: minmax(0, 13em) minmax(0, 1fr);
+    gap: 2px 16px;
+    padding: 7px 0;
+    border-top: 1px solid var(--extlib-line);
+}
+
+.extlib-touches dt {
+    color: var(--extlib-quiet);
+}
+
+.extlib-touches b {
+    font-weight: 600;
+}
+
+.extlib footer {
+    position: sticky;
+    bottom: 0;
+    margin: auto -22px 0;
+    padding: 12px 22px 14px;
+    display: grid;
+    gap: 10px;
+    background: var(--SmartThemeBlurTintColor);
+    border-top: 1px solid var(--extlib-line);
+}
+
+.extlib footer p {
+    font-size: .92em;
+}
+
+.extlib footer p i {
+    color: var(--SmartThemeQuoteColor);
+}
+
+@media (max-width: 760px) {
+    .extlib-popup {
+        width: 100dvw !important;
+        height: 100dvh !important;
+        max-width: 100dvw !important;
+        max-height: 100dvh !important;
+        border-radius: 0;
+        border: 0;
+    }
+
+    .extlib {
+        --extlib-pad: 12px;
+    }
+
+    .extlib .menu_button, .extlib .text_pole, .extlib .extlib-scopes button {
+        min-height: 40px;
+    }
+
+    .extlib-top {
+        flex-wrap: wrap;
+        gap: 6px 12px;
+        padding: 12px;
+    }
+
+    .extlib-top h2 {
+        padding-inline-end: 40px;
+    }
+
+    .extlib-list {
+        width: 100%;
+        justify-content: space-between;
+        text-align: start;
+    }
+
+    .extlib .extlib-body {
+        position: relative;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .extlib.extlib-open .extlib-tools {
+        display: none;
+    }
+
+    .extlib .extlib-pane {
+        display: none;
+        padding-inline: 14px;
+        border: 0;
+    }
+
+    .extlib.extlib-open .extlib-pane {
+        display: flex;
+        position: absolute;
+        inset: 0;
+        background: var(--SmartThemeBlurTintColor);
+    }
+
+    .extlib .extlib-back {
+        display: inline-flex;
+    }
+
+    .extlib:not(.extlib-gallery) .extlib-narrow {
+        display: grid;
+        padding: 4px 10px 18px;
+        margin-bottom: 6px;
+    }
+
+    .extlib footer {
+        margin-inline: -14px;
+        padding-inline: 14px;
+    }
+
+    .extlib-touches > div {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .extlib-find {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .extlib-find > input {
+        grid-column: 1 / -1;
+    }
+
+    .extlib .extlib-views button {
+        width: 46px;
+        min-height: 40px;
+    }
+
+    .extlib-filters {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        padding: 3px;
+        margin: -3px;
+    }
+
+    .extlib-filters .tags {
+        flex-wrap: nowrap;
+    }
+
+    .extlib .tag.extlib-toggle {
+        padding: 6px 10px;
+    }
+
+    .extlib-count {
+        display: none;
+    }
+}

@@ -33,7 +33,7 @@ function linearToSrgb(c) {
  * @param {number} b Blue (0–255)
  * @returns {{L: number, C: number, h: number}} Oklch color (h in radians)
  */
-function srgbToOklch(r, g, b) {
+export function srgbToOklch(r, g, b) {
     const lr = srgbToLinear(r);
     const lg = srgbToLinear(g);
     const lb = srgbToLinear(b);
