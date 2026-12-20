@@ -9,7 +9,7 @@ import { registerSkillCommand } from './skill-command.js';
 import { getSkills, getSkillsPrompt, getSkillsToLookUp, isSkillLoaded, refreshSkills } from './skills.js';
 import { createSkillDetails, createSkillForm, createSkillStatus } from './skills-panel.js';
 import { getTokenCountAsync } from './tokenizers.js';
-import { getPageRule, getSelectedToolsProfile, getWebsiteAnswers, setPageRule, setToolRule, toolEvents, TOOL_RULE, TOOL_STATE } from './tool-access.js';
+import { getPageRule, getSelectedToolsProfile, getWebsiteAnswers, setPageRule, setToolRule, setToolRules, toolEvents, TOOL_RULE, TOOL_STATE } from './tool-access.js';
 import { createSourceMark } from './tool-call-display.js';
 import { ToolManager } from './tool-calling.js';
 import { getToolsToLookUp } from './tool-lookup.js';
@@ -23,11 +23,14 @@ import { escapeHtml } from './utils.js';
 /** @typedef {import('./tool-entries.js').ToolRow} ToolRow */
 
 const getStateLabels = () => ({ [TOOL_STATE.ALWAYS]: t`Always on`, [TOOL_STATE.DEMAND]: t`On demand`, [TOOL_STATE.OFF]: t`Off` });
-const getRuleLabels = () => ({ [TOOL_RULE.FREE]: t`Always allow`, [TOOL_RULE.ASK]: t`Ask first`, [TOOL_RULE.BLOCKED]: t`Blocked` });
+const getRuleLabels = () => ({ [TOOL_RULE.FREE]: t`Always allow`, [TOOL_RULE.ASK]: t`Ask first`, [TOOL_RULE.BLOCKED]: t`Off` });
 
 const getPageRuleLabels = () => ({ [TOOL_RULE.FREE]: t`Always allow`, [TOOL_RULE.ASK]: t`Ask once per website`, [TOOL_RULE.BLOCKED]: t`Block` });
 
 const getLoginLabels = () => ({ auto: t`Automatic`, key: t`Key`, client: t`Client ID and secret` });
+
+/** Shown when the tools of an entry have different rules. */
+const MIXED = 'mixed';
 
 const openEntries = new Set();
 let search = '';
@@ -52,6 +55,21 @@ function focusControl(key) {
  */
 function createRuleSelect(entry, tool) {
     return createSelect(getRuleLabels(), tool.rule, t`Permission for ${tool.title}`, `rule ${entry.id} ${tool.tool}`, rule => setToolRule(entry.id, tool.tool, rule));
+}
+
+/**
+ * Creates the row that changes all tools of an entry at once.
+ * @param {ToolEntry} entry The entry
+ * @returns {HTMLElement} The row
+ */
+function createAllToolsRow(entry) {
+    const rules = new Set(entry.tools.map(tool => tool.rule));
+    const isMixed = rules.size > 1;
+    const options = { ...(isMixed && { [MIXED]: t`Mixed` }), ...getRuleLabels() };
+    const select = createSelect(options, isMixed ? MIXED : [...rules][0], t`Permission for all tools of ${entry.title}`, `rules ${entry.id}`,
+        rule => setToolRules(entry.id, entry.tools.map(tool => tool.tool), rule));
+    select.options[0].disabled = isMixed;
+    return create('div', { class: 'tools_all' }, createRow(t`All tools`, '', select));
 }
 
 /**
@@ -134,6 +152,7 @@ function createConnectionDetails(entry) {
         create('p', { class: 'tools_where' }, connection.type === 'stdio' ? [connection.command, ...connection.args].join(' ') : connection.url),
         error && create('p', { class: 'tools_problem tools_error' }, error.message),
         isOff && create('p', { class: 'tools_quiet' }, t`Turn on to load the tools.`),
+        entry.tools.length > 1 && createAllToolsRow(entry),
         ...entry.tools.map(tool => createToolRow(entry, tool)),
         getMcpStatus(entry.id).tools.some(getAppAddress) && createRow(
             t`Load from other websites`,
@@ -196,7 +215,31 @@ function createDetails(entry) {
  * @returns {(HTMLElement|null)[]} Content
  */
 function createMeta(entry) {
-    return [entry.connection ? createStatusText(entry) : entry.skill ? createSkillStatus(entry) : null, createSourceMark(entry.extension)];
+    return [entry.connection ? createStatusText(entry) : entry.skill ? createSkillStatus(entry) : null, createOriginMark(entry)];
+}
+
+/**
+ * Creates the mark that tells where an entry is from, like the one for slash commands and macros.
+ * @param {ToolEntry} entry The entry
+ * @returns {HTMLElement} The mark
+ */
+function createOriginMark({ extension, connection, skill }) {
+    if (extension) {
+        return createSourceMark(extension);
+    }
+    const isAdded = !!(connection || skill);
+    const label = isAdded ? t`Added manually` : t`Core`;
+    return create('span', { class: 'tool_call_source', title: label, role: 'img', 'aria-label': label },
+        isAdded ? createIcon('fa-user') : create('img', { class: 'tools_image', src: 'favicon.ico', alt: '' }));
+}
+
+/**
+ * @param {ToolEntry} entry The entry
+ * @returns {HTMLElement} Its icon
+ */
+function createEntryIcon({ icon, image }) {
+    const fallback = createIcon(icon);
+    return image ? create('img', { class: 'tools_image', src: image, alt: '', onerror: event => event.target.replaceWith(fallback) }) : fallback;
 }
 
 /**
@@ -215,7 +258,7 @@ function createEntry(entry) {
     };
     const toggle = create('button', { type: 'button', class: 'tools_toggle', 'aria-expanded': String(isOpen), 'data-key': `toggle ${entry.id}`, onclick: onToggle },
         createIcon('fa-chevron-right tools_chevron'),
-        createIcon(entry.icon),
+        createEntryIcon(entry),
         create('span', { class: 'tools_label' },
             create('span', { class: 'tools_name' }, entry.title),
             create('span', { class: 'tools_meta' }, ...createMeta(entry))));

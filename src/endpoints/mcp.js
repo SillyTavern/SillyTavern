@@ -103,6 +103,8 @@ router.post('/tools', handle(async ({ request, store, sessions }) => {
     return { tools: await sessions.listTools(request.body.id) };
 }));
 
+router.post('/icon', handle(async ({ request, sessions }) => ({ icon: await sessions.getIcon(request.body.id) })));
+
 router.post('/resource', handle(async ({ request, store, sessions }) => {
     const { id, target, uri } = request.body;
     checkAllowed(request, store.getForTarget(id, target));

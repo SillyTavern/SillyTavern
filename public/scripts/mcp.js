@@ -33,6 +33,7 @@ import { saveBase64AsFile } from './utils.js';
  * @property {McpTool[]} tools Tools the server offered last
  * @property {(Error & {needsLogin?: boolean})|null} error Why the server cannot be used
  * @property {boolean} isLoading Whether the server is being asked for its tools
+ * @property {string} icon Icon of the server as a data address, empty if there is none
  */
 
 /**
@@ -105,7 +106,7 @@ export function getMcpRedirectUrl() {
  * @returns {McpStatus} Status
  */
 export function getMcpStatus(id) {
-    return statuses.get(id) ?? { tools: [], error: null, isLoading: false };
+    return statuses.get(id) ?? { tools: [], error: null, isLoading: false, icon: '' };
 }
 
 /**
@@ -222,6 +223,7 @@ export async function refreshMcpTools(id) {
             unregisterTools(id);
             tools.filter(isForModel).forEach(tool => registerTool(connection, tool));
             updateStatus(id, { tools, isLoading: false });
+            loadIcon(connection).catch(error => console.warn(`[MCP] No icon for ${connection.name}:`, error));
         }
     } catch (error) {
         if (connections.includes(connection) && isOn(id)) {
@@ -229,6 +231,18 @@ export async function refreshMcpTools(id) {
             updateStatus(id, { tools: [], error, isLoading: false });
             throw error;
         }
+    }
+}
+
+/**
+ * Loads the icon of a connected server. The tools do not wait for it.
+ * @param {McpConnection} connection The connection
+ */
+async function loadIcon(connection) {
+    const { id } = connection;
+    const { icon } = await request('icon', { id });
+    if (connections.includes(connection) && statuses.has(id) && icon !== getMcpStatus(id).icon) {
+        updateStatus(id, { icon });
     }
 }
 

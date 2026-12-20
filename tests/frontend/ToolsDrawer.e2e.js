@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createMcpHttpServer } from '../util/mcp-server.js';
+import { createMcpHttpServer, PIXEL } from '../util/mcp-server.js';
 import { getPrompt, send, setupToolCallChat, toolCall, WEATHER_TOOL } from './tool-call-test-utils.js';
 
 const KEY = 'synthetic-mcp-key';
@@ -48,7 +48,7 @@ test.describe('Tools drawer', () => {
         await addConnection(page, KEY);
 
         await expect(entry(page, name)).toContainText('6 tools');
-        await entry(page, name).getByLabel('Permission for slow').selectOption('Blocked');
+        await entry(page, name).getByLabel('Permission for slow').selectOption('Off');
         await expect(entry(page, name)).toContainText('5 tools');
         await expect(page.locator('.tools_totals')).toHaveText(/^6 tools sent with each request, about \d+ tokens\.$/);
 
@@ -56,6 +56,33 @@ test.describe('Tools drawer', () => {
         await send(page, 'Good morning.');
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('Hello.');
         expect(offeredTools(requests[0])).toEqual([WEATHER_TOOL, 'echo', 'fail', 'environment', 'files_read', 'map']);
+    });
+
+    test('changes all tools of a connection at once', async ({ page }) => {
+        await setupToolCallChat(page, true, []);
+        await openDrawer(page);
+        await addConnection(page, KEY);
+        const all = entry(page, name).getByLabel(`Permission for all tools of ${name}`);
+        const getRules = () => entry(page, name).locator('.tools_tool select').evaluateAll(selects => selects.slice(1).map(select => select.value));
+        await expect(all).toHaveValue('ask');
+
+        await all.selectOption('Always allow');
+        await expect.poll(getRules).toEqual(Array(6).fill('free'));
+        await entry(page, name).getByLabel('Permission for slow').selectOption('Off');
+        await expect(all.locator('option:checked')).toHaveText('Mixed');
+        await all.selectOption('Off');
+        await expect.poll(getRules).toEqual(Array(6).fill('blocked'));
+        await expect(all.locator('option')).toHaveText(['Always allow', 'Ask first', 'Off']);
+    });
+
+    test('shows the icon of a server, and where everything is from', async ({ page }) => {
+        server.favicon = PIXEL;
+        await setupToolCallChat(page, true, []);
+        await openDrawer(page);
+        await addConnection(page, KEY);
+        await expect(entry(page, name).locator('.tools_toggle > .tools_image')).toHaveAttribute('src', `data:image/png;base64,${PIXEL}`);
+        await expect(entry(page, name).getByTitle('Added manually')).toBeVisible();
+        await expect(entry(page, 'Ask the user').getByTitle('Core')).toBeVisible();
     });
 
     test('shows that a key is wrong and takes a new one', async ({ page }) => {
