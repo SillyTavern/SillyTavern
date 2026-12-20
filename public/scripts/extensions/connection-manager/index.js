@@ -23,6 +23,18 @@ import { beginCustomConnectionTransition, captureCurrentCustomConnection, commit
 import { CUSTOM_CONNECTION_FIELDS, getCustomProvider, getProfileCustomConnection, resolveLegacyCustomConnection } from '../../custom-providers.js';
 import { getPresetManager } from '../../preset-manager.js';
 import { findToolsProfile } from '../../tools-profiles.js';
+import { getProfileKind, isCompletionProfile, PROFILE_KINDS } from '../../connection-profiles/model.js';
+import { getProfileById } from '../../connection-profiles/store.js';
+import { resolveComposition } from '../../connection-profiles/composition.js';
+import { clearLiveLayers, getLiveLayers } from '../../connection-profiles/composition-store.js';
+import { isComposedProfile } from '../../connection-profiles/resolve.js';
+import { connectLiveStack, markAsLoaded, prepareProfile } from './live-stack.js';
+import { initProfileCommands } from '../../connection-profiles/commands.js';
+import { initStackCommands } from './stack-commands.js';
+import { mountProfileManager } from './manager/drawer.js';
+import { getField } from './manager/fields.js';
+import { applyGenerationValues, readLiveSetup } from './manager/live.js';
+import { separateOwnSettings } from './stack-changes.js';
 
 const CUSTOM_CONNECTION_COMMANDS = ['api', 'api-url', 'model', 'prompt-post-processing', 'additional-parameters', 'secret-id'];
 
@@ -61,6 +73,7 @@ const CC_COMMANDS = [
     'secret-id',
     'regex-preset',
     'tools-profile',
+    'decision-profile',
 ];
 
 const TC_COMMANDS = [
@@ -79,6 +92,7 @@ const TC_COMMANDS = [
     'reasoning-template',
     'secret-id',
     'regex-preset',
+    'decision-profile',
 ];
 
 const FANCY_NAMES = {
@@ -103,6 +117,7 @@ const FANCY_NAMES = {
     'secret-id': 'Secret',
     'regex-preset': 'Regex Preset',
     'tools-profile': 'Tools Profile',
+    'decision-profile': 'Decision Model',
 };
 
 /**
@@ -145,10 +160,16 @@ function getNamedArguments(args = {}) {
     };
 }
 
+/**
+ * Gets the profiles that can be the active connection. The saved list also has profiles that only decide or route.
+ * @returns {ConnectionProfile[]} Completion profiles
+ */
+const getWriterProfiles = () => extension_settings.connectionManager.profiles.filter(isCompletionProfile);
+
 /** @type {() => SlashCommandEnumValue[]} */
 const profilesProvider = () => [
     new SlashCommandEnumValue(NONE),
-    ...extension_settings.connectionManager.profiles.map(p => new SlashCommandEnumValue(p.name, null, enumTypes.name, enumIcons.server)),
+    ...getWriterProfiles().map(p => new SlashCommandEnumValue(p.name, null, enumTypes.name, enumIcons.server)),
 ];
 
 /**
@@ -186,14 +207,14 @@ const profilesProvider = () => [
  */
 function findProfileByName(value) {
     // Try to find exact match
-    const profile = extension_settings.connectionManager.profiles.find(p => p.name === value);
+    const profile = getWriterProfiles().find(p => p.name === value);
 
     if (profile) {
         return profile;
     }
 
     // Try to find fuzzy match
-    const fuse = new Fuse(extension_settings.connectionManager.profiles, { keys: ['name'] });
+    const fuse = new Fuse(getWriterProfiles(), { keys: ['name'] });
     const results = fuse.search(value);
 
     if (results.length === 0) {
@@ -202,6 +223,15 @@ function findProfileByName(value) {
 
     const bestMatch = results[0];
     return bestMatch.item;
+}
+
+/**
+ * Decision Models can be switched off, and then its command does not exist. What a profile has saved for it stays, for when it is on again.
+ * @param {string} command Name of a profile setting
+ * @returns {boolean} Whether the setting can be read and applied now
+ */
+function isCommandAvailable(command) {
+    return command !== 'decision-profile' || !!SlashCommandParser.commands[command];
 }
 
 /**
@@ -228,14 +258,22 @@ async function readProfileFromCommands(mode, profile, cleanUp = false) {
                 continue;
             }
 
+            if (!isCommandAvailable(command)) {
+                continue;
+            }
+
             const allowEmpty = ALLOW_EMPTY.includes(command);
             const args = getNamedArguments();
+            // The id stays the same when the decision profile is renamed.
+            if (command === 'decision-profile') args.return = 'id';
             const result = await SlashCommandParser.commands[command].callback(args, '');
             if (result || (allowEmpty && result === '')) {
                 // The /prompt-post-processing getter reports "none" for an empty setting; store the real value.
                 profile[command] = command === 'prompt-post-processing' && result === 'none' ? '' : result;
                 continue;
             }
+            // Without this, an update would keep a decision model that is not selected anymore.
+            if (command === 'decision-profile') delete profile[command];
         } catch (error) {
             console.error(`Failed to execute command: ${command}`, error);
         }
@@ -363,6 +401,7 @@ async function deleteConnectionProfile() {
 
     extension_settings.connectionManager.profiles.splice(index, 1);
     extension_settings.connectionManager.selectedProfile = null;
+    markAsLoaded();
     saveSettingsDebounced();
 
     await eventSource.emit(event_types.CONNECTION_PROFILE_DELETED, profile);
@@ -379,7 +418,7 @@ function makeFancyProfile(profile) {
         if (key === 'custom-connection' && profile[key]) {
             let snapshot;
             try { snapshot = getProfileCustomConnection(profile); } catch (error) { acc[value] = error.message; return acc; }
-            acc[value] = snapshot ? `${snapshot.provider?.label ?? t`Manual`} · ${snapshot.settings.custom_url} · ${snapshot.settings.custom_model}${snapshot.provider && !getCustomProvider(snapshot.provider.id) ? ` (${t`extension unavailable`})` : ''}` : t`Excluded: keep the current connection. Background requests require a complete override.`;
+            acc[value] = snapshot ? `${snapshot.provider?.label ?? t`Manual`} · ${snapshot.settings.custom_url} · ${snapshot.settings.custom_model}${snapshot.provider && !getCustomProvider(snapshot.provider.id) ? ` (${t`extension unavailable`})` : ''}` : t`Not included: uses the current connection. Required for background requests.`;
             return acc;
         }
         const allowEmpty = ALLOW_EMPTY.includes(key);
@@ -397,6 +436,11 @@ function makeFancyProfile(profile) {
                 acc[value] = label;
                 return acc;
             }
+        }
+
+        if (key === 'decision-profile') {
+            acc[value] = getProfileById(profile[key])?.name ?? t`Missing profile`;
+            return acc;
         }
 
         if (key === 'regex-preset') {
@@ -436,7 +480,7 @@ async function applyConnectionProfile(profile, isCurrent, qualifyConnection) {
     const previousMainApi = main_api;
     const previousProviderId = previous.custom_provider_state?.active?.provider?.id ?? null;
     const previousApi = await SlashCommandParser.commands.api.callback(getNamedArguments(), '');
-    const preset = getPresetManager('openai')?.getCompletionPresetByName(profile.preset) ?? {};
+    const preset = (profile.preset && getPresetManager('openai')?.getCompletionPresetByName(profile.preset)) || {};
     const changesLegacyRoot = profile['api-url'] !== undefined && profile['api-url'] !== oai_settings.custom_url || oai_settings.bind_preset_to_connection && CUSTOM_CONNECTION_FIELDS.some(field => field !== 'custom_model' && preset[field] !== undefined && preset[field] !== oai_settings[field]);
     const legacy = snapshot === undefined && (profile.api === 'custom' || !profile.api && oai_settings.chat_completion_source === 'custom' && changesLegacyRoot) ? resolveLegacyCustomConnection(oai_settings, profile, preset) : undefined;
     const resolvedCustomConnection = snapshot ?? legacy;
@@ -471,6 +515,7 @@ async function applyConnectionProfile(profile, isCurrent, qualifyConnection) {
         if (resolvedCustomConnection) await SlashCommandParser.commands.api.callback(getNamedArguments(), 'custom');
         for (const command of commands) {
             if ((snapshot !== undefined || resolvedCustomConnection) && CUSTOM_CONNECTION_COMMANDS.includes(command)) continue;
+            if (!isCommandAvailable(command)) continue;
             // Profiles saved before the fix may hold the getter's "none" instead of an empty value.
             const argument = command === 'prompt-post-processing' && profile[command] === 'none' ? '' : profile[command];
             const allowEmpty = ALLOW_EMPTY.includes(command);
@@ -483,6 +528,8 @@ async function applyConnectionProfile(profile, isCurrent, qualifyConnection) {
                 if (command === 'regex-preset') args.await = 'false';
                 // An MCP server that does not answer must not hold up the profile.
                 if (command === 'tools-profile') args.await = 'false';
+                // A deleted decision profile does not stop the switch, but nothing else would tell about it.
+                if (command === 'decision-profile') args.quiet = 'false';
                 await SlashCommandParser.commands[command].callback(args, argument);
             } catch (error) { throw new Error(`Could not apply profile setting ${command}.`, { cause: error }); }
         }
@@ -520,8 +567,53 @@ async function applyConnectionProfile(profile, isCurrent, qualifyConnection) {
  * @returns {Promise<void>}
  */
 async function updateConnectionProfile(profile) {
-    profile.mode = main_api === 'openai' ? 'cc' : 'tc';
-    await readProfileFromCommands(profile.mode, profile, true);
+    const mode = main_api === 'openai' ? 'cc' : 'tc';
+    const live = getLiveLayers();
+    if (!isComposedProfile(profile) && !profile.values && !live.stack.length) {
+        profile.mode = mode;
+        await readProfileFromCommands(mode, profile, true);
+        markAsLoaded();
+        return;
+    }
+
+    const read = { ...structuredClone(profile), mode };
+    await readProfileFromCommands(mode, read, true);
+    const composition = resolveComposition({ profiles: extension_settings.connectionManager.profiles, profileId: profile.id, live });
+    const { profile: updated, skipped } = separateOwnSettings({ saved: profile, read, setup: await readLiveSetup(), composition });
+    for (const key of Object.keys(profile)) if (!Object.hasOwn(updated, key)) delete profile[key];
+    Object.assign(profile, updated);
+    markAsLoaded();
+    if (skipped.length) {
+        const names = [...new Set(skipped.map(x => findEntry(composition.entries, x.path)?.name))].filter(Boolean).join(', ');
+        const settings = skipped.map(x => FANCY_NAMES[x.key] ?? getField(x.key).label).join(', ');
+        toastr.warning(t`Settings from other profiles were not saved: ${settings}. Change them in: ${names}`, t`Some settings were not saved`);
+    }
+}
+
+/**
+ * @param {import('../../connection-profiles/composition.js').CompositionEntry[]} entries Entries of a resolved profile
+ * @param {string} path Path to look for
+ * @returns {import('../../connection-profiles/composition.js').CompositionEntry|undefined} Entry at this path
+ */
+function findEntry(entries, path) {
+    for (const entry of entries) {
+        const found = entry.path === path ? entry : findEntry(entry.children, path);
+        if (found) return found;
+    }
+}
+
+/**
+ * Adds, renames or removes a profile in the dropdown.
+ * @param {string} id Profile that was created, changed or deleted
+ */
+function updateDropdown(id) {
+    const dropdown = /** @type {HTMLSelectElement} */ (document.getElementById('connection_profiles'));
+    const { profiles, selectedProfile } = extension_settings.connectionManager;
+    const profile = profiles.find(x => x.id === id && isCompletionProfile(x));
+    [...dropdown.options].find(option => option.value === id)?.remove();
+    if (!profile) return;
+    const next = [...dropdown.options].slice(1).find(option => option.text.localeCompare(profile.name) > 0);
+    dropdown.add(new Option(profile.name, id, false, id === selectedProfile), next ?? null);
 }
 
 /**
@@ -537,7 +629,8 @@ function renderConnectionProfiles(profiles) {
     noneOption.selected = !extension_settings.connectionManager.selectedProfile;
     profiles.appendChild(noneOption);
 
-    for (const profile of extension_settings.connectionManager.profiles.sort((a, b) => a.name.localeCompare(b.name))) {
+    extension_settings.connectionManager.profiles.sort((a, b) => a.name.localeCompare(b.name));
+    for (const profile of getWriterProfiles()) {
         const option = document.createElement('option');
         option.value = profile.id;
         option.textContent = profile.name;
@@ -642,7 +735,7 @@ async function generateStreamCallback(args, value) {
         // Use the currently selected profile if no profile specified
         let effectiveProfileId = context.extensionSettings.connectionManager.selectedProfile;
 
-        const profiles = context.extensionSettings.connectionManager.profiles;
+        const profiles = getWriterProfiles();
 
         if (profileIdOrName) {
             // Use try to find profile by id first, then fuse search
@@ -832,13 +925,19 @@ export async function init() {
         }
         const operation = selectionQueue.catch(() => {}).then(async () => {
             if (revision !== selectionRevision) return;
-            const profile = profileId ? extension_settings.connectionManager.profiles.find(p => p.id === profileId) : null;
+            const profile = profileId ? getWriterProfiles().find(p => p.id === profileId) : null;
             if (profileId && !profile) throw new Error('Connection profile no longer exists.');
+            let replaced;
             if (profile) {
-                await applyConnectionProfile(profile, () => revision === selectionRevision, qualifyConnection);
+                const prepared = await prepareProfile(profile);
+                replaced = prepared.replaced;
+                await applyConnectionProfile(prepared.profile, () => revision === selectionRevision, qualifyConnection);
+                applyGenerationValues(prepared.profile.values);
             }
             if (revision !== selectionRevision) return;
             extension_settings.connectionManager.selectedProfile = profileId || null;
+            clearLiveLayers();
+            markAsLoaded(replaced ?? { values: {} });
             profiles.value = profileId;
             saveSettingsDebounced();
             await renderDetailsContent(detailsContent);
@@ -848,6 +947,18 @@ export async function init() {
         selectionQueue = operation;
         return operation;
     }
+    connectLiveStack({
+        run: (task) => {
+            const operation = selectionQueue.catch(() => {}).then(task);
+            selectionQueue = operation;
+            return operation;
+        },
+        apply: (change) => {
+            const revision = selectionRevision;
+            return applyConnectionProfile(change, () => revision === selectionRevision, qualifyConnection);
+        },
+    });
+    markAsLoaded();
     function selectionError(error) {
         profiles.value = extension_settings.connectionManager.selectedProfile ?? '';
         toastr.error(error.message, t`Could not load connection profile`);
@@ -874,6 +985,7 @@ export async function init() {
         }
         extension_settings.connectionManager.profiles.push(profile);
         extension_settings.connectionManager.selectedProfile = profile.id;
+        markAsLoaded();
         saveSettingsDebounced();
         renderConnectionProfiles(profiles);
         await renderDetailsContent(detailsContent);
@@ -971,6 +1083,7 @@ export async function init() {
             }
         }
 
+        markAsLoaded();
         if (profile.name !== newName) {
             toastr.success(t`Connection profile renamed.`);
             profile.name = newName;
@@ -991,6 +1104,12 @@ export async function init() {
         await renderDetailsContent(detailsContent);
     });
 
+    initProfileCommands();
+    // The profile manager, commands and other extensions change the list too
+    for (const event of [event_types.CONNECTION_PROFILE_CREATED, event_types.CONNECTION_PROFILE_UPDATED, event_types.CONNECTION_PROFILE_DELETED]) {
+        eventSource.on(event, (...args) => updateDropdown(args.at(-1).id));
+    }
+    initStackCommands();
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'profile',
         helpString: 'Switch to a connection profile or return the name of the current profile in no argument is provided. Use <code>&lt;None&gt;</code> to switch to no profile.',
@@ -1060,9 +1179,22 @@ export async function init() {
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'profile-list',
-        helpString: 'List all connection profile names.',
+        helpString: 'List all connection profile names. Profiles that cannot be the active connection are only listed if their kind is given.',
         returns: 'list of profile names',
-        callback: () => JSON.stringify(extension_settings.connectionManager.profiles.map(p => p.name)),
+        namedArgumentList: [
+            SlashCommandNamedArgument.fromProps({
+                name: 'kind',
+                description: 'Kind of profile to list.',
+                isRequired: false,
+                typeList: [ARGUMENT_TYPE.STRING],
+                defaultValue: PROFILE_KINDS.COMPLETION,
+                enumList: Object.values(PROFILE_KINDS),
+            }),
+        ],
+        callback: (args) => {
+            const kind = String(args?.kind ?? '') || PROFILE_KINDS.COMPLETION;
+            return JSON.stringify(extension_settings.connectionManager.profiles.filter(p => getProfileKind(p) === kind).map(p => p.name));
+        },
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -1087,6 +1219,7 @@ export async function init() {
             }
             extension_settings.connectionManager.profiles.push(profile);
             extension_settings.connectionManager.selectedProfile = profile.id;
+            markAsLoaded();
             saveSettingsDebounced();
             renderConnectionProfiles(profiles);
             await renderDetailsContent(detailsContent);
@@ -1252,4 +1385,6 @@ export async function init() {
             </div>
         `,
     }));
+
+    mountProfileManager();
 }

@@ -1691,8 +1691,9 @@ async function activateWorldInfo(chat) {
             continue;
         }
 
-        // Skip non-vectorized entries
-        if (!entry.vectorized && !settings.enabled_for_all) {
+        // Skip non-vectorized entries. "All" does not mean entries with a condition: similarity would activate them although it is not met.
+        const hasCondition = Boolean(entry.decisionMode) && entry.decisionMode !== 'off';
+        if (!entry.vectorized && (!settings.enabled_for_all || hasCondition)) {
             console.debug('Vectors: Skipped non-vectorized WI entry', entry);
             continue;
         }

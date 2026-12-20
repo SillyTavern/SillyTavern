@@ -27,6 +27,7 @@ export const SCRIPT_TYPE_UNKNOWN = -1;
 /**
  * @typedef {object} GetRegexScriptsOptions
  * @property {boolean} allowedOnly Only return allowed scripts
+ * @property {import('../../openai.js').GenerationConnection} [connection] Use the preset of this connection instead of the selected one
  */
 
 /**
@@ -105,7 +106,7 @@ export function getRegexScripts(options = DEFAULT_GET_REGEX_SCRIPTS_OPTIONS) {
  * @param {GetRegexScriptsOptions} options Options for retrieving the regex scripts
  * @returns {RegexScript[]} An array of regex scripts for the specified type.
  */
-export function getScriptsByType(scriptType, { allowedOnly } = DEFAULT_GET_REGEX_SCRIPTS_OPTIONS) {
+export function getScriptsByType(scriptType, { allowedOnly, connection } = DEFAULT_GET_REGEX_SCRIPTS_OPTIONS) {
     switch (scriptType) {
         case SCRIPT_TYPE_UNKNOWN:
             return [];
@@ -119,6 +120,12 @@ export function getScriptsByType(scriptType, { allowedOnly } = DEFAULT_GET_REGEX
             return Array.isArray(scopedScripts) ? scopedScripts : [];
         }
         case SCRIPT_TYPES.PRESET: {
+            // Only a connection with a route has a preset of its own
+            if (connection?.route) {
+                const { preset_settings_openai: presetName, extensions } = connection.settings;
+                const isAllowed = !allowedOnly || extension_settings?.preset_allowed_regex?.openai?.includes(presetName);
+                return isAllowed && Array.isArray(extensions?.regex_scripts) ? extensions.regex_scripts : [];
+            }
             if (allowedOnly && !extension_settings?.preset_allowed_regex?.[getCurrentPresetAPI()]?.includes(getCurrentPresetName())) {
                 return [];
             }
@@ -329,9 +336,9 @@ function sanitizeRegexMacro(x) {
  * @param {regex_placement} placement The placement of the string
  * @param {RegexParams} params The parameters to use for the regex script
  * @returns {string} The regexed string
- * @typedef {{characterOverride?: string, isMarkdown?: boolean, isPrompt?: boolean, isEdit?: boolean, depth?: number }} RegexParams The parameters to use for the regex script
+ * @typedef {{characterOverride?: string, isMarkdown?: boolean, isPrompt?: boolean, isEdit?: boolean, depth?: number, connection?: import('../../openai.js').GenerationConnection }} RegexParams The parameters to use for the regex script
  */
-export function getRegexedString(rawString, placement, { characterOverride, isMarkdown, isPrompt, isEdit, depth } = {}) {
+export function getRegexedString(rawString, placement, { characterOverride, isMarkdown, isPrompt, isEdit, depth, connection } = {}) {
     // WTF have you passed me?
     if (typeof rawString !== 'string') {
         console.warn('getRegexedString: rawString is not a string. Returning empty string.');
@@ -343,7 +350,7 @@ export function getRegexedString(rawString, placement, { characterOverride, isMa
         return finalString;
     }
 
-    const allRegex = getRegexScripts({ allowedOnly: true });
+    const allRegex = getRegexScripts({ allowedOnly: true, connection });
     allRegex.forEach((script) => {
         if (
             // Script applies to Markdown and input is Markdown

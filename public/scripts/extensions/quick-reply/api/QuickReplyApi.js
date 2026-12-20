@@ -198,6 +198,7 @@ export class QuickReplyApi {
      * @param {boolean} [props.executeOnNewChat] whether to execute the quick reply when a new chat is created
      * @param {boolean} [props.executeBeforeGeneration] whether to execute the quick reply before message generation
      * @param {string} [props.automationId] when not empty, the quick reply will be executed when the WI with the given automation ID is activated
+     * @param {string} [props.condition] when not empty, an auto-execution asks the decision model this question first, and only runs on a yes
      * @returns {QuickReply} the new quick reply
      */
     createQuickReply(setName, label, {
@@ -214,6 +215,7 @@ export class QuickReplyApi {
         executeOnNewChat,
         executeBeforeGeneration,
         automationId,
+        condition,
     } = {}) {
         const set = this.getSetByName(setName);
         if (!set) {
@@ -234,6 +236,7 @@ export class QuickReplyApi {
         qr.executeOnNewChat = executeOnNewChat ?? false;
         qr.executeBeforeGeneration = executeBeforeGeneration ?? false;
         qr.automationId = automationId ?? '';
+        qr.condition = condition ?? '';
         qr.onUpdate();
         return qr;
     }
@@ -258,6 +261,7 @@ export class QuickReplyApi {
      * @param {boolean} [props.executeOnNewChat] whether to execute the quick reply when a new chat is created
      * @param {boolean} [props.executeBeforeGeneration] whether to execute the quick reply before message generation
      * @param {string} [props.automationId] when not empty, the quick reply will be executed when the WI with the given automation ID is activated
+     * @param {string} [props.condition] when not empty, an auto-execution asks the decision model this question first, and only runs on a yes
      * @returns {QuickReply} the altered quick reply
      */
     updateQuickReply(setName, label, {
@@ -275,6 +279,7 @@ export class QuickReplyApi {
         executeOnNewChat,
         executeBeforeGeneration,
         automationId,
+        condition,
     } = {}) {
         const qr = this.getQrByLabel(setName, label);
         if (!qr) {
@@ -294,6 +299,7 @@ export class QuickReplyApi {
         qr.executeOnNewChat = executeOnNewChat ?? qr.executeOnNewChat;
         qr.executeBeforeGeneration = executeBeforeGeneration ?? qr.executeBeforeGeneration;
         qr.automationId = automationId ?? qr.automationId;
+        qr.condition = condition ?? qr.condition;
         qr.onUpdate();
         return qr;
     }

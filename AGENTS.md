@@ -175,7 +175,7 @@ The docs live in their own repository, [SillyTavern-Docs](https://github.com/Sil
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md). Then:
 
-- [ ] It targets `staging`.
+- [ ] It targets `staging`, also when the feature is already in [`vibely`](CONTRIBUTING.md#the-vibely-branch).
 - [ ] You read your own full diff, and every changed line belongs to this change.
 - [ ] `npm run lint` and the unit tests pass.
 - [ ] You went through [Where else does this happen?](#where-else-does-this-happen)

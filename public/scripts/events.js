@@ -89,6 +89,8 @@ export const event_types = {
     CONNECTION_PROFILE_CREATED: 'connection_profile_created',
     CONNECTION_PROFILE_DELETED: 'connection_profile_deleted',
     CONNECTION_PROFILE_UPDATED: 'connection_profile_updated',
+    /** Another connection answers decisions now. Gets its profile id, or an empty text. */
+    DECISION_PROFILE_CHANGED: 'decision_profile_changed',
     TOOL_CALLS_PERFORMED: 'tool_calls_performed',
     TOOL_CALLS_RENDERED: 'tool_calls_rendered',
     CHARACTER_MANAGEMENT_DROPDOWN: 'charManagementDropdown',

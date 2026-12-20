@@ -1,0 +1,27 @@
+<div class="cpm" data-pane="library" tabindex="-1" autofocus>
+    <div class="cpm-header">
+        <h3 class="cpm-title">
+            <span data-i18n="Connection Profiles">Connection Profiles</span>
+            <a href="https://docs.sillytavern.app/usage/core-concepts/connection-profiles" target="_blank" class="notes-link" title="Documentation" data-i18n="[title]Documentation">
+                <span class="fa-solid fa-circle-question note-link-span"></span>
+            </a>
+        </h3>
+        <div class="cpm-panes" role="group">
+            <button type="button" class="menu_button menu_button_icon" data-pane-button="library">
+                <i class="fa-solid fa-fw fa-book" aria-hidden="true"></i><span data-i18n="Library">Library</span>
+            </button>
+            <button type="button" class="menu_button menu_button_icon" data-pane-button="profile">
+                <i class="fa-solid fa-fw fa-layer-group" aria-hidden="true"></i><span data-i18n="Profile">Profile</span>
+            </button>
+            <button type="button" class="menu_button menu_button_icon" data-pane-button="live">
+                <i class="fa-solid fa-fw fa-sliders" aria-hidden="true"></i><span data-i18n="Live setup">Live setup</span>
+            </button>
+        </div>
+    </div>
+    <div class="cpm-body">
+        <section class="cpm-library" data-region="library"></section>
+        <section class="cpm-detail" data-region="profile"></section>
+        <section class="cpm-live" data-region="live"></section>
+    </div>
+    <div class="cpm-status" role="status" aria-live="polite"></div>
+</div>

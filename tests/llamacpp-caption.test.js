@@ -24,7 +24,7 @@ jest.unstable_mockModule('../public/scripts/extensions.js', () => ({
     extension_settings: extensionSettings,
     openThirdPartyExtensionMenu: jest.fn(),
 }));
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: strings => strings[0] }));
+jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: strings => strings[0], translate: text => text }));
 jest.unstable_mockModule('../public/scripts/openai.js', () => ({
     oai_settings: {}, proxies: [], ZAI_ENDPOINT: {}, POLLINATIONS_ENDPOINT: {}, isCustomConnectionTransition: () => false,
 }));

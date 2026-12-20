@@ -1,0 +1,48 @@
+{
+    "description": "Let a small, fast model answer questions about the chat and choose what happens next.",
+    "icon": "fa-scale-balanced",
+    "tags": [
+        "prompt",
+        "commands",
+        "own-requests",
+        "world-info"
+    ],
+    "keywords": [
+        "decision",
+        "condition",
+        "classify",
+        "router",
+        "adaptive",
+        "local model",
+        "world info"
+    ],
+    "about": "A decision model answers short questions with yes or no, a choice or a score. SillyTavern uses the answers to select an expression, the next speaker of a group, World Info entries, Quick Replies, or the connection that writes the reply.\n\nAn online service, a server of your own or a small local model can be used.",
+    "steps": [
+        "Expand **Decision Models** in the Extensions panel.",
+        "Select the local model and download it, or add a decision model with its address and API key.",
+        "Click **Test** to check the connection.",
+        "Select Decision Model as the **Classifier API** in Character Expressions, or the Decision strategy in a World Info entry."
+    ],
+    "notes": [
+        "A failed check never counts as a no.",
+        "The local model requires about 2 GB of memory and 900 MB on the disk of the server.",
+        "Adaptive profiles work with Chat Completion only."
+    ],
+    "touches": {
+        "network": {
+            "answer": "depends",
+            "note": "Sends recent messages to the selected service. The local model runs on the server and is downloaded once."
+        },
+        "cost": {
+            "answer": "depends",
+            "note": "Online services can charge for each request."
+        },
+        "data": {
+            "answer": "no",
+            "note": "Saves its settings. The local model is stored on the server."
+        },
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    }
+}

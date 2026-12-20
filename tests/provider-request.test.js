@@ -79,7 +79,7 @@ describe('parseProviderRequest', () => {
         expect(parsed.method).toBe('POST');
         expect(parsed.headers['Content-Type']).toBe('application/json');
         expect(parsed.body).toBe('{"text":"hi"}');
-        expect(parsed.auth).toEqual({ mode: 'bearer', name: 'Authorization', prefix: 'Bearer ' });
+        expect(parsed.auth).toEqual({ mode: 'bearer', name: 'Authorization', prefix: 'Bearer ', optional: false });
     });
 
     test.each([
@@ -99,7 +99,46 @@ describe('parseProviderRequest', () => {
     });
 });
 
+describe('built-in keys', () => {
+    const { secretKey } = parseProviderRequest({ url: 'https://api.openai.com/v1/decisions', body: {} });
+
+    test('the Decisions API of OpenAI uses the key of the OpenAI connection', () => {
+        expect(secretKey).toBe('api_key_openai');
+        expect(parseProviderRequest({ url: 'https://API.openai.com:443/v1/decisions?x=1', body: {} }).secretKey).toBe('api_key_openai');
+    });
+
+    test.each([
+        'http://api.openai.com/v1/decisions',
+        'https://api.openai.com/v1/files',
+        'https://api.openai.com/v1/decisions/../files',
+        'https://api.openai.com/v1/decisions/',
+        'https://api.openai.com:8443/v1/decisions',
+        'https://api.openai.com.example.com/v1/decisions',
+    ])('no other address gets it: %s', url => {
+        expect(parseProviderRequest({ url, body: {} }).secretKey).toMatch(HOST_SECRET_PREFIX);
+    });
+});
+
 describe('POST /send', () => {
+    test('uses the saved key that was asked for, and no other one if it is gone', async () => {
+        const manager = new SecretManager({ root: directory });
+        const name = getHostSecretKey(new URL(providerUrl).host);
+        const [{ id: first }] = manager.getSecretState()[name];
+        const second = manager.writeSecret(name, 'second-key', 'Second');
+        await send({ url: `${providerUrl}/audio`, body: {}, secretId: first });
+        expect(seen.at(-1).headers.authorization).toBe(`Bearer ${KEY}`);
+        await send({ url: `${providerUrl}/audio`, body: {} });
+        expect(seen.at(-1).headers.authorization).toBe('Bearer second-key');
+        manager.deleteSecret(name, second);
+        manager.rotateSecret(name, first);
+
+        const count = seen.length;
+        const response = await send({ url: `${providerUrl}/audio`, body: {}, secretId: second, auth: { mode: 'bearer', optional: true } });
+        expect((await response.json()).error).toMatch(/not saved anymore/);
+        expect(await (await send({ url: `${providerUrl}/audio`, body: {}, secretId: 5 })).json()).toMatchObject({ error: expect.stringMatching(/secretId/) });
+        expect(seen.length).toBe(count);
+    });
+
     test('adds the key saved for the host and passes the answer on', async () => {
         const response = await send({ url: `${providerUrl}/audio`, auth: { mode: 'header', name: 'x-api-key' }, headers: { 'X-Model': 'one' }, body: { text: 'hi' } });
         expect(response.status).toBe(200);
@@ -124,6 +163,28 @@ describe('POST /send', () => {
         expect(response.headers.get('x-provider-status')).toBeNull();
         expect((await response.json()).error).toMatch(/No key is saved/);
         expect(seen.length).toBe(count);
+    });
+
+    test('sends a JSON request without a key only if the key is optional', async () => {
+        const response = await send({ url: `${otherUrl}/audio`, auth: { mode: 'bearer', optional: true }, body: { text: 'hi' } });
+        expect(response.headers.get('x-provider-status')).toBe('200');
+        expect(seen.at(-1).headers.authorization).toBeUndefined();
+
+        const list = await send({ url: `${otherUrl}/v1/models`, method: 'GET', auth: { mode: 'bearer', optional: true } });
+        expect(list.headers.get('x-provider-status')).not.toBeNull();
+        expect(seen.at(-1)).toMatchObject({ method: 'GET', url: '/v1/models' });
+
+        const count = seen.length;
+        for (const request of [{ method: 'GET' }, { body: 'text' }, {}]) {
+            const refused = await send({ url: `${otherUrl}/audio`, auth: { mode: 'bearer', optional: true }, ...request });
+            expect((await refused.json()).error).toMatch(/No key is saved/);
+        }
+        expect(seen.length).toBe(count);
+    });
+
+    test('uses a saved key even if it is optional', async () => {
+        await send({ url: `${providerUrl}/audio`, auth: { mode: 'bearer', optional: true }, body: {} });
+        expect(seen.at(-1).headers.authorization).toBe(`Bearer ${KEY}`);
     });
 
     test('reports an error of the provider without its status and without the key', async () => {
