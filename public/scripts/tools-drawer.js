@@ -148,7 +148,7 @@ function createConnectionDetails(entry) {
             !isOff && !isLoading && createButton(error ? t`Try again` : t`Refresh tools`, () => changeToolState(entry, entry.state), `refresh ${entry.id}`),
             !error && connection.isSignedIn && createButton(t`Sign out`, () => signOutOfMcp(entry.id).catch(error => showConnectionError(connection, error)), `login ${entry.id}`),
             createButton(t`Edit`, () => showForm(connection), `edit ${entry.id}`),
-            createButton(t`Remove`, remove, `remove ${entry.id}`)),
+            !connection.extension && createButton(t`Remove`, remove, `remove ${entry.id}`)),
     ].filter(Boolean);
 }
 
@@ -363,7 +363,7 @@ function createKindFields(connection) {
     const getNames = (names, separator) => (names ?? []).map(name => name + separator);
     return {
         http: create('div', { class: 'tools_fields' },
-            createField(t`Address`, createInput('url', connection?.url, { placeholder: 'https://example.com/mcp', inputmode: 'url' })),
+            createField(t`Address`, createInput('url', connection?.url, { placeholder: 'https://example.com/mcp', inputmode: 'url', readonly: !!connection?.extension }), connection?.extension && t`Defined by the extension.`),
             ...createLoginFields(connection, getNames(connection?.headers, ':'))),
         stdio: create('div', { class: 'tools_fields' },
             create('p', { class: 'tools_quiet' }, t`Runs a program on the SillyTavern server. Only add programs you trust.`),
@@ -469,13 +469,13 @@ function showForm(connection = null) {
         kind,
         fields.http,
         fields.stdio,
-        createField(t`Name`, createInput('name', connection?.name, { placeholder: t`Optional` })),
+        !connection?.extension && createField(t`Name`, createInput('name', connection?.name, { placeholder: t`Optional` })),
         problem,
         create('div', { class: 'tools_actions' }, submit, createButton(t`Cancel`, close, 'cancel')));
     showType(type);
     elements.form.replaceChildren(form);
     form.scrollIntoView({ block: 'nearest' });
-    form.querySelector(`[name="${type === 'stdio' ? 'command' : 'url'}"]`).focus();
+    /** @type {HTMLElement} */ (form.querySelector(type === 'stdio' ? '[name="command"]' : '[name="url"]:not([readonly]), [name="key"]') ?? submit).focus();
 }
 
 /**
