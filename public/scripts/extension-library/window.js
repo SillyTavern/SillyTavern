@@ -18,7 +18,7 @@ import { createInstallation, disableAll, enableAll, getRestorable } from './mana
 import { createPage, isPending } from './page.js';
 import { downloadList, downloadPictures, getLibrarySettings, getListUrl, getStoredCopy, shouldRefresh, updateLibrarySettings } from './source.js';
 import { DEFAULT_TAGS } from './tags.js';
-import { canManage, checkForUpdates, getAutoUpdateMode, getUpdateInfo, getUpdateProgress, hasUpdate, installUpdates, isReloadNeeded, setAutoUpdateMode, wasChecked } from './updates.js';
+import { canManage, checkForUpdates, getUpdateInfo, getUpdateProgress, hasUpdate, installUpdates, isReloadNeeded, wasChecked } from './updates.js';
 
 /** @typedef {import('./inventory.js').LibraryItem} LibraryItem */
 /** @typedef {import('./inventory.js').Scope} Scope */
@@ -371,8 +371,7 @@ function drawBar() {
         failed && !progress ? t`Could not check: ${failed}` : '',
         needsReload ? t`Reload required` : '',
     ];
-    const [status, actions, automatic] = bar.children;
-    automatic.hidden = !external.length;
+    const [status, actions] = bar.children;
     const focused = actions.contains(document.activeElement) ? document.activeElement.dataset.control : '';
     status.textContent = texts.filter(Boolean).join(' · ');
     actions.replaceChildren(...[
@@ -384,12 +383,6 @@ function drawBar() {
         isInstalled ? button(t`Install from URL`, installFromAddress, { 'data-control': 'install' }) : null,
     ].filter(Boolean));
     if (focused) (actions.querySelector(`[data-control=${focused}]`) ?? bar).focus({ preventScroll: true });
-}
-
-function createAutoUpdateChoice() {
-    const labels = { off: t`Off`, notify: t`Notify once a day`, install: t`Install once a day` };
-    return h('label', { class: 'extlib-automatic' }, h('span', {}, t`Automatic updates`),
-        h('select', { class: 'text_pole', onchange: event => setAutoUpdateMode(event.target.value) }, Object.entries(labels).map(([value, label]) => h('option', { value, selected: value === getAutoUpdateMode() }, label))));
 }
 
 /** @param {LibraryItem[]} installed */
@@ -784,7 +777,7 @@ function createWindow() {
     count = h('span', { class: 'extlib-count', role: 'status' });
     filters = h('div', { class: 'extlib-filters' });
     listName = h('div', { class: 'extlib-list' });
-    bar = h('div', { class: 'extlib-bar', tabindex: '-1' }, h('span', { role: 'status' }), h('div', { class: 'extlib-actions' }), createAutoUpdateChoice());
+    bar = h('div', { class: 'extlib-bar', tabindex: '-1' }, h('span', { role: 'status' }), h('div', { class: 'extlib-actions' }));
     list = h('div', {});
     rows = h('div', { class: 'extlib-rows', onkeydown: onRowsKeyDown }, bar, list);
     pane = h('div', { class: 'extlib-pane', tabindex: '-1' });

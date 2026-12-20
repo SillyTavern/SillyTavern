@@ -14,18 +14,7 @@ import { versionCompare } from '../utils.js';
  * @property {boolean} [changed] Whether other files are on this server now than the ones that run
  */
 
-/** @typedef {'off'|'notify'|'install'} AutoUpdateMode What happens once a day */
-
-/** @returns {AutoUpdateMode} */
-export const getAutoUpdateMode = () => extension_settings.autoUpdate ? 'install' : extension_settings.notifyUpdates ? 'notify' : 'off';
-
-/** @param {AutoUpdateMode} mode */
-export function setAutoUpdateMode(mode) {
-    Object.assign(extension_settings, { autoUpdate: mode === 'install', notifyUpdates: mode === 'notify' });
-    saveSettingsDebounced();
-}
-
-/** @param {LibraryItem} item @param {boolean} enabled */
+/** @param {LibraryItem} item @param {boolean} enabled Whether it is updated after a SillyTavern update */
 export function setAutoUpdated({ installed }, enabled) {
     extension_settings.autoUpdateChoices[installed.name] = enabled;
     saveSettingsDebounced();

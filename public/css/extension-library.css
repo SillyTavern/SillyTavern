@@ -549,21 +549,6 @@
     display: none;
 }
 
-.extlib-automatic {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-}
-
-.extlib-automatic[hidden] {
-    display: none;
-}
-
-.extlib .extlib-automatic select {
-    width: auto;
-}
-
 .extlib-managed {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
