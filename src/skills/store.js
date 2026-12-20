@@ -74,6 +74,15 @@ export function listFiles(folder) {
 }
 
 /**
+ * Identifies the state of the files of a skill, quickly and without reading them.
+ * @param {ReturnType<typeof listFiles>} files Its files
+ * @returns {string} Changes when a file changes
+ */
+export function getSnapshot(files) {
+    return createHash('sha256').update(JSON.stringify(files)).digest('hex');
+}
+
+/**
  * Gets what identifies the current files of a skill. The user allows its scripts only for this state.
  * Very large files, and folders that are not listed, count with their sizes and times instead of their content.
  * @param {string} folder Absolute path of the skill
@@ -208,7 +217,7 @@ export class SkillStore {
         try {
             const files = listFiles(folder);
             const { description } = parseSkillFile(fs.readFileSync(path.join(folder, SKILL_FILE), 'utf8'), path.basename(folder));
-            return { ...base, ...description, revision: getRevision(folder), files: files.map(({ path, size }) => ({ path, size })) };
+            return { ...base, ...description, revision: getRevision(folder), snapshot: getSnapshot(files), files: files.map(({ path, size }) => ({ path, size })) };
         } catch (error) {
             const message = error.code === 'ENOENT' ? 'The folder of this skill is not there.' : error.message;
             return { ...base, name: path.basename(folder), description: '', problems: [], files: [], revision: '', error: message };
