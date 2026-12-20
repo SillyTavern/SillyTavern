@@ -21,6 +21,8 @@ async function loadWithSettings(page, extensionSettings) {
         const response = await route.fetch();
         const data = await response.json();
         const settings = JSON.parse(data.settings);
+        // A new account would wait behind the welcome dialog, with the app only partly started
+        settings.firstRun = false;
         settings.extension_settings = {
             ...settings.extension_settings,
             connectionManager: {
@@ -37,7 +39,7 @@ async function loadWithSettings(page, extensionSettings) {
         await route.fulfill({ response, json: { ...data, settings: JSON.stringify(settings) } });
     });
     await testSetup.awaitST({ page });
-    await page.waitForFunction(() => SillyTavern.getContext().eventSource.autoFireLastArgs.has('app_ready') || document.querySelector('dialog[open] .onboarding'));
+    await page.waitForFunction(() => SillyTavern.getContext().eventSource.autoFireLastArgs.has('app_ready'));
     await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach(x => x.remove()));
 }
 
