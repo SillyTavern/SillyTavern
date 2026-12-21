@@ -81,7 +81,8 @@ import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { t } from './i18n.js';
 import { ToolManager } from './tool-calling.js';
 import { accountStorage } from './util/AccountStorage.js';
-import { COMETAPI_IGNORE_PATTERNS, IGNORE_SYMBOL, MEDIA_DISPLAY, MEDIA_TYPE } from './constants.js';
+import { COMETAPI_IGNORE_PATTERNS, IGNORE_SYMBOL, MEDIA_DISPLAY, MEDIA_TYPE, inject_ids } from './constants.js';
+import { buildOutletMessages, groupOutletFragments } from './outlet-split.js';
 import { syncNanoGptProvidersForModel, syncOpenRouterProvidersForModel, updateNanoGptProvidersWarning, updateOpenRouterProvidersWarning } from './textgen-models.js';
 
 export {
@@ -1184,9 +1185,10 @@ export function getPromptRole(role) {
  * @param {string} options.cyclePrompt - The last prompt in the conversation.
  * @param {object[]} options.messages - Array containing all messages.
  * @param {object[]} options.messageExamples - Array containing all message examples.
+ * @param {object} options.extensionPrompts - Extension prompts, including outlet fragments.
  * @returns {Promise<void>}
  */
-async function populateChatCompletion(prompts, chatCompletion, { bias, quietPrompt, quietImage, type, cyclePrompt, messages, messageExamples }) {
+async function populateChatCompletion(prompts, chatCompletion, { bias, quietPrompt, quietImage, type, cyclePrompt, messages, messageExamples, extensionPrompts }) {
     // Helper function for preparing a prompt, that already exists within the prompt collection, for completion
     const addToChatCompletion = async (source, target = null) => {
         // We need the prompts array to determine a position for the source.
@@ -1206,6 +1208,21 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
 
         const index = target ? prompts.index(target) : prompts.index(source);
         const collection = new MessageCollection(source);
+
+        if (prompt.outletKeys?.length) {
+            const fragments = prompt.outletKeys.flatMap((key) => extensionPrompts?.[inject_ids.CUSTOM_WI_OUTLET(key)]?.fragments ?? []);
+            const groups = groupOutletFragments(fragments, { merge: prompt.outlet_merge });
+            for (const outletMessage of buildOutletMessages(groups, source)) {
+                collection.add(await Message.createAsync(
+                    outletMessage.role,
+                    outletMessage.content,
+                    outletMessage.identifier,
+                ));
+            }
+            chatCompletion.add(collection, index);
+            return;
+        }
+
         const message = await Message.fromPromptAsync(prompt);
         collection.add(message);
         chatCompletion.add(collection, index);
@@ -1588,7 +1605,7 @@ export async function prepareOpenAIMessages({
         });
 
         // Fill the chat completion with as much context as the budget allows
-        await populateChatCompletion(prompts, chatCompletion, { bias, quietPrompt, quietImage, type, cyclePrompt, messages, messageExamples });
+        await populateChatCompletion(prompts, chatCompletion, { bias, quietPrompt, quietImage, type, cyclePrompt, messages, messageExamples, extensionPrompts });
     } catch (error) {
         if (error instanceof TokenBudgetExceededError) {
             toastr.error(t`Mandatory prompts exceed the context size.`);
