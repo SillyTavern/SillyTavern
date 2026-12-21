@@ -149,7 +149,8 @@ export class TavernCardValidator {
     }
 
     #validateSpecVersionV3() {
-        if (Number(this.card.spec_version) < 3.0 || Number(this.card.spec_version) >= 4.0) {
+        const version = Number(this.card.spec_version);
+        if (!Number.isFinite(version) || version < 3.0 || version >= 4.0) {
             this.#lastValidationError = 'spec_version';
             return false;
         }
