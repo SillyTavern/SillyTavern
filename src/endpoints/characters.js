@@ -698,6 +698,7 @@ function convertWorldInfoToCharacterBook(name, entries) {
                 selectiveLogic: entry.selectiveLogic ?? 0,
                 outlet_name: entry.outletName ?? '',
                 group: entry.group ?? '',
+                folder: entry.folder ?? '',
                 group_override: entry.groupOverride ?? false,
                 group_weight: entry.groupWeight ?? null,
                 prevent_recursion: entry.preventRecursion ?? false,
