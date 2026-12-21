@@ -265,6 +265,7 @@ function resetTtsPlayback() {
     currentAudioJob = null;
 
     // Reset audio element
+    audioPlaybackController?.abort();
     audioElement.currentTime = 0;
     audioElement.src = '';
 
@@ -404,6 +405,7 @@ const audioJobQueue = [];
  * @type AudioJob Current audio job
  */
 let currentAudioJob;
+let audioPlaybackController;
 let audioPaused = false;
 let audioQueueProcessorReady = true;
 
@@ -414,30 +416,41 @@ let audioQueueProcessorReady = true;
  */
 async function playAudioData(audioJob) {
     const { audioBlob, char } = audioJob;
-    // Since current audio job can be cancelled, don't playback if it is null
-    if (currentAudioJob == null) {
-        console.log('Cancelled TTS playback because currentAudioJob was null');
-    }
+    if (currentAudioJob !== audioJob) return;
+    let srcUrl;
     if (audioBlob instanceof Blob) {
-        const srcUrl = await getBase64Async(audioBlob);
+        srcUrl = await getBase64Async(audioBlob);
+        if (currentAudioJob !== audioJob) return;
 
         // VRM lip sync
         if (extension_settings.vrm?.enabled && typeof globalThis.vrmLipSync === 'function') {
             await globalThis.vrmLipSync(audioBlob, char);
         }
 
-        audioElement.src = srcUrl;
+        if (currentAudioJob !== audioJob) return;
     } else if (typeof audioBlob === 'string') {
-        audioElement.src = audioBlob;
+        srcUrl = audioBlob;
     } else {
         throw `TTS received invalid audio data type ${typeof audioBlob}`;
     }
-    audioElement.addEventListener('ended', completeCurrentAudioJob);
-    audioElement.addEventListener('canplay', () => {
-        console.debug('Starting TTS playback');
-        audioElement.playbackRate = extension_settings.tts.playback_rate;
-        audioElement.play();
-    });
+    audioPlaybackController = new AbortController();
+    const options = { signal: audioPlaybackController.signal, once: true };
+    const failed = error => {
+        if (currentAudioJob !== audioJob) return;
+        console.error('TTS playback failed', error);
+        completeCurrentAudioJob();
+    };
+    audioElement.addEventListener('ended', completeCurrentAudioJob, options);
+    audioElement.addEventListener('error', failed, options);
+    audioElement.addEventListener('canplay', async () => {
+        try {
+            audioElement.playbackRate = extension_settings.tts.playback_rate;
+            await audioElement.play();
+        } catch (error) {
+            failed(error);
+        }
+    }, options);
+    audioElement.src = srcUrl;
 }
 
 globalThis.tts_preview = function (id) {
@@ -521,6 +534,7 @@ function addAudioControl() {
 }
 
 function completeCurrentAudioJob() {
+    audioPlaybackController?.abort();
     audioQueueProcessorReady = true;
     currentAudioJob = null;
     // updateUiPlayState();
@@ -555,14 +569,16 @@ async function processAudioJobQueue() {
     if (audioJobQueue.length == 0 || !audioQueueProcessorReady || audioPaused) {
         return;
     }
+    const job = audioJobQueue.shift();
     try {
         audioQueueProcessorReady = false;
-        currentAudioJob = audioJobQueue.shift();
-        playAudioData(currentAudioJob);
+        currentAudioJob = job;
+        await playAudioData(job);
     } catch (error) {
+        if (currentAudioJob !== job) return;
         toastr.error(error.toString());
         console.error(error);
-        audioQueueProcessorReady = true;
+        completeCurrentAudioJob();
     }
 }
 
