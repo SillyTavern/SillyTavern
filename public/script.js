@@ -760,9 +760,16 @@ async function firstLoadInit() {
     addDOMPurifyHooks();
     reloadMarkdownProcessor();
     applyBrowserFixes();
-    await getClientVersion();
-    await initSecrets();
-    await readSecretState();
+    // These three initializers only touch independent state: getClientVersion updates the
+    // version labels, initSecrets registers DOM handlers, and readSecretState fetches the
+    // secret list. None of them reads data written by the others, so they can run
+    // concurrently. initLocales stays after readSecretState because it calls
+    // updateSecretDisplay, which reads the secret state loaded above.
+    await Promise.all([
+        getClientVersion(),
+        initSecrets(),
+        readSecretState(),
+    ]);
     await initLocales();
     initChatUtilities();
     initDefaultSlashCommands();
@@ -784,8 +791,10 @@ async function firstLoadInit() {
     initTags();
     initBookmarks();
     await getUserAvatars(true, user_avatar);
-    await getCharacters();
-    await getBackgrounds();
+    await Promise.all([
+        getCharacters(),
+        getBackgrounds(),
+    ]);
     await initTokenizers();
     initBackgrounds();
     initAuthorsNote();
@@ -1917,10 +1926,14 @@ export function messageFormatting(mes, ch_name, isSystem, isUser, messageId, san
         isSystem = false;
     }
 
-    // Prompt bias replacement should be applied on the raw message
-    const replacedPromptBias = power_user.user_prompt_bias && substituteParams(power_user.user_prompt_bias);
-    if (!power_user.show_user_prompt_bias && ch_name && !isUser && !isSystem && replacedPromptBias && mes.startsWith(replacedPromptBias)) {
-        mes = mes.slice(replacedPromptBias.length);
+    // Prompt bias replacement should be applied on the raw message. Substitute params only
+    // when the bias is actually going to be stripped: substituteParams is comparatively
+    // expensive and runs for every message render / stream frame.
+    if (!power_user.show_user_prompt_bias && power_user.user_prompt_bias && ch_name && !isUser && !isSystem) {
+        const replacedPromptBias = substituteParams(power_user.user_prompt_bias);
+        if (replacedPromptBias && mes.startsWith(replacedPromptBias)) {
+            mes = mes.slice(replacedPromptBias.length);
+        }
     }
 
     if (!isSystem) {
@@ -1942,9 +1955,15 @@ export function messageFormatting(mes, ch_name, isSystem, isUser, messageId, san
         }
 
         const regexPlacement = getRegexPlacement();
-        // Hidden messages don't count towards the depth, but have one themselves: the number of visible messages after them
-        const isChatMessage = messageId >= 0 && messageId < chat.length;
-        const depth = isChatMessage ? chat.slice(Number(messageId) + 1).filter(x => !x.is_system).length : undefined;
+        // Hidden messages have a depth, but do not contribute to the depth of earlier messages.
+        const numericMessageId = Number(messageId);
+        let depth;
+        if (numericMessageId >= 0 && numericMessageId < chat.length) {
+            depth = 0;
+            for (let index = Math.trunc(numericMessageId + 1); index < chat.length; index++) {
+                if (!chat[index].is_system) depth++;
+            }
+        }
 
         mes = MessageFormatter.runStage(MessageFormatter.stage.BEFORE_REGEX, mes,
             { ch_name, isSystem, isUser, messageId, isReasoning },
@@ -2279,13 +2298,19 @@ export function ensureMessageMediaIsArray(mes) {
 }
 
 /**
+ * Precomputed set of valid MEDIA_DISPLAY values. Avoids allocating an array on
+ * every message render when validating the stored value.
+ */
+const MEDIA_DISPLAY_VALUES = new Set(Object.values(MEDIA_DISPLAY));
+
+/**
  * Gets the media display setting for a message.
  * @param {ChatMessage} mes Message object
  * @returns {MEDIA_DISPLAY} Media display setting
  */
 export function getMediaDisplay(mes) {
     const value = mes?.extra?.media_display || power_user.media_display || MEDIA_DISPLAY.LIST;
-    return Object.values(MEDIA_DISPLAY).includes(value) ? value : MEDIA_DISPLAY.LIST;
+    return MEDIA_DISPLAY_VALUES.has(value) ? value : MEDIA_DISPLAY.LIST;
 }
 
 /**
@@ -3837,7 +3862,10 @@ class StreamingProcessor {
                 }
             }
 
-            if ((this.type == 'swipe' || this.type === 'continue') && Array.isArray(chat[messageId].swipes)) {
+            // The swipe metadata is only meaningful once the stream is finished.
+            // Deep-cloning it on every frame is expensive when the message carries
+            // inline media, so only do it for the final update.
+            if (isFinal && (this.type == 'swipe' || this.type === 'continue') && Array.isArray(chat[messageId].swipes)) {
                 chat[messageId].swipes[chat[messageId].swipe_id] = processedText;
                 chat[messageId].swipe_info[chat[messageId].swipe_id] = {
                     'send_date': chat[messageId].send_date,
