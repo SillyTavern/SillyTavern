@@ -6,6 +6,28 @@ import extract from 'png-chunks-extract';
 import PNGtext from 'png-chunk-text';
 
 /**
+ * Decodes a PNG tEXt chunk (keyword\0text, Latin-1) efficiently.
+ * `png-chunk-text`'s decode builds the text one character at a time, which can
+ * exhaust the V8 heap on character cards with large metadata chunks.
+ * @param {Uint8Array} data Raw tEXt chunk data
+ * @returns {{ keyword: string, text: string }} Decoded chunk
+ */
+function decodeTextChunk(data) {
+    const buffer = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+    const separatorIndex = buffer.indexOf(0);
+    if (separatorIndex === -1) {
+        return { keyword: buffer.toString('latin1'), text: '' };
+    }
+    const keyword = buffer.subarray(0, separatorIndex).toString('latin1');
+    const textBuffer = buffer.subarray(separatorIndex + 1);
+    if (textBuffer.includes(0)) {
+        throw new Error('Invalid NULL character found. 0x00 character is not permitted in tEXt content');
+    }
+    const text = textBuffer.toString('latin1');
+    return { keyword, text };
+}
+
+/**
  * Writes Character metadata to a PNG image buffer.
  * Writes only 'chara', 'ccv3' is not supported and removed not to create a mismatch.
  * @param {Buffer} image PNG image buffer
@@ -18,7 +40,7 @@ export const write = (image, data) => {
 
     // Remove existing tEXt chunks
     for (const tEXtChunk of tEXtChunks) {
-        const data = PNGtext.decode(tEXtChunk.data);
+        const data = decodeTextChunk(tEXtChunk.data);
         if (data.keyword.toLowerCase() === 'chara' || data.keyword.toLowerCase() === 'ccv3') {
             chunks.splice(chunks.indexOf(tEXtChunk), 1);
         }
@@ -54,7 +76,7 @@ export const write = (image, data) => {
 export const read = (image) => {
     const chunks = extract(new Uint8Array(image));
 
-    const textChunks = chunks.filter((chunk) => chunk.name === 'tEXt').map((chunk) => PNGtext.decode(chunk.data));
+    const textChunks = chunks.filter((chunk) => chunk.name === 'tEXt').map((chunk) => decodeTextChunk(chunk.data));
 
     if (textChunks.length === 0) {
         console.error('PNG metadata does not contain any text chunks.');
