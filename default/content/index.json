@@ -260,6 +260,14 @@
         "type": "novel_preset"
     },
     {
+        "filename": "presets/novel/GLM-4.6-Default.json",
+        "type": "novel_preset"
+    },
+    {
+        "filename": "presets/novel/Xialong-Default.json",
+        "type": "novel_preset"
+    },
+    {
         "filename": "presets/textgen/Default.json",
         "type": "textgen_preset"
     },
