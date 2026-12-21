@@ -11,7 +11,7 @@ import https from 'node:https';
 import cors from 'cors';
 import { csrfSync } from 'csrf-sync';
 import express from 'express';
-import compression from 'compression';
+import compression from './middleware/compression.js';
 import cookieSession from 'cookie-session';
 import responseTime from 'response-time';
 import helmet from 'helmet';
@@ -106,7 +106,13 @@ const app = express();
 app.use(helmet({
     contentSecurityPolicy: false,
 }));
-app.use(compression());
+app.use(compression({
+    enabled: getConfigValue('performance.responseCompression.enabled', true, 'boolean'),
+    threshold: getConfigValue('performance.responseCompression.threshold', 1024, 'number'),
+    zstdLevel: getConfigValue('performance.responseCompression.zstdLevel', 3, 'number'),
+    gzipLevel: getConfigValue('performance.responseCompression.gzipLevel', 3, 'number'),
+    brotliQuality: getConfigValue('performance.responseCompression.brotliQuality', 4, 'number'),
+}));
 app.use(responseTime());
 
 app.use(bodyParser.json({ limit: '500mb' }));
