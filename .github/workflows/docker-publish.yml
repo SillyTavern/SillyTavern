@@ -9,10 +9,6 @@ on:
   schedule:
     # Build the staging image everyday at 00:00 UTC
     - cron: "0 0 * * *"
-  push:
-    # Temporary workaround
-    branches:
-      - release
 
 # Read the code and push the image to the GitHub package registry; nothing else.
 permissions:
@@ -39,7 +35,7 @@ jobs:
       # does not support logical AND/OR operations on triggers
       # It's currently not possible to have `branches` under the `schedule` trigger
       - name: Checkout the release branch (on release)
-        if: ${{ github.event_name == 'release' || github.event_name == 'push' }}
+        if: ${{ github.event_name == 'release' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: "release"
@@ -70,12 +66,12 @@ jobs:
         id: metadata
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          # Release version tag if the workflow is triggered by a release
-          # Branch name tag if the workflow is triggered by a push
-          # Latest tag if the branch is release and the workflow is triggered by a push
+          # A release gets one image with the version, `release` and `latest`. A pre-release gets only the version.
+          # The daily build gets `staging`.
           tags: |
             ${{ github.event_name == 'release' && github.ref_name || env.BRANCH_NAME }}
-            ${{ github.event_name == 'push' && env.BRANCH_NAME == 'release' && 'latest' || '' }}
+            ${{ github.event_name == 'release' && !github.event.release.prerelease && 'release' || '' }}
+            ${{ github.event_name == 'release' && !github.event.release.prerelease && 'latest' || '' }}
 
       # Login into package repository as the person who created the release
       - name: Log in to the Container registry
