@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { groupOutletFragments, parseOutletKeys, promptFollowsOutlet } from '../public/scripts/outlet-split.js';
+import { buildOutletMessages, groupOutletFragments, parseOutletKeys, promptFollowsOutlet, resolveOutletFollow } from '../public/scripts/outlet-split.js';
 
 describe('promptFollowsOutlet', () => {
     test('follows an outlet role', () => {
@@ -18,6 +18,7 @@ describe('parseOutletKeys', () => {
     test('reads one outlet macro and trims the key', () => {
         expect(parseOutletKeys('{{outlet::lore}}')).toEqual(['lore']);
         expect(parseOutletKeys('  {{OUTLET:: lore }}  ')).toEqual(['lore']);
+        expect(parseOutletKeys('{{ outlet::lore }}')).toEqual(['lore']);
         expect(parseOutletKeys('{{outlet::key}}\n')).toEqual(['key']);
     });
 
@@ -37,6 +38,69 @@ describe('parseOutletKeys', () => {
         expect(parseOutletKeys('')).toBeNull();
         expect(parseOutletKeys(null)).toBeNull();
         expect(parseOutletKeys(undefined)).toBeNull();
+    });
+});
+
+describe('resolveOutletFollow', () => {
+    test('returns keys and default merge for a relative outlet-only prompt', () => {
+        expect(resolveOutletFollow({
+            role: 'outlet',
+            content: '{{ outlet::aaa }} {{outlet::bbb}}',
+            injection_position: 0,
+        })).toEqual({
+            follows: true,
+            keys: ['aaa', 'bbb'],
+            merge: true,
+            reason: null,
+        });
+    });
+
+    test('keeps merge off when the prompt disables it', () => {
+        expect(resolveOutletFollow({
+            role: 'outlet',
+            content: '{{outlet::lore}}',
+            injection_position: 0,
+            outlet_merge: false,
+        }).merge).toBe(false);
+    });
+
+    test('falls back when content is not only outlet macros', () => {
+        expect(resolveOutletFollow({
+            role: 'outlet',
+            content: 'Lore: {{outlet::lore}}',
+            injection_position: 0,
+        })).toEqual({
+            follows: true,
+            keys: null,
+            merge: true,
+            reason: 'content',
+        });
+    });
+
+    test('falls back when the prompt is injected in-chat', () => {
+        expect(resolveOutletFollow({
+            role: 'outlet',
+            content: '{{outlet::lore}}',
+            injection_position: 1,
+        })).toEqual({
+            follows: true,
+            keys: null,
+            merge: true,
+            reason: 'position',
+        });
+    });
+
+    test('does not follow a fixed message role', () => {
+        expect(resolveOutletFollow({
+            role: 'system',
+            content: '{{outlet::lore}}',
+            injection_position: 0,
+        })).toEqual({
+            follows: false,
+            keys: null,
+            merge: true,
+            reason: null,
+        });
     });
 });
 
@@ -93,5 +157,55 @@ describe('groupOutletFragments', () => {
         expect(groupOutletFragments(null)).toEqual([]);
         expect(groupOutletFragments([])).toEqual([]);
         expect(groupOutletFragments([{ content: '', role: 1 }])).toEqual([]);
+    });
+});
+
+describe('buildOutletMessages', () => {
+    test('joins same-role fragments from space-separated outlets with a newline', () => {
+        const keys = parseOutletKeys('{{outlet::outlet_example_1}} {{outlet::outlet_example_2}}');
+        const outlets = {
+            outlet_example_1: [
+                { content: 'Outlet-System-aaa', role: 0 },
+                { content: 'Outlet-System-bbb', role: 0 },
+            ],
+            outlet_example_2: [
+                { content: 'Outlet-System-BBB', role: 0 },
+            ],
+        };
+        const fragments = keys.flatMap((key) => outlets[key] ?? []);
+        const groups = groupOutletFragments(fragments, { merge: true });
+
+        expect(buildOutletMessages(groups, 'jailbreak')).toEqual([
+            {
+                role: 'system',
+                content: 'Outlet-System-aaa\nOutlet-System-bbb\nOutlet-System-BBB',
+                identifier: 'jailbreak',
+            },
+        ]);
+    });
+
+    test('keeps grouped content and indexed identifiers when several roles remain', () => {
+        const groups = groupOutletFragments([
+            { content: 'Outlet-User-aaa', role: 1 },
+            { content: 'Outlet-System-aaa', role: 0 },
+            { content: 'Outlet-Assistant-aaa', role: 2 },
+            { content: 'Outlet-User-bbb', role: 1 },
+            { content: 'Outlet-User-BBB', role: 1 },
+            { content: 'Outlet-Assistant-BBB', role: 2 },
+        ]);
+
+        expect(buildOutletMessages(groups, 'jailbreak')).toEqual([
+            { role: 'user', content: 'Outlet-User-aaa', identifier: 'jailbreak:0' },
+            { role: 'system', content: 'Outlet-System-aaa', identifier: 'jailbreak:1' },
+            { role: 'assistant', content: 'Outlet-Assistant-aaa', identifier: 'jailbreak:2' },
+            { role: 'user', content: 'Outlet-User-bbb\nOutlet-User-BBB', identifier: 'jailbreak:3' },
+            { role: 'assistant', content: 'Outlet-Assistant-BBB', identifier: 'jailbreak:4' },
+        ]);
+    });
+
+    test('returns no messages when nothing is activated', () => {
+        expect(buildOutletMessages([], 'jailbreak')).toEqual([]);
+        expect(buildOutletMessages(null, 'jailbreak')).toEqual([]);
+        expect(buildOutletMessages(groupOutletFragments([]), 'jailbreak')).toEqual([]);
     });
 });

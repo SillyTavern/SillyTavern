@@ -82,7 +82,7 @@ import { t } from './i18n.js';
 import { ToolManager } from './tool-calling.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { COMETAPI_IGNORE_PATTERNS, IGNORE_SYMBOL, MEDIA_DISPLAY, MEDIA_TYPE, inject_ids } from './constants.js';
-import { groupOutletFragments } from './outlet-split.js';
+import { buildOutletMessages, groupOutletFragments } from './outlet-split.js';
 import { syncNanoGptProvidersForModel, syncOpenRouterProvidersForModel, updateNanoGptProvidersWarning, updateOpenRouterProvidersWarning } from './textgen-models.js';
 
 export {
@@ -1210,13 +1210,11 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
         if (prompt.outletKeys?.length) {
             const fragments = prompt.outletKeys.flatMap((key) => extensionPrompts?.[inject_ids.CUSTOM_WI_OUTLET(key)]?.fragments ?? []);
             const groups = groupOutletFragments(fragments, { merge: prompt.outlet_merge });
-            for (let i = 0; i < groups.length; i++) {
-                const group = groups[i];
-                const single = groups.length === 1;
+            for (const outletMessage of buildOutletMessages(groups, source)) {
                 collection.add(await Message.createAsync(
-                    group.role,
-                    single ? prompt.content : group.content,
-                    single ? source : `${source}:${i}`,
+                    outletMessage.role,
+                    outletMessage.content,
+                    outletMessage.identifier,
                 ));
             }
             chatCompletion.add(collection, index);

@@ -8,7 +8,7 @@ import { Message, MessageCollection, TokenHandler } from './openai.js';
 import { power_user } from './power-user.js';
 import { debounce, waitUntilCondition, escapeHtml, uuidv4 } from './utils.js';
 import { debounce_timeout } from './constants.js';
-import { parseOutletKeys, promptFollowsOutlet } from './outlet-split.js';
+import { resolveOutletFollow } from './outlet-split.js';
 import { renderTemplateAsync } from './templates.js';
 import { Popup } from './popup.js';
 import { t } from './i18n.js';
@@ -164,6 +164,18 @@ class Prompt {
     marker;
 
     /**
+     * Join consecutive outlet entries that share a role. Defaults to true when unset.
+     * @type {boolean|undefined}
+     */
+    outlet_merge;
+
+    /**
+     * Outlet keys parsed from a Follow outlet prompt. Runtime only.
+     * @type {string[]|undefined}
+     */
+    outletKeys;
+
+    /**
      * Create a new Prompt instance.
      *
      * @param {Object} [param0] - Object containing the properties of the prompt.
@@ -179,8 +191,10 @@ class Prompt {
      * @param {string[]} [param0.injection_trigger] - The generation type trigger for the prompt injection.
      * @param {boolean} [param0.forbid_overrides] - Indicates if the prompt should not be overridden.
      * @param {boolean} [param0.extension] - Prompt is added by an extension.
+     * @param {boolean} [param0.outlet_merge] - Join consecutive outlet entries that share a role.
+     * @param {string[]} [param0.outletKeys] - Outlet keys parsed from a Follow outlet prompt.
      */
-    constructor({ identifier, role, content, name, system_prompt, position, injection_depth, injection_position, forbid_overrides, extension, injection_order, injection_trigger } = {}) {
+    constructor({ identifier, role, content, name, system_prompt, position, injection_depth, injection_position, forbid_overrides, extension, injection_order, injection_trigger, outlet_merge, outletKeys } = {}) {
         this.identifier = identifier;
         this.role = role;
         this.content = content;
@@ -193,6 +207,8 @@ class Prompt {
         this.extension = extension ?? false;
         this.injection_order = injection_order ?? DEFAULT_ORDER;
         this.injection_trigger = injection_trigger ?? [];
+        this.outlet_merge = outlet_merge;
+        this.outletKeys = outletKeys;
     }
 }
 
@@ -804,6 +820,7 @@ class PromptManager {
         // Prepare prompt edit form buttons
         document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_save').addEventListener('click', this.handleSavePrompt);
         document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_reset').addEventListener('click', this.handleResetPrompt);
+        document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_prompt').addEventListener('input', () => this.syncOutletRoleOption());
 
         const closeAndClearPopup = () => {
             this.hidePopup();
@@ -1282,10 +1299,7 @@ class PromptManager {
     preparePrompt(prompt, original = null) {
         const groupMembers = this.getActiveGroupCharacters();
         const preparedPrompt = new Prompt(prompt);
-        const followsOutlet = promptFollowsOutlet(prompt);
-        const outletKeys = followsOutlet && prompt.injection_position !== INJECTION_POSITION.ABSOLUTE
-            ? parseOutletKeys(prompt.content)
-            : null;
+        const outletFollow = resolveOutletFollow(prompt);
 
         if (typeof original === 'string') {
             if (0 < groupMembers.length) preparedPrompt.content = substituteParams(prompt.content ?? '', { original, groupOverride: groupMembers.join(', ') });
@@ -1295,11 +1309,12 @@ class PromptManager {
             else preparedPrompt.content = substituteParams(prompt.content);
         }
 
-        if (outletKeys) {
-            preparedPrompt.outletKeys = outletKeys;
-            preparedPrompt.outlet_merge = prompt.outlet_merge !== false;
-        } else if (followsOutlet) {
+        if (outletFollow.keys) {
+            preparedPrompt.outletKeys = outletFollow.keys;
+            preparedPrompt.outlet_merge = outletFollow.merge;
+        } else if (outletFollow.follows) {
             preparedPrompt.role = 'system';
+            preparedPrompt.outletKeys = undefined;
         }
 
         return preparedPrompt;
@@ -1376,6 +1391,7 @@ class PromptManager {
         const promptField = /** @type {HTMLTextAreaElement} */(document.getElementById(prefix + 'prompt_manager_popup_entry_form_prompt'));
         const injectionPositionField = /** @type {HTMLSelectElement} */(document.getElementById(prefix + 'prompt_manager_popup_entry_form_injection_position'));
         const outletMergeBlock = /** @type {HTMLDivElement} */(document.getElementById(prefix + 'prompt_manager_outlet_merge_block'));
+        const outletFollowHint = /** @type {HTMLDivElement} */(document.getElementById(prefix + 'prompt_manager_outlet_follow_hint'));
         const outletOption = /** @type {HTMLOptionElement|null} */(roleField.querySelector('option[value="outlet"]'));
         const isRelative = Number(injectionPositionField.value) !== INJECTION_POSITION.ABSOLUTE;
 
@@ -1387,7 +1403,15 @@ class PromptManager {
         }
 
         const isMarkerPrompt = promptField.disabled;
-        outletMergeBlock.style.display = !isMarkerPrompt && roleField.value === 'outlet' ? '' : 'none';
+        const followsOutlet = !isMarkerPrompt && roleField.value === 'outlet';
+        outletMergeBlock.style.display = followsOutlet ? '' : 'none';
+
+        const outletFollow = resolveOutletFollow({
+            role: roleField.value,
+            content: promptField.value,
+            injection_position: Number(injectionPositionField.value),
+        });
+        outletFollowHint.style.display = followsOutlet && outletFollow.reason ? '' : 'none';
     }
 
     /**

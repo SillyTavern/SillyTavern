@@ -1,6 +1,7 @@
-const OUTLET_MACROS_ONLY = /^\s*(?:\{\{outlet::[^}]*\}\}\s*)+$/i;
-const OUTLET_MACRO = /\{\{outlet::([^}]*)\}\}/gi;
+const OUTLET_MACROS_ONLY = /^\s*(?:\{\{\s*outlet\s*::\s*[^}]*\}\}\s*)+$/i;
+const OUTLET_MACRO = /\{\{\s*outlet\s*::\s*([^}]*)\}\}/gi;
 const OUTLET_ROLE_NAMES = ['system', 'user', 'assistant'];
+const INJECTION_POSITION_ABSOLUTE = 1;
 
 /**
  * @typedef {object} OutletFragment
@@ -12,6 +13,21 @@ const OUTLET_ROLE_NAMES = ['system', 'user', 'assistant'];
  * @typedef {object} OutletFragmentGroup
  * @property {'system'|'user'|'assistant'} role
  * @property {string} content
+ */
+
+/**
+ * @typedef {object} OutletPromptMessage
+ * @property {'system'|'user'|'assistant'} role
+ * @property {string} content
+ * @property {string} identifier
+ */
+
+/**
+ * @typedef {object} OutletFollowResolution
+ * @property {boolean} follows
+ * @property {string[]|null} keys
+ * @property {boolean} merge
+ * @property {'content'|'position'|null} reason
  */
 
 /**
@@ -35,6 +51,7 @@ export function promptFollowsOutlet(prompt) {
 
 /**
  * Returns the outlet keys when the prompt content is only outlet macros.
+ * Accepts `{{outlet::key}}` and the same form with inner whitespace.
  * Macros may be separated by whitespace. Any other text keeps the prompt whole.
  * @param {unknown} content
  * @returns {string[]|null}
@@ -55,6 +72,32 @@ export function parseOutletKeys(content) {
     }
 
     return keys.length > 0 ? keys : null;
+}
+
+/**
+ * Decides whether a prompt can split outlet entries into role messages.
+ * Follow outlet requires a relative prompt whose content is only outlet macros.
+ * `outlet_merge` defaults to true when unset.
+ * @param {{ role?: string, content?: unknown, injection_position?: number, outlet_merge?: boolean }|null|undefined} prompt
+ * @returns {OutletFollowResolution}
+ */
+export function resolveOutletFollow(prompt) {
+    const merge = prompt?.outlet_merge !== false;
+
+    if (!promptFollowsOutlet(prompt)) {
+        return { follows: false, keys: null, merge, reason: null };
+    }
+
+    if (Number(prompt?.injection_position) === INJECTION_POSITION_ABSOLUTE) {
+        return { follows: true, keys: null, merge, reason: 'position' };
+    }
+
+    const keys = parseOutletKeys(prompt?.content);
+    if (!keys) {
+        return { follows: true, keys: null, merge, reason: 'content' };
+    }
+
+    return { follows: true, keys, merge, reason: null };
 }
 
 /**
@@ -83,4 +126,23 @@ export function groupOutletFragments(fragments, { merge = true } = {}) {
     }
 
     return groups;
+}
+
+/**
+ * Turns grouped outlet fragments into chat messages.
+ * Content always comes from the group, including when only one group remains.
+ * A single group keeps the original prompt identifier; multiple groups use `source:i`.
+ * @param {OutletFragmentGroup[]|null|undefined} groups
+ * @param {string} source
+ * @returns {OutletPromptMessage[]}
+ */
+export function buildOutletMessages(groups, source) {
+    const list = groups ?? [];
+    const single = list.length === 1;
+
+    return list.map((group, index) => ({
+        role: group.role,
+        content: group.content,
+        identifier: single ? source : `${source}:${index}`,
+    }));
 }
