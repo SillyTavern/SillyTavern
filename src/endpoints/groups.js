@@ -110,7 +110,7 @@ export async function migrateGroupChatsMetadataFormat(userDirectories) {
     }
 }
 
-router.post('/all', (request, response) => {
+router.post('/all', async (request, response) => {
     const groups = [];
 
     if (!fs.existsSync(request.user.directories.groups)) {
@@ -120,12 +120,25 @@ router.post('/all', (request, response) => {
     const files = fs.readdirSync(request.user.directories.groups).filter(x => path.extname(x) === '.json');
     const chats = fs.readdirSync(request.user.directories.groupChats).filter(x => path.extname(x) === '.jsonl');
 
-    files.forEach(function (file) {
+    // Precompute chat stats once (name -> {size, mtime}) so we don't statSync every
+    // chat for every group. This turns an O(groups x chats) stat storm into O(chats).
+    /** @type {Map<string, {size: number, mtimeMs: number}>} */
+    const chatStatMap = new Map();
+    for (const chat of chats) {
+        try {
+            const stat = await fsPromises.stat(path.join(request.user.directories.groupChats, chat));
+            chatStatMap.set(path.parse(chat).name, { size: stat.size, mtimeMs: stat.mtimeMs });
+        } catch (error) {
+            // Ignore files that disappear mid-scan; they simply won't contribute stats.
+        }
+    }
+
+    for (const file of files) {
         try {
             const filePath = path.join(request.user.directories.groups, file);
-            const fileContents = fs.readFileSync(filePath, 'utf8');
+            const fileContents = await fsPromises.readFile(filePath, 'utf8');
             const group = JSON.parse(fileContents);
-            const groupStat = fs.statSync(filePath);
+            const groupStat = await fsPromises.stat(filePath);
             group.date_added = groupStat.birthtimeMs;
             group.create_date = new Date(groupStat.birthtimeMs).toISOString();
 
@@ -135,9 +148,11 @@ router.post('/all', (request, response) => {
             if (Array.isArray(group.chats) && Array.isArray(chats)) {
                 for (const chat of chats) {
                     if (group.chats.includes(path.parse(chat).name)) {
-                        const chatStat = fs.statSync(path.join(request.user.directories.groupChats, chat));
-                        chat_size += chatStat.size;
-                        date_last_chat = Math.max(date_last_chat, chatStat.mtimeMs);
+                        const chatStat = chatStatMap.get(path.parse(chat).name);
+                        if (chatStat) {
+                            chat_size += chatStat.size;
+                            date_last_chat = Math.max(date_last_chat, chatStat.mtimeMs);
+                        }
                     }
                 }
             }
@@ -148,7 +163,7 @@ router.post('/all', (request, response) => {
         } catch (error) {
             console.error(error);
         }
-    });
+    }
 
     return response.send(groups);
 });

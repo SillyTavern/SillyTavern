@@ -6,7 +6,7 @@ import sanitize from 'sanitize-filename';
 import { sync as writeFileSyncAtomic } from 'write-file-atomic';
 
 import { validateAssetFileName } from './assets.js';
-import { clientRelativePath } from '../util.js';
+import { clientRelativePath, isPathUnderParent } from '../util.js';
 
 export const router = express.Router();
 
@@ -58,7 +58,9 @@ router.post('/delete', async (request, response) => {
         }
 
         const pathToDelete = path.join(request.user.directories.root, request.body.path);
-        if (!pathToDelete.startsWith(request.user.directories.files)) {
+        // isPathUnderParent is stricter than a string prefix check: "/data/user/files_evil"
+        // no longer passes as if it were inside "/data/user/files".
+        if (!isPathUnderParent(request.user.directories.files, path.resolve(pathToDelete))) {
             return response.status(400).send('Invalid path');
         }
 
@@ -85,7 +87,7 @@ router.post('/verify', async (request, response) => {
 
         for (const url of request.body.urls) {
             const pathToVerify = path.join(request.user.directories.root, url);
-            if (!pathToVerify.startsWith(request.user.directories.files)) {
+            if (!isPathUnderParent(request.user.directories.files, path.resolve(pathToVerify))) {
                 console.warn(`File verification: Invalid path: ${pathToVerify}`);
                 continue;
             }

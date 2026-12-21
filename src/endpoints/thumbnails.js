@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { promises as fsPromises } from 'node:fs';
 import path from 'node:path';
 
 import express from 'express';
@@ -20,6 +21,16 @@ export const ALLOWED_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif'
 const thumbnailsEnabled = !!getConfigValue('thumbnails.enabled', true, 'boolean');
 const quality = Math.min(100, Math.max(1, parseInt(getConfigValue('thumbnails.quality', 95, 'number'))));
 const pngFormat = String(getConfigValue('thumbnails.format', 'jpg')).toLowerCase().trim() === 'png';
+
+/**
+ * Cache-Control for generated thumbnails.
+ * Thumbnails are deleted and regenerated when the source image changes, but the URL stays the same,
+ * so a long `immutable` lifetime could keep showing a stale avatar. A short max-age still removes the
+ * revalidation round-trip for repeated views in the same session while bounding staleness to one minute.
+ * Every avatar replacement flow in the UI already re-fetches the thumbnail with `cache: 'reload'`.
+ * `sendFile` would otherwise emit `public, max-age=0` for every thumbnail.
+ */
+const thumbnailCacheControl = 'public, max-age=60';
 
 /**
  * @typedef {'bg' | 'avatar' | 'persona'} ThumbnailType
@@ -130,7 +141,7 @@ export async function generateThumbnail(directories, type, file, forceGenerate =
                 }
 
                 if (!forceGenerate) {
-                    const buffer = fs.readFileSync(pathToCachedFile);
+                    const buffer = await fsPromises.readFile(pathToCachedFile);
                     const fileDimensions = sizeOf(buffer);
                     const ratio = (fileDimensions.height > 0) ? (fileDimensions.width / fileDimensions.height) : 1.0;
                     // When a thumbnail exists, return the current resolution from config so the JSON can be updated.
@@ -151,7 +162,7 @@ export async function generateThumbnail(directories, type, file, forceGenerate =
         // For WebP files, we must check if they are animated, as Jimp cannot process them.
         // If isKnownAnimated is false, we assume the caller knows it is static and skip this check.
         if (fileExtension === '.webp' && isKnownAnimated !== false) {
-            const buffer = fs.readFileSync(pathToOriginalFile);
+            const buffer = await fsPromises.readFile(pathToOriginalFile);
             const isAnimated = isAnimatedWebP(buffer);
             if (isAnimated) {
                 // The client is expected to handle it.
@@ -161,7 +172,7 @@ export async function generateThumbnail(directories, type, file, forceGenerate =
 
         // For PNG files, check if they are actually APNGs.
         if (fileExtension === '.png' && isKnownAnimated !== false) {
-            const buffer = fs.readFileSync(pathToOriginalFile);
+            const buffer = await fsPromises.readFile(pathToOriginalFile);
             const isAnimated = isAnimatedApng(buffer);
             if (isAnimated) {
                 // The client is expected to handle it.
@@ -200,7 +211,7 @@ async function processSingleImage(file, originalFolder, thumbnailFolder, type) {
     const pathToCachedFile = path.join(thumbnailFolder, file);
 
     try {
-        const fileBuffer = fs.readFileSync(pathToOriginalFile);
+        const fileBuffer = await fsPromises.readFile(pathToOriginalFile);
         const image = await Jimp.read(fileBuffer);
 
         // Calculate aspect ratio from original image dimensions
@@ -296,6 +307,10 @@ publicRouter.get('/', async function (request, response) {
 
         if (fs.existsSync(pathToCachedFile)) {
             invalidateFirefoxCache(pathToCachedFile, request, response);
+            // Don't override the Firefox no-store header set above.
+            if (!response.getHeader('Cache-Control')) {
+                response.setHeader('Cache-Control', thumbnailCacheControl);
+            }
             return response.sendFile(file, { root: thumbnailFolder, dotfiles: 'allow' });
         }
 
