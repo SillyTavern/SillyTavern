@@ -3175,6 +3175,47 @@ export async function createGenerationParameters(settings, model, type, messages
     return { generate_data, stream, canMultiSwipe, customProviderId };
 }
 
+function getReplyStopReason(data) {
+    const choice = data?.choices?.[0];
+    const reason = data?.candidates?.[0]?.finishReason
+        ?? (choice?.index > 0 ? undefined : choice?.finish_reason)
+        ?? data?.delta?.stop_reason
+        ?? data?.delta?.finish_reason;
+    return typeof reason === 'string' ? reason.toUpperCase() : undefined;
+}
+
+function warnAboutEarlyStop(reason, blockedPrompt, limit) {
+    if (blockedPrompt) {
+        toastr.warning(t`The provider blocked the prompt (${blockedPrompt}).`);
+        return;
+    }
+
+    switch (reason) {
+        case 'MAX_TOKENS':
+        case 'MODEL_LENGTH':
+        case 'LENGTH':
+            toastr.warning(limit
+                ? t`The reply reached the limit of ${limit} tokens. Reasoning can count toward this limit. Press Continue or increase Max Response Length.`
+                : t`The reply reached the token limit. Press Continue or increase Max Response Length.`);
+            break;
+        case 'RECITATION':
+            toastr.warning(t`The provider stopped the reply because it detected recitation.`);
+            break;
+        case 'CONTENT_FILTER':
+        case 'SAFETY':
+        case 'PROHIBITED_CONTENT':
+        case 'BLOCKLIST':
+        case 'SPII':
+        case 'IMAGE_SAFETY':
+        case 'REFUSAL':
+            toastr.warning(t`The provider stopped the reply with a content filter (${reason}).`);
+            break;
+        case 'OTHER':
+            toastr.warning(t`The provider stopped the reply without giving a specific reason.`);
+            break;
+    }
+}
+
 /**
  * Send a chat completion request to backend
  * @param {string} type Request type (impersonate, quiet, continue, etc)
@@ -3207,6 +3248,7 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
         tryParseStreamingError(response, await response.text());
         throw new Error(`Got response status ${response.status}`);
     }
+    const limit = generate_data.max_completion_tokens ?? generate_data.max_tokens;
     if (stream) {
         const eventStream = getEventSourceStream();
         response.body.pipeThrough(eventStream);
@@ -3216,13 +3258,18 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
             const swipes = [];
             const toolCalls = [];
             const state = { reasoning: '', images: [], signature: '', toolSignatures: {} };
+            // Usage-only events may follow the last candidate. Notify once on a clean end.
+            let reason;
+            let blockedPrompt;
             while (true) {
                 const { done, value } = await reader.read();
-                if (done) return;
+                if (done || value.data === '[DONE]') break;
                 const rawData = value.data;
-                if (rawData === '[DONE]') return;
                 tryParseStreamingError(response, rawData);
                 const parsed = JSON.parse(rawData);
+
+                reason = getReplyStopReason(parsed) ?? reason;
+                blockedPrompt ??= parsed?.promptFeedback?.blockReason;
 
                 if (canMultiSwipe && Array.isArray(parsed?.choices) && parsed?.choices?.[0]?.index > 0) {
                     const swipeIndex = parsed.choices[0].index - 1;
@@ -3235,6 +3282,9 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
                 ToolManager.parseToolCalls(toolCalls, parsed, state.toolSignatures);
 
                 yield { text, swipes: swipes, logprobs: parseChatCompletionLogprobs(parsed), toolCalls: toolCalls, state: state };
+            }
+            if (type !== 'quiet' && !signal.aborted) {
+                warnAboutEarlyStop(reason, blockedPrompt, limit);
             }
         };
     } else {
@@ -3250,6 +3300,7 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
         }
 
         if (type !== 'quiet') {
+            warnAboutEarlyStop(getReplyStopReason(data), data?.promptFeedback?.blockReason, limit);
             const logprobs = parseChatCompletionLogprobs(data);
             // Delay is required to allow the active message to be updated to
             // the one we are generating (happens right after sendOpenAIRequest)
