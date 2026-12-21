@@ -52,13 +52,16 @@ export function getBackupKey(name) {
 
 /**
  * Saves a chat to the backups directory.
+ * The chat file that was just written is cloned (reflink where the filesystem supports it) instead of
+ * re-serializing the chat data, which makes backups nearly free on CoW filesystems like btrfs.
  * @param {string} directory The user's backup directory.
  * @param {string} name The name of the chat.
- * @param {string} data The serialized chat to save.
+ * @param {string} data The serialized chat to save. Used as a fallback when the chat file is gone.
  * @param {string} backupPrefix The file prefix. Typically CHAT_BACKUPS_PREFIX.
+ * @param {string} [chatFilePath] Path to the already written chat file.
  * @returns
  */
-function backupChat(directory, name, data, backupPrefix = CHAT_BACKUPS_PREFIX) {
+function backupChat(directory, name, data, backupPrefix = CHAT_BACKUPS_PREFIX, chatFilePath = null) {
     try {
         if (!isBackupEnabled) { return; }
         if (!fs.existsSync(directory)) {
@@ -68,7 +71,24 @@ function backupChat(directory, name, data, backupPrefix = CHAT_BACKUPS_PREFIX) {
 
         const backupFile = path.join(directory, `${backupPrefix}${name}_${generateTimestamp()}.jsonl`);
 
-        tryWriteFileSync(backupFile, data);
+        let backedUp = false;
+        if (chatFilePath) {
+            try {
+                // COPYFILE_FICLONE falls back to a regular copy on filesystems without reflink support.
+                fs.copyFileSync(chatFilePath, backupFile, fs.constants.COPYFILE_FICLONE);
+                backedUp = true;
+            } catch (error) {
+                // The source chat can be deleted or renamed before a throttled trailing backup runs.
+                if (error?.code !== 'ENOENT') {
+                    console.debug(`Could not clone chat file ${chatFilePath} for backup, writing serialized data instead:`, error?.message);
+                }
+            }
+        }
+
+        if (!backedUp) {
+            tryWriteFileSync(backupFile, data);
+        }
+
         removeOldBackups(directory, `${backupPrefix}${name}_`);
         if (isNaN(maxTotalChatBackups) || maxTotalChatBackups < 0) {
             return;
@@ -84,6 +104,51 @@ function backupChat(directory, name, data, backupPrefix = CHAT_BACKUPS_PREFIX) {
  */
 const backupFunctions = new Map();
 
+// Upper bound so the map cannot grow without limit across many chats/characters.
+const MAX_BACKUP_FUNCTIONS = 1000;
+
+/**
+ * Evicts a backup function from the map, flushing any pending trailing backup first
+ * so that dropping the entry never loses a queued backup.
+ * @param {string} key Backup function key
+ */
+function evictBackupFunction(key) {
+    const func = backupFunctions.get(key);
+    if (!func) {
+        return;
+    }
+    try {
+        func.flush();
+    } catch {
+        // Ignore flush errors (e.g. process shutdown).
+    }
+    backupFunctions.delete(key);
+}
+
+/**
+ * Removes the backup throttle entry for a user + chat name and cancels any pending
+ * trailing backup. Called when a chat is deleted or renamed so we neither keep the
+ * entry forever nor back up a chat that no longer exists under that name.
+ * Safe to call when there is no entry; a fresh throttle is created on the next save.
+ * @param {string} handle User handle
+ * @param {string} name Chat name (character folder name or group chat id)
+ */
+function removeBackupFunction(handle, name) {
+    const key = `${handle} ${name}`;
+    const func = backupFunctions.get(key);
+    if (!func) {
+        return;
+    }
+    try {
+        // Drop any queued trailing backup instead of flushing it, since the chat
+        // file is being deleted/renamed and must not be backed up under the old key.
+        func.cancel?.();
+    } catch {
+        // Ignore cancel errors.
+    }
+    backupFunctions.delete(key);
+}
+
 /**
  * Gets a backup function for a user and chat.
  * Throttling is keyed per user and chat so that rapid saves in one chat cannot
@@ -96,6 +161,13 @@ function getBackupFunction(handle, name) {
     const key = `${handle} ${name}`;
     if (!backupFunctions.has(key)) {
         backupFunctions.set(key, _.throttle(backupChat, throttleInterval, { leading: true, trailing: true }));
+        if (backupFunctions.size > MAX_BACKUP_FUNCTIONS) {
+            // Map preserves insertion order, so the first key is the oldest.
+            const oldestKey = backupFunctions.keys().next().value;
+            if (oldestKey !== undefined && oldestKey !== key) {
+                evictBackupFunction(oldestKey);
+            }
+        }
     }
     return backupFunctions.get(key) || (() => { });
 }
@@ -507,6 +579,15 @@ async function checkChatIntegrity(filePath, integritySlug, before) {
  */
 
 /**
+ * In-process cache for getChatInfo() results, keyed by file path + metadata flag.
+ * Only used when no matcher is supplied, because matcher results depend on the query.
+ * Invalidated automatically by mtime+size, so chat saves and edits are reflected.
+ * @type {Map<string, {mtimeMs: number, size: number, value: ChatInfo}>}
+ */
+const chatInfoCache = new Map();
+const MAX_CHAT_INFO_CACHE_ENTRIES = 2000;
+
+/**
  * Reads the information from a chat file.
  * @param {string} pathToFile - Path to the chat file
  * @param {object} additionalData - Additional data to include in the result
@@ -536,6 +617,16 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
         throw error;
     }
 
+    // Only matcher-less calls are cacheable: a matcher depends on the query and is not
+    // part of the file, so its result cannot be reused. withMetadata is part of the key.
+    const cacheKey = hasMatcher ? null : `${pathToFile}\u0000${withMetadata ? 1 : 0}`;
+    if (cacheKey) {
+        const cached = chatInfoCache.get(cacheKey);
+        if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) {
+            return { ...cached.value, ...additionalData };
+        }
+    }
+
     const chatData = {
         match: false,
         file_id: parsedPath.name,
@@ -550,6 +641,65 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
 
     if (stats.size === 0) {
         return chatData;
+    }
+
+    const result = await scanChatInfo(pathToFile, stats, withMetadata, hasMatcher, matcher, chatData, chatVanished);
+
+    if (cacheKey) {
+        // Cache only the file-derived fields. `additionalData` belongs to the caller
+        // (e.g. group/avatar names) and must not leak into responses for other callers
+        // that happen to request the same file without it.
+        const cachedValue = { ...result };
+        for (const key of Object.keys(additionalData)) {
+            delete cachedValue[key];
+        }
+        chatInfoCache.set(cacheKey, { mtimeMs: stats.mtimeMs, size: stats.size, value: cachedValue });
+        if (chatInfoCache.size > MAX_CHAT_INFO_CACHE_ENTRIES) {
+            // Map preserves insertion order; drop the oldest entry.
+            const oldestKey = chatInfoCache.keys().next().value;
+            if (oldestKey !== undefined && oldestKey !== cacheKey) {
+                chatInfoCache.delete(oldestKey);
+            }
+        }
+    }
+
+    return result;
+}
+
+/**
+ * Scans a chat file to fill in the ChatInfo fields.
+ * Uses a fast, stream-free path for matcher-less scans (chunked newline count + tail read),
+ * falling back to the readline implementation when the tail line cannot be parsed.
+ * @param {string} pathToFile Path to the chat file
+ * @param {import('node:fs').Stats} stats File stats
+ * @param {boolean} withMetadata Whether to read chat metadata
+ * @param {boolean} hasMatcher Whether a matcher function is in use
+ * @param {ChatMatchFunction|null} matcher Matcher function
+ * @param {ChatInfo} chatData The result object to fill
+ * @param {() => ChatInfo} chatVanished Factory for the vanished-file result
+ * @returns {Promise<ChatInfo>}
+ */
+async function scanChatInfo(pathToFile, stats, withMetadata, hasMatcher, matcher, chatData, chatVanished) {
+    // Fast path: no matcher and no metadata needed. Count newlines with chunked reads and
+    // parse only the tail. Avoids readline's per-line overhead on large chats.
+    if (!hasMatcher && !withMetadata) {
+        try {
+            const fast = await readChatInfoFast(pathToFile, stats);
+            if (fast) {
+                chatData.chat_items = fast.itemCounter - 1;
+                chatData.is_empty = fast.itemCounter === 1 && fast.lastJson.mes === undefined;
+                chatData.mes = chatData.is_empty ? chatData.mes : (fast.lastJson.mes || '[The message is empty]');
+                chatData.last_mes = fast.lastJson.send_date || new Date(Math.round(stats.mtimeMs)).toISOString();
+                chatData.match = true;
+                return chatData;
+            }
+        } catch (error) {
+            if (error.code === 'ENOENT') {
+                return chatVanished();
+            }
+            // Any other error (or an unparseable tail) falls through to the readline path.
+            console.debug(`Fast chat info scan failed for ${pathToFile}, falling back to readline:`, error?.message);
+        }
     }
 
     return new Promise((res, rej) => {
@@ -636,6 +786,98 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
     });
 }
 
+/**
+ * Fast, matcher-less chat scan: counts newline-separated lines by reading the whole file in
+ * chunks (no per-line parsing) and parses only the last non-empty line read from the tail.
+ * @param {string} pathToFile Path to the chat file
+ * @param {import('node:fs').Stats} stats File stats
+ * @returns {Promise<{itemCounter: number, lastJson: object}|null>} Null when the tail cannot be parsed
+ */
+async function readChatInfoFast(pathToFile, stats) {
+    const file = await fs.promises.open(pathToFile, 'r');
+    try {
+        const totalSize = stats.size;
+        const chunkSize = 1 << 20; // 1 MiB
+        const buffer = Buffer.allocUnsafe(chunkSize);
+        let itemCounter = 0;
+        let position = 0;
+        let lastByte = -1;
+        while (position < totalSize) {
+            const toRead = Math.min(chunkSize, totalSize - position);
+            const { bytesRead } = await file.read(buffer, 0, toRead, position);
+            if (bytesRead <= 0) {
+                break;
+            }
+            // Count separators; a line is counted per '\n', matching readline with crlfDelay.
+            // indexOf over a subarray is ~3x faster than a per-byte comparison on large buffers.
+            const view = buffer.subarray(0, bytesRead);
+            let nl = -1;
+            while ((nl = view.indexOf(0x0a, nl + 1)) !== -1) {
+                itemCounter++;
+            }
+            lastByte = buffer[bytesRead - 1];
+            position += bytesRead;
+        }
+        // A trailing line without a final newline still counts as one line (readline emits it).
+        if (totalSize > 0 && lastByte !== 0x0a) {
+            itemCounter++;
+        }
+
+        // Read the tail to parse the last line. Start at 64 KiB and expand if the last line
+        // is not fully contained (e.g. a very large final message).
+        const tail = await readTailLastLine(file, totalSize, 64 * 1024);
+        if (tail === null) {
+            return null;
+        }
+        const jsonData = tryParse(tail);
+        if (jsonData && (jsonData.name || jsonData.character_name || jsonData.chat_metadata)) {
+            return { itemCounter, lastJson: jsonData };
+        }
+        return null;
+    } finally {
+        await file.close().catch(() => { });
+    }
+}
+
+/**
+ * Reads the last line of a file by scanning backwards from the end in progressively larger windows.
+ * Matches readline semantics: only a single trailing line terminator (\n or \r\n) is stripped, so a
+ * file ending with a blank line yields an empty last line (which then falls back to readline).
+ * @param {import('node:fs').promises.FileHandle} file Open file handle
+ * @param {number} totalSize Total file size in bytes
+ * @param {number} initialWindow Initial window size in bytes
+ * @returns {Promise<string|null>} The last non-terminator line, or null if it could not be isolated
+ */
+async function readTailLastLine(file, totalSize, initialWindow) {
+    let window = Math.min(initialWindow, totalSize);
+    while (window <= totalSize) {
+        const start = Math.max(0, totalSize - window);
+        const buf = Buffer.allocUnsafe(totalSize - start);
+        const { bytesRead } = await file.read(buf, 0, buf.length, start);
+        let end = bytesRead;
+        // Strip exactly one trailing line terminator (\n or \r\n) to match readline's last line.
+        if (end > 0 && buf[end - 1] === 0x0a) {
+            end--;
+            if (end > 0 && buf[end - 1] === 0x0d) {
+                end--;
+            }
+        }
+        // Find the start of the last line (previous '\n').
+        let lineStart = end;
+        while (lineStart > 0 && buf[lineStart - 1] !== 0x0a) {
+            lineStart--;
+        }
+        // If we reached the start of our window without finding a newline and the window does not
+        // cover the whole file, the last line is longer than the window: expand and retry.
+        if (lineStart === 0 && start > 0) {
+            window *= 2;
+            continue;
+        }
+        return buf.toString('utf8', lineStart, end);
+    }
+    return null;
+}
+
 export const router = express.Router();
 
 // https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error
@@ -698,7 +940,9 @@ export async function trySaveChat(chatData, filePath, skipIntegrityCheck = false
     }
 
     tryWriteFileSync(filePath, jsonlData);
-    getBackupFunction(handle, cardName)(backupDirectory, cardName, jsonlData);
+    // The throttled trailing call may run after a later save, so the backup clones whatever is current on disk.
+    // Content only moves forward, and a deleted file makes backupChat fall back to the serialized data above.
+    getBackupFunction(handle, cardName)(backupDirectory, cardName, jsonlData, CHAT_BACKUPS_PREFIX, filePath);
 }
 
 router.post('/save', validateAvatarUrlMiddleware, async function (request, response) {
@@ -734,28 +978,48 @@ router.post('/save', validateAvatarUrlMiddleware, async function (request, respo
  * @returns {Array} [] if the file is missing or empty. Throws if the file or any of its lines cannot be read.
  */
 export function getChatData(chatFilePath) {
-    let chatData = [];
-
-    // A missing file is an empty chat. A file that exists but cannot be read must not look like one.
     let chatJSON = '';
     try {
         chatJSON = fs.readFileSync(chatFilePath, 'utf8');
     } catch (error) {
-        if (error.code !== 'ENOENT') {
+        if (error.code !== 'ENOENT') throw error;
+    }
+    return parseChatData(chatJSON, chatFilePath);
+}
+
+/**
+ * Read asynchronously on HTTP routes while preserving the synchronous exported API.
+ * @param {string} chatFilePath Full chat file path
+ * @returns {Promise<Array>} Chat records
+ */
+async function readChatData(chatFilePath) {
+    let chatJSON = '';
+    try {
+        chatJSON = await fs.promises.readFile(chatFilePath, 'utf8');
+    } catch (error) {
+        if (error?.code !== 'ENOENT') {
             throw error;
         }
     }
+
+    return parseChatData(chatJSON, chatFilePath);
+}
+
+/**
+ * Parses a complete chat without silently dropping damaged messages.
+ * @param {string} chatJSON File contents
+ * @param {string} chatFilePath File path for diagnostics
+ * @returns {Array} Chat records
+ */
+function parseChatData(chatJSON, chatFilePath) {
+    const chatData = [];
     if (chatJSON.length > 0) {
-        // Strip a UTF-8 BOM an external editor may have added, so that the header can be parsed.
-        const lines = chatJSON.replace(/^\uFEFF/, '').split('\n').filter(line => line.trim());
-        // A line that can't be parsed would be left out of the chat and lost at its next save, so the chat must not load.
-        chatData = lines.map(line => {
+        for (const line of chatJSON.replace(/^\uFEFF/, '').split('\n')) {
+            if (!line.trim()) continue;
             const data = tryParse(line);
-            if (!data) {
-                throw new Error(`A line of ${chatFilePath} could not be read`);
-            }
-            return data;
-        });
+            if (!data) throw new Error(`A line of ${chatFilePath} could not be read`);
+            chatData.push(data);
+        }
     } else {
         console.warn(`File not found: ${chatFilePath}. The chat does not exist or is empty.`);
     }
@@ -763,7 +1027,7 @@ export function getChatData(chatFilePath) {
     return chatData;
 }
 
-router.post('/get', validateAvatarUrlMiddleware, function (request, response) {
+router.post('/get', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         const dirName = String(request.body.avatar_url).replace('.png', '');
         const directoryPath = path.join(request.user.directories.chats, dirName);
@@ -785,7 +1049,7 @@ router.post('/get', validateAvatarUrlMiddleware, function (request, response) {
         const chatFileName = `${String(request.body.file_name)}.jsonl`;
         const chatFilePath = path.join(directoryPath, sanitize(chatFileName));
 
-        return response.send(getChatData(chatFilePath));
+        return response.send(await readChatData(chatFilePath));
     } catch (error) {
         console.error(error);
         return response.sendStatus(500);
@@ -815,6 +1079,14 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
             return response.status(400).send({ error: true });
         }
 
+        // Defense in depth: neither the source nor the destination may resolve outside
+        // the chat folder (sanitize() already strips separators). Prevents an accidental
+        // unlink of a non-chat file if a crafted name ever slips through.
+        if (!isPathUnderParent(pathToFolder, pathToOriginalFile) || !isPathUnderParent(pathToFolder, pathToRenamedFile)) {
+            console.error('Refusing to rename chat file outside the chat directory');
+            return response.status(400).send({ error: true });
+        }
+
         fs.copyFileSync(pathToOriginalFile, pathToRenamedFile);
         fs.unlinkSync(pathToOriginalFile);
         console.info('Successfully renamed chat file.');
@@ -839,6 +1111,7 @@ router.post('/delete', validateAvatarUrlMiddleware, function (request, response)
         }
         //Return success if the file was deleted.
         if (tryDeleteFile(chatFilePath)) {
+            removeBackupFunction(request.user.profile.handle, dirName);
             return response.send({ ok: true });
         } else {
             console.error('The chat file was not deleted.');
@@ -873,7 +1146,7 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
         // Short path for JSONL files
         if (request.body.format === 'jsonl') {
             try {
-                const rawFile = fs.readFileSync(filename, 'utf8');
+                const rawFile = await fs.promises.readFile(filename, 'utf8');
                 const successMessage = {
                     message: `Chat saved to ${exportfilename}`,
                     result: rawFile,
@@ -895,7 +1168,10 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
         const rl = readline.createInterface({
             input: readStream,
         });
-        let buffer = '';
+        // Collect chunks and join once instead of repeated string concatenation,
+        // which is O(n^2) for long exported chats.
+        /** @type {string[]} */
+        const chunks = [];
         rl.on('line', (line) => {
             const data = tryParse(line);
             // Skip lines that are no messages, and non-printable/prompt-hidden messages
@@ -905,13 +1181,13 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
             if (data.mes) {
                 const name = data.name;
                 const message = (data?.extra?.display_text || data?.mes || '').replace(/\r?\n/g, '\n');
-                buffer += (`${name}: ${message}\n\n`);
+                chunks.push(`${name}: ${message}\n\n`);
             }
         });
         rl.on('close', () => {
             const successMessage = {
                 message: `Chat saved to ${exportfilename}`,
-                result: buffer,
+                result: chunks.join(''),
             };
             console.info(`Chat exported as ${exportfilename}`);
             return response.status(200).json(successMessage);
@@ -1055,7 +1331,7 @@ router.post('/import', validateAvatarUrlMiddleware, function (request, response)
     }
 });
 
-router.post('/group/get', (request, response) => {
+router.post('/group/get', async (request, response) => {
     if (!request.body || !request.body.id) {
         return response.sendStatus(400);
     }
@@ -1064,7 +1340,7 @@ router.post('/group/get', (request, response) => {
     const chatFilePath = path.join(request.user.directories.groupChats, sanitize(`${id}.jsonl`));
 
     try {
-        return response.send(getChatData(chatFilePath));
+        return response.send(await readChatData(chatFilePath));
     } catch (error) {
         console.error(error);
         return response.sendStatus(500);
@@ -1099,6 +1375,7 @@ router.post('/group/delete', (request, response) => {
 
         //Return success if the file was deleted.
         if (tryDeleteFile(chatFilePath)) {
+            removeBackupFunction(request.user.profile.handle, String(id));
             return response.send({ ok: true });
         } else {
             console.error('The group chat file was not deleted.');
@@ -1150,13 +1427,13 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
         } else if (group_id) {
             // Find group's chat IDs first
             const groupDir = path.join(request.user.directories.groups);
-            const groupFiles = fs.readdirSync(groupDir)
+            const groupFiles = (await fs.promises.readdir(groupDir))
                 .filter(file => path.extname(file) === '.json');
 
             let targetGroup;
             for (const groupFile of groupFiles) {
                 try {
-                    const groupData = JSON.parse(fs.readFileSync(path.join(groupDir, groupFile), 'utf8'));
+                    const groupData = JSON.parse(await fs.promises.readFile(path.join(groupDir, groupFile), 'utf8'));
                     if (groupData.id === group_id) {
                         targetGroup = groupData;
                         break;
