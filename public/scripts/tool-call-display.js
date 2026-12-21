@@ -1,0 +1,177 @@
+import { getExtensionManifest } from './extensions.js';
+import { t } from './i18n.js';
+import { copyText } from './utils.js';
+
+/** @typedef {import('./tool-calling.js').ToolInvocation} ToolInvocation */
+/** @typedef {import('./tool-calling.js').PendingToolInvocation} PendingToolInvocation */
+
+/** This many calls in a row are gathered into one line. */
+const GROUP_SIZE = 3;
+
+/**
+ * @param {string} name Font Awesome icon name
+ * @returns {HTMLElement} The icon
+ */
+function createIcon(name) {
+    const icon = document.createElement('i');
+    icon.classList.add('fa-solid', 'fa-fw', name);
+    icon.ariaHidden = 'true';
+    return icon;
+}
+
+/**
+ * @param {string} className Class name
+ * @param {...(string|Node)} children Text is added as text, never as HTML
+ * @returns {HTMLDivElement} The element
+ */
+function createBlock(className, ...children) {
+    const block = document.createElement('div');
+    block.classList.add(className);
+    block.append(...children);
+    return block;
+}
+
+/**
+ * Creates a quiet line that opens to show more.
+ * @param {object} options Options
+ * @param {string} options.icon Icon name
+ * @param {string} options.title What happened
+ * @param {string} [options.hint] Short detail next to the title
+ * @param {string} [options.state] State for the stylesheet
+ * @param {Node[]} options.content What the line shows when it is open
+ * @returns {HTMLDetailsElement} The line
+ */
+function createLine({ icon, title, hint = '', state = 'done', content }) {
+    const line = document.createElement('details');
+    line.classList.add('tool_call_line');
+    line.dataset.state = state;
+
+    const summary = document.createElement('summary');
+    const titleElement = document.createElement('span');
+    titleElement.classList.add('tool_call_title');
+    titleElement.textContent = title;
+    summary.append(createIcon(icon), titleElement);
+    if (hint) {
+        const hintElement = document.createElement('span');
+        hintElement.classList.add('tool_call_hint');
+        hintElement.textContent = hint;
+        summary.append(hintElement);
+    }
+    const arrow = createIcon('fa-chevron-right');
+    arrow.classList.add('tool_call_arrow');
+    summary.append(arrow);
+
+    line.append(summary, ...content);
+    return line;
+}
+
+/**
+ * @param {any} value Parameters or a result, as stored
+ * @returns {any} Parsed JSON, or the value itself if it is not JSON
+ */
+function parseValue(value) {
+    try {
+        return JSON.parse(value);
+    } catch {
+        return value;
+    }
+}
+
+const isObject = value => typeof value === 'object' && value !== null;
+const formatValue = value => isObject(value) ? JSON.stringify(value, null, 2) : String(value ?? '');
+
+/**
+ * Creates the mark that tells which extension a tool is from, like the one for slash commands and macros.
+ * @param {import('./utils.js').ExtensionSource?} [extension] Extension that registered the tool
+ * @returns {HTMLElement?} The mark, or null if the tool is not from an extension, or an old call does not tell
+ */
+function createSourceMark(extension) {
+    if (!extension) {
+        return null;
+    }
+    const mark = document.createElement('span');
+    mark.classList.add('tool_call_source', extension.isThirdParty ? 'isThirdParty' : 'isCore');
+    mark.title = [t`Extension`, extension.isThirdParty ? t`Third Party` : t`Built-in`, extension.name].join('\n');
+    mark.append(createIcon('fa-cubes'), getExtensionManifest(extension.name)?.display_name || extension.name);
+    return mark;
+}
+
+/**
+ * @param {ToolInvocation|PendingToolInvocation} invocation Tool call
+ * @returns {HTMLDetailsElement} The line for this call
+ */
+function createCallLine(invocation) {
+    const { name, displayName, error, stopped } = invocation;
+    const pending = 'pending' in invocation;
+    const parameters = parseValue(invocation.parameters);
+    const fields = isObject(parameters) ? Object.entries(parameters) : [];
+    const body = createBlock('tool_call_body');
+
+    if (fields.length) {
+        const list = document.createElement('dl');
+        for (const [key, value] of fields) {
+            const term = document.createElement('dt');
+            term.textContent = key;
+            const description = document.createElement('dd');
+            description.textContent = formatValue(value);
+            list.append(term, description);
+        }
+        body.append(list);
+    }
+    if (!pending) {
+        const result = document.createElement('pre');
+        result.classList.add('tool_call_result');
+        result.textContent = formatValue(parseValue(invocation.result));
+        const copy = document.createElement('button');
+        copy.type = 'button';
+        copy.classList.add('tool_call_copy');
+        copy.textContent = t`Copy`;
+        copy.addEventListener('click', async () => {
+            await copyText(JSON.stringify({ parameters, result: parseValue(invocation.result) }, null, 2));
+            toastr.info(t`Copied!`, '', { timeOut: 2000 });
+        });
+        body.append(result, createBlock('tool_call_footer', createSourceMark(invocation.extension) ?? '', copy));
+    }
+
+    const label = displayName || name;
+    const values = fields.map(([, value]) => value).filter(value => !isObject(value) && String(value ?? '').trim());
+    if (pending) {
+        return createLine({ icon: 'fa-circle-notch', title: invocation.message || label, state: 'running', content: [body] });
+    }
+    if (stopped) {
+        return createLine({ icon: 'fa-circle-stop', title: label, hint: t`stopped`, state: 'stopped', content: [body] });
+    }
+    return error
+        ? createLine({ icon: 'fa-triangle-exclamation', title: label, hint: t`failed`, state: 'failed', content: [body] })
+        : createLine({ icon: 'fa-wrench', title: label, hint: values.join(', '), content: [body] });
+}
+
+/**
+ * Creates the lines for tool calls that were made together. Only displays them, never runs anything.
+ * @param {(ToolInvocation|PendingToolInvocation)[]} invocations Tool calls in the order they were made
+ * @returns {HTMLElement} The lines
+ */
+export function createToolCallLines(invocations) {
+    const lines = invocations.map(createCallLine);
+    if (lines.length < GROUP_SIZE || invocations.some(invocation => 'pending' in invocation || invocation.stopped)) {
+        return createBlock('tool_calls', ...lines);
+    }
+    const failed = invocations.filter(invocation => invocation.error).length;
+    return createBlock('tool_calls', createLine({
+        icon: 'fa-wrench',
+        title: t`Used ${lines.length} tools`,
+        hint: failed ? t`${failed} failed` : '',
+        content: [createBlock('tool_call_group', ...lines)],
+    }));
+}
+
+/**
+ * Creates the line for what the model thought before it called tools.
+ * @param {string} html Formatted and sanitized reasoning
+ * @returns {HTMLElement} The line
+ */
+export function createThoughtLine(html) {
+    const text = createBlock('tool_call_text');
+    text.innerHTML = html;
+    return createBlock('tool_calls', createLine({ icon: 'fa-lightbulb', title: t`Thought`, content: [text] }));
+}
