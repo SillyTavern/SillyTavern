@@ -2231,6 +2231,14 @@ export function sortWorldInfoEntries(data, { customSort = null } = {}) {
             const bScore = worldInfoFilter.getScore(FILTER_TYPES.WORLD_INFO_SEARCH, b.uid);
             return aScore - bScore;
         };
+    } else if (sortRule === 'folder') {
+        primarySort = (a, b) => {
+            const left = getEntryFolder(a);
+            const right = getEntryFolder(b);
+            if (left === right) return 0;
+            if (!left || !right) return left ? -1 : 1;
+            return left.localeCompare(right) || (left < right ? -1 : 1);
+        };
     } else if (sortRule === 'custom') {
         // First by display index
         primarySort = (a, b) => {
@@ -2370,6 +2378,54 @@ function clearEntryList($list) {
     console.timeEnd('clearEntryList');
 }
 
+function getEntryFolder(entry) {
+    return typeof entry?.folder === 'string' ? entry.folder.trim() : '';
+}
+
+async function editEntryFolder(name, data, entry, wholeFolder = false) {
+    const current = getEntryFolder(entry);
+    const title = wholeFolder ? t`Rename folder` : t`Set folder`;
+    const hint = wholeFolder
+        ? t`Leave blank to remove this folder and keep its entries.`
+        : t`Enter a new or existing folder name. Leave blank to move out of the folder. Choose Folders in the sort menu to see folders.`;
+    const value = await Popup.show.input(title, hint, current);
+    if (typeof value !== 'string' || value.trim() === current) return;
+
+    const folder = value.trim();
+    const entries = wholeFolder ? Object.values(data.entries).filter(item => getEntryFolder(item) === current) : [entry];
+    for (const item of entries) {
+        item.folder = folder;
+        setWIOriginalDataValue(data, item.uid, 'extensions.folder', folder);
+    }
+    await saveWorldInfo(name, data, true);
+    updateEditor(entry.uid);
+}
+
+/** Keep entries as direct children for navigation, extensions and drawer cleanup. */
+function renderFolderHeader(name, data, entry, members) {
+    const folder = getEntryFolder(entry);
+    const header = $('<div class="flex-container alignitemscenter"></div>');
+    const toggle = $('<button type="button" class="menu_button flex1 wi-folder-toggle" aria-expanded="true"></button>');
+    const icon = $('<i aria-hidden="true" class="fa-solid fa-folder-open"></i>');
+    toggle.append(icon, $('<span></span>').text(folder || t`Unfiled`));
+    toggle.on('click', () => {
+        const collapse = toggle.attr('aria-expanded') === 'true';
+        toggle.attr('aria-expanded', String(!collapse));
+        icon.toggleClass('fa-folder-open', !collapse).toggleClass('fa-folder', collapse);
+        for (const member of members) {
+            member.toggleClass('displayNone', collapse);
+        }
+    });
+    header.append(toggle);
+    if (folder) {
+        const rename = $('<button type="button" class="menu_button fa-solid fa-pencil"></button>');
+        rename.attr({ title: t`Rename folder`, 'aria-label': t`Rename folder` });
+        rename.on('click', () => editEntryFolder(name, data, entry, true));
+        header.append(rename);
+    }
+    return header;
+}
+
 //MARK: displayWorldEntries
 async function displayWorldEntries(name, data, navigation = navigation_option.none, flashOnNav = true) {
     updateEditor = async (navigation, flashOnNav = true) => await displayWorldEntries(name, data, navigation, flashOnNav);
@@ -2479,10 +2535,20 @@ async function displayWorldEntries(name, data, navigation = navigation_option.no
                 const keywordHeaders = await renderTemplateAsync('worldInfoKeywordHeaders');
                 const blocks = [];
 
+                const byFolder = $('#world_info_sort_order :selected').data('rule') === 'folder';
+                const folders = new Map();
                 for (const entry of page) {
                     try {
                         const block = await getWorldEntry(name, data, entry);
                         if (block) {
+                            if (byFolder) {
+                                const folder = getEntryFolder(entry);
+                                if (!folders.has(folder)) {
+                                    folders.set(folder, []);
+                                    blocks.push(renderFolderHeader(name, data, entry, folders.get(folder)));
+                                }
+                                folders.get(folder).push(block);
+                            }
                             blocks.push(block);
                         }
                     } catch (error) {
@@ -2778,6 +2844,7 @@ export const originalWIDataKeyMap = {
     'scanDepth': 'extensions.scan_depth',
     'automationId': 'extensions.automation_id',
     'vectorized': 'extensions.vectorized',
+    'folder': 'extensions.folder',
     'groupOverride': 'extensions.group_override',
     'groupWeight': 'extensions.group_weight',
     'sticky': 'extensions.sticky',
@@ -2819,7 +2886,7 @@ function verifyWorldInfoSearchSortRule() {
  */
 export function setWIOriginalDataValue(data, uid, key, value) {
     if (data.originalData && Array.isArray(data.originalData.entries)) {
-        let originalEntry = data.originalData.entries.find(x => x.uid === uid);
+        let originalEntry = data.originalData.entries.find(x => (x.id ?? x.uid) === uid);
 
         if (!originalEntry) {
             return;
@@ -3815,6 +3882,10 @@ export async function getWorldEntry(name, data, entry) {
     function addEditorDrawerContent() {
         const editTemplate = WI_ENTRY_EDIT_TEMPLATE.clone();
 
+        editTemplate.find('.wi-folder-entry')
+            .text(getEntryFolder(entry) || t`Unfiled`)
+            .on('click', () => editEntryFolder(name, data, entry));
+
         // UID display
         editTemplate.find('.world_entry_form_uid_value').text(`(UID: ${entry.uid})`);
 
@@ -4370,6 +4441,7 @@ export const newWorldInfoEntryDefinition = {
     depth: { default: DEFAULT_DEPTH, type: 'number' },
     outletName: { default: '', type: 'string' },
     group: { default: '', type: 'string' },
+    folder: { default: '', type: 'string' },
     groupOverride: { default: false, type: 'boolean' },
     groupWeight: { default: DEFAULT_WEIGHT, type: 'number' },
     scanDepth: { default: null, type: 'number?' },
@@ -5743,6 +5815,7 @@ function convertAgnaiMemoryBook(inputObj) {
             useProbability: true,
             outletName: '',
             group: '',
+            folder: '',
             groupOverride: false,
             groupWeight: DEFAULT_WEIGHT,
             scanDepth: null,
@@ -5788,6 +5861,7 @@ function convertRisuLorebook(inputObj) {
             useProbability: entry.activationPercent ?? true,
             outletName: '',
             group: '',
+            folder: '',
             groupOverride: false,
             groupWeight: DEFAULT_WEIGHT,
             scanDepth: null,
@@ -5838,6 +5912,7 @@ function convertNovelLorebook(inputObj) {
             useProbability: true,
             outletName: '',
             group: '',
+            folder: '',
             groupOverride: false,
             groupWeight: DEFAULT_WEIGHT,
             scanDepth: null,
@@ -5889,6 +5964,7 @@ export function convertCharacterBook(characterBook) {
             selectiveLogic: entry.extensions?.selectiveLogic ?? world_info_logic.AND_ANY,
             outletName: entry.extensions?.outlet_name ?? '',
             group: entry.extensions?.group ?? '',
+            folder: getEntryFolder(entry.extensions),
             groupOverride: entry.extensions?.group_override ?? false,
             groupWeight: entry.extensions?.group_weight ?? DEFAULT_WEIGHT,
             scanDepth: entry.extensions?.scan_depth ?? null,
