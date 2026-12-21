@@ -1,3 +1,5 @@
+import { t } from '../../../i18n.js';
+import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../popup.js';
 import { QuickReplySet } from './QuickReplySet.js';
 
 export class QuickReplySetLink {
@@ -33,21 +35,36 @@ export class QuickReplySetLink {
                 drag.textContent = '☰';
                 item.append(drag);
             }
-            const set = document.createElement('select'); {
-                set.classList.add('qr--set');
-                // fix for jQuery sortable breaking childrens' touch events
-                set.addEventListener('touchstart', (evt) => evt.stopPropagation());
-                set.addEventListener('change', () => {
-                    this.set = QuickReplySet.get(set.value);
-                    this.update();
-                });
-                QuickReplySet.list.toSorted((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase())).forEach(qrs => {
-                    const opt = document.createElement('option'); {
+            const set = document.createElement('button'); {
+                set.type = 'button';
+                set.classList.add('qr--set', 'menu_button');
+                set.textContent = this.set.name;
+                set.title = t`Change Quick Reply Set`;
+                set.setAttribute('aria-haspopup', 'dialog');
+                // Prevent sortable from handling the set picker on touch devices.
+                set.addEventListener('touchstart', evt => evt.stopPropagation());
+                set.addEventListener('click', async () => {
+                    // Build the choices on demand instead of duplicating them in every linked row.
+                    const label = document.createElement('label');
+                    label.textContent = t`Select Quick Reply Set`;
+                    const select = document.createElement('select');
+                    select.classList.add('text_pole');
+                    select.autofocus = true;
+                    QuickReplySet.list.toSorted((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase())).forEach(qrs => {
+                        const opt = document.createElement('option');
                         opt.value = qrs.name;
                         opt.textContent = qrs.name;
-                        opt.selected = qrs == this.set;
-                        set.append(opt);
-                    }
+                        opt.selected = qrs === this.set;
+                        select.append(opt);
+                    });
+                    label.append(select);
+                    const result = await new Popup(label, POPUP_TYPE.CONFIRM).show();
+                    if (result !== POPUP_RESULT.AFFIRMATIVE || this.settingsDom !== item || !item.isConnected) return;
+                    const selectedSet = QuickReplySet.get(select.value);
+                    if (!selectedSet || selectedSet.isDeleted || selectedSet === this.set) return;
+                    this.set = selectedSet;
+                    set.textContent = selectedSet.name;
+                    this.update();
                 });
                 item.append(set);
             }
