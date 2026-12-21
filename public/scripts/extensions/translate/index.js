@@ -183,11 +183,25 @@ function isGeneratingSwipe(messageId) {
     return $(`#chat .mes[mesid="${messageId}"] .mes_text`).text() === '...';
 }
 
+// Chat arrays and message indices are reused across chat switches and swipes.
+function translationTarget(messageId) {
+    const { chat, chatId, groupId, characterId } = getContext();
+    const message = chat[messageId];
+    const text = message?.mes;
+    const swipe = message?.swipe_id;
+    const reasoning = message?.extra?.reasoning;
+    return () => {
+        const current = getContext();
+        return message && current.chatId === chatId && current.groupId === groupId && current.characterId === characterId
+            && current.chat[messageId] === message && message.mes === text && message.swipe_id === swipe && message.extra?.reasoning === reasoning;
+    };
+}
+
 async function translateImpersonate() {
     const sendTextArea = $('#send_textarea');
     const text = sendTextArea.val().toString();
     const translatedText = await translate(text, extension_settings.translate.target_language);
-    sendTextArea.val(translatedText);
+    if (typeof translatedText === 'string' && sendTextArea.val() === text) sendTextArea.val(translatedText);
 }
 
 /**
@@ -211,8 +225,10 @@ async function translateIncomingMessage(messageId) {
         return;
     }
 
+    const current = translationTarget(messageId);
     const textToTranslate = substituteParams(message.mes, { name2Override: message.name });
     const translation = await translate(textToTranslate, extension_settings.translate.target_language);
+    if (!current() || typeof translation !== 'string') return;
     message.extra.display_text = translation;
 
     updateMessageBlock(Number(messageId), message);
@@ -239,8 +255,10 @@ async function translateIncomingMessageReasoning(messageId) {
         return false;
     }
 
+    const current = translationTarget(messageId);
     const textToTranslate = substituteParams(message.extra.reasoning, { name2Override: message.name });
     const translation = await translate(textToTranslate, extension_settings.translate.target_language);
+    if (!current() || typeof translation !== 'string') return false;
     message.extra.reasoning_display_text = translation;
 
     updateReasoningUI(Number(messageId));
@@ -526,13 +544,16 @@ async function translateOutgoingMessage(messageId) {
     const context = getContext();
     const message = context.chat[messageId];
 
+    if (!message) return;
+    const current = translationTarget(messageId);
+    const originalText = message.mes;
+    const translation = await translate(originalText, extension_settings.translate.internal_language);
+    if (!current() || typeof translation !== 'string') return;
     if (typeof message.extra !== 'object') {
         message.extra = {};
     }
-
-    const originalText = message.mes;
     message.extra.display_text = originalText;
-    message.mes = await translate(originalText, extension_settings.translate.internal_language);
+    message.mes = translation;
     updateMessageBlock(messageId, message);
 
     console.log('translateOutgoingMessage', messageId);
@@ -563,9 +584,12 @@ async function onTranslateInputMessageClick() {
     }
 
     const toast = toastr.info(t`Input Message is translating`, 'Please wait...');
-    const translatedText = await translate(textarea.value, extension_settings.translate.internal_language);
-    textarea.value = translatedText;
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    const original = textarea.value;
+    const translatedText = await translate(original, extension_settings.translate.internal_language);
+    if (textarea.value === original && typeof translatedText === 'string') {
+        textarea.value = translatedText;
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    }
     toastr.clear(toast);
 }
 
@@ -584,9 +608,13 @@ async function onTranslateChatClick() {
 
         toastr.info(`${chat.length} message(s) queued for translation.`, 'Please wait...');
 
-        for (let i = 0; i < chat.length; i++) {
+        const count = chat.length;
+        for (let i = 0; i < count; i++) {
+            const current = translationTarget(i);
             await translateIncomingMessageReasoning(i);
+            if (!current()) return;
             await translateIncomingMessage(i);
+            if (!current()) return;
         }
 
         await context.saveChat();
@@ -631,8 +659,9 @@ async function translateMessageEdit(messageId) {
         updateMessageBlock(messageId, message);
         anyChange = true;
     } else if ((message.is_user && shouldTranslate(outgoingTypes)) || (!message.is_user && shouldTranslate(incomingTypes))) {
+        const current = translationTarget(messageId);
         await translateIncomingMessage(messageId);
-        anyChange = true;
+        anyChange = current();
     }
 
     if (anyChange) {
@@ -689,16 +718,20 @@ async function onMessageTranslateClick() {
 
     // If the message is not translated, translate it
     if (!alreadyTranslated) {
+        const current = translationTarget(messageId);
         await translateIncomingMessageReasoning(messageId);
+        if (!current()) return;
         await translateIncomingMessage(messageId);
+        if (!current()) return;
     }
 
     await context.saveChat();
 }
 
 const handleIncomingMessage = createEventHandler(async (messageId) => {
+    const current = translationTarget(messageId);
     await translateIncomingMessageReasoning(messageId);
-    await translateIncomingMessage(messageId);
+    if (current()) await translateIncomingMessage(messageId);
 }, () => shouldTranslate(incomingTypes));
 const handleOutgoingMessage = createEventHandler(translateOutgoingMessage, () => shouldTranslate(outgoingTypes));
 const handleImpersonateReady = createEventHandler(translateImpersonate, () => shouldTranslate(incomingTypes));
