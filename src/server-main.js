@@ -52,6 +52,7 @@ import initPrivateRequestFilter from './private-request-filter.js';
 import { getDockerPrivateRanges } from './docker-networks.js';
 import cacheBuster from './middleware/cacheBuster.js';
 import corsProxyMiddleware from './middleware/corsProxy.js';
+import { resumableRequests } from './middleware/resumableRequests.js';
 import hostWhitelistMiddleware from './middleware/hostWhitelist.js';
 import userCssMiddleware from './middleware/userCss.js';
 import {
@@ -275,7 +276,10 @@ app.get('/version', async function (_, response) {
 });
 
 redirectDeprecatedEndpoints(app);
-setupPrivateEndpoints(app);
+
+const privateRoutes = express.Router();
+setupPrivateEndpoints(privateRoutes);
+app.use(resumableRequests(privateRoutes));
 
 /**
  * Tasks that need to be run before the server starts listening.
