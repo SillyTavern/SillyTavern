@@ -21,7 +21,8 @@ const SHORT_REQUEST_TIMEOUT_MS = 30000;
 const CREATE_REQUEST_TIMEOUT_MS = 60000;
 const SSE_IDLE_CYCLE_MS = 45000;
 const SSE_HEARTBEAT_MS = 15000;
-const H2_PING_INTERVAL_MS = 15000;
+const H2_PING_INTERVAL_MS = 25000;
+const H2_MAX_PINGS_WITHOUT_DATA = 1;
 const POLL_INITIAL_INTERVAL_MS = 2000;
 const POLL_MAX_INTERVAL_MS = 3000;
 const MAX_TOTAL_WAIT_MS = 45 * 60 * 1000; // 45 minutes safety cap
@@ -627,6 +628,23 @@ function resolveProxyForHost(targetHost) {
     }
 }
 
+const guardedEmitters = new WeakSet();
+
+/**
+ * Attaches a permanent no-op `'error'` listener to a socket or Http2Session once.
+ * Prevents Node.js from crashing with an uncaught exception if late `'error'` events
+ * fire (e.g. `Http2Session.onGoawayData` emitting `ERR_HTTP2_SESSION_ERROR` after
+ * per-request cleanup removed its handler or during `close()`/`destroy()`).
+ * @param {import('node:events').EventEmitter | null | undefined} emitter Target socket or session
+ */
+function attachLifetimeErrorGuard(emitter) {
+    if (!emitter || typeof emitter.on !== 'function' || guardedEmitters.has(emitter)) {
+        return;
+    }
+    guardedEmitters.add(emitter);
+    emitter.on('error', () => { /* lifetime guard */ });
+}
+
 /**
  * Opens an HTTP/2 session to targetHost, tunneling via HTTP CONNECT proxy when configured.
  * @param {string} targetHost Target HTTPS hostname
@@ -643,21 +661,25 @@ async function openHttp2Session(targetHost, proxyUrl) {
                 ALPNProtocols: ['h2'],
                 autoSelectFamily: true,
             });
+            attachLifetimeErrorGuard(t);
             t.setTimeout(CONNECT_TIMEOUT_MS);
             const onTimeout = () => {
                 const err = new Error(`TLS connect timeout to ${targetHost}`);
                 err.isPreSendConnectionError = true;
+                t.off('error', onConnectErr);
                 t.destroy();
                 reject(err);
             };
-            t.once('timeout', onTimeout);
-            t.once('error', (err) => {
+            const onConnectErr = (err) => {
                 t.off('timeout', onTimeout);
                 err.isPreSendConnectionError = true;
                 reject(err);
-            });
+            };
+            t.once('timeout', onTimeout);
+            t.once('error', onConnectErr);
             t.once('secureConnect', () => {
                 t.off('timeout', onTimeout);
+                t.off('error', onConnectErr);
                 t.setTimeout(0);
                 resolve(t);
             });
@@ -671,16 +693,32 @@ async function openHttp2Session(targetHost, proxyUrl) {
             port: proxyPort,
             autoSelectFamily: true,
         });
+        attachLifetimeErrorGuard(rawSock);
         rawSock.setTimeout(CONNECT_TIMEOUT_MS);
 
+        let settled = false;
         const failPreSend = (err) => {
+            if (settled) return;
+            settled = true;
             err.isPreSendConnectionError = true;
+            rawSock.off('data', onProxyData);
+            rawSock.off('timeout', onProxyTimeout);
+            rawSock.off('error', onProxyErr);
+            rawSock.off('end', onProxyEnd);
             rawSock.destroy();
             reject(err);
         };
 
-        rawSock.once('timeout', () => failPreSend(new Error(`Proxy CONNECT timeout to ${proxyHost}:${proxyPort}`)));
-        rawSock.once('error', failPreSend);
+        const onProxyTimeout = () => failPreSend(new Error(`Proxy CONNECT timeout to ${proxyHost}:${proxyPort}`));
+        const onProxyErr = (err) => failPreSend(err);
+        const onProxyEnd = () => {
+            if (!headerBuf.includes('\r\n\r\n')) {
+                failPreSend(new Error('Proxy closed connection before CONNECT response'));
+            }
+        };
+
+        rawSock.once('timeout', onProxyTimeout);
+        rawSock.once('error', onProxyErr);
         rawSock.once('connect', () => {
             let connectReq = `CONNECT ${targetHost}:443 HTTP/1.1\r\nHost: ${targetHost}:443\r\nProxy-Connection: Keep-Alive\r\n`;
             if (proxyUrl.username || proxyUrl.password) {
@@ -699,6 +737,7 @@ async function openHttp2Session(targetHost, proxyUrl) {
                 return;
             }
             rawSock.off('data', onProxyData);
+            rawSock.off('end', onProxyEnd);
             const firstLine = headerBuf.slice(0, headerBuf.indexOf('\r\n'));
             if (!/\s200(?:\s|$)/.test(firstLine)) {
                 return failPreSend(new Error(`Proxy CONNECT rejected: ${firstLine}`));
@@ -708,37 +747,50 @@ async function openHttp2Session(targetHost, proxyUrl) {
                 servername: targetHost,
                 ALPNProtocols: ['h2'],
             });
+            attachLifetimeErrorGuard(tlsSocket);
             tlsSocket.setTimeout(CONNECT_TIMEOUT_MS);
             const onTlsTimeout = () => {
+                if (settled) return;
+                settled = true;
                 const err = new Error(`TLS handshake timeout via proxy to ${targetHost}`);
                 err.isPreSendConnectionError = true;
+                tlsSocket.off('error', onTlsErr);
+                rawSock.off('timeout', onProxyTimeout);
+                rawSock.off('error', onProxyErr);
                 tlsSocket.destroy();
                 reject(err);
             };
-            tlsSocket.once('timeout', onTlsTimeout);
-            tlsSocket.once('error', (err) => {
+            const onTlsErr = (err) => {
+                if (settled) return;
+                settled = true;
                 tlsSocket.off('timeout', onTlsTimeout);
+                rawSock.off('timeout', onProxyTimeout);
+                rawSock.off('error', onProxyErr);
                 err.isPreSendConnectionError = true;
                 reject(err);
-            });
+            };
+            tlsSocket.once('timeout', onTlsTimeout);
+            tlsSocket.once('error', onTlsErr);
             tlsSocket.once('secureConnect', () => {
+                if (settled) return;
+                settled = true;
                 tlsSocket.off('timeout', onTlsTimeout);
+                tlsSocket.off('error', onTlsErr);
+                rawSock.off('timeout', onProxyTimeout);
+                rawSock.off('error', onProxyErr);
                 tlsSocket.setTimeout(0);
                 rawSock.setTimeout(0);
                 resolve(tlsSocket);
             });
         };
         rawSock.on('data', onProxyData);
-        rawSock.once('end', () => {
-            if (!headerBuf.includes('\r\n\r\n')) {
-                failPreSend(new Error('Proxy closed connection before CONNECT response'));
-            }
-        });
+        rawSock.once('end', onProxyEnd);
     });
 
     const client = http2.connect(`https://${targetHost}`, {
         createConnection: () => tlsSock,
     });
+    attachLifetimeErrorGuard(client);
 
     // Verify end-to-end tunnel liveness with a single HTTP/2 PING before sending any HTTP request.
     // Catches blackholed proxy tunnels in seconds with zero risk of double-sending POST payloads.
@@ -749,23 +801,37 @@ async function openHttp2Session(targetHost, proxyUrl) {
             done = true;
             clearTimeout(timer);
             client.off('error', onErr);
+            client.off('goaway', onGoaway);
             err.isPreSendConnectionError = true;
             try { client.destroy(); } catch { /* ignore */ }
             reject(err);
         };
         const onErr = (err) => fail(err);
+        const onGoaway = (errorCode) => {
+            if (errorCode !== 0) {
+                const err = new Error(`Session closed with error code ${errorCode}`);
+                err.code = 'ERR_HTTP2_SESSION_ERROR';
+                fail(err);
+            }
+        };
         const timer = setTimeout(() => fail(new Error(`HTTP/2 preflight PING timeout to ${targetHost}`)), PREFLIGHT_PING_TIMEOUT_MS);
         client.once('error', onErr);
-        client.ping((err) => {
-            if (done) return;
-            if (err) {
-                return fail(err);
-            }
-            done = true;
-            clearTimeout(timer);
-            client.off('error', onErr);
-            resolve();
-        });
+        client.once('goaway', onGoaway);
+        try {
+            client.ping((err) => {
+                if (done) return;
+                if (err) {
+                    return fail(err);
+                }
+                done = true;
+                clearTimeout(timer);
+                client.off('error', onErr);
+                client.off('goaway', onGoaway);
+                resolve();
+            });
+        } catch (err) {
+            fail(err);
+        }
     });
 
     return client;
@@ -782,16 +848,19 @@ async function openHttp2Session(targetHost, proxyUrl) {
  * @param {string|null} [options.body] Optional JSON request body string
  * @param {number} [options.timeoutMs] Per-attempt timeout in milliseconds
  * @param {AbortSignal} [options.abortSignal] Optional external abort signal
+ * @param {typeof openHttp2Session} [options.openSession] Optional HTTP/2 session factory override for tests
  * @returns {Promise<{ status: number, text: string }>} Status and complete UTF-8 response text
  */
-async function performShortRequest({ host, path, method, headers, body = null, timeoutMs = SHORT_REQUEST_TIMEOUT_MS, abortSignal = null }) {
+export async function performShortRequest({ host, path, method, headers, body = null, timeoutMs = SHORT_REQUEST_TIMEOUT_MS, abortSignal = null, openSession = openHttp2Session }) {
     if (abortSignal?.aborted) {
         const err = new Error('Request aborted by client');
         err.name = 'AbortError';
         throw err;
     }
 
-    const { proxyUrl, isHttpConnectProxy } = resolveProxyForHost(host);
+    const { proxyUrl, isHttpConnectProxy } = openSession === openHttp2Session
+        ? resolveProxyForHost(host)
+        : { proxyUrl: null, isHttpConnectProxy: true };
 
     // Non-HTTP proxy (e.g., SOCKS5 / PAC): delegate to node-fetch using global ProxyAgent
     if (proxyUrl && !isHttpConnectProxy) {
@@ -820,13 +889,16 @@ async function performShortRequest({ host, path, method, headers, body = null, t
     }
 
     // Direct or HTTP CONNECT proxy: use HTTP/2 over TLS with strict completion check
-    const client = await openHttp2Session(host, proxyUrl);
+    const client = await openSession(host, proxyUrl);
+    attachLifetimeErrorGuard(client);
+    let sessionErrored = false;
     try {
         return await new Promise((resolve, reject) => {
             let settled = false;
             const finishReject = (err) => {
                 if (settled) return;
                 settled = true;
+                sessionErrored = true;
                 cleanup();
                 reject(err);
             };
@@ -864,12 +936,21 @@ async function performShortRequest({ host, path, method, headers, body = null, t
             abortSignal?.addEventListener('abort', onExternalAbort, { once: true });
 
             const onSessionError = (err) => finishReject(err);
+            const onSessionGoaway = (errorCode) => {
+                if (errorCode !== 0) {
+                    const err = new Error(`Session closed with error code ${errorCode}`);
+                    err.code = 'ERR_HTTP2_SESSION_ERROR';
+                    finishReject(err);
+                }
+            };
             client.on('error', onSessionError);
+            client.on('goaway', onSessionGoaway);
 
             const cleanup = () => {
                 clearTimeout(timer);
                 abortSignal?.removeEventListener('abort', onExternalAbort);
                 client.off('error', onSessionError);
+                client.off('goaway', onSessionGoaway);
             };
 
             req.on('response', (resHeaders) => {
@@ -896,7 +977,13 @@ async function performShortRequest({ host, path, method, headers, body = null, t
             }
         });
     } finally {
-        try { client.close(); } catch { /* ignore */ }
+        try {
+            if (sessionErrored) {
+                client.destroy();
+            } else {
+                client.close();
+            }
+        } catch { /* ignore */ }
     }
 }
 
@@ -908,18 +995,22 @@ async function performShortRequest({ host, path, method, headers, body = null, t
  * @param {string} options.path SSE request path
  * @param {Record<string, string>} options.headers HTTP headers
  * @param {number} [options.idleCycleMs] Max silence before gracefully cycling the stream
+ * @param {number} [options.pingIntervalMs] Idle threshold before sending a bounded HTTP/2 keepalive PING
  * @param {AbortSignal} [options.abortSignal] Client abort signal
  * @param {(frame: { event: string, id: string, data: string }) => void} options.onFrame Frame callback
+ * @param {typeof openHttp2Session} [options.openSession] Optional HTTP/2 session factory override for tests
  * @returns {Promise<{ status: number, errorText?: string }>} Stream result
  */
-async function performSseStream({ host, path, headers, idleCycleMs = SSE_IDLE_CYCLE_MS, abortSignal = null, onFrame }) {
+export async function performSseStream({ host, path, headers, idleCycleMs = SSE_IDLE_CYCLE_MS, pingIntervalMs = H2_PING_INTERVAL_MS, abortSignal = null, onFrame, openSession = openHttp2Session }) {
     if (abortSignal?.aborted) {
         const err = new Error('Request aborted by client');
         err.name = 'AbortError';
         throw err;
     }
 
-    const { proxyUrl, isHttpConnectProxy } = resolveProxyForHost(host);
+    const { proxyUrl, isHttpConnectProxy } = openSession === openHttp2Session
+        ? resolveProxyForHost(host)
+        : { proxyUrl: null, isHttpConnectProxy: true };
 
     const processSseBuffer = (state, textChunk) => {
         state.buf += textChunk;
@@ -981,17 +1072,35 @@ async function performSseStream({ host, path, headers, idleCycleMs = SSE_IDLE_CY
         }
     }
 
-    // Direct or HTTP CONNECT proxy: HTTP/2 with encrypted PING keepalive + idle cycle
-    const client = await openHttp2Session(host, proxyUrl);
+    // Direct or HTTP CONNECT proxy: HTTP/2 with bounded keepalive PING (respects GFE
+    // max_pings_without_data limits to avoid GOAWAY ENHANCE_YOUR_CALM / code 11) + idle cycle.
+    const client = await openSession(host, proxyUrl);
+    attachLifetimeErrorGuard(client);
+    let lastDataAt = Date.now();
+    let pingsWithoutData = 0;
+    let sessionErrored = false;
+
+    const pingCheckIntervalMs = Math.max(50, Math.min(pingIntervalMs, 10000));
     const pingTimer = setInterval(() => {
-        if (!client.closed && !client.destroyed) {
+        if (client.closed || client.destroyed) {
+            return;
+        }
+        if ((Date.now() - lastDataAt) < pingIntervalMs || pingsWithoutData >= H2_MAX_PINGS_WITHOUT_DATA) {
+            return;
+        }
+        pingsWithoutData++;
+        try {
             client.ping((err) => {
                 if (err) {
+                    sessionErrored = true;
                     try { client.destroy(); } catch { /* ignore */ }
                 }
             });
+        } catch {
+            sessionErrored = true;
+            try { client.destroy(); } catch { /* ignore */ }
         }
-    }, H2_PING_INTERVAL_MS);
+    }, pingCheckIntervalMs);
 
     try {
         return await new Promise((resolve, reject) => {
@@ -1013,6 +1122,8 @@ async function performSseStream({ host, path, headers, idleCycleMs = SSE_IDLE_CY
             }, idleCycleMs);
 
             const bumpIdle = () => {
+                lastDataAt = Date.now();
+                pingsWithoutData = 0;
                 clearTimeout(idleTimer);
                 idleTimer = setTimeout(() => {
                     try { req.close(); } catch { /* ignore */ }
@@ -1029,17 +1140,27 @@ async function performSseStream({ host, path, headers, idleCycleMs = SSE_IDLE_CY
             abortSignal?.addEventListener('abort', onExternalAbort, { once: true });
 
             const onSessionError = (err) => finishReject(err);
+            const onSessionGoaway = (errorCode) => {
+                if (errorCode !== 0) {
+                    const err = new Error(`Session closed with error code ${errorCode}`);
+                    err.code = 'ERR_HTTP2_SESSION_ERROR';
+                    finishReject(err);
+                }
+            };
             client.on('error', onSessionError);
+            client.on('goaway', onSessionGoaway);
 
             const cleanup = () => {
                 clearTimeout(idleTimer);
                 abortSignal?.removeEventListener('abort', onExternalAbort);
                 client.off('error', onSessionError);
+                client.off('goaway', onSessionGoaway);
             };
 
             const finishReject = (err) => {
                 if (settled) return;
                 settled = true;
+                sessionErrored = true;
                 cleanup();
                 reject(err);
             };
@@ -1081,7 +1202,13 @@ async function performSseStream({ host, path, headers, idleCycleMs = SSE_IDLE_CY
         });
     } finally {
         clearInterval(pingTimer);
-        try { client.close(); } catch { /* ignore */ }
+        try {
+            if (sessionErrored) {
+                client.destroy();
+            } else {
+                client.close();
+            }
+        } catch { /* ignore */ }
     }
 }
 

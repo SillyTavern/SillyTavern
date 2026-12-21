@@ -1,3 +1,4 @@
+import http2 from 'node:http2';
 import { describe, test, expect, jest, beforeAll } from '@jest/globals';
 
 jest.unstable_mockModule('../src/util.js', () => ({
@@ -15,6 +16,8 @@ let executeVertexInteraction;
 let getInteractionsEndpoint;
 let isGemini4Model;
 let isVertexInteractionsSupportedRegion;
+let performShortRequest;
+let performSseStream;
 
 beforeAll(async () => {
     mod = await import('../src/endpoints/vertex-interactions.js');
@@ -25,6 +28,8 @@ beforeAll(async () => {
         getInteractionsEndpoint,
         isGemini4Model,
         isVertexInteractionsSupportedRegion,
+        performShortRequest,
+        performSseStream,
     } = mod);
 });
 
@@ -529,5 +534,110 @@ describe('executeVertexInteraction', () => {
         });
 
         expect(res.body.error?.message).toContain('incomplete');
+    });
+
+    test('handles HTTP/2 GOAWAY(11 / ENHANCE_YOUR_CALM) without uncaughtException and bounds silent PINGs', async () => {
+        const uncaught = [];
+        const onUncaught = (err) => uncaught.push(err);
+        process.on('uncaughtException', onUncaught);
+
+        let pingCount = 0;
+        const server = http2.createServer();
+        server.on('session', (session) => {
+            session.on('ping', () => { pingCount++; });
+        });
+        server.on('stream', (stream, headers) => {
+            const reqPath = headers[':path'];
+            const method = headers[':method'];
+            if (method === 'POST' && reqPath.endsWith('/interactions')) {
+                stream.respond({ ':status': 200, 'content-type': 'application/json' });
+                stream.end(JSON.stringify({ id: 'int_goaway_11', status: 'in_progress' }));
+                return;
+            }
+            if (method === 'GET' && reqPath.includes('/interactions/int_goaway_11?stream=true')) {
+                stream.respond({ ':status': 200, 'content-type': 'text/event-stream' });
+                stream.write(`event: step.delta\ndata: ${JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Part A ' }, event_id: 'ev1' })}\n\n`);
+                setTimeout(() => {
+                    try { stream.session.goaway(11, 0, Buffer.from('too_many_pings')); } catch { /* ignore */ }
+                }, 25);
+                return;
+            }
+            if (method === 'GET' && reqPath.endsWith('/interactions/int_goaway_11')) {
+                stream.respond({ ':status': 200, 'content-type': 'application/json' });
+                stream.end(JSON.stringify({
+                    id: 'int_goaway_11',
+                    status: 'completed',
+                    steps: [
+                        { type: 'user_input', content: [{ type: 'text', text: 'hi' }] },
+                        { type: 'model_output', content: [{ type: 'text', text: 'Part A Part B' }] },
+                    ],
+                }));
+                return;
+            }
+            if (method === 'GET' && reqPath === '/sse-idle') {
+                stream.respond({ ':status': 200, 'content-type': 'text/event-stream' });
+                setTimeout(() => {
+                    try { stream.end(); } catch { /* ignore */ }
+                }, 260);
+                return;
+            }
+            stream.respond({ ':status': 404 });
+            stream.end();
+        });
+
+        await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+        const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
+        const openLocalH2 = async () => http2.connect(`http://127.0.0.1:${port}`);
+
+        try {
+            const res = createMockResponse();
+            await executeVertexInteraction({
+                response: res,
+                projectId: 'test-proj',
+                region: 'global',
+                getAuthHeader: async () => 'Bearer tok',
+                payload: {
+                    model: 'gemini-4-carbon',
+                    input: [{ type: 'user_input', content: [{ type: 'text', text: 'hi' }] }],
+                    background: true,
+                    store: true,
+                },
+                inputStepCount: 1,
+                stream: true,
+                includeReasoning: false,
+                abortSignal: new AbortController().signal,
+                transport: {
+                    request: (opts) => performShortRequest({ ...opts, openSession: openLocalH2 }),
+                    stream: (opts) => performSseStream({ ...opts, openSession: openLocalH2 }),
+                },
+                timings: { pollInitialMs: 10, pollMaxMs: 20, sseHeartbeatMs: 60000, retryBaseDelayMs: 10 },
+            });
+
+            await new Promise((resolve) => setTimeout(resolve, 120));
+            expect(uncaught).toEqual([]);
+            const texts = res.chunks
+                .filter(c => c.startsWith('data: '))
+                .map(c => JSON.parse(c.slice(6).trim()))
+                .flatMap(e => e.candidates?.[0]?.content?.parts || [])
+                .map(p => p.text || '')
+                .join('');
+            expect(texts).toBe('Part A Part B');
+
+            pingCount = 0;
+            const idleRes = await performSseStream({
+                host: '127.0.0.1',
+                path: '/sse-idle',
+                headers: {},
+                idleCycleMs: 2000,
+                pingIntervalMs: 60,
+                onFrame: () => {},
+                openSession: openLocalH2,
+            });
+            expect(idleRes.status).toBe(200);
+            expect(pingCount).toBe(1);
+        } finally {
+            process.off('uncaughtException', onUncaught);
+            await new Promise((resolve) => server.close(resolve));
+        }
     });
 });
