@@ -475,6 +475,9 @@ class WorldInfoBuffer {
                     return primaryScore + secondaryScore;
                 // AND_ALL: Add both scores if all secondary keys are found, otherwise only primary score
                 case world_info_logic.AND_ALL:
+                    if (numberOfSecondaryKeys === 0) {
+                        return primaryScore === numberOfPrimaryKeys ? primaryScore : 0;
+                    }
                     return secondaryScore === numberOfSecondaryKeys ? primaryScore + secondaryScore : primaryScore;
             }
         }
@@ -5179,7 +5182,22 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
             );
 
             if (!hasSecondaryKeywords) {
-                // Handle cases where secondary is empty
+                // When the entry defines its own selective logic, apply it to the primary
+                // key set as well, so that e.g. "AND ALL" requires ALL primary keys to match.
+                // NOT-based logic falls back to legacy any-match behavior for backward compatibility.
+                if (entry.selectiveLogic === world_info_logic.AND_ALL)  {
+                    const allPrimary = entry.key.every(key => {
+                        const substituted = substituteParams(key);
+                        return substituted && buffer.matchKeys(textToScan, substituted.trim(), entry);
+                    });
+                    if (allPrimary) {
+                        log('activated by primary key match. (AND ALL) All primary keywords found', entry.key);
+                        activatedNow.add(entry);
+                    } else {
+                        log('skipped. Primary keys not all present (AND ALL)', entry.key);
+                    }
+                    continue;
+                }
                 log('activated by primary key match', primaryKeyMatch);
                 activatedNow.add(entry);
                 continue;
