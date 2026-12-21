@@ -130,11 +130,50 @@ export function getBasicAuthHeader(auth) {
 }
 
 /**
+ * TTL for the cached version info (milliseconds).
+ */
+const VERSION_CACHE_TTL_MS = 60_000;
+
+/**
+ * In-process cache for getVersion(). Concurrent callers share the pending promise.
+ * @type {{value: object|null, timestamp: number, pending: Promise<object>|null}}
+ */
+const VERSION_CACHE = { value: null, timestamp: 0, pending: null };
+
+/**
  * Returns the version of the running instance. Get the version from the package.json file and the git revision.
  * Also returns the agent string for the Horde API.
+ * The result is cached for a short TTL because each call spawns several git subprocesses (~22-28ms).
+ * `isLatest` may therefore be up to `VERSION_CACHE_TTL_MS` stale, which is acceptable.
  * @returns {Promise<{agent: string, pkgVersion: string, gitRevision: string | null, gitBranch: string | null, commitDate: string | null, isLatest: boolean}>} Version info object
  */
 export async function getVersion() {
+    const now = Date.now();
+    if (VERSION_CACHE.value && now - VERSION_CACHE.timestamp < VERSION_CACHE_TTL_MS) {
+        return VERSION_CACHE.value;
+    }
+
+    // Cache the in-flight promise so concurrent callers share one computation.
+    if (VERSION_CACHE.pending) {
+        return VERSION_CACHE.pending;
+    }
+
+    VERSION_CACHE.pending = computeVersion();
+    try {
+        const value = await VERSION_CACHE.pending;
+        VERSION_CACHE.value = value;
+        VERSION_CACHE.timestamp = Date.now();
+        return value;
+    } finally {
+        VERSION_CACHE.pending = null;
+    }
+}
+
+/**
+ * Computes fresh version info (uncached).
+ * @returns {Promise<{agent: string, pkgVersion: string, gitRevision: string | null, gitBranch: string | null, commitDate: string | null, isLatest: boolean}>}
+ */
+async function computeVersion() {
     let pkgVersion = 'UNKNOWN';
     let gitRevision = null;
     let gitBranch = null;
