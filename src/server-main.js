@@ -15,7 +15,6 @@ import compression from 'compression';
 import cookieSession from 'cookie-session';
 import responseTime from 'response-time';
 import helmet from 'helmet';
-import bodyParser from 'body-parser';
 
 // local library imports
 import './fetch-patch.js';
@@ -46,7 +45,8 @@ import basicAuthMiddleware from './middleware/basicAuth.js';
 import getWhitelistMiddleware from './middleware/whitelist.js';
 import accessLoggerMiddleware, { getAccessLogPath, migrateAccessLog } from './middleware/accessLogWriter.js';
 import multerMonkeyPatch, { getUploadMiddleware, removeUploadWhenDone } from './middleware/multerMonkeyPatch.js';
-import { forwardRouteRejections, routeErrorMiddleware } from './middleware/routeErrors.js';
+import { routeErrorMiddleware } from './middleware/routeErrors.js';
+import { bodyParsers } from './middleware/bodyParsers.js';
 import initRequestProxy from './request-proxy.js';
 import initPrivateRequestFilter from './private-request-filter.js';
 import { getDockerPrivateRanges } from './docker-networks.js';
@@ -101,16 +101,15 @@ if (!cliArgs.enableIPv6 && !cliArgs.enableIPv4) {
 http.globalAgent = new http.Agent({ keepAlive: cliArgs.enableKeepAlive });
 https.globalAgent = new https.Agent({ keepAlive: cliArgs.enableKeepAlive });
 
-forwardRouteRejections();
 const app = express();
+app.set('query parser', 'extended');
 app.use(helmet({
     contentSecurityPolicy: false,
 }));
 app.use(compression());
 app.use(responseTime());
 
-app.use(bodyParser.json({ limit: '500mb' }));
-app.use(bodyParser.urlencoded({ extended: true, limit: '500mb' }));
+app.use(bodyParsers);
 
 // CORS Settings //
 const corsEnabled = getConfigValue('cors.enabled', true, 'boolean');
@@ -221,7 +220,7 @@ app.get('/', cacheBuster.middleware, (request, response) => {
 });
 
 // Callback endpoint for OAuth PKCE flows (e.g. OpenRouter)
-app.get('/callback/:source?', (request, response) => {
+app.get('/callback{/:source}', (request, response) => {
     const source = request.params.source;
     const query = request.url.split('?')[1];
     const searchParams = new URLSearchParams();
@@ -254,9 +253,9 @@ app.post('/api/ping', (request, response) => {
 });
 
 if (cliArgs.enableCorsProxy) {
-    app.use('/proxy/:url(*)', corsProxyMiddleware);
+    app.use('/proxy/{*url}', corsProxyMiddleware);
 } else {
-    app.use('/proxy/:url(*)', async (_, res) => {
+    app.use('/proxy/{*url}', async (_, res) => {
         const message = 'CORS proxy is disabled. Enable it in config.yaml or use the --corsProxy flag.';
         console.log(message);
         res.status(404).send(message);

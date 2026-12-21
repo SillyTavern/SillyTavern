@@ -51,7 +51,7 @@ module.exports = {
     },
     settings: {
         jest: {
-            version: 29,
+            version: 30,
         },
     },
 };

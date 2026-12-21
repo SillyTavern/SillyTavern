@@ -1,6 +1,6 @@
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, jest, test } from '@jest/globals';
-import { forwardRouteRejections, routeErrorMiddleware } from '../src/middleware/routeErrors.js';
+import { routeErrorMiddleware } from '../src/middleware/routeErrors.js';
 
 describe('route error handling', () => {
     let server;
@@ -9,7 +9,6 @@ describe('route error handling', () => {
     beforeAll(async () => {
         jest.spyOn(console, 'error').mockImplementation(() => { });
         jest.spyOn(console, 'warn').mockImplementation(() => { });
-        forwardRouteRejections();
 
         const router = express.Router();
         router.get('/async-throw', async () => {
