@@ -402,6 +402,9 @@ gemini:
   apiVersion: 'v1beta'
   # Adds thought signatures to requests (if available). Only for Gemini 3 and above.
   thoughtSignatures: true
+  # Opt-in: use Vertex AI Interactions API (background=true) for Gemini 4 / Helium models in Full mode (global/us/eu regions)
+  # to prevent socket hang up / ECONNRESET drops during long reasoning or large tool-call generations.
+  vertexInteractions: false
   # Enables caching of the system prompt (if supported). Only for OpenRouter.
   # -- IMPORTANT! --
   # Use only when the prompt before the chat history is static and doesn't change between requests
