@@ -1648,37 +1648,34 @@ function getChatCompletionErrorMessage(data, response) {
  * @param {string} decoded - response text or decoded stream data
  * @param {object} [options]
  * @param {boolean?} [options.quiet=false] Suppress toast messages
+ * @throws {Error} If the response contains an error, with its message
  */
 export function tryParseStreamingError(response, decoded, { quiet = false } = {}) {
+    let data;
+
     try {
-        const data = JSON.parse(decoded);
-
-        if (!data) {
-            return;
-        }
-
-        checkQuotaError(data, { quiet });
-        checkModerationError(data, { quiet });
-
-        // these do not throw correctly (equiv to Error("[object Object]"))
-        // if trying to fix "[object Object]" displayed to users, start here
-
-        if (data.error) {
-            !quiet && toastr.error(getChatCompletionErrorMessage(data, response), 'Chat Completion API');
-            throw new Error(data);
-        }
-
-        if (data.message) {
-            !quiet && toastr.error(data.message, 'Chat Completion API');
-            throw new Error(data);
-        }
-
-        if (data.detail) {
-            !quiet && toastr.error(getChatCompletionErrorMessage(data, response), 'Chat Completion API');
-            throw new Error(data);
-        }
+        data = JSON.parse(decoded);
     } catch {
         // No JSON. Do nothing.
+    }
+
+    if (!data) {
+        return;
+    }
+
+    checkQuotaError(data, { quiet });
+    checkModerationError(data, { quiet });
+
+    // Claude's message_start event has a message object that is not an error
+    const hasMessage = typeof data.message === 'string' && data.message;
+    if (data.error || hasMessage || data.detail) {
+        const message = !data.error && hasMessage ? data.message : getChatCompletionErrorMessage(data, response);
+        !quiet && toastr.error(message, 'Chat Completion API');
+
+        // Only a clear error ends a running stream
+        if (data.error || !response.ok) {
+            throw new Error(message, { cause: data });
+        }
     }
 }
 
@@ -1688,7 +1685,7 @@ export function tryParseStreamingError(response, decoded, { quiet = false } = {}
  * @param {object} [options]
  * @param {boolean?} [options.quiet=false] Suppress toast messages
  * @returns {void}
- * @throws {object} - response JSON
+ * @throws {Error} If the quota is used up
  */
 function checkQuotaError(data, { quiet = false } = {}) {
     if (!data) {
@@ -1698,9 +1695,7 @@ function checkQuotaError(data, { quiet = false } = {}) {
     if (data.quota_error) {
         !quiet && renderTemplateAsync('quotaError').then((html) => Popup.show.text('Quota Error', html));
 
-        // this does not throw correctly (equiv to Error("[object Object]"))
-        // if trying to fix "[object Object]" displayed to users, start here
-        throw new Error(data);
+        throw new Error(t`Quota exceeded`, { cause: data });
     }
 }
 
