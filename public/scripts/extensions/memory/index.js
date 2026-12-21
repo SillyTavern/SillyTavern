@@ -38,7 +38,18 @@ const MODULE_NAME = '1_memory';
 
 let lastMessageHash = null;
 let lastMessageId = null;
-let inApiCall = false;
+let summaryGeneration = 0;
+let activeSummary = null;
+
+function getSummaryContext() {
+    const context = getContext();
+    // The app reuses its chat array across switches and mutates messages in place.
+    return {
+        ...context,
+        summaryGeneration,
+        messages: context.chat.map(message => ({ message, text: message.mes })),
+    };
+}
 
 /**
  * Count the number of tokens in the provided text.
@@ -89,7 +100,10 @@ const formatMemoryValue = function (value) {
     }
 };
 
-const saveChatDebounced = debounce(() => getContext().saveChat(), debounce_timeout.relaxed);
+const saveChatDebounced = debounce((generation, chatId) => {
+    const context = getContext();
+    if (summaryGeneration === generation && context.chatId === chatId) context.saveChat();
+}, debounce_timeout.relaxed);
 
 const summary_sources = {
     'extras': 'extras',
@@ -394,13 +408,16 @@ function getIndexOfLatestChatSummary(chat) {
 
 /**
  * Check if something is changed during the summarization process.
- * @param {{ groupId: any; chatId: any; characterId: any; }} context
+ * @param {ReturnType<typeof getSummaryContext>} context
  * @returns {boolean} True if the context has changed and the summary should be discarded
  */
 function isContextChanged(context) {
     const newContext = getContext();
-    if (newContext.groupId !== context.groupId
+    if (summaryGeneration !== context.summaryGeneration
+        || newContext.groupId !== context.groupId
         || newContext.chatId !== context.chatId
+        || newContext.chat.length !== context.messages.length
+        || context.messages.some(({ message, text }, i) => newContext.chat[i] !== message || message.mes !== text)
         || (!newContext.groupId && (newContext.characterId !== context.characterId))) {
         console.log('Context changed, summary discarded');
         return true;
@@ -410,12 +427,25 @@ function isContextChanged(context) {
 }
 
 function onChatChanged() {
+    summaryGeneration++;
+    activeSummary = null;
+    lastMessageId = lastMessageHash = null;
     const context = getContext();
     const latestMemory = getLatestMemoryFromChat(context.chat);
     setMemoryContext(latestMemory, false);
 }
 
 async function onChatEvent() {
+    const { chat } = getContext();
+    if (!chat.length) {
+        onChatChanged();
+        return;
+    }
+    // Restore the prompt even if automatic generation is disabled or frozen.
+    if (chat.length < lastMessageId) {
+        setMemoryContext(getLatestMemoryFromChat(chat), false);
+    }
+
     // Module not enabled
     if (extension_settings.memory.source === summary_sources.extras && !modules.includes('summarize')) {
         return;
@@ -432,26 +462,15 @@ async function onChatEvent() {
     }
 
     // Currently summarizing or frozen state - skip
-    if (inApiCall || extension_settings.memory.memoryFrozen) {
+    if (extension_settings.memory.memoryFrozen || (activeSummary && !isContextChanged(activeSummary))) {
         return;
     }
-
-    const context = getContext();
-    const chat = context.chat;
-    // Chat can't be empty.
-    if (chat.length === 0) return;
 
     const lastMessage = chat[chat.length - 1];
 
     // No new messages - do nothing
     if ((lastMessageId === chat.length && getStringHash(lastMessage.mes) === lastMessageHash)) {
         return;
-    }
-
-    // Messages has been deleted - rewrite the context with the latest available memory
-    if (chat.length < lastMessageId) {
-        const latestMemory = getLatestMemoryFromChat(chat);
-        setMemoryContext(latestMemory, false);
     }
 
     // Message has been edited / regenerated - delete the saved memory
@@ -463,12 +482,7 @@ async function onChatEvent() {
         delete lastMessage.extra.memory;
     }
 
-    summarizeChat(context)
-        .catch(console.error)
-        .finally(() => {
-            lastMessageId = context.chat?.length ?? null;
-            lastMessageHash = getStringHash((context.chat.length && context.chat[context.chat.length - 1].mes) ?? '');
-        });
+    void summarizeChat(getSummaryContext()).catch(console.error);
 }
 
 /**
@@ -482,15 +496,8 @@ async function forceSummarizeChat(quiet) {
         return;
     }
 
-    const context = getContext();
-    const skipWIAN = extension_settings.memory.SkipWIAN;
-
     const toast = quiet ? jQuery() : toastr.info(t`Summarizing chat...`, 'Please wait', { timeOut: 0, extendedTimeOut: 0 });
-    const value = extension_settings.memory.source === summary_sources.main
-        ? await summarizeChatMain(context, true, skipWIAN)
-        : await summarizeChatWebLLM(context, true);
-
-    toastr.clear(toast);
+    const value = await summarizeChat(getSummaryContext(), true).finally(() => toastr.clear(toast));
 
     if (!value) {
         toastr.warning(t`Failed to summarize chat`);
@@ -539,20 +546,26 @@ async function summarizeCallback(args, text) {
     }
 }
 
-async function summarizeChat(context) {
-    const skipWIAN = extension_settings.memory.SkipWIAN;
-    switch (extension_settings.memory.source) {
-        case summary_sources.extras:
-            await summarizeChatExtras(context);
-            break;
-        case summary_sources.main:
-            await summarizeChatMain(context, false, skipWIAN);
-            break;
-        case summary_sources.webllm:
-            await summarizeChatWebLLM(context, false);
-            break;
-        default:
-            break;
+async function summarizeChat(context, force = false) {
+    if (activeSummary && !isContextChanged(activeSummary)) return;
+    activeSummary = context;
+    try {
+        switch (extension_settings.memory.source) {
+            case summary_sources.extras:
+                return await summarizeChatExtras(context);
+            case summary_sources.main:
+                return await summarizeChatMain(context, force, extension_settings.memory.SkipWIAN);
+            case summary_sources.webllm:
+                return await summarizeChatWebLLM(context, force);
+        }
+    } finally {
+        if (activeSummary === context) {
+            activeSummary = null;
+            if (!isContextChanged(context)) {
+                lastMessageId = context.chat.length;
+                lastMessageHash = getStringHash(context.chat.at(-1)?.mes ?? '');
+            }
+        }
     }
 }
 
@@ -581,6 +594,7 @@ async function getSummaryPromptForNow(context, force) {
         return '';
     }
 
+    if (isContextChanged(context)) return '';
     if (!context.chat.length) {
         console.debug('No messages in chat to summarize');
         return '';
@@ -658,25 +672,11 @@ async function summarizeChatWebLLM(context, force) {
         params.max_tokens = extension_settings.memory.overrideResponseLength;
     }
 
-    try {
-        inApiCall = true;
-        const summary = await generateWebLlmChatPrompt(messages, params);
-
-        if (!summary) {
-            console.warn('Empty summary received');
-            return;
-        }
-
-        // something changed during summarization request
-        if (isContextChanged(context)) {
-            return;
-        }
-
-        setMemoryContext(summary, true, lastUsedIndex);
-        return summary;
-    } finally {
-        inApiCall = false;
-    }
+    if (isContextChanged(context)) return;
+    const summary = await generateWebLlmChatPrompt(messages, params);
+    if (!summary || isContextChanged(context)) return;
+    setMemoryContext(summary, true, lastUsedIndex);
+    return summary;
 }
 
 async function summarizeChatMain(context, force, skipWIAN) {
@@ -691,24 +691,16 @@ async function summarizeChatMain(context, force, skipWIAN) {
     let index = null;
 
     if (prompt_builders.DEFAULT === extension_settings.memory.prompt_builder) {
-        try {
-            inApiCall = true;
-            /** @type {import('../../../script.js').GenerateQuietPromptParams} */
-            const params = {
-                quietPrompt: prompt,
-                skipWIAN: skipWIAN,
-                responseLength: extension_settings.memory.overrideResponseLength,
-            };
-            summary = await generateQuietPrompt(params);
-        } finally {
-            inApiCall = false;
-        }
+        summary = await generateQuietPrompt({
+            quietPrompt: prompt,
+            skipWIAN,
+            responseLength: extension_settings.memory.overrideResponseLength,
+        });
     }
 
     if ([prompt_builders.RAW_BLOCKING, prompt_builders.RAW_NON_BLOCKING].includes(extension_settings.memory.prompt_builder)) {
         const lock = extension_settings.memory.prompt_builder === prompt_builders.RAW_BLOCKING;
         try {
-            inApiCall = true;
             if (lock) {
                 deactivateSendButtons();
             }
@@ -729,11 +721,11 @@ async function summarizeChatMain(context, force, skipWIAN) {
                 systemPrompt: prompt,
                 responseLength: extension_settings.memory.overrideResponseLength,
             };
+            if (isContextChanged(context)) return;
             const rawSummary = await generateRaw(params);
             summary = removeReasoningFromString(rawSummary);
             index = lastUsedIndex;
         } finally {
-            inApiCall = false;
             if (lock) {
                 activateSendButtons();
             }
@@ -869,7 +861,7 @@ async function summarizeChatExtras(context) {
 
     // perform the summarization API call
     try {
-        inApiCall = true;
+        if (isContextChanged(context)) return;
         const summary = await callExtrasSummarizeAPI(resultingString);
 
         if (!summary) {
@@ -884,8 +876,6 @@ async function summarizeChatExtras(context) {
         setMemoryContext(summary, true);
     } catch (error) {
         console.log(error);
-    } finally {
-        inApiCall = false;
     }
 }
 
@@ -981,7 +971,7 @@ function setMemoryContext(value, saveToMessage, index = null) {
         }
 
         mes.extra.memory = value;
-        saveChatDebounced();
+        saveChatDebounced(summaryGeneration, context.chatId);
     }
 }
 
