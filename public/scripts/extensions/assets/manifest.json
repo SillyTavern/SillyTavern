@@ -1,5 +1,6 @@
 {
     "display_name": "Assets",
+    "listing": "listing.json",
     "loading_order": 15,
     "requires": [],
     "optional": [],

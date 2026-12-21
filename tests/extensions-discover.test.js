@@ -33,6 +33,15 @@ describe('extensions discover', () => {
         fs.mkdirSync(path.join(userExtensionsDir, 'Deleted-Husk'));
         fs.mkdirSync(path.join(userExtensionsDir, 'Deleted-Husk', '.git'));
 
+        // Cloned with credentials in the address, and with a second remote
+        fs.mkdirSync(path.join(userExtensionsDir, 'Cloned', '.git'), { recursive: true });
+        fs.writeFileSync(path.join(userExtensionsDir, 'Cloned', 'manifest.json'), JSON.stringify({ display_name: 'Cloned' }));
+        fs.writeFileSync(path.join(userExtensionsDir, 'Cloned', '.git', 'config'), [
+            '[core]', '\tbare = false',
+            '[remote "fork"]', '\turl = https://github.com/other/Cloned',
+            '[remote "origin"]', '\turl = https://user:secret@github.com/owner/Cloned.git', '\tfetch = +refs/heads/*:refs/remotes/origin/*',
+        ].join('\n'));
+
         const { default: express } = await import('express');
         const { router } = await import('../src/endpoints/extensions.js');
         const app = express();
@@ -61,5 +70,13 @@ describe('extensions discover', () => {
         const names = extensions.map(x => x.name);
         expect(names).toContain('third-party/Valid-Extension');
         expect(names).not.toContain('third-party/Deleted-Husk');
+    });
+
+    test('reports where an extension was cloned from, without credentials', async () => {
+        const extensions = await (await fetch(`${baseUrl}/discover`)).json();
+        const urlOf = name => extensions.find(x => x.name === name).url;
+        expect(urlOf('third-party/Cloned')).toBe('https://github.com/owner/Cloned.git');
+        expect(urlOf('third-party/Valid-Extension')).toBeUndefined();
+        expect(urlOf('memory')).toBeUndefined();
     });
 });

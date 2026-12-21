@@ -29,6 +29,12 @@ export let extensionNames = [];
 export let extensionTypes = {};
 
 /**
+ * Holds the repository address of each extension that was installed with Git.
+ * @type {Record<string, string>}
+ */
+let extensionRepositories = {};
+
+/**
  * A list of active modules provided by the Extras API.
  * @type {string[]}
  */
@@ -41,10 +47,10 @@ export let modules = [];
 const activeExtensions = new Set();
 
 /**
- * Errors that occurred while loading extensions.
- * @type {Set<string>}
+ * Errors that occurred while loading extensions, by extension name.
+ * @type {Map<string, string>}
  */
-const extensionLoadErrors = new Set();
+const extensionLoadErrors = new Map();
 
 const getApiUrl = () => extension_settings.apiUrl;
 const sortManifestsByOrder = (a, b) => parseInt(a.loading_order) - parseInt(b.loading_order) || String(a.display_name).localeCompare(String(b.display_name));
@@ -303,7 +309,7 @@ function getNameSelector(name, { prefix = 'third-party' } = {}) {
 
 /**
  * Discovers extensions from the API.
- * @returns {Promise<{name: string, type: string}[]>}
+ * @returns {Promise<{name: string, type: string, url?: string}[]>}
  */
 async function discoverExtensions() {
     try {
@@ -542,6 +548,33 @@ export function getExtensionManifest(name) {
 }
 
 /**
+ * @typedef {object} ExtensionState
+ * @property {string} name Internal name, e.g. `memory` or `third-party/SillyTavern-MyExtension`
+ * @property {'system'|'local'|'global'} type Built-in, installed for this user, or installed for all users
+ * @property {object} manifest Cloned manifest
+ * @property {string} url Repository address, or an empty string if it is not known
+ * @property {boolean} enabled Whether it should be loaded. Takes effect with the next reload
+ * @property {boolean} active Whether it is loaded right now
+ * @property {string} error Why it could not be loaded, or an empty string
+ */
+
+/**
+ * Gets all extensions on this server with their current state.
+ * @returns {ExtensionState[]}
+ */
+export function getExtensionStates() {
+    return extensionNames.filter(name => manifests[name]).map(name => ({
+        name,
+        type: /** @type {ExtensionState['type']} */ (extensionTypes[name]),
+        manifest: structuredClone(manifests[name]),
+        url: extensionRepositories[name] ?? '',
+        enabled: !extension_settings.disabledExtensions.includes(name),
+        active: activeExtensions.has(name),
+        error: extensionLoadErrors.get(name) ?? '',
+    }));
+}
+
+/**
  * Loads manifest.json files for extensions.
  * @param {string[]} names Array of extension names
  * @returns {Promise<Record<string, object>>} Object with extension names as keys and their manifests as values
@@ -650,7 +683,7 @@ async function activateExtensions() {
                     })
                     .catch(err => {
                         console.log('Could not activate extension', name, err);
-                        extensionLoadErrors.add(t`Extension "${displayName}" failed to load: ${err}`);
+                        extensionLoadErrors.set(name, t`Extension "${displayName}" failed to load: ${err}`);
                     });
                 promises.push(promise);
             } catch (error) {
@@ -658,18 +691,18 @@ async function activateExtensions() {
             }
         } else if (!meetsModuleRequirements && !isDisabled) {
             console.warn(t`Extension "${name}" did not load. Missing required Extras module(s): "${missingModules.join(', ')}"`);
-            extensionLoadErrors.add(t`Extension "${displayName}" did not load. Missing required Extras module(s): "${missingModules.join(', ')}"`);
+            extensionLoadErrors.set(name, t`Extension "${displayName}" did not load. Missing required Extras module(s): "${missingModules.join(', ')}"`);
         } else if (!meetsExtensionDeps && !isDisabled) {
             if (disabledDependencies.length > 0) {
                 console.warn(t`Extension "${name}" did not load. Required extensions exist but are disabled: "${disabledDependencies.join(', ')}". Enable them first, then reload.`);
-                extensionLoadErrors.add(t`Extension "${displayName}" did not load. Required extensions exist but are disabled: "${disabledDependencies.join(', ')}". Enable them first, then reload.`);
+                extensionLoadErrors.set(name, t`Extension "${displayName}" did not load. Required extensions exist but are disabled: "${disabledDependencies.join(', ')}". Enable them first, then reload.`);
             } else {
                 console.warn(t`Extension "${name}" did not load. Missing required extensions: "${missingDependencies.join(', ')}"`);
-                extensionLoadErrors.add(t`Extension "${displayName}" did not load. Missing required extensions: "${missingDependencies.join(', ')}"`);
+                extensionLoadErrors.set(name, t`Extension "${displayName}" did not load. Missing required extensions: "${missingDependencies.join(', ')}"`);
             }
         } else if (!meetsClientMinimumVersion && !isDisabled) {
             console.warn(t`Extension "${name}" did not load. Requires ST client version ${minClientVersion}, but current version is ${clientVersion}.`);
-            extensionLoadErrors.add(t`Extension "${displayName}" did not load. Requires ST client version ${minClientVersion}, but current version is ${clientVersion}.`);
+            extensionLoadErrors.set(name, t`Extension "${displayName}" did not load. Requires ST client version ${minClientVersion}, but current version is ${clientVersion}.`);
         }
     }
 
@@ -1122,7 +1155,7 @@ function getExtensionLoadErrors() {
     const container = document.createElement('div');
     container.classList.add('info-block', 'error');
 
-    for (const error of extensionLoadErrors) {
+    for (const error of extensionLoadErrors.values()) {
         const errorElement = document.createElement('div');
         errorElement.textContent = error;
         container.appendChild(errorElement);
@@ -1414,12 +1447,20 @@ async function updateExtension(extensionName, quiet, timeout = null) {
  * If the extension has a 'clean' hook, an optional checkbox to also run the cleanup is shown.
  */
 async function onDeleteClick() {
-    const extensionName = $(this).data('name');
+    await confirmExtensionDeletion($(this).data('name'));
+}
+
+/**
+ * Asks whether an extension should be deleted, and deletes it. The page reloads afterwards.
+ * @param {string} extensionName Extension name, with or without the leading 'third-party'
+ * @returns {Promise<boolean>} True if the extension was deleted
+ */
+export async function confirmExtensionDeletion(extensionName) {
     const isCurrentUserAdmin = isAdmin();
     const isGlobal = getExtensionType(extensionName) === 'global';
     if (isGlobal && !isCurrentUserAdmin) {
         toastr.error(t`You don't have permission to delete global extensions.`);
-        return;
+        return false;
     }
 
     const hasCleanHook = hasExtensionHook(extensionName, 'clean');
@@ -1427,12 +1468,13 @@ async function onDeleteClick() {
     /** @type {import('./popup.js').CustomPopupInput[]} */
     const customInputs = hasCleanHook ? [{ id: 'extension_delete_cleanup', label: t`Also clean up extension data`, defaultState: false }] : null;
 
-    const popup = new Popup(t`Are you sure you want to delete ${escapeHtml(extensionName)}?`, POPUP_TYPE.CONFIRM, '', { customInputs });
+    const popup = new Popup(t`Are you sure you want to delete ${escapeHtml(getExtensionFolder(extensionName))}?`, POPUP_TYPE.CONFIRM, '', { customInputs });
     const confirmation = await popup.show();
     if (confirmation === POPUP_RESULT.AFFIRMATIVE) {
         const shouldClean = hasCleanHook && Boolean(popup.inputResults?.get('extension_delete_cleanup'));
-        await deleteExtension(extensionName, shouldClean);
+        return await deleteExtension(extensionName, shouldClean);
     }
+    return false;
 }
 
 /**
@@ -1595,7 +1637,7 @@ export async function deleteExtension(extensionName, shouldClean = false) {
         }
     } catch (error) {
         console.error('Extension deletion failed:', error);
-        toastr.error(t`Extension ${folderName} could not be deleted. See the browser console for details.`);
+        toastr.error(t`Could not delete extension ${folderName}. See the browser console for details.`);
         return false;
     }
 
@@ -1713,9 +1755,11 @@ async function switchExtensionBranch(extensionName, isGlobal, branch) {
  * @param {string} url Extension repository URL
  * @param {boolean} global Is the extension global?
  * @param {string} [branch] Optional branch to install, if not provided the default branch will be used
+ * @param {object} [options] Optional parameters
+ * @param {boolean} [options.riskAcknowledged=false] Skips the warning about third-party extensions. Only set this if the user saw the warning right next to the button
  * @returns {Promise<boolean>} True if the extension was installed successfully, false otherwise
  */
-export async function installExtension(url, global, branch = '') {
+export async function installExtension(url, global, branch = '', { riskAcknowledged = false } = {}) {
     try {
         const parsedUrl = new URL(url);
         if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
@@ -1730,7 +1774,7 @@ export async function installExtension(url, global, branch = '') {
         return false;
     }
 
-    if (!isOfficialExtension(url)) {
+    if (!riskAcknowledged && !isOfficialExtension(url)) {
         const extensionInstallationWarningKey = 'extensionInstallationWarningShown';
         if (accountStorage.getItem(extensionInstallationWarningKey)) {
             console.debug('Bypassed URL check for third-party extension (account preference).', url);
@@ -1815,6 +1859,7 @@ export async function loadExtensionSettings(settings, versionChanged, enableAuto
     const extensions = await discoverExtensions();
     extensionNames = extensions.map(x => x.name);
     extensionTypes = Object.fromEntries(extensions.map(x => [x.name, x.type]));
+    extensionRepositories = Object.fromEntries(extensions.filter(x => x.url).map(x => [x.name, x.url]));
     manifests = await getManifests(extensionNames);
 
     // An extension without a loadable manifest cannot be used: drop it so state queries

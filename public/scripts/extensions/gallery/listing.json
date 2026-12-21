@@ -1,0 +1,36 @@
+{
+    "description": "View the images and videos of a character or group.",
+    "icon": "fa-images",
+    "tags": [
+        "images",
+        "commands",
+        "wand-menu"
+    ],
+    "keywords": [
+        "album",
+        "video",
+        "picture",
+        "folder"
+    ],
+    "about": "Shows the image folder of a character or group, including images created with Image Generation.",
+    "steps": [
+        "Open a chat and select **Show Gallery** in the wand menu.",
+        "Drop images or videos onto the window to add them.",
+        "Click an image to open it in a separate window."
+    ],
+    "notes": [
+        "Gallery images are not sent to the model.",
+        "The folder can be changed for each character. Characters can share a folder."
+    ],
+    "touches": {
+        "network": "no",
+        "cost": "no",
+        "data": {
+            "answer": "yes",
+            "note": "Adds and deletes image files."
+        },
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    }
+}
