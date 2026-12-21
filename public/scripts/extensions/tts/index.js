@@ -291,8 +291,47 @@ function isTtsProcessing() {
 }
 
 /**
- * @typedef {ChatMessage & { id?: number, manual?: boolean, segmentText?: string, segmentType?: string }} TtsMessage
+ * @typedef {ChatMessage & { id?: number, manual?: boolean, paragraphText?: string, segmentText?: string, segmentType?: string }} TtsMessage
  */
+
+/**
+ * Apply filters that can match across paragraph boundaries.
+ * @param {TtsMessage} message Message to narrate.
+ * @param {boolean} [byParagraph] Preserve paragraph breaks for separate jobs.
+ * @returns {string} Filtered text.
+ */
+function prepareTtsText(message, byParagraph = false) {
+    let text = extension_settings.tts.narrate_translated_only ? (message?.extra?.display_text || message.mes) : message.mes;
+
+    // Substitute macros
+    text = substituteParams(text);
+
+    if (extension_settings.tts.skip_codeblocks) {
+        text = text.replace(/```.*?```/gs, '').trim();
+        text = text.replace(/~~~.*?~~~/gs, '').trim();
+    }
+
+    if (extension_settings.tts.skip_tags) {
+        text = text.replace(/<.*?>[\s\S]*?<\/.*?>/g, '').trim();
+    }
+
+    if (!extension_settings.tts.pass_asterisks) {
+        text = extension_settings.tts.narrate_dialogues_only
+            ? text.replace(/\*[^*]*?(\*|$)/g, '').trim() // remove asterisks content
+            : text.replaceAll('*', '').trim(); // remove just the asterisks
+    }
+
+    if (extension_settings.tts.apply_regex && extension_settings.tts.regex_pattern) {
+        const regex = regexFromString(extension_settings.tts.regex_pattern);
+        if (regex) {
+            text = text.replace(regex, '').replace(byParagraph ? /[^\S\n]+/g : /\s+/g, ' ').trim();
+        } else {
+            console.warn('Invalid regex pattern:', extension_settings.tts.regex_pattern);
+        }
+    }
+
+    return text;
+}
 
 /**
  * Clones a message, attaches the given message ID, then splits by paragraphs
@@ -314,7 +353,7 @@ function processAndQueueTtsMessage(message, messageId = null, { manual = false }
         return;
     }
 
-    const lines = clone.mes.split('\n');
+    const lines = prepareTtsText(clone, true).split('\n');
 
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
@@ -325,7 +364,7 @@ function processAndQueueTtsMessage(message, messageId = null, { manual = false }
 
         ttsJobQueue.push(
             Object.assign({}, clone, {
-                mes: line,
+                paragraphText: line,
             }),
         );
     }
@@ -711,36 +750,7 @@ async function processTtsQueue() {
         return;
     }
 
-    // Process unsegmented job (first time processing)
-    let text = extension_settings.tts.narrate_translated_only ? (currentTtsJob?.extra?.display_text || currentTtsJob.mes) : currentTtsJob.mes;
-
-    // Substitute macros
-    text = substituteParams(text);
-
-    if (extension_settings.tts.skip_codeblocks) {
-        text = text.replace(/```.*?```/gs, '').trim();
-        text = text.replace(/~~~.*?~~~/gs, '').trim();
-    }
-
-    if (extension_settings.tts.skip_tags) {
-        text = text.replace(/<.*?>[\s\S]*?<\/.*?>/g, '').trim();
-    }
-
-    if (!extension_settings.tts.pass_asterisks) {
-        text = extension_settings.tts.narrate_dialogues_only
-            ? text.replace(/\*[^*]*?(\*|$)/g, '').trim() // remove asterisks content
-            : text.replaceAll('*', '').trim(); // remove just the asterisks
-    }
-
-    if (extension_settings.tts.apply_regex && extension_settings.tts.regex_pattern) {
-        const regex = regexFromString(extension_settings.tts.regex_pattern);
-        if (regex) {
-            // Clean up extra spaces that might be left after removal
-            text = text.replace(regex, '').replace(/\s+/g, ' ').trim();
-        } else {
-            console.warn('Invalid regex pattern:', extension_settings.tts.regex_pattern);
-        }
-    }
+    let text = currentTtsJob.paragraphText ?? prepareTtsText(currentTtsJob);
 
     if (extension_settings.tts.narrate_quoted_only) {
         const partJoiner = (ttsProvider?.separator || ' ... ');
