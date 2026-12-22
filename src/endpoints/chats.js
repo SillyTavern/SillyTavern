@@ -202,6 +202,132 @@ async function listAllChatFiles(directories) {
 }
 
 /**
+ * @typedef {object} ParsedSearchQuery
+ * @property {string[][]} positiveGroups - Conjunctive list of disjunctive term/phrase groups: (A OR B) AND (C)
+ * @property {string[]} excludedTerms - Lowercase terms/phrases that disqualify the entire chat if matched anywhere
+ * @property {string[]} positiveTerms - Flat deduplicated list of all positive terms/phrases (for match previews)
+ * @property {boolean} isEmpty - Whether the query contains any actionable positive or negative terms
+ */
+
+/**
+ * Parses a raw search string into Google-style boolean groups, exact phrases, and exclusions.
+ * - `"..."` matches an exact phrase (case-insensitive).
+ * - `-term` and `-"phrase"` exclude a chat if found anywhere in messages or filename.
+ * - Uppercase `OR` joins adjacent positive terms/phrases and binds tighter than implicit `AND`.
+ *
+ * @param {string} rawQuery - Raw search input from the client
+ * @returns {ParsedSearchQuery}
+ */
+export function parseSearchQuery(rawQuery) {
+    const input = String(rawQuery ?? '');
+    /** @type {Array<{ type: 'TERM' | 'PHRASE', value: string, negated: boolean } | { type: 'OR' }>} */
+    const tokens = [];
+
+    let i = 0;
+    while (i < input.length) {
+        if (/\s/.test(input[i])) {
+            i++;
+            continue;
+        }
+
+        let negated = false;
+        if (input[i] === '-') {
+            if (i + 1 >= input.length || /\s/.test(input[i + 1])) {
+                tokens.push({ type: 'TERM', value: '-', negated: false });
+                i++;
+                continue;
+            }
+            negated = true;
+            i++;
+        }
+
+        if (input[i] === '"') {
+            i++; // consume opening quote
+            const start = i;
+            while (i < input.length && input[i] !== '"') {
+                i++;
+            }
+            const phrase = input.slice(start, i).toLowerCase();
+            if (i < input.length && input[i] === '"') {
+                i++; // consume closing quote
+            }
+            if (phrase.length > 0) {
+                tokens.push({ type: 'PHRASE', value: phrase, negated });
+            }
+        } else {
+            const start = i;
+            while (i < input.length && !/\s/.test(input[i]) && input[i] !== '"') {
+                i++;
+            }
+            const rawToken = input.slice(start, i);
+            if (!negated && rawToken === 'OR') {
+                tokens.push({ type: 'OR' });
+            } else {
+                tokens.push({ type: 'TERM', value: rawToken.toLowerCase(), negated });
+            }
+        }
+    }
+
+    /** @type {Set<string>} */
+    const excludedSet = new Set();
+    /** @type {Array<{ type: 'TERM' | 'PHRASE', value: string } | { type: 'OR' }>} */
+    const positiveTokens = [];
+
+    for (const token of tokens) {
+        if (token.type !== 'OR' && token.negated) {
+            excludedSet.add(token.value);
+        } else {
+            positiveTokens.push(token);
+        }
+    }
+
+    /** @type {string[][]} */
+    const positiveGroups = [];
+    let expectOrOperand = false;
+
+    for (let idx = 0; idx < positiveTokens.length; idx++) {
+        const token = positiveTokens[idx];
+
+        if (token.type === 'OR') {
+            const nextToken = positiveTokens[idx + 1];
+            const hasValidLeft = positiveGroups.length > 0 && !expectOrOperand;
+            const hasValidRight = Boolean(nextToken && nextToken.type !== 'OR');
+
+            if (hasValidLeft && hasValidRight) {
+                expectOrOperand = true;
+            } else if (expectOrOperand) {
+                const currentGroup = positiveGroups[positiveGroups.length - 1];
+                if (!currentGroup.includes('or')) {
+                    currentGroup.push('or');
+                }
+                expectOrOperand = false;
+            } else {
+                positiveGroups.push(['or']);
+            }
+        } else if (expectOrOperand) {
+            const currentGroup = positiveGroups[positiveGroups.length - 1];
+            if (!currentGroup.includes(token.value)) {
+                currentGroup.push(token.value);
+            }
+            expectOrOperand = false;
+        } else {
+            positiveGroups.push([token.value]);
+        }
+    }
+
+    const excludedTerms = Array.from(excludedSet);
+    const positiveTerms = Array.from(new Set(positiveGroups.flat()));
+    const isEmpty = positiveGroups.length === 0 && excludedTerms.length === 0;
+
+    return {
+        positiveGroups,
+        excludedTerms,
+        positiveTerms,
+        isEmpty,
+    };
+}
+
+/**
  * Cuts out the part of a message around the first search term found in it.
  * @param {string} message - The message text
  * @param {string[]} fragments - The lowercase search terms
