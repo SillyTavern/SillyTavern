@@ -562,7 +562,7 @@ export class ChatCompletionService {
                 const preset = (presetName ? presetManager.getCompletionPresetByName(presetName) : {}) ?? (customConnection ? {} : undefined);
                 if (preset) {
                     // Convert preset to payload and merge with custom parameters
-                    requestData = await this.presetToGeneratePayload(preset, {}, requestData, toolMap, customConnection);
+                    requestData = await this.presetToGeneratePayload(preset, {}, requestData, customConnection, toolMap);
                     hasSettings = true;
                 } else {
                     console.warn(`Preset "${presetName}" not found, continuing with default settings`);
@@ -587,11 +587,11 @@ export class ChatCompletionService {
      * @param {Object} preset - The preset configuration
      * @param {Object} overridePreset - Additional parameters to override preset values
      * @param {Object} overridePayload - Additional parameters to override payload values
+     * @param {import('./custom-providers.js').CustomConnectionSnapshot} [customConnection] - Resolved Custom tuple applied before generation construction
      * @param {Map} toolMap - map of tool names to ToolDefinitions to add to the payload
      * @returns {Promise<any>} - Formatted payload for chat completion API
-     * @param {import('./custom-providers.js').CustomConnectionSnapshot} [customConnection] - Resolved Custom tuple applied before generation construction
      */
-    static async presetToGeneratePayload(preset, overridePreset = {}, overridePayload = {}, toolMap = null, customConnection = undefined) {
+    static async presetToGeneratePayload(preset, overridePreset = {}, overridePayload = {}, customConnection = undefined, toolMap = null) {
         if (!preset || typeof preset !== 'object') {
             throw new Error('Invalid preset: must be an object');
         }
