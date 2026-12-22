@@ -73,3 +73,26 @@ describe('BYAF import buffer handling', () => {
         await expect(parser.parse()).rejects.toThrow();
     });
 });
+
+describe('BYAF chat import dates', () => {
+    test('does not throw when messages have no createdAt', () => {
+        const scenario = {
+            firstMessages: [{ text: 'Hello' }],
+            messages: [{ type: 'human', text: 'Hi' }],
+        };
+        const chat = ByafParser.getChatFromScenario(scenario, 'User', 'Char', []);
+        const lines = chat.split('\n').map(line => JSON.parse(line));
+        expect(lines[1].mes).toBe('Hello');
+        expect(lines[1].send_date).toBeTruthy();
+    });
+
+    test('keeps the first dated message as the chat start date', () => {
+        const scenario = {
+            firstMessages: [{ text: 'Hello' }],
+            messages: [{ type: 'human', text: 'Hi', createdAt: '2024-01-01T00:00:00.000Z' }],
+        };
+        const chat = ByafParser.getChatFromScenario(scenario, 'User', 'Char', []);
+        const lines = chat.split('\n').map(line => JSON.parse(line));
+        expect(lines[1].send_date).toBe('2024-01-01T00:00:00.000Z');
+    });
+});
