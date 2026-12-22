@@ -792,6 +792,8 @@ export class AutoComplete {
      * @param {KeyboardEvent} evt The event.
      */
     async handleKeyDown(evt) {
+        if (evt.isComposing) return;
+
         // autocomplete is shown and cursor at end of current command name (or inside name and typed or forced)
         if (this.isActive && this.isReplaceable) {
             // actions in the list

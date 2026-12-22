@@ -991,15 +991,15 @@ export function initRossMods() {
      * @param {KeyboardEvent} event
      */
     async function processHotkeys(event) {
-        // Default hotkeys and shortcuts shouldn't work if any popup is currently open
-        if (Popup.util.isPopupOpen()) {
+        // Default hotkeys and shortcuts shouldn't work if any popup is currently open or an IME is composing
+        if (Popup.util.isPopupOpen() || event.isComposing) {
             return;
         }
 
         //Enter to send when send_textarea in focus
         if (document.activeElement == hotkeyTargets.send_textarea) {
             const sendOnEnter = shouldSendOnEnter();
-            if (!event.isComposing && !event.shiftKey && !event.ctrlKey && !event.altKey && event.key == 'Enter' && sendOnEnter) {
+            if (!event.shiftKey && !event.ctrlKey && !event.altKey && event.key == 'Enter' && sendOnEnter) {
                 event.preventDefault();
                 sendTextareaMessage();
                 return;
