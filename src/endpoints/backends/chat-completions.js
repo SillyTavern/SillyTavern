@@ -2472,7 +2472,7 @@ router.post('/generate', async function (request, response) {
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.PERPLEXITY) {
             apiUrl = API_PERPLEXITY;
             apiKey = readSecret(request.user.directories, SECRET_KEYS.PERPLEXITY, request.body.secret_id);
-            headers = {};
+            headers = { 'X-Pplx-Integration': 'sillytavern' };
             bodyParams = {
                 reasoning_effort: request.body.reasoning_effort,
             };
