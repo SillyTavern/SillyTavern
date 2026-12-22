@@ -5646,7 +5646,13 @@ function filterByInclusionGroups(newEntries, allActivatedEntries, buffer, scanSt
         return;
     }
 
-    const removeEntry = (entry) => newEntries.splice(newEntries.indexOf(entry), 1);
+    // An entry that is in several groups can lose in each of them, but can only be removed once
+    const removeEntry = (entry) => {
+        const index = newEntries.indexOf(entry);
+        if (index !== -1) {
+            newEntries.splice(index, 1);
+        }
+    };
     function removeAllBut(group, chosen, logging = true) {
         for (const entry of group) {
             if (entry === chosen) {
@@ -5671,7 +5677,7 @@ function filterByInclusionGroups(newEntries, allActivatedEntries, buffer, scanSt
             continue;
         }
 
-        if (Array.from(allActivatedEntries.values()).some(x => x.group === key)) {
+        if (Array.from(allActivatedEntries.values()).some(x => splitCsv(x.group).includes(key))) {
             console.debug(`[WI] Skipping inclusion group check, group '${key}' was already activated`);
             // We need to forcefully deactivate all other entries in the group
             removeAllBut(group, null, false);
