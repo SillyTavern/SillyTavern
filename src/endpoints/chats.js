@@ -707,14 +707,15 @@ async function checkChatIntegrity(filePath, integritySlug, before) {
  * @param {string} pathToFile - Path to the chat file
  * @param {object} additionalData - Additional data to include in the result
  * @param {boolean} withMetadata - Whether to read chat metadata
- * @param {ChatMatchFunction|null} matcher - Optional function to match messages
+ * @param {ChatMatchFunction|ChatSearchEvaluator|null} matcher - Optional function or evaluator to match messages
  * @returns {Promise<ChatInfo>}
  *
  * @typedef {(textArray: string[]) => boolean} ChatMatchFunction
  */
 export async function getChatInfo(pathToFile, additionalData = {}, withMetadata = false, matcher = null) {
     const parsedPath = path.parse(pathToFile);
-    const hasMatcher = (typeof matcher === 'function');
+    const isEvaluator = Boolean(matcher && typeof matcher === 'object' && typeof matcher.feedText === 'function');
+    const hasMatcher = isEvaluator || (typeof matcher === 'function');
 
     // A chat that is deleted while a scan is running is not an error: treat it like a corrupted chat and move on.
     const chatVanished = () => {
@@ -785,15 +786,24 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
                     chatData.chat_metadata = jsonData.chat_metadata;
                 }
             }
-            // Skip matching if any match was already found
-            if (hasMatcher && !hasAnyMatch && itemCounter > 0) {
-                const jsonData = tryParse(line);
-                if (jsonData) {
-                    matchBuffer.push(jsonData.mes || '');
-                    if (matcher(matchBuffer)) {
-                        hasAnyMatch = true;
-                        chatData.match_message = String(jsonData.mes || '');
-                        matchBuffer = [];
+            // Skip matching if the outcome can no longer change
+            if (hasMatcher && itemCounter > 0) {
+                if (isEvaluator) {
+                    if (!matcher.canStopScanning()) {
+                        const jsonData = tryParse(line);
+                        if (jsonData) {
+                            matcher.feedText(jsonData.mes || '', true);
+                        }
+                    }
+                } else if (!hasAnyMatch) {
+                    const jsonData = tryParse(line);
+                    if (jsonData) {
+                        matchBuffer.push(jsonData.mes || '');
+                        if (matcher(matchBuffer)) {
+                            hasAnyMatch = true;
+                            chatData.match_message = String(jsonData.mes || '');
+                            matchBuffer = [];
+                        }
                     }
                 }
             }
@@ -809,7 +819,11 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
                     chatData.is_empty = itemCounter === 1 && jsonData.mes === undefined;
                     chatData.mes = chatData.is_empty ? chatData.mes : (jsonData.mes || '[The message is empty]');
                     chatData.last_mes = jsonData.send_date || new Date(Math.round(stats.mtimeMs)).toISOString();
-                    chatData.match = hasMatcher ? hasAnyMatch : true;
+                    const finalMatch = hasMatcher ? (isEvaluator ? matcher.isMatch() : hasAnyMatch) : true;
+                    chatData.match = finalMatch;
+                    if (isEvaluator && finalMatch) {
+                        chatData.match_message = matcher.getMatchMessage();
+                    }
 
                     res(chatData);
                 } else {
@@ -821,7 +835,11 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
                     chatData.chat_items = Math.max(itemCounter - 2, 0);
                     chatData.is_empty = false;
                     chatData.mes = '[The message is empty]';
-                    chatData.match = hasMatcher ? hasAnyMatch : true;
+                    const finalMatch = hasMatcher ? (isEvaluator ? matcher.isMatch() : hasAnyMatch) : true;
+                    chatData.match = finalMatch;
+                    if (isEvaluator && finalMatch) {
+                        chatData.match_message = matcher.getMatchMessage();
+                    }
                     res(chatData);
                 }
             } else {
