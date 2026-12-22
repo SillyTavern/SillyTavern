@@ -1422,22 +1422,8 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
          */
         const results = [];
 
-        /** @type {string[]} */
-        const fragments = query ? query.trim().toLowerCase().split(/\s+/).filter(x => x) : [];
-
-        /**
-         * Creates a matcher for one chat. The terms may be spread over several messages, and the matcher is called
-         * again for every message added, so it remembers the terms it still has to find and only reads the last one.
-         * @returns {ChatMatchFunction}
-         */
-        const createTextMatcher = () => {
-            let missing = fragments;
-            return (textArray) => {
-                const text = String(textArray.at(-1) ?? '').toLowerCase();
-                missing = missing.filter(fragment => !text.includes(fragment));
-                return missing.length === 0;
-            };
-        };
+        const parsedQuery = parseSearchQuery(query);
+        const hasActiveQuery = !parsedQuery.isEmpty;
 
         const limit = Number(max) > 0 ? Number(max) : Number.MAX_SAFE_INTEGER;
 
@@ -1446,22 +1432,29 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
                 break;
             }
 
-            const matcher = query ? createTextMatcher() : null;
-            const chatInfo = await getChatInfo(filePath, {}, false, matcher);
-            const hasMatch = chatInfo.match || createTextMatcher()([chatInfo.file_id ?? '']);
+            const evaluator = hasActiveQuery ? createChatSearchEvaluator(parsedQuery) : null;
+            const chatInfo = await getChatInfo(filePath, {}, false, evaluator);
 
             // Skip corrupted or invalid chat files
             if (!chatInfo.file_name) {
                 continue;
             }
 
+            if (evaluator) {
+                // Evaluate file_id through the same evaluator so filename terms can satisfy
+                // positive groups AND filename exclusions (-term) properly disqualify the chat.
+                evaluator.feedText(chatInfo.file_id ?? '', false);
+            }
+
+            const hasMatch = evaluator ? evaluator.isMatch() : true;
+
             // Empty chats without a file name match are skipped when searching with a query
-            if (query && chatInfo.chat_items === 0 && !hasMatch) {
+            if (hasActiveQuery && chatInfo.chat_items === 0 && !hasMatch) {
                 continue;
             }
 
             // If no search query or a match was found, include the chat in results
-            if (!query || hasMatch) {
+            if (!hasActiveQuery || hasMatch) {
                 results.push({
                     file_name: chatInfo.file_id,
                     file_size: chatInfo.file_size,
@@ -1469,7 +1462,9 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
                     is_empty: chatInfo.is_empty,
                     last_mes: chatInfo.last_mes,
                     preview_message: getPreviewMessage(chatInfo.mes),
-                    match_message: chatInfo.match_message ? getMatchPreview(chatInfo.match_message, fragments) : undefined,
+                    match_message: chatInfo.match_message
+                        ? getMatchPreview(chatInfo.match_message, parsedQuery.positiveTerms)
+                        : undefined,
                     avatar: pngFile,
                     group: groupId,
                 });
