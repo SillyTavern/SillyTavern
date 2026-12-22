@@ -1809,8 +1809,6 @@ const aimlapi = express.Router();
 
 aimlapi.post('/models', async (request, response) => {
     try {
-        const key = readSecret(request.user.directories, SECRET_KEYS.AIMLAPI);
-
         // No authorization necessary to list models.
         const modelsResponse = await fetch('https://api.aimlapi.com/v1/models', {
             method: 'GET',
