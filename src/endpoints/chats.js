@@ -328,6 +328,76 @@ export function parseSearchQuery(rawQuery) {
 }
 
 /**
+ * @typedef {object} ChatSearchEvaluator
+ * @property {(rawText: string, isMessage?: boolean) => void} feedText - Feeds a message or filename into the evaluator
+ * @property {() => boolean} isMatch - Whether all positive groups matched and no excluded terms appeared
+ * @property {() => boolean} canStopScanning - True when further text cannot change the final outcome
+ * @property {() => string | undefined} getMatchMessage - First message text that matched a positive term/phrase
+ */
+
+/**
+ * Creates a per-chat streaming evaluator for a parsed search query.
+ * @param {ParsedSearchQuery} parsedQuery
+ * @returns {ChatSearchEvaluator}
+ */
+export function createChatSearchEvaluator(parsedQuery) {
+    let remainingGroups = parsedQuery.positiveGroups.map(group => [...group]);
+    const { excludedTerms, positiveTerms } = parsedQuery;
+    const hasExclusions = excludedTerms.length > 0;
+    let excludedFound = false;
+    /** @type {string | undefined} */
+    let firstPositiveMatchMessage = undefined;
+
+    return {
+        feedText(rawText, isMessage = true) {
+            if (excludedFound) {
+                return;
+            }
+
+            const text = String(rawText ?? '');
+            if (!text) {
+                return;
+            }
+
+            const lowered = text.toLowerCase();
+
+            if (hasExclusions && excludedTerms.some(term => lowered.includes(term))) {
+                excludedFound = true;
+                remainingGroups = [];
+                return;
+            }
+
+            if (remainingGroups.length > 0) {
+                remainingGroups = remainingGroups.filter(
+                    group => !group.some(term => lowered.includes(term)),
+                );
+            }
+
+            if (isMessage && firstPositiveMatchMessage === undefined && positiveTerms.length > 0) {
+                if (positiveTerms.some(term => lowered.includes(term))) {
+                    firstPositiveMatchMessage = text;
+                }
+            }
+        },
+
+        isMatch() {
+            return !excludedFound && remainingGroups.length === 0;
+        },
+
+        canStopScanning() {
+            if (excludedFound) {
+                return true;
+            }
+            return !hasExclusions && remainingGroups.length === 0;
+        },
+
+        getMatchMessage() {
+            return firstPositiveMatchMessage;
+        },
+    };
+}
+
+/**
  * Cuts out the part of a message around the first search term found in it.
  * @param {string} message - The message text
  * @param {string[]} fragments - The lowercase search terms
