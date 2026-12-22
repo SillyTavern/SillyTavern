@@ -627,6 +627,9 @@ export class Popup {
         this.dlg.addEventListener('close', closeListener.bind(this));
 
         const keyListener = async (evt) => {
+            if (evt.isComposing)
+                return;
+
             switch (evt.key) {
                 case 'Enter': {
                     // CTRL+Enter counts as a closing action, but all other modifiers (ALT, SHIFT) should not trigger this
