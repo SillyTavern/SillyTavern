@@ -269,16 +269,10 @@ class WorldInfoBuffer {
         }
     }
 
-    /**
-     * Gets a string that respects the case sensitivity setting
-     * @param {string} str The string to transform
-     * @param {WIScanEntry} entry The entry that triggered the scan
-     * @returns {string} The transformed string
-    */
-    #transformString(str, entry) {
-        const caseSensitive = entry.caseSensitive ?? world_info_case_sensitive;
-        return caseSensitive ? str : str.toLowerCase();
-    }
+    // Many keys and entries scan identical text. Keep only the last pair so
+    // changes in depth, injections or recursion need no explicit invalidation.
+    #lastHaystack = '';
+    #lowerHaystack = '';
 
     /**
      * Gets all messages up to the given depth + recursion buffer.
@@ -352,8 +346,15 @@ class WorldInfoBuffer {
         }
 
         // Otherwise we do normal matching of plaintext with the chosen entry settings
-        haystack = this.#transformString(haystack, entry);
-        const transformedString = this.#transformString(needle, entry);
+        const caseSensitive = entry.caseSensitive ?? world_info_case_sensitive;
+        if (!caseSensitive) {
+            if (haystack !== this.#lastHaystack) {
+                this.#lowerHaystack = haystack.toLowerCase();
+                this.#lastHaystack = haystack;
+            }
+            haystack = this.#lowerHaystack;
+        }
+        const transformedString = caseSensitive ? needle : needle.toLowerCase();
         const matchWholeWords = entry.matchWholeWords ?? world_info_match_whole_words;
 
         if (matchWholeWords) {
