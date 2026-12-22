@@ -222,6 +222,10 @@ class WorldInfoBuffer {
      */
     #depthBuffer = [];
 
+    // Messages and the starting depth are fixed for this scan. Only reuse the chat portion.
+    #prefixDepth = 0;
+    #chatPrefix = '';
+
     /**
      * @type {string[]} Array of strings added by recursive scanning
      */
@@ -304,7 +308,11 @@ class WorldInfoBuffer {
 
         const MATCHER = '\x01';
         const JOINER = '\n' + MATCHER;
-        let result = MATCHER + this.#depthBuffer.slice(this.#startDepth, depth).join(JOINER);
+        if (depth !== this.#prefixDepth) {
+            this.#chatPrefix = MATCHER + this.#depthBuffer.slice(this.#startDepth, depth).join(JOINER);
+            this.#prefixDepth = depth;
+        }
+        let result = this.#chatPrefix;
 
         if (entry.matchPersonaDescription && this.#globalScanData.personaDescription) {
             result += JOINER + this.#globalScanData.personaDescription;
