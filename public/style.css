@@ -1735,6 +1735,14 @@ button {
     right: var(--searchAcRight, 1vw);
     top: var(--searchAcTop, auto);
     bottom: auto !important;
+
+    /* The base cap (95vh minus the input's distance from the window bottom)
+       sizes an upward-growing list. This one grows downward, so its room is
+       whatever is below the input. */
+    .autoComplete {
+        max-height: calc(100vh - var(--searchAcTop, 0px));
+        max-height: calc(100dvh - var(--searchAcTop, 0px));
+    }
 }
 
 /* Same anchoring for the exact-match details hint: below the input, at its
