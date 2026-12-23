@@ -92,6 +92,40 @@ describe('parseSearchQuery', () => {
         expect(parsed.excludedTerms).toEqual(['spoiler']);
         expect(parsed.isEmpty).toBe(false);
     });
+
+    test('target:content and target:title set the search scope', () => {
+        expect(chats.parseSearchQuery('cat target:content').searchTarget).toBe('content');
+        expect(chats.parseSearchQuery('cat target:title').searchTarget).toBe('title');
+        expect(chats.parseSearchQuery('cat').searchTarget).toBeNull();
+    });
+
+    test('the target prefix and its value are case-insensitive', () => {
+        expect(chats.parseSearchQuery('cat Target:Content').searchTarget).toBe('content');
+        expect(chats.parseSearchQuery('cat TARGET:TITLE').searchTarget).toBe('title');
+    });
+
+    test('a target filter is not a search term', () => {
+        const parsed = chats.parseSearchQuery('cat target:title dog');
+        expect(parsed.positiveGroups).toEqual([['cat'], ['dog']]);
+    });
+
+    test('both targets together mean the default scope', () => {
+        expect(chats.parseSearchQuery('cat target:title target:content').searchTarget).toBeNull();
+    });
+
+    test('invalid target values become literal terms', () => {
+        for (const query of ['target:foo', 'target:', 'target:contents']) {
+            const parsed = chats.parseSearchQuery(query);
+            expect(parsed.searchTarget).toBeNull();
+            expect(parsed.positiveGroups.flat()).toContain(query.toLowerCase());
+        }
+    });
+
+    test('a target inside quotes stays part of the phrase', () => {
+        const parsed = chats.parseSearchQuery('"target:title"');
+        expect(parsed.searchTarget).toBeNull();
+        expect(parsed.positiveGroups).toEqual([['target:title']]);
+    });
 });
 
 describe('createChatSearchEvaluator', () => {
@@ -155,6 +189,35 @@ describe('createChatSearchEvaluator', () => {
 
     test('empty queries match everything', () => {
         expect(searchChat('', ['Any message at all']).isMatch()).toBe(true);
+    });
+
+    test('target:title ignores message text', () => {
+        expect(searchChat('sword target:title', ['I found a sword'], 'quest').isMatch()).toBe(false);
+        expect(searchChat('sword target:title', ['nothing relevant'], 'sword').isMatch()).toBe(true);
+    });
+
+    test('target:content ignores the file name', () => {
+        expect(searchChat('sword target:content', ['I found a sword'], 'quest').isMatch()).toBe(true);
+        expect(searchChat('sword target:content', ['nothing relevant'], 'sword').isMatch()).toBe(false);
+    });
+
+    test('exclusions follow the target scope', () => {
+        // 'dog' only appears in messages, so a title-scoped query is not excluded by it
+        expect(searchChat('cat -dog target:title', ['a dog barks'], 'cat').isMatch()).toBe(true);
+        // a title-scoped exclusion still disqualifies through the file name
+        expect(searchChat('cat -dog target:title', ['nothing'], 'dog cat').isMatch()).toBe(false);
+        // a content-scoped exclusion ignores the file name
+        expect(searchChat('cat -dog target:content', ['a cat'], 'dog').isMatch()).toBe(true);
+    });
+
+    test('a title-scoped query can stop scanning immediately', () => {
+        const evaluator = chats.createChatSearchEvaluator(chats.parseSearchQuery('cat target:title'));
+        expect(evaluator.canStopScanning()).toBe(true);
+    });
+
+    test('a title match is not reported as a match message', () => {
+        const evaluator = searchChat('sword target:title', ['any message'], 'sword');
+        expect(evaluator.isMatch()).toBe(true);
     });
 });
 
@@ -255,5 +318,26 @@ describe('/api/chats/search operators', () => {
         expect(await search({ query: 'peace OR', avatar_url: 'Alice.png' })).toEqual([]);
         // 'sword OR' matches quest, because 'sword' itself contains the substring 'or'
         expect((await search({ query: 'sword OR', avatar_url: 'Alice.png' })).map(x => x.file_name)).toEqual(['quest']);
+    });
+
+    test('target:title matches file names only', async () => {
+        // 'sword' only appears inside quest's messages, not its file name
+        expect(await search({ query: 'sword target:title', avatar_url: 'Alice.png' })).toEqual([]);
+        expect((await search({ query: 'slayer target:title', avatar_url: 'Alice.png' })).map(x => x.file_name)).toEqual(['slayer']);
+        // 'dragon' is in two chats' contents but in no file name
+        expect(await search({ query: 'dragon target:title', avatar_url: 'Alice.png' })).toEqual([]);
+    });
+
+    test('target:content matches messages only', async () => {
+        expect((await search({ query: 'sword target:content', avatar_url: 'Alice.png' })).map(x => x.file_name)).toEqual(['quest']);
+        // 'peace' only appears in the peace chat's file name, not its messages
+        expect(await search({ query: 'peace target:content', avatar_url: 'Alice.png' })).toEqual([]);
+    });
+
+    test('target filters follow exclusions into the chosen scope', async () => {
+        // title scope: -peace removes the peace chat by file name, contents are not scanned
+        expect((await search({ query: 'target:title -peace', avatar_url: 'Alice.png' })).map(x => x.file_name).sort()).toEqual(['quest', 'slayer']);
+        // content scope: the file name 'peace' no longer disqualifies anything
+        expect((await search({ query: '-peace target:content', avatar_url: 'Alice.png' })).map(x => x.file_name).sort()).toEqual(['peace', 'quest', 'slayer']);
     });
 });

@@ -207,6 +207,7 @@ async function listAllChatFiles(directories) {
  * @property {string[]} excludedTerms - Lowercase terms/phrases that disqualify the entire chat if matched anywhere
  * @property {string[]} positiveTerms - Flat deduplicated list of all positive terms/phrases (for match previews)
  * @property {boolean} isEmpty - Whether the query contains any actionable positive or negative terms
+ * @property {('title'|'content'|null)} searchTarget - Search scope: 'title' matches file names only, 'content' matches message text only, null matches both
  */
 
 /**
@@ -214,6 +215,7 @@ async function listAllChatFiles(directories) {
  * - `"..."` matches an exact phrase (case-insensitive).
  * - `-term` and `-"phrase"` exclude a chat if found anywhere in messages or filename.
  * - Uppercase `OR` joins adjacent positive terms/phrases and binds tighter than implicit `AND`.
+ * - `target:content` and `target:title` limit matching to message text or file names; unknown values stay literal.
  *
  * @param {string} rawQuery - Raw search input from the client
  * @returns {ParsedSearchQuery}
@@ -222,6 +224,8 @@ export function parseSearchQuery(rawQuery) {
     const input = String(rawQuery ?? '');
     /** @type {Array<{ type: 'TERM' | 'PHRASE', value: string, negated: boolean } | { type: 'OR' }>} */
     const tokens = [];
+    /** @type {Set<'title' | 'content'>} */
+    const searchTargets = new Set();
 
     let i = 0;
     while (i < input.length) {
@@ -260,10 +264,19 @@ export function parseSearchQuery(rawQuery) {
                 i++;
             }
             const rawToken = input.slice(start, i);
+            const lowerToken = rawToken.toLowerCase();
             if (!negated && rawToken === 'OR') {
                 tokens.push({ type: 'OR' });
+            } else if (!negated && lowerToken.startsWith('target:')) {
+                const targetValue = lowerToken.slice('target:'.length);
+                if (targetValue === 'content' || targetValue === 'title') {
+                    searchTargets.add(targetValue);
+                } else {
+                    // Unknown target values are kept as literal terms
+                    tokens.push({ type: 'TERM', value: lowerToken, negated: false });
+                }
             } else {
-                tokens.push({ type: 'TERM', value: rawToken.toLowerCase(), negated });
+                tokens.push({ type: 'TERM', value: lowerToken, negated });
             }
         }
     }
@@ -319,11 +332,15 @@ export function parseSearchQuery(rawQuery) {
     const positiveTerms = Array.from(new Set(positiveGroups.flat()));
     const isEmpty = positiveGroups.length === 0 && excludedTerms.length === 0;
 
+    // Both targets (or none) mean search everything, the default
+    const searchTarget = searchTargets.size === 1 ? Array.from(searchTargets)[0] : null;
+
     return {
         positiveGroups,
         excludedTerms,
         positiveTerms,
         isEmpty,
+        searchTarget,
     };
 }
 
@@ -342,7 +359,7 @@ export function parseSearchQuery(rawQuery) {
  */
 export function createChatSearchEvaluator(parsedQuery) {
     let remainingGroups = parsedQuery.positiveGroups.map(group => [...group]);
-    const { excludedTerms, positiveTerms } = parsedQuery;
+    const { excludedTerms, positiveTerms, searchTarget = null } = parsedQuery;
     const hasExclusions = excludedTerms.length > 0;
     let excludedFound = false;
     /** @type {string | undefined} */
@@ -351,6 +368,11 @@ export function createChatSearchEvaluator(parsedQuery) {
     return {
         feedText(rawText, isMessage = true) {
             if (excludedFound) {
+                return;
+            }
+
+            // Terms outside the search target can never change the outcome
+            if ((searchTarget === 'title' && isMessage) || (searchTarget === 'content' && !isMessage)) {
                 return;
             }
 
@@ -385,6 +407,10 @@ export function createChatSearchEvaluator(parsedQuery) {
         },
 
         canStopScanning() {
+            // Title-only searches never look at messages, so the scan can stop before it starts
+            if (searchTarget === 'title') {
+                return true;
+            }
             if (excludedFound) {
                 return true;
             }
