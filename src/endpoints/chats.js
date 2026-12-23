@@ -202,6 +202,228 @@ async function listAllChatFiles(directories) {
 }
 
 /**
+ * @typedef {object} ParsedSearchQuery
+ * @property {string[][]} positiveGroups - Conjunctive list of disjunctive term/phrase groups: (A OR B) AND (C)
+ * @property {string[]} excludedTerms - Lowercase terms/phrases that disqualify the entire chat if matched anywhere
+ * @property {string[]} positiveTerms - Flat deduplicated list of all positive terms/phrases (for match previews)
+ * @property {boolean} isEmpty - Whether the query contains any actionable positive or negative terms
+ * @property {('title'|'content'|null)} searchTarget - Search scope: 'title' matches file names only, 'content' matches message text only, null matches both
+ */
+
+/**
+ * Parses a raw search string into Google-style boolean groups, exact phrases, and exclusions.
+ * - `"..."` matches an exact phrase (case-insensitive).
+ * - `-term` and `-"phrase"` exclude a chat if found anywhere in messages or filename.
+ * - Uppercase `OR` joins adjacent positive terms/phrases and binds tighter than implicit `AND`.
+ * - `target:content` and `target:title` limit matching to message text or file names; unknown values stay literal.
+ *
+ * @param {string} rawQuery - Raw search input from the client
+ * @returns {ParsedSearchQuery}
+ */
+export function parseSearchQuery(rawQuery) {
+    const input = String(rawQuery ?? '');
+    /** @type {Array<{ type: 'TERM' | 'PHRASE', value: string, negated: boolean } | { type: 'OR' }>} */
+    const tokens = [];
+    /** @type {Set<'title' | 'content'>} */
+    const searchTargets = new Set();
+
+    let i = 0;
+    while (i < input.length) {
+        if (/\s/.test(input[i])) {
+            i++;
+            continue;
+        }
+
+        let negated = false;
+        if (input[i] === '-') {
+            if (i + 1 >= input.length || /\s/.test(input[i + 1])) {
+                tokens.push({ type: 'TERM', value: '-', negated: false });
+                i++;
+                continue;
+            }
+            negated = true;
+            i++;
+        }
+
+        if (input[i] === '"') {
+            i++; // consume opening quote
+            const start = i;
+            while (i < input.length && input[i] !== '"') {
+                i++;
+            }
+            const phrase = input.slice(start, i).toLowerCase();
+            if (i < input.length && input[i] === '"') {
+                i++; // consume closing quote
+            }
+            if (phrase.length > 0) {
+                tokens.push({ type: 'PHRASE', value: phrase, negated });
+            }
+        } else {
+            const start = i;
+            while (i < input.length && !/\s/.test(input[i]) && input[i] !== '"') {
+                i++;
+            }
+            const rawToken = input.slice(start, i);
+            const lowerToken = rawToken.toLowerCase();
+            if (!negated && rawToken === 'OR') {
+                tokens.push({ type: 'OR' });
+            } else if (!negated && lowerToken.startsWith('target:')) {
+                const targetValue = lowerToken.slice('target:'.length);
+                if (targetValue === 'content' || targetValue === 'title') {
+                    searchTargets.add(targetValue);
+                } else {
+                    // Unknown target values are kept as literal terms
+                    tokens.push({ type: 'TERM', value: lowerToken, negated: false });
+                }
+            } else {
+                tokens.push({ type: 'TERM', value: lowerToken, negated });
+            }
+        }
+    }
+
+    /** @type {Set<string>} */
+    const excludedSet = new Set();
+    /** @type {Array<{ type: 'TERM' | 'PHRASE', value: string } | { type: 'OR' }>} */
+    const positiveTokens = [];
+
+    for (const token of tokens) {
+        if (token.type !== 'OR' && token.negated) {
+            excludedSet.add(token.value);
+        } else {
+            positiveTokens.push(token);
+        }
+    }
+
+    /** @type {string[][]} */
+    const positiveGroups = [];
+    let expectOrOperand = false;
+
+    for (let idx = 0; idx < positiveTokens.length; idx++) {
+        const token = positiveTokens[idx];
+
+        if (token.type === 'OR') {
+            const nextToken = positiveTokens[idx + 1];
+            const hasValidLeft = positiveGroups.length > 0 && !expectOrOperand;
+            const hasValidRight = Boolean(nextToken && nextToken.type !== 'OR');
+
+            if (hasValidLeft && hasValidRight) {
+                expectOrOperand = true;
+            } else if (expectOrOperand) {
+                const currentGroup = positiveGroups[positiveGroups.length - 1];
+                if (!currentGroup.includes('or')) {
+                    currentGroup.push('or');
+                }
+                expectOrOperand = false;
+            } else {
+                positiveGroups.push(['or']);
+            }
+        } else if (expectOrOperand) {
+            const currentGroup = positiveGroups[positiveGroups.length - 1];
+            if (!currentGroup.includes(token.value)) {
+                currentGroup.push(token.value);
+            }
+            expectOrOperand = false;
+        } else {
+            positiveGroups.push([token.value]);
+        }
+    }
+
+    const excludedTerms = Array.from(excludedSet);
+    const positiveTerms = Array.from(new Set(positiveGroups.flat()));
+    const isEmpty = positiveGroups.length === 0 && excludedTerms.length === 0;
+
+    // Both targets (or none) mean search everything, the default
+    const searchTarget = searchTargets.size === 1 ? Array.from(searchTargets)[0] : null;
+
+    return {
+        positiveGroups,
+        excludedTerms,
+        positiveTerms,
+        isEmpty,
+        searchTarget,
+    };
+}
+
+/**
+ * @typedef {object} ChatSearchEvaluator
+ * @property {(rawText: string, isMessage?: boolean) => void} feedText - Feeds a message or filename into the evaluator
+ * @property {() => boolean} isMatch - Whether all positive groups matched and no excluded terms appeared
+ * @property {() => boolean} canStopScanning - True when further text cannot change the final outcome
+ * @property {() => string | undefined} getMatchMessage - First message text that matched a positive term/phrase
+ */
+
+/**
+ * Creates a per-chat streaming evaluator for a parsed search query.
+ * @param {ParsedSearchQuery} parsedQuery
+ * @returns {ChatSearchEvaluator}
+ */
+export function createChatSearchEvaluator(parsedQuery) {
+    let remainingGroups = parsedQuery.positiveGroups.map(group => [...group]);
+    const { excludedTerms, positiveTerms, searchTarget = null } = parsedQuery;
+    const hasExclusions = excludedTerms.length > 0;
+    let excludedFound = false;
+    /** @type {string | undefined} */
+    let firstPositiveMatchMessage = undefined;
+
+    return {
+        feedText(rawText, isMessage = true) {
+            if (excludedFound) {
+                return;
+            }
+
+            // Terms outside the search target can never change the outcome
+            if ((searchTarget === 'title' && isMessage) || (searchTarget === 'content' && !isMessage)) {
+                return;
+            }
+
+            const text = String(rawText ?? '');
+            if (!text) {
+                return;
+            }
+
+            const lowered = text.toLowerCase();
+
+            if (hasExclusions && excludedTerms.some(term => lowered.includes(term))) {
+                excludedFound = true;
+                remainingGroups = [];
+                return;
+            }
+
+            if (remainingGroups.length > 0) {
+                remainingGroups = remainingGroups.filter(
+                    group => !group.some(term => lowered.includes(term)),
+                );
+            }
+
+            if (isMessage && firstPositiveMatchMessage === undefined && positiveTerms.length > 0) {
+                if (positiveTerms.some(term => lowered.includes(term))) {
+                    firstPositiveMatchMessage = text;
+                }
+            }
+        },
+
+        isMatch() {
+            return !excludedFound && remainingGroups.length === 0;
+        },
+
+        canStopScanning() {
+            // Title-only searches never look at messages, so the scan can stop before it starts
+            if (searchTarget === 'title') {
+                return true;
+            }
+            if (excludedFound) {
+                return true;
+            }
+            return !hasExclusions && remainingGroups.length === 0;
+        },
+
+        getMatchMessage() {
+            return firstPositiveMatchMessage;
+        },
+    };
+}
+
+/**
  * Cuts out the part of a message around the first search term found in it.
  * @param {string} message - The message text
  * @param {string[]} fragments - The lowercase search terms
@@ -511,14 +733,15 @@ async function checkChatIntegrity(filePath, integritySlug, before) {
  * @param {string} pathToFile - Path to the chat file
  * @param {object} additionalData - Additional data to include in the result
  * @param {boolean} withMetadata - Whether to read chat metadata
- * @param {ChatMatchFunction|null} matcher - Optional function to match messages
+ * @param {ChatMatchFunction|ChatSearchEvaluator|null} matcher - Optional function or evaluator to match messages
  * @returns {Promise<ChatInfo>}
  *
  * @typedef {(textArray: string[]) => boolean} ChatMatchFunction
  */
 export async function getChatInfo(pathToFile, additionalData = {}, withMetadata = false, matcher = null) {
     const parsedPath = path.parse(pathToFile);
-    const hasMatcher = (typeof matcher === 'function');
+    const isEvaluator = Boolean(matcher && typeof matcher === 'object' && typeof matcher.feedText === 'function');
+    const hasMatcher = isEvaluator || (typeof matcher === 'function');
 
     // A chat that is deleted while a scan is running is not an error: treat it like a corrupted chat and move on.
     const chatVanished = () => {
@@ -589,15 +812,24 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
                     chatData.chat_metadata = jsonData.chat_metadata;
                 }
             }
-            // Skip matching if any match was already found
-            if (hasMatcher && !hasAnyMatch && itemCounter > 0) {
-                const jsonData = tryParse(line);
-                if (jsonData) {
-                    matchBuffer.push(jsonData.mes || '');
-                    if (matcher(matchBuffer)) {
-                        hasAnyMatch = true;
-                        chatData.match_message = String(jsonData.mes || '');
-                        matchBuffer = [];
+            // Skip matching if the outcome can no longer change
+            if (hasMatcher && itemCounter > 0) {
+                if (isEvaluator) {
+                    if (!matcher.canStopScanning()) {
+                        const jsonData = tryParse(line);
+                        if (jsonData) {
+                            matcher.feedText(jsonData.mes || '', true);
+                        }
+                    }
+                } else if (!hasAnyMatch) {
+                    const jsonData = tryParse(line);
+                    if (jsonData) {
+                        matchBuffer.push(jsonData.mes || '');
+                        if (matcher(matchBuffer)) {
+                            hasAnyMatch = true;
+                            chatData.match_message = String(jsonData.mes || '');
+                            matchBuffer = [];
+                        }
                     }
                 }
             }
@@ -613,7 +845,11 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
                     chatData.is_empty = itemCounter === 1 && jsonData.mes === undefined;
                     chatData.mes = chatData.is_empty ? chatData.mes : (jsonData.mes || '[The message is empty]');
                     chatData.last_mes = jsonData.send_date || new Date(Math.round(stats.mtimeMs)).toISOString();
-                    chatData.match = hasMatcher ? hasAnyMatch : true;
+                    const finalMatch = hasMatcher ? (isEvaluator ? matcher.isMatch() : hasAnyMatch) : true;
+                    chatData.match = finalMatch;
+                    if (isEvaluator && finalMatch) {
+                        chatData.match_message = matcher.getMatchMessage();
+                    }
 
                     res(chatData);
                 } else {
@@ -625,7 +861,11 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
                     chatData.chat_items = Math.max(itemCounter - 2, 0);
                     chatData.is_empty = false;
                     chatData.mes = '[The message is empty]';
-                    chatData.match = hasMatcher ? hasAnyMatch : true;
+                    const finalMatch = hasMatcher ? (isEvaluator ? matcher.isMatch() : hasAnyMatch) : true;
+                    chatData.match = finalMatch;
+                    if (isEvaluator && finalMatch) {
+                        chatData.match_message = matcher.getMatchMessage();
+                    }
                     res(chatData);
                 }
             } else {
@@ -1208,22 +1448,8 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
          */
         const results = [];
 
-        /** @type {string[]} */
-        const fragments = query ? query.trim().toLowerCase().split(/\s+/).filter(x => x) : [];
-
-        /**
-         * Creates a matcher for one chat. The terms may be spread over several messages, and the matcher is called
-         * again for every message added, so it remembers the terms it still has to find and only reads the last one.
-         * @returns {ChatMatchFunction}
-         */
-        const createTextMatcher = () => {
-            let missing = fragments;
-            return (textArray) => {
-                const text = String(textArray.at(-1) ?? '').toLowerCase();
-                missing = missing.filter(fragment => !text.includes(fragment));
-                return missing.length === 0;
-            };
-        };
+        const parsedQuery = parseSearchQuery(query);
+        const hasActiveQuery = !parsedQuery.isEmpty;
 
         const limit = Number(max) > 0 ? Number(max) : Number.MAX_SAFE_INTEGER;
 
@@ -1232,22 +1458,29 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
                 break;
             }
 
-            const matcher = query ? createTextMatcher() : null;
-            const chatInfo = await getChatInfo(filePath, {}, false, matcher);
-            const hasMatch = chatInfo.match || createTextMatcher()([chatInfo.file_id ?? '']);
+            const evaluator = hasActiveQuery ? createChatSearchEvaluator(parsedQuery) : null;
+            const chatInfo = await getChatInfo(filePath, {}, false, evaluator);
 
             // Skip corrupted or invalid chat files
             if (!chatInfo.file_name) {
                 continue;
             }
 
+            if (evaluator) {
+                // Evaluate file_id through the same evaluator so filename terms can satisfy
+                // positive groups AND filename exclusions (-term) properly disqualify the chat.
+                evaluator.feedText(chatInfo.file_id ?? '', false);
+            }
+
+            const hasMatch = evaluator ? evaluator.isMatch() : true;
+
             // Empty chats without a file name match are skipped when searching with a query
-            if (query && chatInfo.chat_items === 0 && !hasMatch) {
+            if (hasActiveQuery && chatInfo.chat_items === 0 && !hasMatch) {
                 continue;
             }
 
             // If no search query or a match was found, include the chat in results
-            if (!query || hasMatch) {
+            if (!hasActiveQuery || hasMatch) {
                 results.push({
                     file_name: chatInfo.file_id,
                     file_size: chatInfo.file_size,
@@ -1255,7 +1488,9 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
                     is_empty: chatInfo.is_empty,
                     last_mes: chatInfo.last_mes,
                     preview_message: getPreviewMessage(chatInfo.mes),
-                    match_message: chatInfo.match_message ? getMatchPreview(chatInfo.match_message, fragments) : undefined,
+                    match_message: chatInfo.match_message
+                        ? getMatchPreview(chatInfo.match_message, parsedQuery.positiveTerms)
+                        : undefined,
                     avatar: pngFile,
                     group: groupId,
                 });
