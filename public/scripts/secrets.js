@@ -835,7 +835,7 @@ function registerSecretSlashCommands() {
             const key = args?.key?.toString()?.trim() || resolveSecretKey();
 
             const context = SillyTavern.getContext();
-            const binding = !args?.key && context.mainApi === 'openai' && oai_settings.chat_completion_source === 'custom' ? oai_settings.custom_provider_state?.active?.credential : null;
+            const binding = !args?.key && context.mainApi === 'openai' && oai_settings.chat_completion_source === chat_completion_sources.CUSTOM ? oai_settings.custom_provider_state?.active?.credential : null;
             if (binding) {
                 if (!id) return binding.id ?? '';
                 const entry = secret_state[key]?.find(item => item.id === id || item.label === id);
