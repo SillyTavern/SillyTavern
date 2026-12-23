@@ -33,8 +33,9 @@ class ChatSearchAutoComplete extends AutoComplete {
     }
 
     /**
-     * Keep the anchor vars in sync with the input's position. Runs on every
-     * render and on window resize, like the base positioning.
+     * Keep the anchor vars in sync with the input's position. Besides the base
+     * render and window-resize triggers, initChatSearchAutoComplete also re-runs
+     * this when the search popup's results move the input.
      */
     updatePosition() {
         const rect = this.textarea.getBoundingClientRect();
@@ -85,5 +86,18 @@ export function initChatSearchAutoComplete() {
         return new AutoCompleteNameResult(token, index - token.length, optionList);
     };
 
-    return new ChatSearchAutoComplete(searchInput, checkIfActivate, getNameAt);
+    const autoComplete = new ChatSearchAutoComplete(searchInput, checkIfActivate, getNameAt);
+
+    // Results render asynchronously: the popup grows and pushes the input up.
+    // Re-anchor the overlay so it doesn't stay behind at the input's old position.
+    const chatPopup = document.querySelector('#select_chat_popup');
+    if (chatPopup) {
+        new ResizeObserver(() => {
+            if (autoComplete.isActive) {
+                autoComplete.updatePositionDebounced();
+            }
+        }).observe(chatPopup);
+    }
+
+    return autoComplete;
 }
