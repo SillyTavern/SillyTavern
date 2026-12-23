@@ -1724,6 +1724,19 @@ button {
     }
 }
 
+/*
+ * Chat search operators dropdown (scripts/chat-search-autocomplete.js):
+ * anchored below the search input, at the input's width, instead of the
+ * floating layout that follows the keyboard cursor. The vars are measured
+ * from the input's rect by ChatSearchAutoComplete.
+ */
+.autoComplete-wrap.chat-search-autocomplete {
+    left: var(--searchAcLeft, 1vw);
+    right: var(--searchAcRight, 1vw);
+    top: var(--searchAcTop, auto);
+    bottom: auto !important;
+}
+
 .autoComplete-detailsWrap {
     --targetOffset: 0;
     --rightOffset: 1vw;

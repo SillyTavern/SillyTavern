@@ -8,11 +8,42 @@ import { power_user } from './power-user.js';
 /**
  * Autocomplete for the chat search operators ("use quotes", OR, -exclude,
  * target:). Reuses the AutoComplete framework so it looks and behaves like
- * the macro and slash command autocompletes.
+ * the macro and slash command autocompletes, anchored below the search input.
  */
 
 /** Short tokens don't trigger completion, same idea as the MIN_LENGTH autocomplete setting. */
 const OPERATOR_TRIGGER_MIN_LENGTH = 3;
+
+/**
+ * The search bar is a short single-line field inside the chat popup, so the
+ * generic floating layout (a wide list that follows the keyboard cursor) looks
+ * detached from the field. This variant exposes the input's measured rect as
+ * CSS vars, and .chat-search-autocomplete in style.css anchors the dropdown
+ * below the input, at the input's width.
+ */
+class ChatSearchAutoComplete extends AutoComplete {
+    /**
+     * @param {HTMLTextAreaElement|HTMLInputElement} textarea The input to receive autocomplete.
+     * @param {() => boolean} checkIfActivate Function should return true only if under the current conditions, autocomplete should display.
+     * @param {(text: string, index: number) => Promise<AutoCompleteNameResult>} getNameAt Function providing the operator options at index in text.
+     */
+    constructor(textarea, checkIfActivate, getNameAt) {
+        super(textarea, checkIfActivate, getNameAt);
+        this.domWrap.classList.add('chat-search-autocomplete');
+    }
+
+    /**
+     * Keep the anchor vars in sync with the input's position. Runs on every
+     * render and on window resize, like the base positioning.
+     */
+    updatePosition() {
+        const rect = this.textarea.getBoundingClientRect();
+        this.domWrap.style.setProperty('--searchAcLeft', `${rect.left}px`);
+        this.domWrap.style.setProperty('--searchAcRight', `${window.innerWidth - rect.right}px`);
+        this.domWrap.style.setProperty('--searchAcTop', `${rect.bottom}px`);
+        super.updatePosition();
+    }
+}
 
 /**
  * Initialize the chat search operator autocomplete.
@@ -54,5 +85,5 @@ export function initChatSearchAutoComplete() {
         return new AutoCompleteNameResult(token, index - token.length, optionList);
     };
 
-    return new AutoComplete(searchInput, checkIfActivate, getNameAt, true);
+    return new ChatSearchAutoComplete(searchInput, checkIfActivate, getNameAt);
 }
