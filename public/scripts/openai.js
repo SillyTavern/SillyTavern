@@ -2673,9 +2673,10 @@ function getReasoningEffort(settings = null, model = null) {
     return reasoningEffort;
 }
 
-// Unanchored to also match prefixed ids passed through proxies, e.g. 'anthropic/claude-opus-4.7'
-const ANTHROPIC_MAX_EFFORT_MODELS = /claude-(opus-4[.-](6|7|8)|sonnet-4[.-]6|opus-5|sonnet-5|fable-5)/;
-const ANTHROPIC_XHIGH_EFFORT_MODELS = /claude-(opus-4[.-](7|8)|opus-5|sonnet-5|fable-5)/;
+// Unanchored to also match prefixed ids passed through proxies, e.g. 'anthropic/claude-opus-4.7',
+// and the "latest" aliases of OpenRouter, e.g. '~anthropic/claude-opus-latest'
+const ANTHROPIC_MAX_EFFORT_MODELS = /claude-(opus-4[.-](6|7|8)|sonnet-4[.-]6|(opus|sonnet|haiku|fable|mythos)-(5|latest))/;
+const ANTHROPIC_XHIGH_EFFORT_MODELS = /claude-(opus-4[.-](7|8)|(opus|sonnet|haiku|fable|mythos)-(5|latest))/;
 
 /**
  * Get the verbosity from chat completion settings
@@ -2693,7 +2694,10 @@ function getVerbosity(settings = null, model = null) {
 
     // Anthropic rejects an unsupported effort level with a 400, and not every model that supports max also supports xhigh.
     const anthropicEffortSources = [chat_completion_sources.CLAUDE, chat_completion_sources.OPENROUTER];
-    const supportsEffortScale = anthropicEffortSources.includes(settings.chat_completion_source);
+    // Haiku 5.5 also rejects both levels while reasoning is disabled. Only its "latest" alias can send that here.
+    // Versioned ids never do: createGenerationParameters() drops their reasoning_effort.
+    const isReasoningDisabled = /claude-haiku-latest/.test(model) && getReasoningEffort(settings, model) === 'none';
+    const supportsEffortScale = anthropicEffortSources.includes(settings.chat_completion_source) && !isReasoningDisabled;
 
     switch (settings.verbosity) {
         case verbosity_levels.xhigh:
