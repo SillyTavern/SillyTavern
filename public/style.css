@@ -1737,6 +1737,21 @@ button {
     bottom: auto !important;
 }
 
+/* Same anchoring for the exact-match details hint: below the input, at its
+   width. The base rule stretches it from 5vh down to the input's top; the
+   spacers are what position it above the input and must not apply here. */
+.autoComplete-detailsWrap.chat-search-autocomplete {
+    left: var(--searchAcLeft, 1vw);
+    right: var(--searchAcRight, 1vw);
+    top: var(--searchAcTop, auto);
+    bottom: auto !important;
+
+    &:before,
+    &:after {
+        content: none;
+    }
+}
+
 .autoComplete-detailsWrap {
     --targetOffset: 0;
     --rightOffset: 1vw;

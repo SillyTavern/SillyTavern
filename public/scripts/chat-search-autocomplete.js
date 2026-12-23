@@ -30,6 +30,7 @@ class ChatSearchAutoComplete extends AutoComplete {
     constructor(textarea, checkIfActivate, getNameAt) {
         super(textarea, checkIfActivate, getNameAt);
         this.domWrap.classList.add('chat-search-autocomplete');
+        this.detailsWrap.classList.add('chat-search-autocomplete');
     }
 
     /**
@@ -38,11 +39,30 @@ class ChatSearchAutoComplete extends AutoComplete {
      * this when the search popup's results move the input.
      */
     updatePosition() {
-        const rect = this.textarea.getBoundingClientRect();
-        this.domWrap.style.setProperty('--searchAcLeft', `${rect.left}px`);
-        this.domWrap.style.setProperty('--searchAcRight', `${window.innerWidth - rect.right}px`);
-        this.domWrap.style.setProperty('--searchAcTop', `${rect.bottom}px`);
+        this.setAnchorVars(this.domWrap);
+        this.setAnchorVars(this.detailsWrap);
         super.updatePosition();
+    }
+
+    /**
+     * The base class anchors the details hint above the input, which the search
+     * bar has no room for when the popup is tall: the hint would overflow onto
+     * the results list. Anchor it below the input, like the operator list.
+     */
+    updateDetailsPosition() {
+        this.setAnchorVars(this.detailsWrap);
+    }
+
+    /**
+     * Set the CSS vars that .chat-search-autocomplete in style.css uses to anchor
+     * an overlay below the search input, at the input's width.
+     * @param {HTMLElement} element Overlay wrapper to anchor.
+     */
+    setAnchorVars(element) {
+        const rect = this.textarea.getBoundingClientRect();
+        element.style.setProperty('--searchAcLeft', `${rect.left}px`);
+        element.style.setProperty('--searchAcRight', `${window.innerWidth - rect.right}px`);
+        element.style.setProperty('--searchAcTop', `${rect.bottom}px`);
     }
 }
 
