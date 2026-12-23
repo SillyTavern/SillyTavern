@@ -40,6 +40,33 @@ export const testSetup = {
     },
 
     /**
+     * Waits for SillyTavern to finish starting after the preloader disappeared.
+     *
+     * A fresh profile answers its onboarding before it loads characters and personas. Afterwards APP_READY is emitted,
+     * which is also when the welcome screen adds its assistant greeting to the chat.
+     *
+     * @param {Object} params
+     * @param {import('@playwright/test').Page} params.page
+     */
+    awaitAppReady: async ({ page }) => {
+        // The onboarding of a fresh profile opens right after the preloader disappeared, before anything else loads
+        await page.waitForFunction(() => {
+            const { eventSource, eventTypes } = window.SillyTavern.getContext();
+            const onboardingShown = document.querySelector('dialog[open]')?.textContent.includes('Welcome to SillyTavern!');
+            return onboardingShown || eventSource.autoFireLastArgs.has(eventTypes.APP_READY);
+        });
+        const onboarding = page.getByRole('dialog').filter({ hasText: 'Welcome to SillyTavern!' });
+        if (await onboarding.count()) {
+            await onboarding.locator('.popup-button-ok').click();
+        }
+        // APP_READY is only recorded once every listener has returned, so the welcome screen is done as well
+        await page.waitForFunction(() => {
+            const { eventSource, eventTypes } = window.SillyTavern.getContext();
+            return eventSource.autoFireLastArgs.has(eventTypes.APP_READY);
+        });
+    },
+
+    /**
      * Checks if the current page is the login page by looking for a body element with the class 'login'.
      * @param {Object} params
      * @param {import('@playwright/test').Page} params.page
