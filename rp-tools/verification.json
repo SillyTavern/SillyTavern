@@ -1,0 +1,17 @@
+{
+  "version": "1.19.0",
+  "homepageStatus": 200,
+  "source": "openrouter",
+  "model": "deepseek/deepseek-v3.2",
+  "preset": "RP English - French Input",
+  "presetLoaded": true,
+  "narratorLoaded": true,
+  "profileSaved": true,
+  "contextTokens": 16384,
+  "responseTokens": 600,
+  "actualGenerationPassed": true,
+  "testReply": "*The heavy wooden door swings inward, releasing a wave of warm air, the scent of roasting meat, ale, and woodsmoke. The tavern is bustling, a low hum of conversation punctuated by laughter and the clatter of mugs. A burly server with a stained apron looks up from wiping a table.* \"Right this way,\" *he says, gesturing with his rag toward a small, empty table tucked against the stone wall, near the crackling hearth. The heat is welcome against the chill you'd left outside.* \"What'll you be having to drink while you decide on supper?\"",
+  "totalTestCostUsd": 0.0003366608,
+  "backupVerified": true,
+  "restartVerified": true
+}

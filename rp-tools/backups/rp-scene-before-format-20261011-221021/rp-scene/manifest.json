@@ -1,0 +1,10 @@
+{
+    "display_name": "RP Scene — /scene",
+    "loading_order": 100,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "author": "Sam",
+    "version": "1.4.3",
+    "hooks": { "activate": "init" }
+}
