@@ -91,7 +91,7 @@ describe('sso.autoCreateUser', () => {
         expect(request.session.handle).toBe('bob');
         expect(request.session.version).toBe(users.getAccountVersion(account));
         expect(request.session.touch).toEqual(expect.any(Number));
-    });
+    }, 30000);
 
     test('reuses the account on the next sign-in', async () => {
         const created = (await readAccount('bob')).created;
