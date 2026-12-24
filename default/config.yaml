@@ -138,6 +138,8 @@ sso:
     - ::1
     - 127.0.0.1
   # Automatically create accounts for users logging in via SSO if they don't exist.
+  # Only enable this when `trustedProxies` above lists nothing but your own proxy,
+  # otherwise a forged header is enough to have an account created.
   autoCreateUser: false
 
 # Host whitelist configuration. Recommended if you're using a listen mode
