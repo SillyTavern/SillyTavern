@@ -5823,7 +5823,7 @@ function convertNovelLorebook(inputObj) {
             keysecondary: [],
             comment: displayName || '',
             content: entry.text,
-            constant: false,
+            constant: entry.forceActivation ?? false,
             selective: false,
             vectorized: false,
             selectiveLogic: world_info_logic.AND_ANY,
