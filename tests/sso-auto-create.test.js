@@ -8,6 +8,9 @@ const TRUSTED_IP = '127.0.0.1';
 const UNTRUSTED_IP = '203.0.113.7';
 const PASSWORD = 'synthetic-password';
 
+// The first sign-in also creates the data directories and copies the content index.
+jest.setTimeout(30000);
+
 let rootDir;
 let users;
 let storage;
@@ -91,7 +94,7 @@ describe('sso.autoCreateUser', () => {
         expect(request.session.handle).toBe('bob');
         expect(request.session.version).toBe(users.getAccountVersion(account));
         expect(request.session.touch).toEqual(expect.any(Number));
-    }, 30000);
+    });
 
     test('reuses the account on the next sign-in', async () => {
         const created = (await readAccount('bob')).created;
