@@ -1,7 +1,7 @@
 import { saveTtsProviderSettings } from './index.js';
-import { event_types, eventSource, getRequestHeaders } from '/script.js';
-import { SECRET_KEYS, secret_state, writeSecret } from '/scripts/secrets.js';
-import { getBase64Async } from '/scripts/utils.js';
+import { event_types, eventSource, getRequestHeaders } from '../../../script.js';
+import { SECRET_KEYS, secret_state, writeSecret } from '../../secrets.js';
+import { getBase64Async } from '../../utils.js';
 import { t } from '../../i18n.js';
 export { ElevenLabsTtsProvider };
 
@@ -291,11 +291,12 @@ class ElevenLabsTtsProvider {
      * @returns {Promise<string>} History item ID if found, empty string otherwise
      */
     async findTtsGenerationInHistory(message, voiceId) {
+        const model = this.settings.model ?? 'eleven_monolingual_v1';
         const ttsHistory = await this.fetchTtsHistory();
         for (const history of ttsHistory) {
             const text = history.text;
             const itemId = history.history_item_id;
-            if (message === text && history.voice_id == voiceId) {
+            if (message === text && history.voice_id == voiceId && history.model_id === model) {
                 console.info(`Existing TTS history item ${itemId} found: ${text} `);
                 return itemId;
             }
