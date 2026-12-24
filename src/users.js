@@ -33,6 +33,7 @@ const PER_USER_BASIC_AUTH = getConfigValue('perUserBasicAuth', false, 'boolean')
 const ANON_CSRF_SECRET = crypto.randomBytes(64).toString('base64');
 const TRUSTED_PROXIES = filterValidIpPatterns(getConfigValue('sso.trustedProxies', ['127.0.0.1', '::1']) ?? [], (entry, message) => `${color.red('Warning')}: Ignoring invalid sso.trustedProxies entry ${color.yellow(entry)} - ${message}`);
 const AUTO_CREATE_USER = getConfigValue('sso.autoCreateUser', false, 'boolean');
+const SSO_HANDLE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 /**
  * Cache for user directories.
@@ -936,35 +937,43 @@ async function headerUserLogin(request, header = 'Remote-User') {
                 setSessionUser(request.session, user);
                 return true;
             }
+
+            // The account exists but is disabled. Leave it as the administrator set it.
+            return false;
         }
     }
 
-    if (AUTO_CREATE_USER) {
-        const handle = remoteUser.toLowerCase();
-        const salt = getPasswordSalt();
-        const newUser = {
-            handle: handle,
-            name: remoteUser,
-            created: Date.now(),
-            password: '',
-            salt: salt,
-            admin: false,
-            enabled: true,
-        };
-
-        await storage.setItem(toKey(handle), newUser);
-        console.info(color.green(`Auto-created account for SSO user: ${handle}`));
-
-        await ensurePublicDirectoriesExist();
-        const directories = getUserDirectories(handle);
-        await checkForNewContent([directories], [CONTENT_TYPES.SETTINGS]);
-
-        request.session.handle = handle;
-        request.session.version = getAccountVersion(newUser);
-        return true;
+    if (!AUTO_CREATE_USER) {
+        return false;
     }
 
-    return false;
+    const handle = remoteUser.toLowerCase();
+    if (!SSO_HANDLE_PATTERN.test(handle)) {
+        console.warn(color.yellow(`Not creating an account for "${remoteUser}" from header ${header}: not a valid user handle.`));
+        return false;
+    }
+
+    const salt = getPasswordSalt();
+    const newUser = {
+        handle: handle,
+        name: remoteUser,
+        created: Date.now(),
+        // A random password keeps the account away from password-less login paths.
+        password: getPasswordHash(crypto.randomBytes(32).toString('hex'), salt),
+        salt: salt,
+        admin: false,
+        enabled: true,
+    };
+
+    await storage.setItem(toKey(handle), newUser);
+    console.info(color.green(`Auto-created account for SSO user: ${handle}`));
+
+    await ensurePublicDirectoriesExist();
+    const directories = getUserDirectories(handle);
+    await checkForNewContent([directories], [CONTENT_TYPES.SETTINGS]);
+
+    setSessionUser(request.session, newUser);
+    return true;
 }
 
 /**
