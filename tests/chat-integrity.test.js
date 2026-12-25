@@ -285,13 +285,15 @@ describe('trySaveChat integrity check', () => {
         }
     });
 
-    test('allows a new chat over a missing file or a file with only a header', async () => {
+    test('allows a new chat over a missing file or a file without messages', async () => {
         const newChat = makeChat(SLUG);
         await save(newChat, { newChat: true });
         expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newChat));
-        fs.writeFileSync(chatFile, toJsonl([makeChat(SLUG)[0]]));
-        await save(newChat, { newChat: true });
-        expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newChat));
+        for (const lines of [[newChat[0]], [newChat[0], null]]) {
+            fs.writeFileSync(chatFile, toJsonl(lines));
+            await save(newChat, { newChat: true });
+            expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newChat));
+        }
     });
 });
 
@@ -350,6 +352,13 @@ describe('getChatData', () => {
         const file = path.join(tmpDir, 'chat.jsonl');
         fs.writeFileSync(file, lines.join('\n'));
         expect(() => chats.getChatData(file)).toThrow();
+    });
+
+    test('leaves out a null line, which a chat array with a gap leaves in the file', () => {
+        const [header, message] = makeChat(SLUG);
+        const file = path.join(tmpDir, 'chat.jsonl');
+        fs.writeFileSync(file, toJsonl([header, null, message]));
+        expect(chats.getChatData(file)).toEqual([header, message]);
     });
 
     test('reads the header of a file that starts with a byte order mark', () => {
