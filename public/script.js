@@ -5406,7 +5406,15 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             }
 
             const isStreamFinished = streamingProcessor && !streamingProcessor.isStopped && streamingProcessor.isFinished;
-            const isStreamWithToolCalls = streamingProcessor && Array.isArray(streamingProcessor.toolCalls) && streamingProcessor.toolCalls.length;
+            let isStreamWithToolCalls = streamingProcessor && Array.isArray(streamingProcessor.toolCalls) && streamingProcessor.toolCalls.length;
+            if (canPerformToolCalls && isStreamFinished && !isStreamWithToolCalls && typeof getMessage === 'string') {
+                const textCalls = ToolManager.parseTextToolCalls(getMessage);
+                if (textCalls.length > 0 && streamingProcessor) {
+                    streamingProcessor.toolCalls = [textCalls];
+                    isStreamWithToolCalls = true;
+                    getMessage = getMessage.replace(/<[a-z0-9_]*tool_call>[\s\S]*?<\/[a-z0-9_]*tool_call>/g, '').trim();
+                }
+            }
             if (canPerformToolCalls && isStreamFinished && isStreamWithToolCalls) {
                 const lastMessage = chat[chat.length - 1];
                 const hasToolCalls = ToolManager.hasToolCalls(streamingProcessor.toolCalls);
