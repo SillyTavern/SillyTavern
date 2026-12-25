@@ -21,6 +21,7 @@ import bytes from 'bytes';
 import sanitize from 'sanitize-filename';
 import { LOG_LEVELS, CHAT_COMPLETION_SOURCES, MEDIA_REQUEST_TYPE, IMPORT_IMAGE_EXTENSIONS } from './constants.js';
 import { serverDirectory } from './server-directory.js';
+import { endBrokenResponse } from './generation-errors.js';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { isFirefox } from './express-common.js';
 
@@ -173,17 +174,6 @@ export async function getVersion() {
  */
 export function delay(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-/**
- * Builds the response body for a failed generation request.
- * Chat Completion clients read error.message, Text Completion clients read response.
- * @param {any} error Caught error
- * @returns {{ error: { message: string }, response: string }} Error body
- */
-export function generationErrorBody(error) {
-    const message = error?.message || 'Unknown error occurred';
-    return { error: { message }, response: message };
 }
 
 /**
@@ -838,9 +828,9 @@ export async function forwardFetchResponse(from, to, { transformErrorText } = {}
 
             console.warn(`Streaming request failed with status ${from.status} ${statusText}: ${detail}`);
             to.end(errorText, 'utf-8');
-        } catch {
+        } catch (error) {
             console.warn(`Streaming request failed with status ${from.status} ${statusText}: Unknown error occurred`);
-            to.end();
+            endBrokenResponse(from, to, error);
         }
 
         return;
@@ -862,7 +852,7 @@ export async function forwardFetchResponse(from, to, { transformErrorText } = {}
 
         from.body.on('error', function (error) {
             console.warn('Streaming request failed:', error?.message);
-            to.end();
+            endBrokenResponse(from, to, error);
         });
     } else {
         to.end();

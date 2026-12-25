@@ -1318,6 +1318,11 @@ export async function generateTextGenWithStreaming(generate_data, signal) {
             const { done, value } = await reader.read();
             if (done) return;
             if (value.data === '[DONE]') return;
+            if (value.type === 'connection_dropped') {
+                // Not thrown, so that the text that arrived is saved like a finished reply.
+                toastr.error(JSON.parse(value.data).error.message, 'Text Completion API');
+                return;
+            }
 
             tryParseStreamingError(response, value.data);
 
