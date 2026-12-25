@@ -58,6 +58,7 @@ import {
     setExtensionPrompt,
     showMoreMessages,
     swipe,
+    startChatOpen,
     stopGeneration,
     substituteParams,
     system_avatar,
@@ -5327,16 +5328,16 @@ async function goToCharacterCallback(_, name) {
     const character = findChar({ name: name });
     if (character) {
         const chid = getCharIndex(character);
-        await openChat(String(chid));
         setActiveCharacter(character.avatar);
         setActiveGroup(null);
+        await openChat(String(chid));
         return character.name;
     }
     const group = groups.find(it => equalsIgnoreCaseAndAccents(it.name, name));
     if (group) {
-        await openGroupById(group.id);
         setActiveCharacter(null);
         setActiveGroup(group.id);
+        await openGroupById(group.id);
         return group.name;
     }
     console.warn(`No matches found for name "${name}"`);
@@ -5345,6 +5346,9 @@ async function goToCharacterCallback(_, name) {
 
 async function openChat(chid) {
     const isOtherChat = selected_group || String(this_chid) !== String(chid);
+    if (isOtherChat) {
+        startChatOpen();
+    }
     resetSelectedGroup();
     setCharacterId(chid);
     await delay(1);

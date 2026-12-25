@@ -29,7 +29,7 @@ import {
     updateRemoteChatName,
 } from '../script.js';
 import { getRegexedString, regex_placement } from './extensions/regex/engine.js';
-import { deleteGroupChatByName, getGroupAvatar, groups, is_group_generating, openGroupById, openGroupChat } from './group-chats.js';
+import { deleteGroupChatByName, getGroupAvatar, groups, is_group_generating, openGroupById, openGroupChat, selected_group } from './group-chats.js';
 import { t } from './i18n.js';
 import { callGenericPopup, POPUP_TYPE } from './popup.js';
 import { getMessageTimeStamp } from './RossAscends-mods.js';
@@ -484,6 +484,10 @@ async function openRecentCharacterChat(avatarId, fileName) {
 
     try {
         await selectCharacterById(characterId);
+        // Another character may have been opened in the meantime.
+        if (characters[this_chid]?.avatar !== avatarId) {
+            return;
+        }
         setActiveCharacter(avatarId);
         saveSettingsDebounced();
         const currentChatId = getCurrentChatId();
@@ -512,6 +516,10 @@ async function openRecentGroupChat(groupId, fileName) {
 
     try {
         await openGroupById(groupId);
+        // Another character or group may have been opened in the meantime.
+        if (selected_group !== groupId) {
+            return;
+        }
         setActiveGroup(groupId);
         saveSettingsDebounced();
         const currentChatId = getCurrentChatId();
@@ -839,6 +847,10 @@ export async function openPermanentAssistantChat({ tryCreate = true, created = f
 
     try {
         await selectCharacterById(characterId);
+        // Another character may have been opened in the meantime.
+        if (characters[this_chid]?.avatar !== avatar) {
+            return;
+        }
         if (!created) {
             await doNewChat({ deleteCurrentChat: false });
         }
