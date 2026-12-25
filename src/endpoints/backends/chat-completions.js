@@ -186,13 +186,22 @@ async function isOpenRouterModelCacheable(modelId) {
 }
 
 /**
- * Checks if an OpenRouter model supports tool calling.
- * @param {string} modelId - The OpenRouter model ID
- * @returns {Promise<boolean>} `true` if the model supports tools
+ * Checks if web search can be sent to OpenRouter as a server tool.
+ * @param {import('express').Request} request Express request
+ * @returns {Promise<boolean>} `true` if the server tool can be used
  */
-async function isOpenRouterModelToolCapable(modelId) {
-    const model = await getOpenRouterModel(modelId);
-    return Boolean(model?.supported_parameters?.includes('tools'));
+async function canUseOpenRouterWebSearchTool(request) {
+    const { model, messages, provider, quantizations, json_schema: jsonSchema } = request.body;
+    // Text prompts are sent without tools, and some models reject tools together with a response schema.
+    if (!Array.isArray(messages) || jsonSchema) {
+        return false;
+    }
+    // OpenRouter skips providers without tool support, which could rule out the ones the user selected.
+    if (provider?.length || quantizations?.length) {
+        return false;
+    }
+    const modelInfo = await getOpenRouterModel(model);
+    return Boolean(modelInfo?.supported_parameters?.includes('tools'));
 }
 
 /**
@@ -2374,7 +2383,7 @@ router.post('/generate', async function (request, response) {
             // OpenRouter needs to pass the Referer and X-Title: https://openrouter.ai/docs#requests
             headers = { ...OPENROUTER_HEADERS };
             const includeReasoning = Boolean(request.body.include_reasoning);
-            const useWebSearchTool = Boolean(request.body.enable_web_search) && await isOpenRouterModelToolCapable(request.body.model);
+            const useWebSearchTool = Boolean(request.body.enable_web_search) && await canUseOpenRouterWebSearchTool(request);
             bodyParams = {
                 transforms: getOpenRouterTransforms(request),
                 plugins: getOpenRouterPlugins(request, useWebSearchTool),
@@ -2385,7 +2394,8 @@ router.post('/generate', async function (request, response) {
 
             if (useWebSearchTool) {
                 const tools = Array.isArray(request.body.tools) ? request.body.tools : [];
-                request.body.tools = [...tools, { type: 'openrouter:web_search' }];
+                // Without a limit, the model can search many times for one message, and every search costs money.
+                request.body.tools = [...tools, { type: 'openrouter:web_search', parameters: { max_uses: 3 } }];
             }
 
             if (request.body.logprobs > 0) {
@@ -2717,6 +2727,11 @@ router.post('/generate', async function (request, response) {
         request.socket.on('close', function () {
             controller.abort();
         });
+
+        // The user may have pressed Stop while the model list was loading.
+        if (request.socket.destroyed) {
+            return response.end();
+        }
 
         if (!isTextCompletion && Array.isArray(request.body.tools) && request.body.tools.length > 0) {
             bodyParams['tools'] = request.body.tools;
