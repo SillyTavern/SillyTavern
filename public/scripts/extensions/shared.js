@@ -1,8 +1,10 @@
 import { CONNECT_API_MAP, createModelIcon, getRequestHeaders, substituteParams } from '../../script.js';
 import { extension_settings, openThirdPartyExtensionMenu } from '../extensions.js';
 import { t } from '../i18n.js';
-import { oai_settings, proxies, ZAI_ENDPOINT, POLLINATIONS_ENDPOINT } from '../openai.js';
+import { oai_settings, proxies, ZAI_ENDPOINT, POLLINATIONS_ENDPOINT, isCustomConnectionTransition } from '../openai.js';
 import { SECRET_KEYS, secret_state } from '../secrets.js';
+import { getCustomAuth, getProfileCustomConnection, resolveLegacyCustomConnection } from '../custom-providers.js';
+import { getPresetManager } from '../preset-manager.js';
 import { textgen_types, textgenerationwebui_settings } from '../textgen-settings.js';
 import { getTokenCountAsync } from '../tokenizers.js';
 import { createThumbnail, isValidUrl } from '../utils.js';
@@ -90,6 +92,10 @@ export async function getMultimodalCaption(base64Img, prompt) {
     }
 
     if (isLlamaCpp) {
+        if (extension_settings.caption.multimodal_model === 'llamacpp_current') {
+            requestBody.model = textgenerationwebui_settings.llamacpp_model;
+        }
+
         requestBody.server_url = extension_settings.caption.alt_endpoint_enabled
             ? extension_settings.caption.alt_endpoint_url
             : textgenerationwebui_settings.server_urls[textgen_types.LLAMACPP];
@@ -108,6 +114,7 @@ export async function getMultimodalCaption(base64Img, prompt) {
     }
 
     if (isCustom) {
+        if (isCustomConnectionTransition()) throw new Error('A connection profile is still being applied.');
         if (extension_settings.caption.multimodal_model === 'custom_current') {
             requestBody.model = oai_settings.custom_model || '';
         }
@@ -120,6 +127,7 @@ export async function getMultimodalCaption(base64Img, prompt) {
         requestBody.custom_include_headers = substituteParams(oai_settings.custom_include_headers);
         requestBody.custom_include_body = substituteParams(oai_settings.custom_include_body);
         requestBody.custom_exclude_body = substituteParams(oai_settings.custom_exclude_body);
+        requestBody.custom_auth = getCustomAuth(oai_settings);
     }
 
     if (extension_settings.caption.multimodal_api === 'zai') {
@@ -305,7 +313,7 @@ export function isWebLlmSupported() {
     if (!('gpu' in navigator)) {
         const warningKey = 'webllm_browser_warning_shown';
         if (!sessionStorage.getItem(warningKey)) {
-            toastr.error('Your browser does not support the WebGPU API. Please use a different browser.', 'WebLLM', {
+            toastr.error(t`Your browser does not support the WebGPU API. Please use a different browser.`, 'WebLLM', {
                 preventDuplicates: true,
                 timeOut: 0,
                 extendedTimeOut: 0,
@@ -318,7 +326,7 @@ export function isWebLlmSupported() {
     if (!('llm' in SillyTavern)) {
         const warningKey = 'webllm_extension_warning_shown';
         if (!sessionStorage.getItem(warningKey)) {
-            toastr.error('WebLLM extension is not installed. Click here to install it.', 'WebLLM', {
+            toastr.error(t`WebLLM extension is not installed. Click here to install it.`, 'WebLLM', {
                 timeOut: 0,
                 extendedTimeOut: 0,
                 preventDuplicates: true,
@@ -389,6 +397,24 @@ export async function getWebLlmContextSize() {
 /**
  * It uses the profiles to send a generate request to the API.
  */
+/**
+ * Gets the additional parameters a Connection Profile saved, as a request field.
+ * A profile saved before the feature existed has none; the request then uses the ones of its source.
+ * @param {object} profile Connection profile
+ * @returns {{additional_parameters?: object}} Field to spread into the request data
+ */
+function getProfileAdditionalParameters(profile) {
+    const saved = profile?.['additional-parameters'];
+    if (typeof saved !== 'string') return {};
+    if (!saved.trim()) return { additional_parameters: {} };
+    try {
+        const parsed = JSON.parse(saved);
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? { additional_parameters: parsed } : {};
+    } catch {
+        return {};
+    }
+}
+
 export class ConnectionManagerRequestService {
     static defaultSendRequestParams = {
         stream: false,
@@ -441,12 +467,31 @@ export class ConnectionManagerRequestService {
                     const proxyPreset = proxies.find((p) => p.name === profile.proxy);
 
                     const messages = Array.isArray(prompt) ? prompt : [{ role: 'user', content: prompt }];
+                    let customConnection = getProfileCustomConnection(profile);
+                    if (customConnection === null) {
+                        if (!overridePayload.custom_connection) throw new Error('This profile excludes its Custom connection. Supply a complete custom_connection override.');
+                        customConnection = overridePayload.custom_connection;
+                    } else if (customConnection === undefined && selectedApiMap.source === 'custom') {
+                        const preset = includePreset ? getPresetManager('openai')?.getCompletionPresetByName(profile.preset) : {};
+                        customConnection = resolveLegacyCustomConnection(oai_settings, profile, preset ?? {}, secret_state[SECRET_KEYS.CUSTOM]?.find(item => item.active)?.id ?? null);
+                    }
+                    if (customConnection) {
+                        const overrides = { ...overridePayload };
+                        delete overrides.custom_connection;
+                        return await context.ChatCompletionService.processRequest({ stream, messages, max_tokens: maxTokens, ...overrides }, {
+                            presetName: includePreset ? profile.preset : undefined,
+                            customConnection,
+                        }, extractData, signal);
+                    }
                     return await context.ChatCompletionService.processRequest({
                         stream,
                         messages,
                         max_tokens: maxTokens,
                         model: profile.model,
                         chat_completion_source: selectedApiMap.source,
+                        ...getProfileAdditionalParameters(profile),
+                        ...(selectedApiMap.source === 'openrouter' && profile['openrouter-providers']
+                            ? { provider: JSON.parse(profile['openrouter-providers']) } : {}),
                         secret_id: profile['secret-id'],
                         custom_url: profile['api-url'],
                         vertexai_region: profile['api-url'],
@@ -487,7 +532,7 @@ export class ConnectionManagerRequestService {
                 }
             }
         } catch (error) {
-            throw new Error('API request failed', { cause: error });
+            throw new Error(Object.hasOwn(profile, 'custom-connection') ? `API request failed: ${error.message}` : 'API request failed', { cause: error });
         }
     }
 
@@ -582,7 +627,7 @@ export class ConnectionManagerRequestService {
         }
 
         const apiMap = CONNECT_API_MAP[profile.api];
-        if (!Object.hasOwn(this.getAllowedTypes(), apiMap.selected)) {
+        if (!apiMap || !Object.hasOwn(this.getAllowedTypes(), apiMap.selected)) {
             return false;
         }
 

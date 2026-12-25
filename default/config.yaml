@@ -152,11 +152,16 @@ hostWhitelist:
   hosts: []
 
 # Perform whitelist checks against server-side HTTP requests that resolve to private IP addresses.
-# This is an additional layer of security to prevent Server-Side Request Forgery (SSRF) attacks.
-# Recommended when listen mode is enabled, or if your server is accessible by untrusted users.
+# Keeps the server from being used to reach machines and services in your private network.
 privateAddressWhitelist:
-  # Enable private address whitelist to block requests to private IP ranges.
-  enabled: false
+  # Block server-side requests to private IP ranges that are not listed in allowedRanges.
+  ## auto: on when the server listens on the network (listen: true) or user accounts are enabled, off otherwise
+  ## true: always on
+  ## false: always off
+  # Loopback stays allowed by default, so backends on the same machine keep working.
+  # Backends on other machines in your network need their address or range in allowedRanges.
+  # In Docker, auto also allows the host (host.docker.internal) and the networks of the container.
+  mode: auto
   # If true, requests to hosts that cannot be resolved will be allowed instead of blocked.
   allowUnresolvedHosts: false
   # Log blocked and allowed requests to the console.
@@ -170,6 +175,9 @@ privateAddressWhitelist:
   allowedRanges:
     - '127.0.0.0/8'      # Loopback (IPv4)
     - '::1/128'          # Loopback (IPv6)
+    ## Add the ranges of the networks your own backends are on, for example:
+    # - '192.168.0.0/16'   # Home network
+    # - '100.64.0.0/10'    # Tailscale and other overlay networks
 
 # User session timeout *in seconds* (defaults to 24 hours).
 ## Set to a positive number to expire session after a certain time of inactivity
@@ -209,6 +217,21 @@ forwardedHeaders:
   xForwardedFor: true
   # CF-Connecting-IP header (used by Cloudflare Tunnels)
   cfConnectingIp: false
+  # Only read the headers above from requests that one of the `trustedProxies` sent. Anyone else can put any
+  # address into them. Disable only if you cannot list your proxies; rate limits can then be evaded by changing the header.
+  requireTrustedProxy: true
+  # IP addresses of your reverse proxies. Supports wildcards or CIDR notation for subnets.
+  # If your proxy runs on another machine or in another container, add its address here.
+  # Example: ['127.0.0.1', '::1', '172.18.0.0/16']
+  trustedProxies:
+    - ::1
+    - 127.0.0.1
+
+# -- UPLOAD CONFIGURATION --
+uploads:
+  # Maximum size of a single uploaded file in megabytes (character cards, images, archives, audio).
+  # Larger uploads are rejected. Set to 0 for no limit.
+  maxFileSizeMb: 500
 
 ## BACKUP CONFIGURATION
 backups:
@@ -275,9 +298,8 @@ cacheBuster:
 allowKeysExposure: false
 # Skip new default content checks
 skipContentCheck: false
-# Allowed hosts for card downloads
+# Allowed hosts for card and asset downloads. Redirects are only followed to hosts on this list.
 whitelistImportDomains:
-  - localhost
   - cdn.discordapp.com
   - files.catbox.moe
   - raw.githubusercontent.com
@@ -390,6 +412,13 @@ gemini:
   image:
     # Leave empty to use the API-default value.
     personGeneration: 'allow_adult'
+# -- NANOGPT API CONFIGURATION --
+nanogpt:
+  # Set to true to use the direct API host for larger requests and longer inference.
+  # Keep false in IPv6-only environments.
+  # Requires a server restart after changing.
+  # https://docs.nano-gpt.com/api-reference/miscellaneous/api-hosts
+  useDirectApi: false
 # -- SERVER PLUGIN CONFIGURATION --
 enableServerPlugins: false
 # Attempt to automatically update server plugins on startup

@@ -38,6 +38,7 @@ import { generateWebLlmChatPrompt, isWebLlmSupported } from '../shared.js';
 import { WebLlmVectorProvider } from './webllm.js';
 import { removeReasoningFromString } from '../../reasoning.js';
 import { oai_settings } from '../../openai.js';
+import { t } from '../../i18n.js';
 
 /**
  * @typedef {object} HashedMessage
@@ -68,6 +69,7 @@ const settings = {
     cohere_model: 'embed-english-v3.0',
     ollama_model: 'mxbai-embed-large',
     ollama_keep: false,
+    llamacpp_model: '',
     vllm_model: '',
     webllm_model: '',
     google_model: 'text-embedding-005',
@@ -209,7 +211,7 @@ async function onVectorizeAllClick() {
         const chatId = getCurrentChatId();
 
         if (!chatId) {
-            toastr.info('No chat selected', 'Vectorization aborted');
+            toastr.info(t`No chat selected`, 'Vectorization aborted');
             return;
         }
 
@@ -228,7 +230,7 @@ async function onVectorizeAllClick() {
 
         while (!finished) {
             if (is_send_press) {
-                toastr.info('Message generation is in progress.', 'Vectorization aborted');
+                toastr.info(t`Message generation is in progress.`, 'Vectorization aborted');
                 throw new Error('Message generation is in progress.');
             }
 
@@ -670,30 +672,57 @@ async function ingestDataBankAttachments(source) {
 }
 
 /**
+ * Gets the extension prompt text of the Data Bank files.
+ * @param {string} queryText Text to query
+ * @param {string[]} collectionIds File collection IDs
+ * @returns {Promise<string>} Extension prompt for Data Bank files
+ */
+async function getDataBankChunks(queryText, collectionIds) {
+    try {
+        const queryResults = await queryMultipleCollections(collectionIds, queryText, settings.chunk_count_db, settings.score_threshold);
+        let textResult = '';
+
+        console.debug(`Vectors: Retrieved ${collectionIds.length} Data Bank collections`, queryResults);
+
+        for (const collectionId in queryResults) {
+            console.debug(`Vectors: Processing Data Bank collection ${collectionId}`, queryResults[collectionId]);
+
+            const metadata = queryResults[collectionId].metadata
+                ?.filter(x => x.text)
+                ?.sort((a, b) => a.index - b.index)
+                ?.map(x => x.text)
+                ?.filter(onlyUnique) || [];
+
+            textResult += metadata.join('\n') + '\n\n';
+        }
+
+        if (!textResult) {
+            console.debug('Vectors: No Data Bank chunks found');
+            return '';
+        }
+
+        return substituteParamsExtended(settings.file_template_db, { text: textResult }) || '';
+    } catch (error) {
+        console.error(error);
+        return '';
+    }
+}
+
+/**
  * Inserts file chunks from the Data Bank into the prompt.
  * @param {string} queryText Text to query
  * @param {string[]} collectionIds File collection IDs
  * @returns {Promise<void>}
  */
 async function injectDataBankChunks(queryText, collectionIds) {
+    if (settings.file_position_db === extension_prompt_types.NONE) return;
+
     try {
-        const queryResults = await queryMultipleCollections(collectionIds, queryText, settings.chunk_count_db, settings.score_threshold);
-        console.debug(`Vectors: Retrieved ${collectionIds.length} Data Bank collections`, queryResults);
-        let textResult = '';
+        const prompt = await getDataBankChunks(queryText, collectionIds);
 
-        for (const collectionId in queryResults) {
-            console.debug(`Vectors: Processing Data Bank collection ${collectionId}`, queryResults[collectionId]);
-            const metadata = queryResults[collectionId].metadata?.filter(x => x.text)?.sort((a, b) => a.index - b.index)?.map(x => x.text)?.filter(onlyUnique) || [];
-            textResult += metadata.join('\n') + '\n\n';
-        }
+        if (!prompt) return;
 
-        if (!textResult) {
-            console.debug('Vectors: No Data Bank chunks found');
-            return;
-        }
-
-        const insertedText = substituteParamsExtended(settings.file_template_db, { text: textResult });
-        setExtensionPrompt(EXTENSION_PROMPT_TAG_DB, insertedText, settings.file_position_db, settings.file_depth_db, settings.include_wi, settings.file_depth_role_db);
+        setExtensionPrompt(EXTENSION_PROMPT_TAG_DB, prompt, settings.file_position_db, settings.file_depth_db, settings.include_wi, settings.file_depth_role_db);
     } catch (error) {
         console.error('Vectors: Failed to insert Data Bank chunks', error);
     }
@@ -816,11 +845,12 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
         }
 
         // Get the most relevant messages, excluding the last few
-        const queryResults = await queryCollection(chatId, queryText, settings.insert);
+        const protectCount = Math.max(0, settings.protect);
+        const queryResults = await queryCollection(chatId, queryText, settings.insert + protectCount);
         const queryHashes = queryResults.hashes.filter(onlyUnique);
         const queriedMessages = [];
         const insertedHashes = new Set();
-        const retainMessages = chat.slice(-settings.protect);
+        const retainMessages = protectCount > 0 ? chat.slice(-protectCount) : [];
 
         for (const message of chat) {
             if (retainMessages.includes(message) || !message.mes) {
@@ -837,10 +867,15 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
         // Order is reversed because more relevant are at the lower indices
         queriedMessages.sort((a, b) => queryHashes.indexOf(getStringHash(substituteParams(b.mes))) - queryHashes.indexOf(getStringHash(substituteParams(a.mes))));
 
+        if (queriedMessages.length > settings.insert) {
+            queriedMessages.splice(0, queriedMessages.length - settings.insert);
+        }
+
         // Remove queried messages from the original chat array
-        for (const message of chat) {
-            if (queriedMessages.includes(message)) {
-                chat.splice(chat.indexOf(message), 1);
+        for (const message of queriedMessages) {
+            const index = chat.indexOf(message);
+            if (index !== -1) {
+                chat.splice(index, 1);
             }
         }
 
@@ -853,7 +888,7 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
         const insertedText = getPromptText(queriedMessages);
         setExtensionPrompt(EXTENSION_PROMPT_TAG, insertedText, settings.position, settings.depth, settings.include_wi);
     } catch (error) {
-        toastr.error('Generation interceptor aborted. Check browser console for more details.', 'Vector Storage');
+        toastr.error(t`Generation interceptor aborted. Check browser console for more details.`, 'Vector Storage');
         console.error('Vectors: Failed to rearrange chat', error);
     }
 }
@@ -957,6 +992,7 @@ function getVectorsRequestBody(args = {}) {
             break;
         case 'llamacpp':
             body.apiUrl = settings.use_alt_endpoint ? settings.alt_endpoint_url : textgenerationwebui_settings.server_urls[textgen_types.LLAMACPP];
+            body.model = extension_settings.vectors.llamacpp_model;
             break;
         case 'vllm':
             body.apiUrl = settings.use_alt_endpoint ? settings.alt_endpoint_url : textgenerationwebui_settings.server_urls[textgen_types.VLLM];
@@ -1282,10 +1318,10 @@ async function purgeAllVectorIndexes() {
         }
 
         console.log('Vectors: Purged all vector indexes');
-        toastr.success('All vector indexes purged', 'Purge successful');
+        toastr.success(t`All vector indexes purged`, 'Purge successful');
     } catch (error) {
         console.error('Vectors: Failed to purge all', error);
-        toastr.error('Failed to purge all vector indexes', 'Purge failed');
+        toastr.error(t`Failed to purge all vector indexes`, 'Purge failed');
     }
 }
 
@@ -1397,10 +1433,10 @@ async function executeWithWebLlmErrorHandling(func) {
         }
         switch (error.cause) {
             case 'webllm-not-available':
-                toastr.warning('WebLLM is not available. Please install the extension.', 'WebLLM not installed');
+                toastr.warning(t`WebLLM is not available. Please install the extension.`, 'WebLLM not installed');
                 break;
             case 'webllm-not-updated':
-                toastr.warning('The installed extension version does not support embeddings.', 'WebLLM update required');
+                toastr.warning(t`The installed extension version does not support embeddings.`, 'WebLLM update required');
                 break;
         }
     }
@@ -1488,20 +1524,20 @@ async function createKoboldCppEmbeddings(items) {
 async function onPurgeClick() {
     const chatId = getCurrentChatId();
     if (!chatId) {
-        toastr.info('No chat selected', 'Purge aborted');
+        toastr.info(t`No chat selected`, 'Purge aborted');
         return;
     }
     if (await purgeVectorIndex(chatId)) {
-        toastr.success('Vector index purged', 'Purge successful');
+        toastr.success(t`Vector index purged`, 'Purge successful');
     } else {
-        toastr.error('Failed to purge vector index', 'Purge failed');
+        toastr.error(t`Failed to purge vector index`, 'Purge failed');
     }
 }
 
 async function onViewStatsClick() {
     const chatId = getCurrentChatId();
     if (!chatId) {
-        toastr.info('No chat selected');
+        toastr.info(t`No chat selected`);
         return;
     }
 
@@ -1593,13 +1629,13 @@ async function onVectorizeAllFilesClick() {
         }
 
         if (allSuccess) {
-            toastr.success('All files vectorized', 'Vectorization successful');
+            toastr.success(t`All files vectorized`, 'Vectorization successful');
         } else {
-            toastr.warning('Some files failed to vectorize. Check browser console for more details.', 'Vector Storage');
+            toastr.warning(t`Some files failed to vectorize. Check browser console for more details.`, 'Vector Storage');
         }
     } catch (error) {
         console.error('Vectors: Failed to vectorize all files', error);
-        toastr.error('Failed to vectorize all files', 'Vectorization failed');
+        toastr.error(t`Failed to vectorize all files`, 'Vectorization failed');
     }
 }
 
@@ -1613,10 +1649,10 @@ async function onPurgeFilesClick() {
             await purgeFileVectorIndex(file.url);
         }
 
-        toastr.success('All files purged', 'Purge successful');
+        toastr.success(t`All files purged`, 'Purge successful');
     } catch (error) {
         console.error('Vectors: Failed to purge all files', error);
-        toastr.error('Failed to purge all files', 'Purge failed');
+        toastr.error(t`Failed to purge all files`, 'Purge failed');
     }
 }
 
@@ -1821,6 +1857,11 @@ export async function init() {
     });
     $('#vectors_ollama_model').val(settings.ollama_model).on('input', () => {
         settings.ollama_model = String($('#vectors_ollama_model').val());
+        Object.assign(extension_settings.vectors, settings);
+        saveSettingsDebounced();
+    });
+    $('#vectors_llamacpp_model').val(settings.llamacpp_model).on('input', () => {
+        settings.llamacpp_model = String($('#vectors_llamacpp_model').val());
         Object.assign(extension_settings.vectors, settings);
         saveSettingsDebounced();
     });
@@ -2049,7 +2090,7 @@ export async function init() {
         e.stopPropagation();
 
         if (Object.hasOwn(SillyTavern, 'llm')) {
-            toastr.info('WebLLM is already installed');
+            toastr.info(t`WebLLM is already installed`);
             return;
         }
 
@@ -2065,7 +2106,7 @@ export async function init() {
     $('#vectors_webllm_load').on('click', async () => {
         if (!settings.webllm_model) return;
         await webllmProvider.loadModel(settings.webllm_model);
-        toastr.success('WebLLM model loaded');
+        toastr.success(t`WebLLM model loaded`);
     });
 
     $('#vectors_google_model').val(settings.google_model).on('input', () => {
@@ -2199,7 +2240,7 @@ export async function init() {
 
             const parsed = Number(raw);
             if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
-                toastr.warning('Score threshold must be a number between 0 and 1.');
+                toastr.warning(t`Score threshold must be a number between 0 and 1.`);
                 return '';
             }
 
@@ -2229,7 +2270,7 @@ export async function init() {
 
             const parsed = Number(raw);
             if (!Number.isFinite(parsed) || parsed <= 0) {
-                toastr.warning('Query messages must be a number greater than 0.');
+                toastr.warning(t`Query messages must be a number greater than 0.`);
                 return '';
             }
 
@@ -2259,7 +2300,7 @@ export async function init() {
 
             const parsed = Number(raw);
             if (!Number.isFinite(parsed) || parsed <= 0) {
-                toastr.warning('Max entries must be a number greater than 0.');
+                toastr.warning(t`Max entries must be a number greater than 0.`);
                 return '';
             }
 
@@ -2320,6 +2361,46 @@ export async function init() {
                 .trigger('input');
 
             return String(settings.enabled_files);
+        },
+    }));
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'vector-files-prompt',
+        helpString: 'Get the prompt from Data Bank vectorized files used during normal text generation.',
+        returns: 'digested data bank prompt if file vectorization is enabled',
+        namedArgumentList: [
+            SlashCommandNamedArgument.fromProps({
+                name: 'source',
+                description: 'Optional filter to only build the prompt with attachments from a certain source.',
+                typeList: ARGUMENT_TYPE.STRING,
+                enumList: ['global', 'character', 'chat'],
+            }),
+        ],
+        callback: async (_args, value) => {
+            if (!settings.enabled_files) {
+                toastr.warning('File vectorization is not enabled in extension settings.', 'Vector Storage');
+                return '';
+            }
+
+            try {
+                const { source } = _args;
+
+                const dataBankCollectionIds = await ingestDataBankAttachments(String(source || ''));
+
+                if (!dataBankCollectionIds.length) {
+                    return '';
+                }
+
+                // Hidden messages are not part of the query during normal generations
+                const chat = getContext().chat.filter(x => !x.is_system);
+                const queryText = await getQueryText(chat, 'file');
+                const dataBankChunks = await getDataBankChunks(queryText, dataBankCollectionIds);
+
+                return dataBankChunks;
+            } catch (error) {
+                console.error(error);
+                return '';
+            }
         },
     }));
 

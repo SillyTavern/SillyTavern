@@ -44,6 +44,7 @@ export const SECRET_KEYS = {
     HUGGINGFACE: 'api_key_huggingface',
     STABILITY: 'api_key_stability',
     CUSTOM_OPENAI_TTS: 'api_key_custom_openai_tts',
+    CUSTOM_OPENAI_SD: 'api_key_custom_openai_sd',
     TAVILY: 'api_key_tavily',
     CHUTES: 'api_key_chutes',
     ELECTRONHUB: 'api_key_electronhub',
@@ -66,6 +67,7 @@ export const SECRET_KEYS = {
     ZAI: 'api_key_zai',
     SILICONFLOW: 'api_key_siliconflow',
     ELEVENLABS: 'api_key_elevenlabs',
+    FISH_AUDIO: 'api_key_fish_audio',
     POLLINATIONS: 'api_key_pollinations',
     VOLCENGINE_APP_ID: 'volcengine_app_id',
     VOLCENGINE_ACCESS_KEY: 'volcengine_access_key',
@@ -96,6 +98,21 @@ export const SECRET_KEYS = {
  * @typedef {{[key: string]: SecretValue[]}} SecretKeys
  * @typedef {{[key: string]: string}} FlatSecretKeys
  */
+
+/**
+ * Prefix of the keys that are saved for one host. The rest of the name is the host.
+ * Such a key is only ever sent to that host (see provider-request.js).
+ */
+export const HOST_SECRET_PREFIX = 'api_key_host_';
+
+/**
+ * Gets the name of the secret that holds the key for a host.
+ * @param {string} host Host name, with the port if there is one
+ * @returns {string} Secret key name
+ */
+export function getHostSecretKey(host) {
+    return HOST_SECRET_PREFIX + String(host).toLowerCase();
+}
 
 // These are the keys that are safe to expose, even if allowKeysExposure is false
 const EXPORTABLE_KEYS = [
@@ -199,22 +216,23 @@ export class SecretManager {
      * @param {string} key Secret key
      * @param {string} value Secret value
      * @param {string} label Label for the secret
+     * @param {{activate?: boolean}} [options] Keep category selection unchanged when false
      * @returns {string} The ID of the newly created secret
      */
-    writeSecret(key, value, label = 'Unlabeled') {
+    writeSecret(key, value, label = 'Unlabeled', { activate = true } = {}) {
         const secrets = this._readSecretsFile();
 
         if (!Array.isArray(secrets[key])) {
             secrets[key] = [];
         }
 
-        this._deactivateAllSecrets(secrets[key]);
+        if (activate) this._deactivateAllSecrets(secrets[key]);
 
         const secret = {
             id: uuidv4(),
             value: value,
             label: label,
-            active: true,
+            active: activate,
         };
         secrets[key].push(secret);
 
@@ -344,8 +362,9 @@ export class SecretManager {
         const secrets = this._readSecretsFile();
         /** @type {SecretStateMap} */
         const state = {};
+        const hostKeys = Object.keys(secrets).filter(key => key.startsWith(HOST_SECRET_PREFIX));
 
-        for (const key of Object.values(SECRET_KEYS)) {
+        for (const key of [...Object.values(SECRET_KEYS), ...hostKeys]) {
             // Skip migration marker
             if (key === SECRET_KEYS._MIGRATED) {
                 continue;
@@ -510,14 +529,14 @@ export const router = express.Router();
 
 router.post('/write', (request, response) => {
     try {
-        const { key, value, label } = request.body;
+        const { key, value, label, activate = true } = request.body;
 
-        if (!key || typeof value !== 'string') {
+        if (!key || typeof value !== 'string' || typeof activate !== 'boolean') {
             return response.status(400).send('Invalid key or value');
         }
 
         const manager = new SecretManager(request.user.directories);
-        const id = manager.writeSecret(key, value, label);
+        const id = manager.writeSecret(key, value, label, { activate });
 
         return response.send({ id });
     } catch (error) {

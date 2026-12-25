@@ -104,7 +104,7 @@ function createAssetButton(asset, assetType, index) {
 
     const assetDelete = async function () {
         if (assetType === 'character') {
-            toastr.error('Go to the characters menu to delete a character.', 'Character deletion not supported');
+            toastr.error(t`Go to the characters menu to delete a character.`, 'Character deletion not supported');
             await SlashCommandParser.commands.go.callback(null, asset.id);
             return;
         }
@@ -302,11 +302,11 @@ async function downloadAssetsList(url) {
         // Info hint if the user maybe... likely accidentally was trying to install an extension and we wanna help guide them? uwu :3
         const installButton = $('#third_party_extension_button');
         flashHighlight(installButton, 10_000);
-        toastr.info('Click the flashing button at the top right corner of the menu.', 'Trying to install a custom extension?', { timeOut: 10_000 });
+        toastr.info(t`Click the flashing button at the top right corner of the menu.`, 'Trying to install a custom extension?', { timeOut: 10_000 });
 
         // Error logged after, to appear on top
         console.error(error);
-        toastr.error('Problem with assets URL', 'Cannot get assets list');
+        toastr.error(t`Problem with assets URL`, 'Cannot get assets list');
         $('#assets-connect-button').addClass('fa-plug-circle-exclamation');
         $('#assets-connect-button').addClass('redOverlayGlow');
     }
@@ -455,22 +455,22 @@ async function deleteAsset(assetType, filename) {
 async function openCharacterBrowser(forceDefault) {
     const url = forceDefault ? ASSETS_JSON_URL : String($('#assets-json-url-field').val());
     if (!isValidUrl(url)) {
-        toastr.error('Please enter a valid URL');
+        toastr.error(t`Please enter a valid URL`);
         return;
     }
     const fetchResult = await fetch(url, { cache: 'no-cache' });
     if (!fetchResult.ok) {
-        toastr.error('Cannot download the assets list.');
+        toastr.error(t`Cannot download the assets list.`);
         return;
     }
     const json = await fetchResult.json();
     if (!Array.isArray(json)) {
-        toastr.error('Assets list is not an array');
+        toastr.error(t`Assets list is not an array`);
         return;
     }
     const characters = json.filter(x => x && x.type === 'character');
     if (!characters.length) {
-        toastr.error('No characters found in the assets list', 'Character browser');
+        toastr.error(t`No characters found in the assets list`, 'Character browser');
         return;
     }
 
@@ -495,7 +495,7 @@ async function openCharacterBrowser(forceDefault) {
         });
 
         checkMark.toggle(isInstalled).on('click', async () => {
-            toastr.error('Go to the characters menu to delete a character.', 'Character deletion not supported');
+            toastr.error(t`Go to the characters menu to delete a character.`, 'Character deletion not supported');
             await SlashCommandParser.commands.go.callback(null, character.id);
         });
 
@@ -553,7 +553,7 @@ export async function init() {
     connectButton.on('click', async function () {
         const urlString = String(assetsJsonUrl.val()).trim();
         if (!isValidUrl(urlString)) {
-            toastr.error('Please enter a valid URL');
+            toastr.error(t`Please enter a valid URL`);
             return;
         }
         const url = new URL(urlString);
