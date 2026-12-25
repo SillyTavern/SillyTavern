@@ -170,6 +170,23 @@ export function sanitizeSelector(str, replacement = '_') {
     return String(str).replace(/[^a-z0-9_-]/ig, replacement);
 }
 
+/**
+ * Finds the extension that the current call comes from, by looking at the call stack.
+ * Lets a registration API name its owner without every extension working out its own folder.
+ * @returns {string|null} Extension ID as the loader knows it: 'third-party/name' for an installed extension,
+ * 'name' for a built-in one, or null if the call does not come from an extension
+ */
+export function getCallingExtensionId() {
+    const stack = new Error().stack?.split('\n') ?? [];
+    for (const line of stack) {
+        const match = line.match(/\/scripts\/extensions\/((?:third-party\/)?[^/]+)\//);
+        if (match) {
+            return decodeURIComponent(match[1]);
+        }
+    }
+    return null;
+}
+
 export function isValidUrl(value) {
     try {
         new URL(value);
@@ -910,28 +927,21 @@ export function trimToEndSentence(input) {
     return characters.slice(0, last + 1).join('').trimEnd();
 }
 
+/**
+ * Removes everything up to the end of the first sentence, so the text starts with the next one.
+ * A sentence ends with a line break or with `.`, `!`, `?` or their full-width forms, including closing quotes or brackets after it.
+ * @param {string} input Text to trim
+ * @returns {string} Text from the start of the second sentence, or the input if no sentence ends in it
+ */
 export function trimToStartSentence(input) {
     if (!input) {
         return '';
     }
 
-    let p1 = input.indexOf('.');
-    let p2 = input.indexOf('!');
-    let p3 = input.indexOf('?');
-    let p4 = input.indexOf('\n');
-    let first = p1;
-    let skip1 = false;
-    if (p2 > 0 && p2 < first) { first = p2; }
-    if (p3 > 0 && p3 < first) { first = p3; }
-    if (p4 > 0 && p4 < first) { first = p4; skip1 = true; }
-    if (first > 0) {
-        if (skip1) {
-            return input.substring(first + 1);
-        } else {
-            return input.substring(first + 2);
-        }
-    }
-    return input;
+    // Skip the first character, so that leading punctuation or a leading line break doesn't count as a sentence
+    const sentenceEnd = /(?:[.!?。！？]+["'*”’」)）\]】]*|\n)\s*/g;
+    sentenceEnd.lastIndex = 1;
+    return sentenceEnd.test(input) ? input.slice(sentenceEnd.lastIndex) : input;
 }
 
 /**
@@ -1284,34 +1294,13 @@ export function getVideoThumbnail(videoUrl, maxWidth = null, maxHeight = null, t
  * @returns {{ thumbnailWidth: number, thumbnailHeight: number }} Thumbnail size
  */
 export function calculateThumbnailSize(width, height, maxWidth, maxHeight) {
-    // Calculate the thumbnail dimensions while maintaining the aspect ratio
-    const aspectRatio = width / height;
-    let thumbnailWidth = maxWidth;
-    let thumbnailHeight = maxHeight;
+    // The tighter limit decides. Media that already fits is not upscaled.
+    const scale = Math.min(1, (maxWidth ?? width) / width, (maxHeight ?? height) / height);
 
-    if (maxWidth === null) {
-        thumbnailWidth = width;
-        maxWidth = width;
-    }
-
-    if (maxHeight === null) {
-        thumbnailHeight = height;
-        maxHeight = height;
-    }
-
-    // Do not upscale if image is already smaller than max dimensions
-    if (width <= maxWidth && height <= maxHeight) {
-        thumbnailWidth = width;
-        thumbnailHeight = height;
-    } else {
-        if (width > height) {
-            thumbnailHeight = maxWidth / aspectRatio;
-        } else {
-            thumbnailWidth = maxHeight * aspectRatio;
-        }
-    }
-
-    return { thumbnailWidth: Math.round(thumbnailWidth), thumbnailHeight: Math.round(thumbnailHeight) };
+    return {
+        thumbnailWidth: Math.max(1, Math.round(width * scale)),
+        thumbnailHeight: Math.max(1, Math.round(height * scale)),
+    };
 }
 
 /**
@@ -2744,7 +2733,7 @@ export function findChar({ name = null, allowAvatar = true, insensitive = true, 
     // Search for matching characters by name
     const matchingCharacters = name ? filteredCharacters.filter(matches) : filteredCharacters;
     if (matchingCharacters.length > 1) {
-        if (!quiet) toastr.warning('Multiple characters found for given conditions.');
+        if (!quiet) toastr.warning(t`Multiple characters found for given conditions.`);
         else console.warn('Multiple characters found for given conditions. Returning the first match.');
     }
 
@@ -3039,7 +3028,7 @@ export async function importFromExternalUrl(url, { preserveFileName = null } = {
             await importWorldInfo(file);
             break;
         default:
-            toastr.warning('Unknown content type');
+            toastr.warning(t`Unknown content type`);
             console.error('Unknown content type', customContentType);
             break;
     }

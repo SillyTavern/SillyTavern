@@ -46,6 +46,7 @@
                 <option value="chutes">Chutes</option>
                 <option value="workersai">Cloudflare Workers AI</option>
                 <option value="comfy">ComfyUI</option>
+                <option value="custom" data-i18n="Custom (OpenAI-compatible)">Custom (OpenAI-compatible)</option>
                 <option value="drawthings">DrawThings HTTP API</option>
                 <option value="electronhub">Electron Hub</option>
                 <option value="extras">Extras API (deprecated)</option>
@@ -53,6 +54,7 @@
                 <option value="google">Google AI</option>
                 <option value="huggingface">HuggingFace Inference API (serverless)</option>
                 <option value="nanogpt">NanoGPT</option>
+                <option value="minimax">MiniMax</option>
                 <option value="novel">NovelAI Diffusion</option>
                 <option value="openai">OpenAI</option>
                 <option value="openrouter">OpenRouter</option>
@@ -283,6 +285,20 @@
                         <i class="fa-solid fa-trash-can"></i>
                     </div>
                 </div>
+            </div>
+            <div data-sd-source="custom">
+                <label for="sd_custom_url" data-i18n="Endpoint Base URL">Endpoint Base URL</label>
+                <input id="sd_custom_url" type="text" class="text_pole" data-i18n="[placeholder]sd_custom_url" placeholder="Example: http://localhost:5001/v1" value="{{custom_url}}" />
+                <div class="flex-container flexnowrap alignItemsBaseline marginBot5">
+                    <strong class="flex1" data-i18n="API Key">API Key</strong>
+                    <div id="sd_custom_key" class="menu_button menu_button_icon manage-api-keys" data-key="api_key_custom_openai_sd">
+                        <i class="fa-fw fa-solid fa-key"></i>
+                        <span data-i18n="Click to set">Click to set</span>
+                    </div>
+                </div>
+                <label for="sd_custom_params" data-i18n="Additional Parameters">Additional Parameters</label>
+                <textarea id="sd_custom_params" class="text_pole textarea_compact autoSetHeight" data-i18n="[placeholder]sd_custom_params_placeholder" placeholder="Parameters to be included in the request body (YAML object)&#10;Example:&#10;model: my-image-model&#10;quality: hd"></textarea>
+                <i data-i18n="sd_custom_hint">Hint: Works with any server implementing the OpenAI-compatible /v1/images/generations endpoint. Leave the API key unset if the server doesn't require one.</i>
             </div>
             <div data-sd-source="pollinations">
                 <a href="https://enter.pollinations.ai">Pollinations.ai</a>
@@ -584,6 +600,35 @@
                     <small data-i18n="(-1 for random)">(-1 for random)</small>
                 </label>
                 <input id="sd_seed" type="number" class="text_pole" min="-1" max="9999999999" step="1" />
+            </div>
+
+            <div data-sd-source="minimax" class="marginTop5">
+                <div class="flex-container">
+                    <div id="sd_minimax_key" class="menu_button menu_button_icon manage-api-keys" data-key="api_key_minimax">
+                        <i class="fa-solid fa-key"></i>
+                        <span data-i18n="Manage API Keys">Manage API Keys</span>
+                    </div>
+                </div>
+                <div class="flex-container marginTopBot5">
+                    <label for="sd_minimax_endpoint" data-i18n="Endpoint">Endpoint</label>
+                    <select id="sd_minimax_endpoint" class="text_pole flex1">
+                        <option value="global" data-i18n="Global (minimax.io)">Global (minimax.io)</option>
+                        <option value="cn" data-i18n="China (minimaxi.com)">China (minimaxi.com)</option>
+                    </select>
+                </div>
+                <div class="flex-container marginTopBot5" data-minimax-model="image-01-live">
+                    <label for="sd_minimax_style_type" data-i18n="Style type">Style type</label>
+                    <select id="sd_minimax_style_type" class="text_pole flex1">
+                        <option value="漫画">漫画</option>
+                        <option value="元气">元气</option>
+                        <option value="中世纪">中世纪</option>
+                        <option value="水彩">水彩</option>
+                    </select>
+                </div>
+                <label class="flex1 checkbox_label" for="sd_minimax_optimizer" data-i18n="[title]Let MiniMax optimize the prompt before sending it." title="Let MiniMax optimize the prompt before sending it.">
+                    <input id="sd_minimax_optimizer" type="checkbox" />
+                    <span data-i18n="Enable prompt optimizer">Enable prompt optimizer</span>
+                </label>
             </div>
 
             <hr>

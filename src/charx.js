@@ -4,11 +4,11 @@ import _ from 'lodash';
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { extractFileFromZipBuffer, extractFilesFromZipBuffer, normalizeZipEntryPath, ensureDirectory } from './util.js';
-import { DEFAULT_AVATAR_PATH } from './constants.js';
+import { DEFAULT_AVATAR_PATH, IMPORT_IMAGE_EXTENSIONS } from './constants.js';
 
 // 'embeded://' is intentional - RisuAI exports use this misspelling
 const CHARX_EMBEDDED_URI_PREFIXES = ['embeded://', 'embedded://', '__asset:'];
-const CHARX_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'apng', 'avif', 'bmp', 'jfif']);
+const CHARX_IMAGE_EXTENSIONS = IMPORT_IMAGE_EXTENSIONS;
 const CHARX_SPRITE_TYPES = new Set(['emotion', 'expression']);
 const CHARX_BACKGROUND_TYPES = new Set(['background']);
 
@@ -310,6 +310,12 @@ export function persistCharXAssets(assets, bufferMap, directories, characterFold
     /** @type {{sprites: number, backgrounds: number, misc: number}} */
     const summary = { sprites: 0, backgrounds: 0, misc: 0 };
     if (!Array.isArray(assets) || assets.length === 0) {
+        return summary;
+    }
+
+    // Assets live in a folder named after the character, so the name must be usable as a folder name
+    if (typeof characterFolder !== 'string' || !characterFolder || sanitize(characterFolder) !== characterFolder) {
+        console.warn('CharX: Character name cannot be used as a folder name, skipping auxiliary assets.');
         return summary;
     }
 

@@ -2,6 +2,7 @@ import { saveTtsProviderSettings } from './index.js';
 import { event_types, eventSource, getRequestHeaders } from '/script.js';
 import { SECRET_KEYS, secret_state, writeSecret } from '/scripts/secrets.js';
 import { getBase64Async } from '/scripts/utils.js';
+import { t } from '../../i18n.js';
 export { ElevenLabsTtsProvider };
 
 class ElevenLabsTtsProvider {
@@ -33,6 +34,8 @@ class ElevenLabsTtsProvider {
             </div>
             <label for="elevenlabs_tts_model">Model</label>
             <select id="elevenlabs_tts_model" class="text_pole">
+                <option value="eleven_v4">Eleven v4</option>
+                <option value="eleven_v4_turbo">Eleven v4 Turbo</option>
                 <option value="eleven_v3">Eleven v3</option>
                 <option value="eleven_ttv_v3">Eleven ttv v3</option>
                 <option value="eleven_multilingual_v2">Multilingual v2</option>
@@ -226,13 +229,13 @@ class ElevenLabsTtsProvider {
             const voiceLabels = voiceCloningLabelsInput.value.trim();
 
             if (!voiceName) {
-                toastr.error('Please provide a name for the cloned voice.');
+                toastr.error(t`Please provide a name for the cloned voice.`);
                 return;
             }
 
             try {
                 await this.addVoice(voiceName, voiceDescription, voiceLabels);
-                toastr.success('Voice cloned successfully. Hit reload to see the new voice in the voice listing.');
+                toastr.success(t`Voice cloned successfully. Hit reload to see the new voice in the voice listing.`);
                 clearSelectedFiles();
                 voiceCloningNameInput.value = '';
                 voiceCloningDescriptionInput.value = '';

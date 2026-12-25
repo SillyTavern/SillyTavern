@@ -1,6 +1,6 @@
 import { DOMPurify, Fuse } from '../../../lib.js';
 
-import { activateSendButtons, deactivateSendButtons, event_types, eventSource, main_api, online_status, saveSettingsDebounced } from '../../../script.js';
+import { activateSendButtons, cancelStatusCheck, deactivateSendButtons, event_types, eventSource, main_api, online_status, resultCheckStatus, saveSettingsDebounced } from '../../../script.js';
 import { extension_settings, getContext, renderExtensionTemplateAsync } from '../../extensions.js';
 import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from '../../popup.js';
 import { SlashCommand } from '../../slash-commands/SlashCommand.js';
@@ -12,13 +12,18 @@ import { enumTypes, SlashCommandEnumValue } from '../../slash-commands/SlashComm
 import { SlashCommandClosure } from '../../slash-commands/SlashCommandClosure.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { SlashCommandScope } from '../../slash-commands/SlashCommandScope.js';
-import { collapseSpaces, getUniqueName, isFalseBoolean, isTrueBoolean, uuidv4, waitUntilCondition } from '../../utils.js';
+import { collapseSpaces, escapeHtml, getUniqueName, isFalseBoolean, isTrueBoolean, uuidv4, waitUntilCondition } from '../../utils.js';
 import { t } from '../../i18n.js';
 import { getSecretLabelById } from '../../secrets.js';
 import { performFuzzySearch } from '/scripts/power-user.js';
 import { StreamingDisplay } from '/scripts/streaming-display.js';
 import { ConnectionManagerRequestService } from '../shared.js';
 import { formatReasoning } from '/scripts/reasoning.js';
+import { beginCustomConnectionTransition, captureCurrentCustomConnection, commitCustomConnection, connectChatCompletion, oai_settings, restoreCustomConnection, refreshCustomConnection, settingsToUpdate } from '../../openai.js';
+import { CUSTOM_CONNECTION_FIELDS, getCustomProvider, getProfileCustomConnection, resolveLegacyCustomConnection } from '../../custom-providers.js';
+import { getPresetManager } from '../../preset-manager.js';
+
+const CUSTOM_CONNECTION_COMMANDS = ['api', 'api-url', 'model', 'prompt-post-processing', 'additional-parameters', 'secret-id'];
 
 const MODULE_NAME = 'connection-manager';
 const NONE = '<None>';
@@ -33,6 +38,9 @@ const DEFAULT_SETTINGS = {
 const ALLOW_EMPTY = [
     'stop-strings',
     'start-reply-with',
+    // A profile without additional parameters has to remove the ones of the previous connection
+    'additional-parameters',
+    'prompt-post-processing',
 ];
 
 const CC_COMMANDS = [
@@ -42,11 +50,13 @@ const CC_COMMANDS = [
     'api',
     'api-url',
     'model',
+    'openrouter-providers',
     'proxy',
     'stop-strings',
     'start-reply-with',
     'reasoning-template',
     'prompt-post-processing',
+    'additional-parameters',
     'secret-id',
     'regex-preset',
 ];
@@ -70,10 +80,12 @@ const TC_COMMANDS = [
 ];
 
 const FANCY_NAMES = {
+    'custom-connection': 'Custom connection',
     'api': 'API',
     'api-url': 'Server URL',
     'preset': 'Settings Preset',
     'model': 'Model',
+    'openrouter-providers': 'OpenRouter Providers',
     'proxy': 'Proxy Preset',
     'sysprompt-state': 'Use System Prompt',
     'sysprompt': 'System Prompt Name',
@@ -85,6 +97,7 @@ const FANCY_NAMES = {
     'start-reply-with': 'Start Reply With',
     'reasoning-template': 'Reasoning Template',
     'prompt-post-processing': 'Prompt Post-Processing',
+    'additional-parameters': 'Additional Parameters',
     'secret-id': 'Secret',
     'regex-preset': 'Regex Preset',
 };
@@ -93,41 +106,20 @@ const FANCY_NAMES = {
  * A wrapper for the connection manager spinner.
  */
 class ConnectionManagerSpinner {
-    /**
-     * @type {AbortController[]}
-     */
-    static abortControllers = [];
-
     /** @type {HTMLElement} */
     spinnerElement;
-
-    /** @type {AbortController} */
-    abortController = new AbortController();
 
     constructor() {
         // @ts-ignore
         this.spinnerElement = document.getElementById('connection_profile_spinner');
-        this.abortController = new AbortController();
     }
 
     start() {
-        ConnectionManagerSpinner.abortControllers.push(this.abortController);
         this.spinnerElement.classList.remove('hidden');
     }
 
     stop() {
         this.spinnerElement.classList.add('hidden');
-    }
-
-    isAborted() {
-        return this.abortController.signal.aborted;
-    }
-
-    static abort() {
-        for (const controller of ConnectionManagerSpinner.abortControllers) {
-            controller.abort();
-        }
-        ConnectionManagerSpinner.abortControllers = [];
     }
 }
 
@@ -164,6 +156,7 @@ const profilesProvider = () => [
  * @property {string} [api] API
  * @property {string} [preset] Settings Preset
  * @property {string} [model] Model
+ * @property {string} [openrouter-providers] JSON array of OpenRouter providers
  * @property {string} [proxy] Proxy Preset
  * @property {string} [instruct] Instruct Template
  * @property {string} [context] Context Template
@@ -179,6 +172,7 @@ const profilesProvider = () => [
  * @property {string} [secret-id] Secret ID
  * @property {string} [regex-preset] Regex Preset ID
  * @property {string[]} [exclude] Commands to exclude
+ * @property {import('../../custom-providers.js').CustomConnectionSnapshot | {version: 1, excluded: true}} [custom-connection] Atomic resolved Custom connection
  */
 
 /**
@@ -216,9 +210,17 @@ async function readProfileFromCommands(mode, profile, cleanUp = false) {
     const commands = mode === 'cc' ? CC_COMMANDS : TC_COMMANDS;
     const opposingCommands = mode === 'cc' ? TC_COMMANDS : CC_COMMANDS;
     const excludeList = Array.isArray(profile.exclude) ? profile.exclude : [];
+    const custom = mode === 'cc' && oai_settings.chat_completion_source === 'custom';
+    const atomic = Object.hasOwn(profile, 'custom-connection') || custom && !CUSTOM_CONNECTION_COMMANDS.some(command => excludeList.includes(command));
     for (const command of commands) {
         try {
             if (excludeList.includes(command)) {
+                continue;
+            }
+
+            // The provider selection only belongs to OpenRouter. Other profiles must not show or overwrite it.
+            if (command === 'openrouter-providers' && oai_settings.chat_completion_source !== 'openrouter') {
+                delete profile[command];
                 continue;
             }
 
@@ -226,7 +228,8 @@ async function readProfileFromCommands(mode, profile, cleanUp = false) {
             const args = getNamedArguments();
             const result = await SlashCommandParser.commands[command].callback(args, '');
             if (result || (allowEmpty && result === '')) {
-                profile[command] = result;
+                // The /prompt-post-processing getter reports "none" for an empty setting; store the real value.
+                profile[command] = command === 'prompt-post-processing' && result === 'none' ? '' : result;
                 continue;
             }
         } catch (error) {
@@ -248,6 +251,19 @@ async function readProfileFromCommands(mode, profile, cleanUp = false) {
             delete profile[command];
         }
     }
+    if (custom && atomic) {
+        profile.api = 'custom';
+        if (excludeList.includes('custom-connection')) profile['custom-connection'] = { version: 1, excluded: true };
+        else {
+            const snapshot = captureCurrentCustomConnection();
+            profile['custom-connection'] = snapshot;
+            profile['api-url'] = snapshot.settings.custom_url;
+            profile.model = snapshot.settings.custom_model;
+            profile['prompt-post-processing'] = snapshot.settings.custom_prompt_post_processing;
+            if (snapshot.credential.mode === 'legacy-custom' || snapshot.credential.mode === 'reference' && snapshot.credential.key === 'api_key_custom') profile['secret-id'] = snapshot.credential.id;
+            else delete profile['secret-id'];
+        }
+    } else if (!custom) delete profile['custom-connection'];
 }
 
 /**
@@ -298,18 +314,19 @@ async function createConnectionProfile(forceName = null) {
     }
     name = DOMPurify.sanitize(String(name));
     if (!name) {
-        toastr.error('Name cannot be empty.');
+        toastr.error(t`Name cannot be empty.`);
         return null;
     }
 
     if (isNameTaken(name) || name === NONE) {
-        toastr.error('A profile with the same name already exists.');
+        toastr.error(t`A profile with the same name already exists.`);
         return null;
     }
 
     if (Array.isArray(profile.exclude)) {
         for (const command of profile.exclude) {
-            delete profile[command];
+            if (command === 'custom-connection') profile[command] = { version: 1, excluded: true };
+            else delete profile[command];
         }
     }
 
@@ -334,7 +351,7 @@ async function deleteConnectionProfile() {
 
     const profile = extension_settings.connectionManager.profiles[index];
     const name = profile.name;
-    const confirm = await Popup.show.confirm(t`Are you sure you want to delete the selected profile?`, name);
+    const confirm = await Popup.show.confirm(t`Are you sure you want to delete the selected profile?`, escapeHtml(name));
 
     if (!confirm) {
         return;
@@ -354,6 +371,13 @@ async function deleteConnectionProfile() {
  */
 function makeFancyProfile(profile) {
     return Object.entries(FANCY_NAMES).reduce((acc, [key, value]) => {
+        if (Object.hasOwn(profile, 'custom-connection') && CUSTOM_CONNECTION_COMMANDS.includes(key)) return acc;
+        if (key === 'custom-connection' && profile[key]) {
+            let snapshot;
+            try { snapshot = getProfileCustomConnection(profile); } catch (error) { acc[value] = error.message; return acc; }
+            acc[value] = snapshot ? `${snapshot.provider?.label ?? t`Manual`} · ${snapshot.settings.custom_url} · ${snapshot.settings.custom_model}${snapshot.provider && !getCustomProvider(snapshot.provider.id) ? ` (${t`extension unavailable`})` : ''}` : t`Excluded: keep the current connection. Background requests require a complete override.`;
+            return acc;
+        }
         const allowEmpty = ALLOW_EMPTY.includes(key);
         if (!profile[key]) {
             if (profile[key] === '' && allowEmpty) {
@@ -387,40 +411,96 @@ function makeFancyProfile(profile) {
 /**
  * Applies the connection profile.
  * @param {ConnectionProfile} profile Connection profile
+ * @param {function(): boolean} isCurrent Whether this selection still owns connection qualification
+ * @param {function(): Promise<void>} qualifyConnection Qualify the committed connection within the selection queue
  * @returns {Promise<void>}
  */
-async function applyConnectionProfile(profile) {
+async function applyConnectionProfile(profile, isCurrent, qualifyConnection) {
     if (!profile) {
         return;
     }
 
-    // Abort any ongoing profile application
-    ConnectionManagerSpinner.abort();
+    const snapshot = getProfileCustomConnection(profile);
+    if (profile.api && !getContext().CONNECT_API_MAP[profile.api]) throw new Error(`Unknown API: ${profile.api}`);
+    const connectionFields = Object.values(settingsToUpdate).filter(([, , , connection]) => connection).map(([, field]) => field);
+    const previous = { ...Object.fromEntries(connectionFields.map(field => [field, structuredClone(oai_settings[field])])), custom_provider_state: structuredClone(oai_settings.custom_provider_state) };
+    const previousMainApi = main_api;
+    const previousProviderId = previous.custom_provider_state?.active?.provider?.id ?? null;
+    const previousApi = await SlashCommandParser.commands.api.callback(getNamedArguments(), '');
+    const preset = getPresetManager('openai')?.getCompletionPresetByName(profile.preset) ?? {};
+    const changesLegacyRoot = profile['api-url'] !== undefined && profile['api-url'] !== oai_settings.custom_url || oai_settings.bind_preset_to_connection && CUSTOM_CONNECTION_FIELDS.some(field => field !== 'custom_model' && preset[field] !== undefined && preset[field] !== oai_settings[field]);
+    const legacy = snapshot === undefined && (profile.api === 'custom' || !profile.api && oai_settings.chat_completion_source === 'custom' && changesLegacyRoot) ? resolveLegacyCustomConnection(oai_settings, profile, preset) : undefined;
+    const resolvedCustomConnection = snapshot ?? legacy;
+    const compositional = snapshot === null;
+    const transactional = snapshot !== undefined || legacy !== undefined;
+    // Ordinary commands own their reconnects; cancel only a confirmed atomic replacement here.
+    if (transactional && !compositional && $('.api_button.disabled').length) {
+        cancelStatusCheck('Canceled because a Custom connection Profile is being applied');
+        resultCheckStatus();
+    }
+    const release = transactional ? beginCustomConnectionTransition() : () => {};
 
     const mode = profile.mode;
     const commands = mode === 'cc' ? CC_COMMANDS : TC_COMMANDS;
     const spinner = new ConnectionManagerSpinner();
     spinner.start();
 
-    for (const command of commands) {
-        if (spinner.isAborted()) {
-            throw new Error('Profile application aborted');
+    const restorePrevious = async () => {
+        await SlashCommandParser.commands.api.callback(getNamedArguments(), previousApi);
+        Object.assign(oai_settings, previous);
+        if (previous.custom_provider_state === undefined) delete oai_settings.custom_provider_state;
+        for (const [selector, field, checkbox, connection] of Object.values(settingsToUpdate)) {
+            if (!connection) continue;
+            if (checkbox) $(selector).prop('checked', oai_settings[field]);
+            else $(selector).val(oai_settings[field]);
         }
+        refreshCustomConnection();
+    };
 
-        const argument = profile[command];
-        const allowEmpty = ALLOW_EMPTY.includes(command);
-        if (!argument && !(allowEmpty && argument === '')) {
-            continue;
+    let failed = false;
+    try {
+        if (resolvedCustomConnection) await SlashCommandParser.commands.api.callback(getNamedArguments(), 'custom');
+        for (const command of commands) {
+            if ((snapshot !== undefined || resolvedCustomConnection) && CUSTOM_CONNECTION_COMMANDS.includes(command)) continue;
+            // Profiles saved before the fix may hold the getter's "none" instead of an empty value.
+            const argument = command === 'prompt-post-processing' && profile[command] === 'none' ? '' : profile[command];
+            const allowEmpty = ALLOW_EMPTY.includes(command);
+            if (!argument && !(allowEmpty && argument === '')) {
+                continue;
+            }
+            try {
+                const args = getNamedArguments({ ...(allowEmpty ? { force: 'true' } : {}), ...(transactional ? { connect: 'false', quiet: 'true' } : {}) });
+                // Applying a regex preset reloads the chat. A chat change handler that selects a profile would wait for this one forever.
+                if (command === 'regex-preset') args.await = 'false';
+                await SlashCommandParser.commands[command].callback(args, argument);
+            } catch (error) { throw new Error(`Could not apply profile setting ${command}.`, { cause: error }); }
         }
-        try {
-            const args = getNamedArguments(allowEmpty ? { force: 'true' } : {});
-            await SlashCommandParser.commands[command].callback(args, argument);
-        } catch (error) {
-            console.error(`Failed to execute command: ${command} ${argument}`, error);
+        if (resolvedCustomConnection) {
+            await SlashCommandParser.commands.api.callback(getNamedArguments(), 'custom');
+            // Save the actual outgoing tuple, never a preset's temporary connection fields.
+            Object.assign(oai_settings, Object.fromEntries(CUSTOM_CONNECTION_FIELDS.map(field => [field, previous[field]])));
+            oai_settings.custom_provider_state = structuredClone(previous.custom_provider_state);
+            restoreCustomConnection(resolvedCustomConnection);
+        } else if (compositional) {
+            await restorePrevious();
         }
+    } catch (error) {
+        failed = true;
+        await restorePrevious();
+        throw error;
+    } finally {
+        spinner.stop();
+        release();
+        if (failed && transactional) resultCheckStatus();
     }
 
-    spinner.stop();
+    if (transactional && !compositional) {
+        commitCustomConnection(previousProviderId);
+        if (previousMainApi !== main_api) await eventSource.emit(event_types.MAIN_API_CHANGED, { apiId: main_api });
+        if (previous.chat_completion_source !== oai_settings.chat_completion_source) await eventSource.emit(event_types.CHATCOMPLETION_SOURCE_CHANGED, oai_settings.chat_completion_source);
+        // A newer selection may have arrived while commands or final events were awaited.
+        if (isCurrent()) await qualifyConnection();
+    }
 }
 
 /**
@@ -720,37 +800,48 @@ export async function init() {
     }
     toggleProfileSpecificButtons();
 
-    profiles.addEventListener('change', async function () {
-        const selectedProfile = profiles.selectedOptions[0];
-        if (!selectedProfile) {
-            // Safety net for preventing the command getting stuck
-            await eventSource.emit(event_types.CONNECTION_PROFILE_LOADED, NONE);
-            return;
+    // Serialize command side effects, while suppressing obsolete selection success.
+    let selectionRevision = 0;
+    let selectionQueue = Promise.resolve();
+    let qualifyingProfile = false;
+    async function qualifyConnection() {
+        qualifyingProfile = true;
+        try {
+            await connectChatCompletion();
+        } finally {
+            qualifyingProfile = false;
         }
-
-        const profileId = selectedProfile.value;
-        extension_settings.connectionManager.selectedProfile = profileId;
-        saveSettingsDebounced();
-        await renderDetailsContent(detailsContent);
-
-        toggleProfileSpecificButtons();
-
-        // None option selected
-        if (!profileId) {
-            await eventSource.emit(event_types.CONNECTION_PROFILE_LOADED, NONE);
-            return;
+    }
+    function selectProfile(profileId) {
+        const revision = ++selectionRevision;
+        // Unblock a superseded Profile operation already awaiting qualification in the queue.
+        if (qualifyingProfile) {
+            cancelStatusCheck('Canceled because another connection Profile was selected');
+            resultCheckStatus();
         }
-
-        const profile = extension_settings.connectionManager.profiles.find(p => p.id === profileId);
-
-        if (!profile) {
-            console.log(`Profile not found: ${profileId}`);
-            return;
-        }
-
-        await applyConnectionProfile(profile);
-        await eventSource.emit(event_types.CONNECTION_PROFILE_LOADED, profile.name);
-    });
+        const operation = selectionQueue.catch(() => {}).then(async () => {
+            if (revision !== selectionRevision) return;
+            const profile = profileId ? extension_settings.connectionManager.profiles.find(p => p.id === profileId) : null;
+            if (profileId && !profile) throw new Error('Connection profile no longer exists.');
+            if (profile) {
+                await applyConnectionProfile(profile, () => revision === selectionRevision, qualifyConnection);
+            }
+            if (revision !== selectionRevision) return;
+            extension_settings.connectionManager.selectedProfile = profileId || null;
+            profiles.value = profileId;
+            saveSettingsDebounced();
+            await renderDetailsContent(detailsContent);
+            toggleProfileSpecificButtons();
+            await eventSource.emit(event_types.CONNECTION_PROFILE_LOADED, profile?.name ?? NONE);
+        });
+        selectionQueue = operation;
+        return operation;
+    }
+    function selectionError(error) {
+        profiles.value = extension_settings.connectionManager.selectedProfile ?? '';
+        toastr.error(error.message, t`Could not load connection profile`);
+    }
+    profiles.addEventListener('change', () => { void selectProfile(profiles.value).catch(selectionError); });
 
     const reloadButton = document.getElementById('reload_connection_profile');
     reloadButton.addEventListener('click', async () => {
@@ -760,10 +851,8 @@ export async function init() {
             console.log('No profile selected');
             return;
         }
-        await applyConnectionProfile(profile);
-        await renderDetailsContent(detailsContent);
-        await eventSource.emit(event_types.CONNECTION_PROFILE_LOADED, profile.name);
-        toastr.success('Connection profile reloaded', '', { timeOut: 1500 });
+        try { await selectProfile(profile.id); } catch (error) { selectionError(error); return; }
+        toastr.success(t`Connection profile reloaded`, '', { timeOut: 1500 });
     });
 
     const createButton = document.getElementById('create_connection_profile');
@@ -795,7 +884,7 @@ export async function init() {
         saveSettingsDebounced();
         await eventSource.emit(event_types.CONNECTION_PROFILE_UPDATED, oldProfile, profile);
         await eventSource.emit(event_types.CONNECTION_PROFILE_LOADED, profile.name);
-        toastr.success('Connection profile updated', '', { timeOut: 1500 });
+        toastr.success(t`Connection profile updated`, '', { timeOut: 1500 });
     });
 
     const deleteButton = document.getElementById('delete_connection_profile');
@@ -820,7 +909,7 @@ export async function init() {
 
         let saveChanges = false;
         const sortByViewOrder = (a, b) => Object.keys(FANCY_NAMES).indexOf(a) - Object.keys(FANCY_NAMES).indexOf(b);
-        const commands = profile.mode === 'cc' ? CC_COMMANDS : TC_COMMANDS;
+        const commands = Object.hasOwn(profile, 'custom-connection') ? ['custom-connection', ...CC_COMMANDS.filter(command => !CUSTOM_CONNECTION_COMMANDS.includes(command))] : profile.mode === 'cc' ? CC_COMMANDS : TC_COMMANDS;
         const settings = commands.slice().sort(sortByViewOrder).reduce((acc, command) => {
             const fancyName = FANCY_NAMES[command];
             acc[fancyName] = !profile.exclude.includes(command);
@@ -844,12 +933,12 @@ export async function init() {
         }
         newName = DOMPurify.sanitize(String(newName));
         if (!newName) {
-            toastr.error('Name cannot be empty.');
+            toastr.error(t`Name cannot be empty.`);
             return;
         }
 
         if (profile.name !== newName && extension_settings.connectionManager.profiles.some(p => p.name === newName)) {
-            toastr.error('A profile with the same name already exists.');
+            toastr.error(t`A profile with the same name already exists.`);
             return;
         }
 
@@ -861,17 +950,18 @@ export async function init() {
         if (newExcludeList.length !== profile.exclude.length || !newExcludeList.every(e => profile.exclude.includes(e))) {
             profile.exclude = newExcludeList;
             for (const command of newExcludeList) {
-                delete profile[command];
+                if (command === 'custom-connection') profile[command] = { version: 1, excluded: true };
+                else delete profile[command];
             }
             if (saveChanges) {
                 await updateConnectionProfile(profile);
             } else {
-                toastr.info('Press "Update" to record them into the profile.', 'Included settings list updated');
+                toastr.info(t`Press "Update" to record them into the profile.`, 'Included settings list updated');
             }
         }
 
         if (profile.name !== newName) {
-            toastr.success('Connection profile renamed.');
+            toastr.success(t`Connection profile renamed.`);
             profile.name = newName;
         }
 
@@ -929,8 +1019,7 @@ export async function init() {
             }
 
             if (value === NONE) {
-                profiles.selectedIndex = 0;
-                profiles.dispatchEvent(new Event('change'));
+                await selectProfile('');
                 return NONE;
             }
 
@@ -941,13 +1030,10 @@ export async function init() {
             }
 
             const shouldAwait = !isFalseBoolean(String(args?.await));
-            const awaitPromise = new Promise((resolve) => eventSource.once(event_types.CONNECTION_PROFILE_LOADED, resolve));
-
-            profiles.selectedIndex = Array.from(profiles.options).findIndex(o => o.value === profile.id);
-            profiles.dispatchEvent(new Event('change'));
+            const selection = selectProfile(profile.id);
 
             if (shouldAwait) {
-                await awaitPromise;
+                await selection;
 
                 // We should also await the connection to be established
                 const parsedTimeout = parseInt(args?.timeout?.toString());
@@ -955,7 +1041,7 @@ export async function init() {
                 if (timeout > 0) {
                     await waitUntilCondition(() => online_status !== 'no_connection', timeout, 100, { rejectOnTimeout: false });
                 }
-            }
+            } else void selection.catch(selectionError);
 
             return profile.name;
         },
@@ -981,7 +1067,7 @@ export async function init() {
         ],
         callback: async (_args, name) => {
             if (!name || typeof name !== 'string') {
-                toastr.warning('Please provide a name for the new connection profile.');
+                toastr.warning(t`Please provide a name for the new connection profile.`);
                 return '';
             }
             const profile = await createConnectionProfile(name);
@@ -1005,7 +1091,7 @@ export async function init() {
             const selectedProfile = extension_settings.connectionManager.selectedProfile;
             const profile = extension_settings.connectionManager.profiles.find(p => p.id === selectedProfile);
             if (!profile) {
-                toastr.warning('No profile selected.');
+                toastr.warning(t`No profile selected.`);
                 return '';
             }
             const oldProfile = structuredClone(profile);

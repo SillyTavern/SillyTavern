@@ -1,4 +1,5 @@
 import { Popper } from '../lib.js';
+import { resumeCustomProviderOwner, suspendCustomProviderOwner } from './custom-providers.js';
 
 import { eventSource, event_types, saveSettings, saveSettingsDebounced, getRequestHeaders, animation_duration, CLIENT_VERSION } from '../script.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup } from './popup.js';
@@ -252,6 +253,15 @@ function getExtensionType(externalId) {
 }
 
 /**
+ * Gets the folder name of a third-party extension.
+ * @param {string} name Extension name, with or without the leading 'third-party/' or '/'
+ * @returns {string} Folder name
+ */
+function getExtensionFolder(name) {
+    return name.replace(/^third-party(?=\/)/, '').replace(/^\//, '');
+}
+
+/**
  * Performs a fetch of the Extras API.
  * @param {string|URL} endpoint Extras API endpoint
  * @param {RequestInit} args Request arguments
@@ -404,6 +414,8 @@ function hasExtensionHook(name, hookName) {
  * @returns {Promise<void>}
  */
 async function callExtensionHook(name, hookName) {
+    if (['disable', 'delete', 'clean'].includes(hookName)) suspendCustomProviderOwner(name);
+    if (['activate', 'enable'].includes(hookName)) resumeCustomProviderOwner(name);
     const manifest = manifests[name];
 
     if (!manifest) {
@@ -1382,7 +1394,7 @@ async function updateExtension(extensionName, quiet, timeout = null) {
 
         if (data.isUpToDate) {
             if (!quiet) {
-                toastr.success('Extension is already up to date');
+                toastr.success(t`Extension is already up to date`);
             }
         } else {
             const fullExtensionName = extensionName.startsWith('third-party') ? extensionName : `third-party${extensionName}`;
@@ -1555,11 +1567,13 @@ async function moveExtension(extensionName, source, destination) {
 
 /**
  * Deletes an extension via the API.
- * @param {string} extensionName Extension name to delete
+ * @param {string} extensionName Extension name to delete, with or without the leading 'third-party/'
  * @param {boolean} [shouldClean=false] Whether to also run the 'clean' hook before deleting
+ * @returns {Promise<boolean>} True if the extension was deleted
  */
 export async function deleteExtension(extensionName, shouldClean = false) {
-    const fullExtensionName = extensionName.startsWith('third-party') ? extensionName : `third-party${extensionName}`;
+    const folderName = getExtensionFolder(extensionName);
+    const fullExtensionName = `third-party/${folderName}`;
 
     if (shouldClean) {
         await callExtensionHook(fullExtensionName, 'clean');
@@ -1568,23 +1582,29 @@ export async function deleteExtension(extensionName, shouldClean = false) {
     await callExtensionHook(fullExtensionName, 'delete');
 
     try {
-        await fetch('/api/extensions/delete', {
+        const response = await fetch('/api/extensions/delete', {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify({
-                extensionName,
-                global: getExtensionType(extensionName) === 'global',
+                extensionName: folderName,
+                global: getExtensionType(fullExtensionName) === 'global',
             }),
         });
+        if (!response.ok) {
+            throw new Error(await response.text() || response.statusText);
+        }
     } catch (error) {
-        console.error('Error:', error);
+        console.error('Extension deletion failed:', error);
+        toastr.error(t`Extension ${folderName} could not be deleted. See the browser console for details.`);
+        return false;
     }
 
     // Delete or clean might have updated settings, which could race with the page reload, so we'll force save here
     await saveSettings();
 
-    toastr.success(t`Extension ${extensionName} deleted`);
+    toastr.success(t`Extension ${folderName} deleted`);
     delay(1000).then(() => location.reload());
+    return true;
 }
 
 /**
