@@ -326,7 +326,8 @@ export class ToolManager {
     static async invokeFunctionTool(name, parameters) {
         try {
             if (!this.#tools.has(name)) {
-                throw new Error(`No tool with the name "${name}" has been registered.`);
+                const available = [...this.#tools.keys()].join(', ');
+                throw new Error(`No tool with the name "${name}" has been registered. Available tools: ${available}.`);
             }
 
             const invokeParameters = this.#parseParameters(parameters);
@@ -767,6 +768,57 @@ export class ToolManager {
         if (typeof data?.message?.tool_calls === 'object') {
             return Array.isArray(data?.message?.tool_calls) ? data.message.tool_calls : [data.message.tool_calls];
         }
+
+        const contentText = typeof data?.choices?.[0]?.message?.content === 'string'
+            ? data.choices[0].message.content
+            : (typeof data?.message?.content === 'string' ? data.message.content : '');
+        if (contentText) {
+            const textCalls = ToolManager.parseTextToolCalls(contentText);
+            if (textCalls.length > 0) {
+                return textCalls;
+            }
+        }
+    }
+
+    static parseTextToolCalls(content) {
+        const calls = [];
+        if (typeof content !== 'string' || !/tool_call>/.test(content)) {
+            return calls;
+        }
+        const blockRe = /<([a-z0-9_]*tool_call)>([\s\S]*?)<\/[a-z0-9_]*tool_call>/g;
+        let match;
+        while ((match = blockRe.exec(content)) !== null) {
+            let body = match[2].replace(/<\/[a-z0-9_]*tool_call>/g, '').trim();
+            if (body.startsWith('{')) {
+                try {
+                    const parsed = JSON.parse(body);
+                    if (parsed && typeof parsed.name === 'string') {
+                        calls.push({
+                            id: `text_${calls.length}_${Date.now()}`,
+                            type: 'function',
+                            function: { name: parsed.name, arguments: JSON.stringify(parsed.arguments ?? {}) },
+                        });
+                    }
+                    continue;
+                } catch { }
+            }
+            const nameMatch = body.match(/^([A-Za-z0-9_.-]+)\s*(?=<|$)/);
+            if (!nameMatch) {
+                continue;
+            }
+            const args = {};
+            const argRe = /<arg_key>([\s\S]*?)<\/arg_key>\s*<arg_value>([\s\S]*?)<\/arg_value>/g;
+            let arg;
+            while ((arg = argRe.exec(body)) !== null) {
+                args[arg[1].trim()] = arg[2];
+            }
+            calls.push({
+                id: `text_${calls.length}_${Date.now()}`,
+                type: 'function',
+                function: { name: nameMatch[1], arguments: JSON.stringify(args) },
+            });
+        }
+        return calls;
     }
 
     /**
