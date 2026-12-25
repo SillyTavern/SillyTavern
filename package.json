@@ -64,7 +64,7 @@
         "ip-regex": "^5.0.0",
         "ipaddr.js": "^2.2.0",
         "is-docker": "^3.0.0",
-        "isomorphic-git": "^1.36.3",
+        "isomorphic-git": "^1.44.14",
         "js-sha256": "^0.11.1",
         "localforage": "^1.10.0",
         "lodash": "^4.18.1",
@@ -84,7 +84,7 @@
         "seedrandom": "^3.0.5",
         "showdown": "^2.1.0",
         "sillytavern-transformers": "2.14.6",
-        "simple-git": "^3.33.0",
+        "simple-git": "^4.3.0",
         "slidetoggle": "^4.0.0",
         "tiktoken": "^1.0.22",
         "url-join": "^5.0.0",
@@ -115,7 +115,7 @@
         "type": "git",
         "url": "https://github.com/SillyTavern/SillyTavern.git"
     },
-    "version": "1.19.0",
+    "version": "1.20.1",
     "scripts": {
         "init": "node src/server-init.js",
         "start": "node server.js",

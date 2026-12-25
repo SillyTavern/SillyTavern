@@ -134,7 +134,7 @@ class RegexPresetManager {
         const presetName = currentPreset ? currentPreset.name : t`Unknown Preset`;
 
         const choice = await Popup.show.confirm(
-            t`You have unsaved changes to the "${presetName}" preset.`,
+            t`You have unsaved changes to the "${escapeHtml(presetName)}" preset.`,
             t`Do you want to save them before switching?`,
             {
                 okButton: t`Save Changes`,
@@ -182,10 +182,7 @@ class RegexPresetManager {
                 }
             }
 
-            await this.applyPreset(selectedPresetId);
-            extension_settings.regex_presets.forEach(p => { p.isSelected = p.id === selectedPresetId; });
-            saveSettingsDebounced();
-            this.updateStoredState(selectedPresetId);
+            await this.selectPreset(selectedPresetId);
         });
 
         this.presetCreateButton = document.getElementById('regex_preset_create');
@@ -265,7 +262,7 @@ class RegexPresetManager {
         SlashCommandParser.addCommandObject(SlashCommand.fromProps({
             name: 'regex-preset',
             helpString: t`Selects a regex preset by name or ID. Gets the current regex preset ID if no argument is provided.`,
-            callback: (args, name) => {
+            callback: async (args, name) => {
                 if (!this.presetSelect) {
                     return '';
                 }
@@ -278,7 +275,12 @@ class RegexPresetManager {
 
                     if (foundId) {
                         this.presetSelect.value = foundId;
-                        this.presetSelect.dispatchEvent(new CustomEvent('change', { detail: { fromSlashCommand: true } }));
+                        const selection = this.selectPreset(foundId);
+                        if (isFalseBoolean(args?.await?.toString())) {
+                            void selection.catch(error => console.error('Could not apply the regex preset', error));
+                        } else {
+                            await selection;
+                        }
                         return foundId;
                     }
 
@@ -290,6 +292,13 @@ class RegexPresetManager {
             },
             returns: 'current preset ID',
             namedArgumentList: [
+                SlashCommandNamedArgument.fromProps({
+                    name: 'await',
+                    description: 'Wait for the preset to be applied and the chat to be reloaded before returning',
+                    typeList: [ARGUMENT_TYPE.BOOLEAN],
+                    defaultValue: 'true',
+                    enumList: commonEnumProviders.boolean('trueFalse')(),
+                }),
                 SlashCommandNamedArgument.fromProps({
                     name: 'quiet',
                     description: 'Suppress the toast message on preset change',
@@ -306,6 +315,18 @@ class RegexPresetManager {
                 }),
             ],
         }));
+    }
+
+    /**
+     * Applies the selected preset and records its state after the chat reload finishes.
+     * @param {string} presetId - The ID of the preset to select
+     * @returns {Promise<void>}
+     */
+    async selectPreset(presetId) {
+        await this.applyPreset(presetId);
+        extension_settings.regex_presets.forEach(p => { p.isSelected = p.id === presetId; });
+        saveSettingsDebounced();
+        this.updateStoredState(presetId);
     }
 
     /**
@@ -389,7 +410,9 @@ class RegexPresetManager {
         // Render the changes to the UI
         await loadRegexScripts();
         // Apply the changes to the current chat
-        await reloadCurrentChat();
+        if (getCurrentChatId()) {
+            await reloadCurrentChat();
+        }
     }
 
     /**
@@ -460,7 +483,7 @@ class RegexPresetManager {
         }
 
         const presetName = extension_settings.regex_presets[presetIndex].name;
-        const confirm = await Popup.show.confirm(t`Are you sure you want to delete this regex preset?`, presetName);
+        const confirm = await Popup.show.confirm(t`Are you sure you want to delete this regex preset?`, escapeHtml(presetName));
         if (!confirm) {
             return;
         }
@@ -773,7 +796,7 @@ async function onRegexEditorOpenClick(existingId, scriptType) {
             if (existingScript.scriptName) {
                 editorHtml.find('.regex_script_name').val(existingScript.scriptName);
             } else {
-                toastr.error('This script doesn\'t have a name! Please delete it.');
+                toastr.error(t`This script doesn\'t have a name! Please delete it.`);
                 return;
             }
 
@@ -1421,7 +1444,7 @@ function migrateSettings() {
  */
 function runRegexCallback(args, value) {
     if (!args.name) {
-        toastr.warning('No regex script name provided.');
+        toastr.warning(t`No regex script name provided.`);
         return value;
     }
 
@@ -1539,7 +1562,7 @@ async function onRegexImportObjectChange(regexScript, scriptType) {
  */
 async function onRegexImportFileChange(file, scriptType) {
     if (!file) {
-        toastr.error('No file provided.');
+        toastr.error(t`No file provided.`);
         return;
     }
 
@@ -1554,7 +1577,7 @@ async function onRegexImportFileChange(file, scriptType) {
         }
     } catch (error) {
         console.log(error);
-        toastr.error('Invalid JSON file.');
+        toastr.error(t`Invalid JSON file.`);
         return;
     }
 }
@@ -2073,7 +2096,7 @@ export async function init() {
         /** @param {object} _ @param {string} name */
         callback: (_, name) => {
             if (!name) {
-                toastr.warning('No regex script name provided.');
+                toastr.warning(t`No regex script name provided.`);
                 return '';
             }
 

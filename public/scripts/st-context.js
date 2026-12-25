@@ -27,6 +27,7 @@ import {
     name2,
     online_status,
     openCharacterChat,
+    processDroppedFiles,
     reloadCurrentChat,
     renameChat,
     saveChatConditional,
@@ -68,6 +69,11 @@ import {
     scrollOnMediaLoad,
     getOneCharacter,
     getCharacterSource,
+    sendChatInput,
+    isGenerating,
+    attachFiles,
+    clearPendingFileAttachments,
+    getPendingFileAttachments,
 } from '../script.js';
 import {
     extension_settings,
@@ -86,7 +92,9 @@ import { addLocaleData, getCurrentLocale, t, translate } from './i18n.js';
 import { hideLoader, showLoader } from './loader.js';
 import { loader } from './action-loader.js';
 import { MacrosParser } from './macros.js';
-import { getChatCompletionModel, oai_settings } from './openai.js';
+import { getActiveCustomProviderId, getChatCompletionModel, oai_settings, selectCustomProvider } from './openai.js';
+import { PROVIDER_REQUEST_API_VERSION, createProviderKeyButton, getProviderKeyName, hasProviderKey, sendProviderRequest } from './provider-requests.js';
+import { CUSTOM_PROVIDER_API_VERSION, CUSTOM_PROVIDER_CONTROLS, registerCustomProvider, getCustomProvider, listCustomProviders } from './custom-providers.js';
 import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { power_user, registerDebugFunction } from './power-user.js';
 import { getPresetManager } from './preset-manager.js';
@@ -102,7 +110,7 @@ import { getTextGenServer, textgenerationwebui_settings } from './textgen-settin
 import { tokenizers, getTextTokens, getTokenCount, getTokenCountAsync, getTokenizerModel } from './tokenizers.js';
 import { ToolManager } from './tool-calling.js';
 import { accountStorage } from './util/AccountStorage.js';
-import { timestampToMoment, uuidv4, importFromExternalUrl } from './utils.js';
+import { timestampToMoment, uuidv4, importFromExternalUrl, getCallingExtensionId } from './utils.js';
 import { addGlobalVariable, addLocalVariable, decrementGlobalVariable, decrementLocalVariable, deleteGlobalVariable, deleteLocalVariable, existsGlobalVariable, existsLocalVariable, getGlobalVariable, getLocalVariable, incrementGlobalVariable, incrementLocalVariable, setGlobalVariable, setLocalVariable } from './variables.js';
 import { convertCharacterBook, getWorldInfoPrompt, loadWorldInfo, reloadEditor, saveWorldInfo, updateWorldInfoList, world_names } from './world-info.js';
 import { ChatCompletionService, TextCompletionService } from './custom-request.js';
@@ -111,9 +119,39 @@ import { updateReasoningUI, parseReasoningFromString, getReasoningTemplateByName
 import { IGNORE_SYMBOL } from './constants.js';
 import { macros } from './macros/macro-system.js';
 import { MessageFormatter } from './message-formatter.js';
+import { listActions, registerAction } from './actions.js';
+
+/**
+ * Registers a Custom provider for the extension the call comes from.
+ * The owner is always read from the call stack and cannot be supplied: it is what the interface shows as the
+ * provider's origin, and what removes the provider when the extension is disabled.
+ * @param {string} providerId Short stable slug of the provider
+ * @param {import('./custom-providers.js').CustomProviderDefinition} definition Provider definition
+ * @returns {import('./custom-providers.js').Registration} Registration handle
+ */
+function registerCustomProviderFromContext(providerId, definition, ...rest) {
+    if (rest.length) {
+        throw new Error('register() takes a provider ID and a definition. The owning extension is detected, not passed.');
+    }
+    const owner = getCallingExtensionId();
+    if (!owner) {
+        throw new Error('A Custom provider can only be registered from an extension.');
+    }
+    return registerCustomProvider(owner, providerId, definition);
+}
 
 export function getContext() {
     return {
+        /**
+         * Custom providers: lets an extension add a named provider on top of the Custom (OpenAI-compatible) connection.
+         * @type {import('./custom-providers.js').CustomProvidersApi}
+         */
+        customProviders: { apiVersion: CUSTOM_PROVIDER_API_VERSION, register: registerCustomProviderFromContext, get: getCustomProvider, list: listCustomProviders, select: selectCustomProvider, active: getActiveCustomProviderId, controls: CUSTOM_PROVIDER_CONTROLS },
+        /**
+         * Keyed provider requests: lets an extension call the API of a provider with a key the user saved for its host.
+         * The key stays on the server.
+         */
+        providerRequests: { apiVersion: PROVIDER_REQUEST_API_VERSION, send: sendProviderRequest, hasKey: hasProviderKey, getKeyName: getProviderKeyName, createKeyButton: createProviderKeyButton },
         accountStorage,
         chat,
         characters,
@@ -141,6 +179,7 @@ export function getContext() {
         deleteLastMessage,
         deleteMessage,
         generate: Generate,
+        isGenerating,
         sendStreamingRequest,
         sendGenerationRequest,
         stopGeneration,
@@ -245,6 +284,23 @@ export function getContext() {
         macros,
         messageFormatter: MessageFormatter,
         loader,
+        /** The chat box: send a message and manage the files that go out with it. */
+        chatInput: {
+            send: sendChatInput,
+            attachFiles,
+            getFiles: getPendingFileAttachments,
+            clearFiles: clearPendingFileAttachments,
+        },
+        /** Character cards as files: import them like files dropped on the page, and get the new avatar file names. */
+        characterCards: {
+            /** @param {File[]} files Card files: PNG, JSON, YAML, CHARX or BYAF */
+            import: (files) => processDroppedFiles(files),
+        },
+        /** Actions in the wand menu, on a message and beside the chat input: add your own, or list what is there. */
+        actions: {
+            register: registerAction,
+            list: listActions,
+        },
         swipe: {
             left: swipe_left,
             right: swipe_right,

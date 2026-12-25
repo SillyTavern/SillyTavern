@@ -2,9 +2,12 @@ import fetch from 'node-fetch';
 import { Router } from 'express';
 
 import { readSecret, SECRET_KEYS } from './secrets.js';
+import { isHttpsUrlOnDomain } from '../util.js';
 
 export const router = Router();
 
+/** Domains that host the Volcengine speech API. */
+const VOLCENGINE_DOMAINS = ['bytedance.com', 'volces.com'];
 
 router.post('/generate-voice', async (req, res) => {
     try {
@@ -12,6 +15,11 @@ router.post('/generate-voice', async (req, res) => {
         if (!provider_endpoint) {
             console.warn('Volcengine endpoint not set, use default endpoint instead');
             provider_endpoint = 'https://openspeech.bytedance.com/api/v3/tts/unidirectional';
+        }
+
+        if (!isHttpsUrlOnDomain(provider_endpoint, VOLCENGINE_DOMAINS)) {
+            console.warn('Volcengine endpoint must be an HTTPS URL on a Volcengine domain:', VOLCENGINE_DOMAINS.join(', '));
+            return res.status(400).send('Volcengine endpoint must be an HTTPS URL on a Volcengine domain');
         }
 
         const appId = readSecret(req.user.directories, SECRET_KEYS.VOLCENGINE_APP_ID);
