@@ -14,6 +14,7 @@ import {
     OPENAI_KEYS,
 } from '../../constants.js';
 import { forwardFetchResponse, trimV1, getConfigValue, isHttpsUrlOnDomain } from '../../util.js';
+import { droppedConnectionMessage, endBrokenResponse } from '../../generation-errors.js';
 import { setAdditionalHeaders } from '../../additional-headers.js';
 import { createHash } from 'node:crypto';
 
@@ -98,6 +99,11 @@ async function parseOllamaStream(jsonStream, request, response) {
             console.info('Streaming request finished');
             response.write('data: [DONE]\n\n');
             response.end();
+        });
+
+        jsonStream.body.on('error', (error) => {
+            console.warn('Streaming request failed:', error?.message);
+            endBrokenResponse(jsonStream, response, error, true);
         });
     } catch (error) {
         console.error('Error forwarding streaming response:', error);
@@ -477,12 +483,13 @@ router.post('/generate', async function (request, response) {
         }
     } catch (error) {
         const status = error?.status ?? error?.code ?? 'UNKNOWN';
-        const text = error?.error ?? error?.statusText ?? error?.message ?? 'Unknown error on /generate endpoint';
-        let value = { error: true, status: status, response: text };
+        const text = droppedConnectionMessage(error) ?? error?.error ?? error?.statusText ?? error?.message ?? 'Unknown error on /generate endpoint';
+        let value = { error: { message: text }, status: status, response: text };
         console.error('Endpoint error:', error);
 
+        // A streaming client only looks for an error if the status is not OK.
         return !response.headersSent
-            ? response.send(value)
+            ? response.status(request.body.stream ? 500 : 200).send(value)
             : response.end();
     }
 });

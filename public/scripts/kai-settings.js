@@ -258,6 +258,7 @@ export async function generateKoboldWithStreaming(generate_data, signal) {
             const { done, value } = await reader.read();
             if (done) return;
 
+            tryParseStreamingError(response, value.data);
             const data = JSON.parse(value.data);
             if (data?.token) {
                 text += data.token;
