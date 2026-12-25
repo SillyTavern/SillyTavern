@@ -619,7 +619,11 @@ comfy.post('/generate', async (request, response) => {
             throw new Error('ComfyUI did not return any recognizable outputs.');
         }
         const imgUrl = new URL(urlJoin(request.body.url, '/view'));
-        imgUrl.search = `?filename=${imgInfo.filename}&subfolder=${imgInfo.subfolder}&type=${imgInfo.type}`;
+        imgUrl.search = new URLSearchParams({
+            filename: imgInfo.filename,
+            subfolder: imgInfo.subfolder,
+            type: imgInfo.type,
+        }).toString();
         const imgResponse = await fetch(imgUrl);
         if (!imgResponse.ok) {
             throw new Error('ComfyUI returned an error.');
