@@ -10,20 +10,26 @@ import { testSetup } from './frontent-test-utils.js';
  * @param {string} params.getMessage Raw text returned by the backend
  * @param {boolean} params.isContinue Whether the generation is a continuation
  * @param {boolean} params.lastIsUser Whether the last chat message is a user message
+ * @param {string} [params.continuedText] Text that was there before the continuation
+ * @param {object} [params.instruct] Changes to the instruct template
+ * @param {string[]} [params.stoppingStrings] Stopping strings
+ * @param {boolean} [params.trimSentences] Whether incomplete sentences are removed
  * @returns {Promise<string>} Cleaned up message
  */
-async function cleanUpWithInstruct(page, { getMessage, isContinue, lastIsUser }) {
-    return await page.evaluate(async ({ getMessage, isContinue, lastIsUser }) => {
+async function cleanUpWithInstruct(page, { getMessage, isContinue, lastIsUser, continuedText, instruct, stoppingStrings = [], trimSentences = false }) {
+    return await page.evaluate(async ({ getMessage, isContinue, lastIsUser, continuedText, instruct, stoppingStrings, trimSentences }) => {
         /** @type {import('../../public/script.js')} */
-        const { cleanUpMessage, chat } = await import('./script.js');
+        const { cleanUpMessage, chat, name2 } = await import('./script.js');
         /** @type {import('../../public/scripts/power-user.js')} */
         const { power_user } = await import('./scripts/power-user.js');
 
         const originalInstruct = structuredClone(power_user.instruct);
         const originalTrimSpaces = power_user.trim_spaces;
+        const originalTrimSentences = power_user.trim_sentences;
         const originalChat = chat.splice(0, chat.length);
 
         power_user.trim_spaces = true;
+        power_user.trim_sentences = trimSentences;
         Object.assign(power_user.instruct, {
             enabled: true,
             wrap: false,
@@ -36,6 +42,8 @@ async function cleanUpWithInstruct(page, { getMessage, isContinue, lastIsUser })
             first_output_sequence: '',
             last_output_sequence: '',
             system_sequence: '<|turn>system\n',
+            input_suffix: '',
+            ...instruct,
         });
 
         chat.push({
@@ -48,17 +56,28 @@ async function cleanUpWithInstruct(page, { getMessage, isContinue, lastIsUser })
         });
 
         try {
-            return cleanUpMessage({ getMessage, isImpersonate: false, isContinue, stoppingStrings: [] });
+            return cleanUpMessage({ getMessage: getMessage.replaceAll('{{name}}', name2), isImpersonate: false, isContinue, stoppingStrings, continuedText });
         } finally {
             Object.assign(power_user.instruct, originalInstruct);
             power_user.trim_spaces = originalTrimSpaces;
+            power_user.trim_sentences = originalTrimSentences;
             chat.splice(0, chat.length, ...originalChat);
         }
-    }, { getMessage, isContinue, lastIsUser });
+    }, { getMessage, isContinue, lastIsUser, continuedText, instruct, stoppingStrings, trimSentences });
 }
 
 test.describe('Continue on a user message with instruct sequences', () => {
-    test.beforeEach(testSetup.awaitST);
+    test.beforeEach(async ({ page }) => {
+        // Instruct mode does nothing in Chat Completion, and that may be the saved API of the test server.
+        await page.route('**/api/settings/get', async route => {
+            const response = await route.fetch();
+            const data = await response.json();
+            data.settings = JSON.stringify({ ...JSON.parse(data.settings), main_api: 'kobold' });
+            await route.fulfill({ response, json: data });
+        });
+        await page.route('**/api/settings/save', route => route.fulfill({ json: { result: 'ok' } }));
+        await testSetup.awaitST({ page });
+    });
 
     test('cuts the continuation where the character turn starts', async ({ page }) => {
         const result = await cleanUpWithInstruct(page, {
@@ -75,6 +94,60 @@ test.describe('Continue on a user message with instruct sequences', () => {
             getMessage: ' and that is all I wanted to say.',
             isContinue: true,
             lastIsUser: true,
+        });
+
+        expect(result).toBe('and that is all I wanted to say.');
+    });
+
+    test('keeps sequences that the user wrote', async ({ page }) => {
+        const result = await cleanUpWithInstruct(page, {
+            getMessage: 'Tell the USER: and the ASSISTANT: to buy milk and bread.\nASSISTANT: Sure!',
+            continuedText: 'Tell the USER: and the ASSISTANT: to buy milk',
+            isContinue: true,
+            lastIsUser: true,
+            instruct: { input_sequence: 'USER: ', output_sequence: 'ASSISTANT: ' },
+        });
+
+        expect(result).toBe('Tell the USER: and the ASSISTANT: to buy milk and bread.');
+    });
+
+    test('keeps a stop sequence that the user wrote', async ({ page }) => {
+        const result = await cleanUpWithInstruct(page, {
+            getMessage: 'The tag <|im_end|> ends it all.<|im_end|>',
+            continuedText: 'The tag <|im_end|> ends it',
+            isContinue: true,
+            lastIsUser: true,
+            instruct: { stop_sequence: '<|im_end|>', sequences_as_stop_strings: false },
+        });
+
+        expect(result).toBe('The tag <|im_end|> ends it all.');
+    });
+
+    test('keeps the text of the user when trimming the end', async ({ page }) => {
+        const continuedText = 'Hello there. Look at this\nRob';
+        const params = { continuedText, isContinue: true, lastIsUser: true };
+
+        expect(await cleanUpWithInstruct(page, { ...params, getMessage: `${continuedText} and`, trimSentences: true })).toBe(`${continuedText} and`);
+        expect(await cleanUpWithInstruct(page, { ...params, getMessage: continuedText, stoppingStrings: ['\nRobin:'] })).toBe(continuedText);
+    });
+
+    test('cuts at the input suffix when the template has no output sequence', async ({ page }) => {
+        const result = await cleanUpWithInstruct(page, {
+            getMessage: ' and that is all I wanted to say.[/INST] Glad to hear it!',
+            isContinue: true,
+            lastIsUser: true,
+            instruct: { input_sequence: '[INST]', input_suffix: '[/INST]', output_sequence: '' },
+        });
+
+        expect(result).toBe('and that is all I wanted to say.');
+    });
+
+    test('cuts at an output sequence that contains the character name', async ({ page }) => {
+        const result = await cleanUpWithInstruct(page, {
+            getMessage: ' and that is all I wanted to say.\n<|im_start|>{{name}}\nGlad to hear it!',
+            isContinue: true,
+            lastIsUser: true,
+            instruct: { input_sequence: '<|im_start|>{{name}}\n', output_sequence: '<|im_start|>{{name}}\n' },
         });
 
         expect(result).toBe('and that is all I wanted to say.');
