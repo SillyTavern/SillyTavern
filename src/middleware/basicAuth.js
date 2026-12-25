@@ -20,7 +20,13 @@ const basicAuthLimiter = new RateLimiterMemory({
     duration: 60,
 });
 
+const PWA_INSTALL_ASSETS = /^\/(?:manifest\.json|favicon\.ico|st\.ico|st-launcher\.ico|img\/apple-icon-\d+x\d+\.png)$/;
+
 const basicAuthMiddleware = async function (request, response, callback) {
+    if (PWA_INSTALL_ASSETS.test(request.path)) {
+        return callback();
+    }
+
     const unauthorizedResponse = (res) => {
         const unauthorizedWebpage = safeReadFileSync(path.join(globalThis.DATA_ROOT, '_errors', 'unauthorized.html')) ?? '';
         res.set('WWW-Authenticate', 'Basic realm="SillyTavern", charset="UTF-8"');
