@@ -683,7 +683,7 @@ export async function trySaveChat(chatData, filePath, skipIntegrityCheck = false
     }
 
     // A chat the client just started must not replace a file that already has messages: the client never loaded them.
-    if (doIntegrityCheck && isNewChat && (tryReadFileSync(filePath) ?? '').split('\n').filter(line => line.trim()).length > 1) {
+    if (doIntegrityCheck && isNewChat && (tryReadFileSync(filePath) ?? '').split('\n').filter(line => line.trim() && tryParse(line) !== null).length > 1) {
         throw new IntegrityMismatchError(`Chat integrity check failed for "${filePath}". A new chat would replace an existing chat.`);
     }
 
@@ -753,13 +753,14 @@ export function getChatData(chatFilePath) {
         // Strip a UTF-8 BOM an external editor may have added, so that the header can be parsed.
         const lines = chatJSON.replace(/^\uFEFF/, '').split('\n').filter(line => line.trim());
         // A line that can't be parsed would be left out of the chat and lost at its next save, so the chat must not load.
+        // A null line holds no message. It is saved when the chat array has a gap.
         chatData = lines.map(line => {
             const data = tryParse(line);
-            if (!data) {
+            if (data === undefined) {
                 throw new Error(`A line of ${chatFilePath} could not be read`);
             }
             return data;
-        });
+        }).filter(x => x);
     } else {
         console.warn(`File not found: ${chatFilePath}. The chat does not exist or is empty.`);
     }
