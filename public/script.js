@@ -12319,6 +12319,9 @@ jQuery(async function () {
             $('body').append(newElement);
             newElement.fadeIn(animation_duration);
             const zoomedAvatarImgElement = $(`.zoomed_avatar[forChar="${charname}"] img`);
+            zoomedAvatarImgElement.on('load', function () {
+                newElement.css('--zoomedAvatarRatio', this.naturalWidth / this.naturalHeight);
+            });
             if (messageElement.attr('is_user') == 'true' || (messageElement.attr('is_system') == 'true' && !isValidCharacter)) {
                 //handle user and system avatars
                 const isValidPersona = decodeURIComponent(targetAvatarImg) in power_user.personas;
