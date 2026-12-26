@@ -1714,7 +1714,14 @@ async function activateWorldInfo(chat) {
     // Synchronize collections
     for (const world in groupedEntries) {
         const collectionId = `world_${getStringHash(world)}`;
-        const hashesInCollection = await getSavedHashes(collectionId);
+        let hashesInCollection;
+        try {
+            hashesInCollection = await getSavedHashes(collectionId);
+        } catch (error) {
+            console.error(`Vectors: Failed to read hashes for world ${world}, skipping sync`, error);
+            continue;
+        }
+
         const newEntries = groupedEntries[world].filter(x => !hashesInCollection.includes(getStringHash(x.content)));
         const deletedHashes = hashesInCollection.filter(x => !groupedEntries[world].some(y => getStringHash(y.content) === x));
 
@@ -1740,14 +1747,25 @@ async function activateWorldInfo(chat) {
     }
 
     const queryResults = await queryMultipleCollections(collectionIds, queryText, settings.max_entries, settings.score_threshold);
-    const activatedHashes = Object.values(queryResults).flatMap(x => x.hashes).filter(onlyUnique);
+    // Track which collection each activated hash came from, so entries from one
+    // world don't get activated by matches from another world's collection
+    // (prevents lorebook pollution when different worlds share identical content).
+    const activatedHashesByWorld = new Map();
+    for (const [collectionId, result] of Object.entries(queryResults)) {
+        const world = collectionId.startsWith('world_') ? collectionId.slice('world_'.length) : null;
+        if (!world) continue;
+        for (const hash of result.hashes) {
+            if (!activatedHashesByWorld.has(world)) activatedHashesByWorld.set(world, new Set());
+            activatedHashesByWorld.get(world).add(hash);
+        }
+    }
     const activatedEntries = [];
 
     // Activate entries found in the query results
     for (const entry of entries) {
         const hash = getStringHash(entry.content);
-
-        if (activatedHashes.includes(hash)) {
+        const worldHashes = activatedHashesByWorld.get(entry.world);
+        if (worldHashes && worldHashes.has(hash)) {
             activatedEntries.push(entry);
         }
     }

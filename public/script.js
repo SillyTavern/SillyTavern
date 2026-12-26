@@ -8123,7 +8123,9 @@ function getFirstMessage() {
     };
 
     if (Array.isArray(alternateGreetings) && alternateGreetings.length > 0) {
-        const swipes = [message.mes, ...(alternateGreetings.map(greeting => getRegexedString(greeting, regex_placement.AI_OUTPUT)))];
+        // Store alternate greetings raw so macros (e.g. {{setvar}}) evaluate
+        // lazily when the greeting is actually displayed, not eagerly at chat creation.
+        const swipes = [message.mes, ...alternateGreetings];
 
         if (!message.mes) {
             swipes.shift();
