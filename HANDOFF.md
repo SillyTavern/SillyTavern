@@ -1,9 +1,9 @@
 # HANDOFF.md — SillyTavern 问题修复
 
 ## 活跃任务
-- 标题：修复 1.20.1 聊天保存误报“Chat integrity check failed while saving the file” + 多 swipes reasoning 不显示 + Continue on user message 合并 model turn（issue #6527 / #6529 / #6108 / #6137）
-- 当前状态：已完成：src/endpoints/chats.js trySaveChat 不再对比不可靠时间戳（只比较 ino+size）；public/script.js generator 消费处把 per-swipe reasoning 数组 join 成字符串再传给 ReasoningHandler；public/script.js saveReply 的 append/continue 目标若为 user 消息则降级为 normal，不再把 model turn 合并进 user 记录；eslint 通过
-- 下一步动作：PR https://github.com/SillyTavern/SillyTavern/pull/6568（base staging）已包含上述三个修复，等待 review；继续扫描新的高影响 issue
+- 标题：修复多个高影响 SillyTavern bug（issue #6527/#6529 / #6108 / #6137 / #6018）
+- 当前状态：已完成：src/endpoints/chats.js trySaveChat 不再对比不可靠时间戳（只比较 ino+size）；public/script.js generator 消费处把 per-swipe reasoning 数组 join 成字符串再传给 ReasoningHandler；public/script.js saveReply 的 append/continue 目标若为 user 消息则降级为 normal，不再把 model turn 合并进 user 记录；public/scripts/keyboard.js 给 MutationObserver 增加已处理根节点标记，避免对大模型列表等大子树重复扫描 querySelectorAll；eslint 通过
+- 下一步动作：PR https://github.com/SillyTavern/SillyTavern/pull/6568（base staging）已包含上述四个修复，等待 review；继续扫描新的高影响 issue
 
 ## 用户偏好（全局）
 - 所有操作默认使用 Git Bash（命令行 git/eslint），不走 GUI
