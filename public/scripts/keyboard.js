@@ -58,6 +58,13 @@ const observer = new MutationObserver(mutations => {
 });
 
 /**
+ * Tracks containers whose interactable subtrees have already been initialized, so we
+ * do not rescan (and re-querySelectorAll) the same large subtree on every mutation.
+ * @type {Set<Element>}
+ */
+const processedKeyboardRoots = new Set();
+
+/**
  * Function to handle node changes (added or modified nodes)
  * @param {Element} node
  */
@@ -69,6 +76,12 @@ function handleNodeChange(node) {
         }
         initializeInteractables(node);
 
+        // Avoid rescanning the same container subtree repeatedly (e.g. a huge model
+        // <select> with thousands of <option> nodes). Only initialize once per root.
+        if (processedKeyboardRoots.has(node)) {
+            return;
+        }
+        processedKeyboardRoots.add(node);
         // Handle scroll reset containers
         if (node.classList.contains('scroll-reset-container')) {
             applyScrollResetBehavior(node);
