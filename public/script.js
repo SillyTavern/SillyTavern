@@ -1803,6 +1803,11 @@ export async function sendTextareaMessage({ forceChId } = {}) {
     if (is_send_press) return;
     if (isExecutingCommandsFromChatInput) return;
 
+    // Set the flag immediately, before any await, so that a second concurrent call
+    // (e.g. rapid double-Enter) is rejected at the top of this function instead of
+    // racing inside Generate() where is_send_press is only set after several awaits.
+    is_send_press = true;
+
     hideSwipeButtons(); //Swipe buttons must be hidden now, otherwise concurrent generations are possible.
 
     let generateType = 'normal';
