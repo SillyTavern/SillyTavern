@@ -1,9 +1,9 @@
 # HANDOFF.md — SillyTavern 问题修复
 
 ## 活跃任务
-- 标题：修复 1.20.1 聊天保存误报“Chat integrity check failed while saving the file” bug（issue #6527 / #6529）
-- 当前状态：已完成：src/endpoints/chats.js trySaveChat 不再对比不可靠的时间戳，只比较 ino+size，eslint 通过
-- 下一步动作：已创建 PR https://github.com/SillyTavern/SillyTavern/pull/6568（base staging），等待 review；继续扫描新的高影响 issue
+- 标题：修复 1.20.1 聊天保存误报“Chat integrity check failed while saving the file” + 多 swipes reasoning 不显示（issue #6527 / #6529 / #6108）
+- 当前状态：已完成：src/endpoints/chats.js trySaveChat 不再对比不可靠时间戳（只比较 ino+size）；public/script.js generator 消费处把 per-swipe reasoning 数组 join 成字符串再传给 ReasoningHandler；eslint 通过
+- 下一步动作：PR https://github.com/SillyTavern/SillyTavern/pull/6568（base staging）已包含上述两个修复，等待 review；继续扫描新的高影响 issue
 
 ## 用户偏好（全局）
 - 所有操作默认使用 Git Bash（命令行 git/eslint），不走 GUI
@@ -14,7 +14,7 @@
 - 验证：npx eslint <file> 必须通过；无专门测试脚本
 
 ## 候选待修复列表（TODO/FIXME/HACK 扫描结果）
-1. public/scripts/openai.js:3229 — multi-swipe state.reasoning 共享字符串导致推理内容泄露/丢失（已完成，PR 已提交）
+1. public/scripts/openai.js:3229 — multi-swipe state.reasoning 共享字符串导致推理内容泄露/丢失（已完成，在 PR #6568）
 2. public/scripts/openai.js:2730 — HACK 过滤 null/非对象消息（低优先级，已防御性处理）
 3. public/scripts/slash-commands.js:267 — FIXME API 不在 map 中（已完成，/api 静默失败改为 toastr 错误提示）
 4. public/scripts/openai.js:6609 — xAI /models 不返回 modality 信息（低优先级）
