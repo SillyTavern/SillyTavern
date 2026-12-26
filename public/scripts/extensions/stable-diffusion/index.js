@@ -3041,6 +3041,21 @@ function getRawLastMessage() {
 }
 
 /**
+
+ * Returns the last usable message rendered through the user-configured Raw Last Message template,
+ * or falls back to the default raw message extraction when no template is configured (issue #6200).
+ * @returns {string} The prompt to use for image generation.
+ */
+function getRawLastMessageTemplate() {
+    const configuredTemplate = extension_settings.sd.prompts?.[generationMode.RAW_LAST];
+    if (configuredTemplate && configuredTemplate.trim()) {
+        const lastUsableMessage = getRawLastMessage();
+        return substituteParamsExtended(configuredTemplate, { last_message: lastUsableMessage });
+    }
+    return getRawLastMessage();
+}
+
+/**
  * Ensure that the selected option exists in the dropdown.
  * @param {string} setting Setting key
  * @param {string} selector Dropdown selector
@@ -3249,7 +3264,7 @@ async function getPrompt(generationType, message, trigger, quietPrompt, combineN
     console.log('getPrompt: Generation mode', generationType, 'triggered with', trigger);
     switch (generationType) {
         case generationMode.RAW_LAST:
-            prompt = message || getRawLastMessage();
+            prompt = message || getRawLastMessageTemplate();
             break;
         case generationMode.FREE:
             prompt = generateFreeModePrompt(trigger.trim(), combineNegatives);

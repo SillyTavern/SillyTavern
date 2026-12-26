@@ -1803,6 +1803,11 @@ export async function sendTextareaMessage({ forceChId } = {}) {
     if (is_send_press) return;
     if (isExecutingCommandsFromChatInput) return;
 
+    // Set the flag immediately, before any await, so that a second concurrent call
+    // (e.g. rapid double-Enter) is rejected at the top of this function instead of
+    // racing inside Generate() where is_send_press is only set after several awaits.
+    is_send_press = true;
+
     hideSwipeButtons(); //Swipe buttons must be hidden now, otherwise concurrent generations are possible.
 
     let generateType = 'normal';
@@ -4048,7 +4053,8 @@ class StreamingProcessor {
                     this.messageLogprobs.push(...(Array.isArray(logprobs) ? logprobs : [logprobs]));
                 }
                 // Get the updated reasoning string into the handler
-                this.reasoningHandler.updateReasoning(this.messageId, state?.reasoning);
+                const rawReasoning = state?.reasoning;
+                this.reasoningHandler.updateReasoning(this.messageId, Array.isArray(rawReasoning) ? rawReasoning.join('') : (rawReasoning || ''));
                 this.images = state?.images ?? [];
                 this.reasoningSignature = state?.signature ?? null;
                 await eventSource.emit(event_types.STREAM_TOKEN_RECEIVED, text);
@@ -6951,6 +6957,13 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         }
     } else if (type === 'append' || type === 'continue') {
         console.debug('Trying to append.');
+        // Never append a model continuation into a user message: that would merge the
+        // character's turn into the user's record, corrupting turn order and making the
+        // two voices inseparable (issue #6137). Fall through to the normal path so a
+        // fresh assistant message is pushed instead.
+        if (lastMessage.is_user) {
+            type = 'normal';
+        }
         oldMessage = lastMessage.mes;
         lastMessage.title = title;
         lastMessage.mes += getMessage;
@@ -8110,7 +8123,9 @@ function getFirstMessage() {
     };
 
     if (Array.isArray(alternateGreetings) && alternateGreetings.length > 0) {
-        const swipes = [message.mes, ...(alternateGreetings.map(greeting => getRegexedString(greeting, regex_placement.AI_OUTPUT)))];
+        // Store alternate greetings raw so macros (e.g. {{setvar}}) evaluate
+        // lazily when the greeting is actually displayed, not eagerly at chat creation.
+        const swipes = [message.mes, ...alternateGreetings];
 
         if (!message.mes) {
             swipes.shift();
