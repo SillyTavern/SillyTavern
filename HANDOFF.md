@@ -1,9 +1,9 @@
 # HANDOFF.md — SillyTavern 问题修复
 
 ## 活跃任务
-- 标题：修复多个高影响 SillyTavern bug（issue #6527/#6529 / #6108 / #6137 / #6018 / #6200 / #5977）
-- 当前状态：已完成：src/endpoints/chats.js trySaveChat 不再对比不可靠时间戳（只比较 ino+size）；public/script.js generator 消费处把 per-swipe reasoning 数组 join 成字符串再传给 ReasoningHandler；public/script.js saveReply 的 append/continue 目标若为 user 消息则降级为 normal，不再把 model turn 合并进 user 记录；public/scripts/keyboard.js 给 MutationObserver 增加已处理根节点标记，避免对大模型列表等大子树重复扫描 querySelectorAll；public/scripts/extensions/stable-diffusion/index.js 新增 getRawLastMessageTemplate()，让 Raw Last Message 模板可按用户配置的模板渲染（#6200）；public/script.js sendTextareaMessage() 在任何 await 之前立即置 is_send_press=true，阻止快速双发导致的两个并发生成内容混杂（#5977）；eslint 通过
-- 下一步动作：PR https://github.com/SillyTavern/SillyTavern/pull/6568（base staging）已包含上述六个修复，等待 review；继续扫描新的高影响 issue
+- 标题：修复多个高影响 SillyTavern bug（issue #6527/#6529 / #6108 / #6137 / #6018 / #6200 / #5977 / #6075）
+- 当前状态：新增：src/endpoints/characters.js tryReadImage 对缺失头像文件回退到 DEFAULT_AVATAR_PATH，避免删除关联的 Lorebook 时把角色头像抹掉；/api/characters/all 的 filter 加上 filter(Boolean) 防止 processCharacter 返回 undefined 时整个接口 500（#6075）。eslint 通过，已 push 到 myfork，PR #6568 自动收录。
+- 下一步动作：继续扫描新的高影响 issue：#6322（vectorize lorebook pollution）、#6014（vector storage interceptor aborted）、#5857（eager greeting {{setvar}} 为所有问候语触发）。
 
 ## 用户偏好（全局）
 - 所有操作默认使用 Git Bash（命令行 git/eslint），不走 GUI
