@@ -4048,7 +4048,8 @@ class StreamingProcessor {
                     this.messageLogprobs.push(...(Array.isArray(logprobs) ? logprobs : [logprobs]));
                 }
                 // Get the updated reasoning string into the handler
-                this.reasoningHandler.updateReasoning(this.messageId, state?.reasoning);
+                const rawReasoning = state?.reasoning;
+                this.reasoningHandler.updateReasoning(this.messageId, Array.isArray(rawReasoning) ? rawReasoning.join('') : (rawReasoning || ''));
                 this.images = state?.images ?? [];
                 this.reasoningSignature = state?.signature ?? null;
                 await eventSource.emit(event_types.STREAM_TOKEN_RECEIVED, text);
