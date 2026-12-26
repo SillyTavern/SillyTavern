@@ -7650,6 +7650,21 @@ export function saveChatDebounced() {
  *
  * @returns {Promise<void>}
  */
+/**
+ * Issues the next save sequence for the current chat. Every save carries a
+ * sequence higher than the previous one, so the server can refuse a slow
+ * save that arrives after a newer save has already been written (#6572).
+ * The sequence is stored in the chat header metadata and remembered in
+ * chat_metadata, so it keeps increasing across saves and page reloads.
+ * @returns {number} The save sequence for the save being issued
+ */
+export function nextChatSaveSequence() {
+    const previous = Number(chat_metadata?.save_sequence) || 0;
+    const sequence = Math.max(Date.now(), previous + 1);
+    chat_metadata.save_sequence = sequence;
+    return sequence;
+}
+
 export async function saveChat({ chatName, withMetadata, mesId, force = false, chatData = undefined, newChat = false } = {}) {
     if (chatLoadFailed) {
         return;
@@ -7671,6 +7686,7 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
     }
 
     const metadata = { ...chat_metadata, ...(withMetadata || {}) };
+    metadata.save_sequence = nextChatSaveSequence();
     const fileName = chatName ?? characters[this_chid]?.chat;
     const characterId = this_chid;
     const chatId = getCurrentChatId();
@@ -7728,7 +7744,13 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
         }
 
         const errorData = await result.json();
-        const isIntegrityError = errorData?.error === 'integrity' && !force;
+        // A newer save was issued after this one, so this stale save being
+        // refused is expected and must not prompt or reload the page.
+        if (errorData?.error === 'stale_save' && Number(chat_metadata?.save_sequence) > metadata.save_sequence) {
+            console.warn('A stale chat save was refused by the server; a newer save supersedes it.');
+            return;
+        }
+        const isIntegrityError = (errorData?.error === 'integrity' || errorData?.error === 'stale_save') && !force;
         if (!isIntegrityError) {
             throw new Error(result.statusText);
         }
