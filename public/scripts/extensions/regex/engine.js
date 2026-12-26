@@ -418,11 +418,13 @@ export function runRegexScript(regexScript, rawString, { characterOverride } = {
     // Run replacement. Currently does not support the Overlay strategy
     newString = rawString.replace(findRegex, function (match) {
         const args = [...arguments];
+        // The position of the match comes after the capture groups, and after that the whole text
+        const groupCount = args.findIndex((arg, index) => index > 0 && typeof arg === 'number') - 1;
         const replaceString = regexScript.replaceString.replace(/{{match}}/gi, '$0');
         const replaceWithGroups = replaceString.replaceAll(/\$(\d+)|\$<([^>]+)>/g, (_, num, groupName) => {
             if (num) {
                 // Handle numbered capture groups ($1, $2, etc.)
-                match = args[Number(num)];
+                match = Number(num) <= groupCount ? args[Number(num)] : '';
             } else if (groupName) {
                 // Handle named capture groups ($<name>)
                 const groups = args[args.length - 1];
