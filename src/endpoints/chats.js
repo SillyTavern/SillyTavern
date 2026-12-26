@@ -462,11 +462,11 @@ function importRisuChat(userName, characterName, jsonData) {
  * @param {string} filePath Path to the chat file
  * @param {string} integritySlug Integrity slug
  * @param {import('node:fs').BigIntStats | undefined} before File observed before the header read
- * @returns {Promise<boolean>} Whether the chat is intact
+ * @returns {Promise<{valid: boolean, saveSequence: number|undefined}>} Whether the chat is intact, and the save sequence stored in its header
  */
 async function checkChatIntegrity(filePath, integritySlug, before) {
     if (!before || before.size === 0n) {
-        return true;
+        return { valid: true, saveSequence: undefined };
     }
 
     // Parse the first line of the chat file as JSON. Strip a UTF-8 BOM an external editor may have added.
@@ -477,19 +477,21 @@ async function checkChatIntegrity(filePath, integritySlug, before) {
     // Fail the check so the client asks for an explicit overwrite confirmation instead of silently losing data.
     if (typeof jsonData !== 'object' || jsonData === null || Array.isArray(jsonData)) {
         console.warn(`File "${filePath}" is not empty, but its first line could not be parsed as a chat header. Overwriting it requires an explicit confirmation.`);
-        return false;
+        return { valid: false, saveSequence: undefined };
     }
 
     const chatIntegrity = jsonData?.chat_metadata?.integrity;
+    const storedSequence = Number(jsonData?.chat_metadata?.save_sequence);
+    const saveSequence = Number.isFinite(storedSequence) && storedSequence > 0 ? storedSequence : undefined;
 
     // If the chat has no integrity metadata, assume it's intact (legacy chats created before integrity checks existed)
     if (!chatIntegrity) {
         console.debug(`File "${filePath}" does not have integrity metadata matching "${integritySlug}". The integrity validation has been skipped.`);
-        return true;
+        return { valid: true, saveSequence };
     }
 
     // Check if the integrity matches
-    return chatIntegrity === integritySlug;
+    return { valid: chatIntegrity === integritySlug, saveSequence };
 }
 
 /**
@@ -639,6 +641,16 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
 export const router = express.Router();
 
 // https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error
+class StaleChatSaveError extends Error {
+    constructor(...params) {
+        super(...params);
+        if (Error.captureStackTrace) {
+            Error.captureStackTrace(this, StaleChatSaveError);
+        }
+        this.date = new Date();
+    }
+}
+
 class IntegrityMismatchError extends Error {
     constructor(...params) {
         // Pass remaining arguments (including vendor specific ones) to parent constructor
@@ -666,12 +678,14 @@ export async function trySaveChat(chatData, filePath, skipIntegrityCheck = false
 
     const doIntegrityCheck = (checkIntegrity && !skipIntegrityCheck);
     const chatIntegritySlug = doIntegrityCheck ? chatData?.[0]?.chat_metadata?.integrity : undefined;
+    const incomingSequence = Number(chatData?.[0]?.chat_metadata?.save_sequence);
+    const saveSequence = Number.isFinite(incomingSequence) && incomingSequence > 0 ? incomingSequence : undefined;
 
     // Existing files with an integrity slug should not be overwritten if incoming metadata lost its slug
     if (doIntegrityCheck) {
         // A stream can still read a matching header from an unlinked or replaced file.
         const before = fs.statSync(filePath, { bigint: true, throwIfNoEntry: false });
-        const valid = await checkChatIntegrity(filePath, chatIntegritySlug, before);
+        const { valid, saveSequence: storedSequence } = await checkChatIntegrity(filePath, chatIntegritySlug, before);
         const after = fs.statSync(filePath, { bigint: true, throwIfNoEntry: false });
         // Metadata changes can update ctime even when the chat contents are unchanged.
         if (before?.ino !== after?.ino || before?.mtimeNs !== after?.mtimeNs || before?.size !== after?.size) {
@@ -679,6 +693,13 @@ export async function trySaveChat(chatData, filePath, skipIntegrityCheck = false
         }
         if (!valid) {
             throw new IntegrityMismatchError(`Chat integrity check failed for "${filePath}". The expected integrity slug was "${chatIntegritySlug}".`);
+        }
+        // A save that was issued before the save already in the file must not replace it.
+        // This happens when a slow request arrives after a newer save went through, e.g.
+        // after the client released its save lock on the hard timeout (#6572). Saves
+        // without a sequence (older clients) keep the previous last-writer-wins behavior.
+        if (saveSequence !== undefined && storedSequence !== undefined && saveSequence < storedSequence) {
+            throw new StaleChatSaveError(`Stale chat save for "${filePath}". Save sequence ${saveSequence} is older than the stored sequence ${storedSequence}.`);
         }
     }
 
@@ -723,6 +744,10 @@ router.post('/save', validateAvatarUrlMiddleware, async function (request, respo
             return response.status(400).send({ error: 'The request\'s body.chat is not an array.' });
         }
     } catch (error) {
+        if (error instanceof StaleChatSaveError) {
+            console.warn(error.message);
+            return response.status(409).send({ error: 'stale_save' });
+        }
         if (error instanceof IntegrityMismatchError) {
             console.error(error.message);
             return response.status(400).send({ error: 'integrity' });
@@ -1132,6 +1157,10 @@ router.post('/group/save', async function (request, response) {
             return response.status(400).send({ error: 'The request\'s body.chat is not an array.' });
         }
     } catch (error) {
+        if (error instanceof StaleChatSaveError) {
+            console.warn(error.message);
+            return response.status(409).send({ error: 'stale_save' });
+        }
         if (error instanceof IntegrityMismatchError) {
             console.error(error.message);
             return response.status(400).send({ error: 'integrity' });
