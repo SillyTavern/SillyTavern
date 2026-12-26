@@ -1,9 +1,9 @@
 # HANDOFF.md — SillyTavern 问题修复
 
 ## 活跃任务
-- 标题：修复多个高影响 SillyTavern bug（issue #6527/#6529 / #6108 / #6137 / #6018 / #6200 / #5977 / #6075）
-- 当前状态：新增：src/endpoints/characters.js tryReadImage 对缺失头像文件回退到 DEFAULT_AVATAR_PATH，避免删除关联的 Lorebook 时把角色头像抹掉；/api/characters/all 的 filter 加上 filter(Boolean) 防止 processCharacter 返回 undefined 时整个接口 500（#6075）。eslint 通过，已 push 到 myfork，PR #6568 自动收录。
-- 下一步动作：继续扫描新的高影响 issue：#6322（vectorize lorebook pollution）、#6014（vector storage interceptor aborted）、#5857（eager greeting {{setvar}} 为所有问候语触发）。
+- 标题：修复多个高影响 SillyTavern bug（issue #6527/#6529 / #6108 / #6137 / #6018 / #6200 / #5977 / #6075 / #6322 / #6014 / #5857）
+- 当前状态：新增：src/endpoints/characters.js tryReadImage 对缺失头像文件回退到 DEFAULT_AVATAR_PATH，避免删除关联的 Lorebook 时把角色头像抹掉；/api/characters/all 的 filter 加上 filter(Boolean) 防止 processCharacter 返回 undefined 时整个接口 500（#6075）。public/scripts/extensions/vectors/index.js activateWorldInfo 按 world 隔离激活哈希，防止不同 Lorebook 间内容哈希冲突导致条目污染（#6322）；per-world try/catch 读取矢量库哈希，单个世界失败不中断整个生成拦截器（#6014）；public/script.js getFirstMessage 存储 alternate greetings 为原始文本，让 {{setvar}} 等宏在显示时再求值，避免在聊天创建时就提前触发（#5857）。eslint 通过，已 push 到 myfork，PR #6568 自动收录。
+- 下一步动作：所有三个已定位的高影响 issue（#6322、#6014、#5857）已修复并 push，等待 PR #6568 review。可继续扫描剩余 open issue。
 
 ## 用户偏好（全局）
 - 所有操作默认使用 Git Bash（命令行 git/eslint），不走 GUI
