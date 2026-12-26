@@ -673,8 +673,13 @@ export async function trySaveChat(chatData, filePath, skipIntegrityCheck = false
         const before = fs.statSync(filePath, { bigint: true, throwIfNoEntry: false });
         const valid = await checkChatIntegrity(filePath, chatIntegritySlug, before);
         const after = fs.statSync(filePath, { bigint: true, throwIfNoEntry: false });
-        // Metadata changes can update ctime even when the chat contents are unchanged.
-        if (before?.ino !== after?.ino || before?.mtimeNs !== after?.mtimeNs || before?.size !== after?.size) {
+        // Only reject when the file identity or size actually changed. Timestamps
+        // (mtime/ctime) are updated by metadata-only operations (antivirus scans,
+        // indexing, backups) without the chat content changing, which caused false
+        // integrity failures on Windows after PR #6389. checkChatIntegrity already
+        // verifies the header integrity slug, so ino+size is sufficient to detect
+        // a concurrent file replacement.
+        if (before?.ino !== after?.ino || before?.size !== after?.size) {
             throw new IntegrityMismatchError(`Chat integrity check failed for "${filePath}". The file changed during the integrity check.`);
         }
         if (!valid) {
