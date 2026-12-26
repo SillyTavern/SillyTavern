@@ -335,7 +335,11 @@ async function tryReadImage(imgPath, crop) {
         const rawImg = await Jimp.read(imgPath);
         return await applyAvatarCropResize(rawImg, crop);
     } catch (error) {
-        // If it's an unsupported type of image (APNG) - just read the file as buffer
+        // If the file does not exist at all, fall back to the default avatar
+        // so deleting a linked lorebook doesn't wipe a character's image.
+        if (!fs.existsSync(imgPath)) {
+            return await fs.promises.readFile(DEFAULT_AVATAR_PATH);
+        }
         console.error(`Failed to read image: ${imgPath}`, error);
         return fs.readFileSync(imgPath);
     }
@@ -1538,7 +1542,7 @@ router.post('/all', async function (request, response) {
         const files = fs.readdirSync(request.user.directories.characters);
         const pngFiles = files.filter(file => file.endsWith('.png'));
         const processingPromises = pngFiles.map(file => processCharacter(file, request.user.directories, { shallow: useShallowCharacters }));
-        const data = (await Promise.all(processingPromises)).filter(c => c.name);
+        const data = (await Promise.all(processingPromises)).filter(Boolean).filter(c => c.name);
         return response.send(data);
     } catch (err) {
         console.error(err);
