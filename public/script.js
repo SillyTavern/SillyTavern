@@ -6952,6 +6952,13 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         }
     } else if (type === 'append' || type === 'continue') {
         console.debug('Trying to append.');
+        // Never append a model continuation into a user message: that would merge the
+        // character's turn into the user's record, corrupting turn order and making the
+        // two voices inseparable (issue #6137). Fall through to the normal path so a
+        // fresh assistant message is pushed instead.
+        if (lastMessage.is_user) {
+            type = 'normal';
+        }
         oldMessage = lastMessage.mes;
         lastMessage.title = title;
         lastMessage.mes += getMessage;
