@@ -1041,10 +1041,20 @@ async function getAdditionalArgs(items) {
     const args = {};
     switch (settings.source) {
         case 'webllm':
-            args.embeddings = await createWebLlmEmbeddings(items);
+            if (items.length > 0) {
+                args.embeddings = await createWebLlmEmbeddings(items);
+            } else {
+                args.embeddings = {};
+            }
             break;
         case 'koboldcpp': {
-            const { embeddings, model } = await createKoboldCppEmbeddings(items);
+            let embeddings = {};
+            let model = '';
+            if (items.length > 0) {
+                const result = await createKoboldCppEmbeddings(items);
+                embeddings = result.embeddings;
+                model = result.model;
+            }
             args.embeddings = embeddings;
             args.model = model;
             break;
