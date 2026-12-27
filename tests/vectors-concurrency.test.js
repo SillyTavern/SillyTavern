@@ -46,3 +46,19 @@ test('overlapping inserts retain both items when the first embedding finishes la
         await fs.rm(vectors, { recursive: true, force: true });
     }
 });
+
+test('parallel writes survive a provider JSON error and subsequent writes', async () => {
+    const vectors = await fs.mkdtemp(path.join(os.tmpdir(), 'st-vectors-'));
+    const insert = hash => request(vectors, '/insert', [{ hash, text: String(hash), index: hash }]);
+    embed.mockResolvedValue([[1, 0]]);
+    try {
+        const hashes = Array.from({ length: 8 }, (_, i) => i);
+        expect(await Promise.all(hashes.map(insert))).toEqual(hashes.map(() => 200));
+        embed.mockRejectedValueOnce(new SyntaxError('Invalid provider response'));
+        expect(await insert(9)).toBe(500);
+        expect(await insert(8)).toBe(200);
+        expect((await request(vectors, '/list')).sort()).toEqual([...hashes, 8]);
+    } finally {
+        await fs.rm(vectors, { recursive: true, force: true });
+    }
+});
