@@ -5544,6 +5544,32 @@ body:has(#character_popup.open) #top-settings-holder:has(.drawer-content.openDra
     padding: 1px 3px;
 }
 
+@media (pointer: coarse) {
+    /* Only taps on the icon itself are exempt from outside-tap dismissal. */
+    :where(#top-settings-holder > .drawer:is(
+        #ai-config-button, #sys-settings-button, #advanced-formatting-button,
+        #WI-SP-button, #user-settings-button, #backgrounds-button,
+        #extensions-settings-button, #persona-management-button, #rightNavHolder
+    )) {
+        min-width: 0;
+
+        > :where(.drawer-toggle) {
+            width: 100%;
+            height: 100%;
+
+            > .drawer-icon {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                width: 100%;
+                height: 100%;
+                padding: 0;
+                border-radius: 0;
+            }
+        }
+    }
+}
+
 .drawer-icon.openIcon {
     transition: all var(--animation-duration-2x);
 }
