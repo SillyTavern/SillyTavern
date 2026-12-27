@@ -7669,12 +7669,12 @@ export function saveChatDebounced() {
  */
 export async function saveChat({ chatName, withMetadata, mesId, force = false, chatData = undefined, newChat = false } = {}) {
     if (chatLoadFailed) {
-        return;
+        return { status: 'skipped', reason: 'chat_load_failed' };
     }
 
     if (areChatSavesPaused) {
         console.warn('saveChat skipped: another character is selected for a moment');
-        return;
+        return { status: 'skipped', reason: 'saves_paused' };
     }
 
     if (selected_group) {
@@ -7695,18 +7695,18 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
 
     if (!fileName && name2 === neutralCharacterName) {
         // TODO: Do something for a temporary chat with no character.
-        return;
+        return { status: 'skipped', reason: 'no_file_name' };
     }
 
     if (!fileName) {
         console.warn('saveChat called without chat_name and no chat file found');
-        return;
+        return { status: 'skipped', reason: 'no_file_name' };
     }
 
     // A chat snapshot passed in is saved as given. The chat in memory is incomplete while a chat loads.
     if (isChatLoading && !Array.isArray(chatData)) {
         console.warn('saveChat skipped: the chat is still loading');
-        return;
+        return { status: 'skipped', reason: 'chat_loading' };
     }
 
     characters[this_chid].date_last_chat = Date.now();
@@ -7744,13 +7744,13 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
         const result = await fetch('/api/chats/save', saveChatRequest);
 
         if (result.ok) {
-            return;
+            return { status: 'saved', chatId };
         }
 
         const errorData = await result.json();
         const isIntegrityError = errorData?.error === 'integrity' && !force;
         if (!isIntegrityError) {
-            throw new Error(result.statusText);
+            return { status: 'failed', chatId, reason: result.statusText };
         }
 
         // A new chat is refused when the chat file has messages that were not loaded.
@@ -7771,20 +7771,21 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
         if (!forceSaveConfirmed) {
             console.warn('Chat integrity check failed, and user did not confirm the overwrite. Reloading the page.');
             window.location.reload();
-            return;
+            return { status: 'skipped', reason: 'user_cancelled_overwrite', chatId };
         }
 
         // Another chat may have been opened, or this one reloaded, while the popup was up. The retry must not save over it.
         if (this_chid !== characterId || getCurrentChatId() !== chatId || isLoadStarted()) {
             console.warn('The chat changed before the overwrite was confirmed. Reloading the page.');
             window.location.reload();
-            return;
+            return { status: 'skipped', reason: 'chat_changed', chatId };
         }
 
-        await saveChat({ chatName: fileName, withMetadata: metadata, mesId, force: true, chatData: trimmedChat });
+        return await saveChat({ chatName: fileName, withMetadata: metadata, mesId, force: true, chatData: trimmedChat });
     } catch (error) {
         console.error(error);
         toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Chat could not be saved`);
+        return { status: 'failed', chatId, reason: String(error) };
     }
 }
 
@@ -9879,17 +9880,17 @@ export async function saveChatConditional({ newChat = false } = {}) {
     } catch {
         if (!chatLoadFailed) {
             console.warn('Timeout waiting for chat to save');
-            return;
+            return { status: 'skipped', reason: 'save_lock_timeout', chatId };
         }
     }
 
     if (chatLoadFailed) {
-        return new Promise(() => { });
+        return { status: 'skipped', reason: 'chat_load_failed', chatId };
     }
 
     // A save is only for the chat it was asked for. Another chat may have been opened while it waited.
     if (!isSameChat()) {
-        return;
+        return { status: 'skipped', reason: 'chat_changed', chatId };
     }
 
     try {
@@ -9909,7 +9910,7 @@ export async function saveChatConditional({ newChat = false } = {}) {
             saveTimer = setTimeout(() => reject(new Error('saveChat did not settle within the timeout; releasing the save lock')), SAVE_CHAT_HARD_TIMEOUT);
         });
         try {
-            await Promise.race([savePromise, saveTimeout]);
+            var result = await Promise.race([savePromise, saveTimeout]);
         } finally {
             clearTimeout(saveTimer);
         }
@@ -9919,15 +9920,12 @@ export async function saveChatConditional({ newChat = false } = {}) {
             saveTokenCache();
             saveItemizedPrompts(chatId);
         }
+        return result;
     } catch (error) {
         console.error('Error saving chat', error);
+        return { status: 'failed', chatId, reason: String(error) };
     } finally {
         isChatSaving = false;
-    }
-
-    // The save can end in a load error, whose popup can outlast the timeout above.
-    if (chatLoadFailed) {
-        return new Promise(() => { });
     }
 }
 
