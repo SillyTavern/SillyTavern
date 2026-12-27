@@ -123,6 +123,9 @@ const settings = {
 
 const moduleWorker = new ModuleWorkerWrapper(synchronizeChat);
 const webllmProvider = new WebLlmVectorProvider();
+/** Returned by synchronizeChat() when another synchronization or a generation is still running. */
+const SYNC_BLOCKED = Symbol('sync_blocked');
+let isVectorizingAll = false;
 /**
  * Cache for storing summaries of messages by their hash.
  * @type {Map<number, string>}
@@ -203,6 +206,11 @@ function getFileCollectionId(fileUrl) {
 }
 
 async function onVectorizeAllClick() {
+    // A second click must not reset the running pass or hide its progress
+    if (isVectorizingAll) {
+        return;
+    }
+
     try {
         if (!settings.enabled_chats) {
             return;
@@ -214,6 +222,8 @@ async function onVectorizeAllClick() {
             toastr.info(t`No chat selected`, 'Vectorization aborted');
             return;
         }
+
+        isVectorizingAll = true;
 
         // Clear all cached summaries to ensure that new ones are created
         // upon request of a full vectorise
@@ -235,12 +245,24 @@ async function onVectorizeAllClick() {
             }
 
             const startTime = Date.now();
-            const remaining = await synchronizeChat(batchSize);
+            const remaining = await synchronizeChat(batchSize, chatId);
             const elapsed = Date.now() - startTime;
 
             if (remaining === null) {
                 // synchronizeChat already surfaced a toast; bail out of the loop.
                 throw new Error('Vectorization aborted');
+            }
+
+            if (!settings.enabled_chats) {
+                throw new Error('Chat vectorization disabled');
+            }
+
+            if (chatId !== getCurrentChatId()) {
+                throw new Error('Chat changed');
+            }
+
+            if (remaining === SYNC_BLOCKED) {
+                continue;
             }
 
             elapsedLog.push(elapsed);
@@ -261,10 +283,6 @@ async function onVectorizeAllClick() {
 
             $('#vectorize_progress_percent').text(processedPercent);
             $('#vectorize_progress_eta').text(remainingTime);
-
-            if (chatId !== getCurrentChatId()) {
-                throw new Error('Chat changed');
-            }
         }
         if (skippedHashes.size > 0) {
             toastr.warning(`${skippedHashes.size} message(s) skipped due to errors. Click Vectorize All again to retry.`, 'Vectorization partial');
@@ -272,6 +290,7 @@ async function onVectorizeAllClick() {
     } catch (error) {
         console.error('Vectors: Failed to vectorize all', error);
     } finally {
+        isVectorizingAll = false;
         $('#vectorize_progress').hide();
     }
 }
@@ -439,7 +458,7 @@ async function summarize(hashedMessages, endpoint = 'main', { skipOnFailure = fa
     return hashedMessages;
 }
 
-async function synchronizeChat(batchSize = 5) {
+async function synchronizeChat(batchSize = 5, expectedChatId = null) {
     if (!settings.enabled_chats) {
         return -1;
     }
@@ -448,7 +467,7 @@ async function synchronizeChat(batchSize = 5) {
         await waitUntilCondition(() => !syncBlocked && !is_send_press, 1000);
     } catch {
         console.log('Vectors: Synchronization blocked by another process');
-        return -1;
+        return SYNC_BLOCKED;
     }
 
     try {
@@ -456,8 +475,9 @@ async function synchronizeChat(batchSize = 5) {
         const context = getContext();
         const chatId = getCurrentChatId();
 
-        if (!chatId || !Array.isArray(context.chat)) {
-            console.debug('Vectors: No chat selected');
+        // The wait above may have outlasted the chat or the setting
+        if (!settings.enabled_chats || !chatId || !Array.isArray(context.chat) || (expectedChatId && chatId !== expectedChatId)) {
+            console.debug('Vectors: Sync skipped');
             return -1;
         }
 
