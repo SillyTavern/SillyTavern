@@ -123,16 +123,26 @@ async function migrateCacheToDataDir() {
 export async function getPipeline(task, forceModel = '') {
     await migrateCacheToDataDir();
 
+    // Resolve the requested model first: an omitted, null, or blank forceModel means the
+    // configured model, not whatever model a previous call happened to force.
+    const requestedModel = typeof forceModel === 'string' ? forceModel.trim() : '';
+    const model = requestedModel || getModelForTask(task);
+
+    if (tasks[task].pipeline && tasks[task].currentModel === model) {
+        return tasks[task].pipeline;
+    }
+
     if (tasks[task].pipeline) {
-        if (forceModel === '' || tasks[task].currentModel === forceModel) {
-            return tasks[task].pipeline;
-        }
-        console.log('Disposing transformers.js pipeline for for task', task, 'with model', tasks[task].currentModel);
-        await tasks[task].pipeline.dispose();
+        console.log('Disposing transformers.js pipeline for task', task, 'with model', tasks[task].currentModel);
+        const oldPipeline = tasks[task].pipeline;
+        // Clear the cache before disposing, so a failed load below cannot leave a
+        // disposed session cached for every subsequent call.
+        tasks[task].pipeline = null;
+        tasks[task].currentModel = null;
+        await oldPipeline.dispose();
     }
 
     const cacheDir = path.join(globalThis.DATA_ROOT, '_cache');
-    const model = forceModel || getModelForTask(task);
     const localOnly = !getConfigValue('extensions.models.autoDownload', true, 'boolean');
     console.log('Initializing transformers.js pipeline for task', task, 'with model', model);
     const instance = await pipeline(task, model, { cache_dir: cacheDir, quantized: tasks[task].quantized ?? true, local_files_only: localOnly });
