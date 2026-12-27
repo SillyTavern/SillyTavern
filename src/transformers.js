@@ -117,29 +117,54 @@ async function migrateCacheToDataDir() {
 /**
  * Gets the transformers.js pipeline for a given task.
  * @param {import('sillytavern-transformers').PipelineType} task The task to get the pipeline for
- * @param {string} forceModel The model to use for the pipeline, if any
+ * @param {string|null|undefined} forceModel The model to force for this call, if any
  * @returns {Promise<import('sillytavern-transformers').Pipeline>} The transformers.js pipeline
  */
 export async function getPipeline(task, forceModel = '') {
     await migrateCacheToDataDir();
 
+    // Normalize the forced model: null/undefined/empty all mean "use the configured default".
+    // JS default parameters only apply to `undefined`, so a caller passing `null` would otherwise
+    // fall through every branch below and dispose/reload the active model on every request (#6575).
+    const forcedModel = forceModel == null || forceModel === '' ? undefined : String(forceModel);
+
     if (tasks[task].pipeline) {
-        if (forceModel === '' || tasks[task].currentModel === forceModel) {
+        if (!forcedModel && tasks[task].currentModel === getModelForTask(task)) {
             return tasks[task].pipeline;
         }
-        console.log('Disposing transformers.js pipeline for for task', task, 'with model', tasks[task].currentModel);
-        await tasks[task].pipeline.dispose();
+        const targetModel = forcedModel ?? getModelForTask(task);
+        if (tasks[task].currentModel !== targetModel) {
+            console.log('Disposing transformers.js pipeline for task', task, 'switching model', tasks[task].currentModel, '->', targetModel);
+            try {
+                await tasks[task].pipeline.dispose();
+            } catch (error) {
+                console.warn('Error disposing transformers.js pipeline for task', task, error);
+            }
+            tasks[task].pipeline = null;
+            tasks[task].currentModel = null;
+        } else {
+            return tasks[task].pipeline;
+        }
     }
 
     const cacheDir = path.join(globalThis.DATA_ROOT, '_cache');
-    const model = forceModel || getModelForTask(task);
+    const model = forcedModel ?? getModelForTask(task);
     const localOnly = !getConfigValue('extensions.models.autoDownload', true, 'boolean');
     console.log('Initializing transformers.js pipeline for task', task, 'with model', model);
-    const instance = await pipeline(task, model, { cache_dir: cacheDir, quantized: tasks[task].quantized ?? true, local_files_only: localOnly });
-    tasks[task].pipeline = instance;
-    tasks[task].currentModel = model;
-    // @ts-ignore
-    return instance;
+    try {
+        const instance = await pipeline(task, model, { cache_dir: cacheDir, quantized: tasks[task].quantized ?? true, local_files_only: localOnly });
+        tasks[task].pipeline = instance;
+        tasks[task].currentModel = model;
+        // @ts-ignore
+        return instance;
+    } catch (error) {
+        // A failed load must not leave a disposed or half-initialized session cached,
+        // or every later call would return the dead pipeline and fail permanently
+        // until the server is restarted (#6575).
+        tasks[task].pipeline = null;
+        tasks[task].currentModel = null;
+        throw error;
+    }
 }
 
 export default {
