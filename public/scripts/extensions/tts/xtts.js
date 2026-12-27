@@ -12,6 +12,7 @@ class XTTSTtsProvider {
     ready = false;
     voices = [];
     separator = '. ';
+    apiCheckInterval = null;
 
     /**
      * Perform any text processing before passing to TTS engine.
@@ -146,7 +147,14 @@ class XTTSTtsProvider {
         this.changeTTSSettings();
     }
 
+    dispose() {
+        clearInterval(this.apiCheckInterval);
+        this.apiCheckInterval = null;
+    }
+
     async loadSettings(settings) {
+        this.dispose();
+
         // Pupulate Provider UI given input settings
         if (Object.keys(settings).length == 0) {
             console.info('Using default TTS Provider settings');
@@ -164,6 +172,8 @@ class XTTSTtsProvider {
         }
 
         const apiCheckInterval = setInterval(() => {
+            if (this.apiCheckInterval !== apiCheckInterval) return;
+
             // Use Extras API if TTS support is enabled
             if (modules.includes('tts') || modules.includes('xtts-tts')) {
                 const baseUrl = new URL(getApiUrl());
@@ -171,8 +181,10 @@ class XTTSTtsProvider {
                 this.settings.provider_endpoint = baseUrl.toString();
                 $('#xtts_tts_endpoint').val(this.settings.provider_endpoint);
                 clearInterval(apiCheckInterval);
+                this.apiCheckInterval = null;
             }
         }, 2000);
+        this.apiCheckInterval = apiCheckInterval;
 
         // Set initial values from the settings
         $('#xtts_tts_endpoint').val(this.settings.provider_endpoint);

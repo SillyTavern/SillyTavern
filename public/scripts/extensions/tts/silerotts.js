@@ -12,6 +12,7 @@ class SileroTtsProvider {
     ready = false;
     voices = [];
     separator = ' ';
+    apiCheckInterval = null;
 
     defaultSettings = {
         provider_endpoint: 'http://localhost:8001/tts',
@@ -35,7 +36,14 @@ class SileroTtsProvider {
         this.refreshSession();
     }
 
+    dispose() {
+        clearInterval(this.apiCheckInterval);
+        this.apiCheckInterval = null;
+    }
+
     async loadSettings(settings) {
+        this.dispose();
+
         // Pupulate Provider UI given input settings
         if (Object.keys(settings).length == 0) {
             console.info('Using default TTS Provider settings');
@@ -53,6 +61,8 @@ class SileroTtsProvider {
         }
 
         const apiCheckInterval = setInterval(() => {
+            if (this.apiCheckInterval !== apiCheckInterval) return;
+
             // Use Extras API if TTS support is enabled
             if (modules.includes('tts') || modules.includes('silero-tts')) {
                 const baseUrl = new URL(getApiUrl());
@@ -60,8 +70,10 @@ class SileroTtsProvider {
                 this.settings.provider_endpoint = baseUrl.toString();
                 $('#silero_tts_endpoint').val(this.settings.provider_endpoint);
                 clearInterval(apiCheckInterval);
+                this.apiCheckInterval = null;
             }
         }, 2000);
+        this.apiCheckInterval = apiCheckInterval;
 
         $('#silero_tts_endpoint').val(this.settings.provider_endpoint);
         $('#silero_tts_endpoint').on('input', () => { this.onSettingsChange(); });

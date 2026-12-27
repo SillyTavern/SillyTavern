@@ -20,6 +20,8 @@ class OpenAITtsProvider {
     voices = [];
     separator = ' . ';
     audioElement = document.createElement('audio');
+    voiceMapObserver = null;
+    settingsLoadVersion = 0;
 
     defaultSettings = {
         voiceMap: {},
@@ -54,7 +56,16 @@ class OpenAITtsProvider {
         return html;
     }
 
+    dispose() {
+        this.settingsLoadVersion++;
+        this.voiceMapObserver?.disconnect();
+        this.voiceMapObserver = null;
+    }
+
     async loadSettings(settings) {
+        this.dispose();
+        const loadVersion = this.settingsLoadVersion;
+
         // Populate Provider UI given input settings
         if (Object.keys(settings).length == 0) {
             console.info('Using default TTS Provider settings');
@@ -84,6 +95,9 @@ class OpenAITtsProvider {
         $('#openai-tts-speed-output').text(this.settings.speed);
 
         await this.checkReady();
+        // A switch or a newer load can invalidate this pending initialization.
+        if (loadVersion !== this.settingsLoadVersion) return;
+
         // Initialize UI state based on current model (gpt-4o-mini-tts or other)
         this.updateInstructionsUI();
         // Look for voice map changes
@@ -102,6 +116,8 @@ class OpenAITtsProvider {
         if (!targetNode) return;
 
         const observer = new MutationObserver(() => {
+            if (this.voiceMapObserver !== observer) return;
+
             if (this.settings.model === 'gpt-4o-mini-tts') {
                 this.populateCharacterInstructions();
             }
@@ -127,8 +143,6 @@ class OpenAITtsProvider {
             this.populateCharacterInstructions();
         } else {
             $('#openai-instructions-container').hide();
-            this.voiceMapObserver?.disconnect();
-            this.voiceMapObserver = null;
         }
     }
 
