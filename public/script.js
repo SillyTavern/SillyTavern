@@ -11056,6 +11056,16 @@ async function importCharacter(file, { preserveFileName = '', importTags = false
 
     const exists = preserveFileName ? characters.find(character => character.avatar === preserveFileName) : undefined;
 
+    if (exists && preserveFileName) {
+        const confirmed = await Popup.show.confirm(
+            t`Character Already Exists`,
+            t`A character named "${preserveFileName}" already exists. Do you want to replace it?`,
+        );
+        if (!confirmed) {
+            throw new Error('Import cancelled: character already exists');
+        }
+    }
+
     const format = ext[1].toLowerCase();
     $('#character_import_file_type').val(format);
     const formData = new FormData();
