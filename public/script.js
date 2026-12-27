@@ -6739,8 +6739,12 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
         }
     }
 
-    // Regex uses vars, so add before formatting
-    getMessage = getRegexedString(getMessage, isImpersonate ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT);
+    // Regex uses vars (e.g. Quick Variables {{.var += X}}), so run it once on the final text.
+    // During streaming (displayIncompleteSentences === true) skip it so stateful macros are not
+    // re-evaluated on every incoming token, which would corrupt variables like XP/HP trackers (#5894).
+    if (!displayIncompleteSentences) {
+        getMessage = getRegexedString(getMessage, isImpersonate ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT);
+    }
 
     if (power_user.collapse_newlines) {
         getMessage = collapseNewlines(getMessage);
