@@ -179,7 +179,9 @@ export class FilterHelper {
         const fuzzySearchResults = fuzzySearchWorldInfo(data, term, this.fuzzySearchCaches);
         this.cacheScores(FILTER_TYPES.WORLD_INFO_SEARCH, new Map(fuzzySearchResults.map(i => [i.item?.uid, i.score])));
 
-        const filteredData = data.filter(entity => fuzzySearchResults.find(x => x.item === entity));
+        // Membership uses entry references, not UIDs or scores from earlier searches.
+        const matchingItems = new Set(fuzzySearchResults.map(x => x.item));
+        const filteredData = data.filter(entity => matchingItems.has(entity));
         return filteredData;
     }
 
@@ -196,9 +198,11 @@ export class FilterHelper {
         }
 
         const fuzzySearchResults = fuzzySearchPersonas(data, term, this.fuzzySearchCaches);
-        this.cacheScores(FILTER_TYPES.PERSONA_SEARCH, new Map(fuzzySearchResults.map(i => [i.item.key, i.score])));
+        const scoresByName = new Map(fuzzySearchResults.map(i => [i.item.key, i.score]));
+        this.cacheScores(FILTER_TYPES.PERSONA_SEARCH, scoresByName);
 
-        const filteredData = data.filter(name => fuzzySearchResults.find(x => x.item.key === name));
+        // Only this search determines membership; the score cache can retain older names.
+        const filteredData = data.filter(name => scoresByName.has(name));
         return filteredData;
     }
 
