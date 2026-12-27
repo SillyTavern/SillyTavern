@@ -4480,8 +4480,8 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     // Occurs every time, even if the generation is aborted due to slash commands execution
     await eventSource.emit(event_types.GENERATION_STARTED, type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage }, dryRun);
 
-    // Don't recreate abort controller if signal is passed
-    if (!(abortController && signal)) {
+    // A prompt preview must not replace the controller used by stopGeneration().
+    if (!dryRun && !(abortController && signal)) {
         abortController = new AbortController();
     }
 
