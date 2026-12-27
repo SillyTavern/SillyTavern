@@ -3572,7 +3572,8 @@ export function getCharacterCardFieldsLazy({ chid = undefined } = {}) {
         personality: () => {
             if (groupCardsLazy) return groupCardsLazy.personality;
             if (!character) return '';
-            return baseChatReplace(character.personality?.trim());
+            const personalityText = chat_metadata.personality || character.personality || '';
+            return baseChatReplace(personalityText.trim());
         },
         scenario: () => {
             if (groupCardsLazy) return groupCardsLazy.scenario;
@@ -9420,6 +9421,7 @@ export async function setCharacterSettingsOverrides() {
         return;
     }
 
+    const personalityOverrideValue = chat_metadata.personality || '';
     const scenarioOverrideValue = chat_metadata.scenario || '';
     const exampleMessagesValue = chat_metadata.mes_example || '';
     const systemPromptValue = chat_metadata.system_prompt || '';
@@ -9429,12 +9431,17 @@ export async function setCharacterSettingsOverrides() {
     $template.find('[data-group="true"]').toggle(isGroup);
     $template.find('[data-character="true"]').toggle(!isGroup);
     const pendingChanges = {
+        personality: personalityOverrideValue,
         scenario: scenarioOverrideValue,
         examples: exampleMessagesValue,
         system_prompt: systemPromptValue,
     };
 
     // Keep edits local until the popup is closed/confirmed
+    const $personality = $template.find('.chat_personality');
+    $personality.val(personalityOverrideValue).on('input', function () {
+        pendingChanges.personality = String($(this).val());
+    });
     const $scenario = $template.find('.chat_scenario');
     $scenario.val(scenarioOverrideValue).on('input', function () {
         pendingChanges.scenario = String($(this).val());
@@ -9454,6 +9461,8 @@ export async function setCharacterSettingsOverrides() {
             return;
         }
 
+        $personality.val('');
+        pendingChanges.personality = '';
         $scenario.val('');
         pendingChanges.scenario = '';
         $examples.val('');
@@ -9469,6 +9478,7 @@ export async function setCharacterSettingsOverrides() {
         allowVerticalScrolling: true,
     });
 
+    chat_metadata.personality = pendingChanges.personality;
     chat_metadata.scenario = pendingChanges.scenario;
     chat_metadata.mes_example = pendingChanges.examples;
     chat_metadata.system_prompt = pendingChanges.system_prompt;
