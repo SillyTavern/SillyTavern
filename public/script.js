@@ -196,6 +196,7 @@ import {
     tag_map,
     tags,
     filterByTagState,
+    buildTagFolderIndex,
     isBogusFolder,
     isBogusFolderOpen,
     chooseBogusFolder,
@@ -1193,42 +1194,26 @@ export function getEntitiesList({ doFilter = false, doSort = true } = {}) {
         ...(power_user.bogus_folders ? tags.filter(isBogusFolder).sort(compareTagsForSort).map(item => tagToEntity(item)) : []),
     ];
 
-    // We need to do multiple filter runs in a specific order, otherwise different settings might override each other
-    // and screw up tags and search filter, sub lists or similar.
-    // The specific filters are written inside the "filterByTagState" method and its different parameters.
-    // Generally what we do is the following:
-    //   1. First swipe over the list to remove the most obvious things
-    //   2. Build sub entity lists for all folders, filtering them similarly to the second swipe
-    //   3. We do the last run, where global filters are applied, and the search filters last
-
-    // First run filters, that will hide what should never be displayed
+    // Remove selected and excluded folders before building their previews, but apply search afterwards.
     if (doFilter) {
         entities = filterByTagState(entities);
     }
 
-    // Run over all entities between first and second filter to save some states
-    for (const entity of entities) {
-        // For folders, we remember the sub entities so they can be displayed later, even if they might be filtered
-        // Those sub entities should be filtered and have the search filters applied too
-        if (entity.type === 'tag') {
-            let subEntities = filterByTagState(entities, { subForEntity: entity, filterHidden: false });
-            const subCount = subEntities.length;
-            subEntities = filterByTagState(entities, { subForEntity: entity });
-            if (doFilter) {
-                // sub entities filter "hacked" because folder filter should not be applied there, so even in "only folders" mode characters show up
-                subEntities = entitiesFilter.applyFilters(subEntities, { clearScoreCache: false, tempOverrides: { [FILTER_TYPES.FOLDER]: FILTER_STATES.UNDEFINED }, clearFuzzySearchCaches: false });
-            }
-            if (doSort) {
-                sortEntitiesList(subEntities, false);
-            }
-            entity.entities = subEntities;
-            entity.hidden = subCount - subEntities.length;
+    const { lists, hidden } = buildTagFolderIndex(entities);
+    for (const { folder, count, visible } of lists) {
+        // Characters and groups still belong in previews in "only folders" mode.
+        folder.entities = doFilter
+            ? entitiesFilter.applyFilters(visible, { clearScoreCache: false, tempOverrides: { [FILTER_TYPES.FOLDER]: FILTER_STATES.UNDEFINED }, clearFuzzySearchCaches: false })
+            : visible;
+        if (doSort) {
+            sortEntitiesList(folder.entities, false);
         }
+        folder.hidden = count - folder.entities.length;
     }
 
-    // Second run filters, hiding whatever should be filtered later
+    // Empty folder visibility depends on the filtered previews.
     if (doFilter) {
-        const beforeFinalEntities = filterByTagState(entities, { globalDisplayFilters: true });
+        const beforeFinalEntities = filterByTagState(entities, { globalDisplayFilters: true, hiddenEntities: hidden });
         entities = entitiesFilter.applyFilters(beforeFinalEntities, { clearFuzzySearchCaches: false });
 
         // Magic for folder filter. If that one is enabled, and no folders are display anymore, we remove that filter to actually show the characters.

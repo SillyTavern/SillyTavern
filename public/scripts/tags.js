@@ -37,6 +37,7 @@ export {
     tags,
     tag_map,
     filterByTagState,
+    buildTagFolderIndex,
     isBogusFolder,
     isBogusFolderOpen,
     chooseBogusFolder,
@@ -357,6 +358,8 @@ let tag_map = {};
  */
 let expanded_tags_cache = [];
 
+/** @typedef {import('../script.js').Entity} Entity */
+
 /**
  * Applies the basic filter for the current state of the tags and their selection on an entity list.
  * @param {Array<Object>} entities List of entities for display, consisting of tags, characters and groups.
@@ -364,9 +367,10 @@ let expanded_tags_cache = [];
  * @param {Boolean} [param1.globalDisplayFilters] When enabled, applies the final filter for the global list. Icludes filtering out entities in closed/hidden folders and empty folders.
  * @param {Object} [param1.subForEntity] When given an entity, the list of entities gets filtered specifically for that one as a "sub list", filtering out other tags, elements not tagged for this and hidden elements.
  * @param {Boolean} [param1.filterHidden] Optional switch with which filtering out hidden items (from closed folders) can be disabled.
+ * @param {Set<Entity>} [param1.hiddenEntities] Closed-folder members already identified for this global display pass.
  * @returns The filtered list of entities
  */
-function filterByTagState(entities, { globalDisplayFilters = false, subForEntity = undefined, filterHidden = true } = {}) {
+function filterByTagState(entities, { globalDisplayFilters = false, subForEntity = undefined, filterHidden = true, hiddenEntities } = {}) {
     const filterData = structuredClone(entitiesFilter.getFilterData(FILTER_TYPES.TAG));
 
     entities = entities.filter(entity => {
@@ -381,12 +385,13 @@ function filterByTagState(entities, { globalDisplayFilters = false, subForEntity
     });
 
     if (globalDisplayFilters) {
-        // Prepare some data for caching and performance
-        const closedFolders = entities.filter(x => x.type === 'tag' && TAG_FOLDER_TYPES[x.item.folder_type] === TAG_FOLDER_TYPES.CLOSED);
+        const closedFolders = hiddenEntities ? [] : entities.filter(isClosedFolder);
+        const isHidden = entity => hiddenEntities?.has(entity)
+            ?? closedFolders.some(f => entitiesFilter.isElementTagged(entity, f.id) && !filterData.selected.includes(f.id));
 
         entities = entities.filter(entity => {
             // Hide entities that are in a closed folder, unless that one is opened
-            if (filterHidden && entity.type !== 'tag' && closedFolders.some(f => entitiesFilter.isElementTagged(entity, f.id) && !filterData.selected.includes(f.id))) {
+            if (filterHidden && entity.type !== 'tag' && isHidden(entity)) {
                 return false;
             }
 
@@ -419,7 +424,7 @@ function filterByTagState(entities, { globalDisplayFilters = false, subForEntity
 function filterTagSubEntities(tag, entities, { filterHidden = true } = {}) {
     const filterData = structuredClone(entitiesFilter.getFilterData(FILTER_TYPES.TAG));
 
-    const closedFolders = entities.filter(x => x.type === 'tag' && TAG_FOLDER_TYPES[x.item.folder_type] === TAG_FOLDER_TYPES.CLOSED);
+    const closedFolders = entities.filter(isClosedFolder);
 
     entities = entities.filter(sub => {
         // Filter out all tags and and all who isn't tagged for this item
@@ -436,6 +441,50 @@ function filterTagSubEntities(tag, entities, { filterHidden = true } = {}) {
     });
 
     return entities;
+}
+
+/**
+ * @param {Entity} entity A display entity.
+ * @returns {boolean} Whether this is a closed folder.
+ */
+function isClosedFolder(entity) {
+    return entity.type === 'tag' && TAG_FOLDER_TYPES[entity.item.folder_type] === TAG_FOLDER_TYPES.CLOSED;
+}
+
+/**
+ * Share membership checks between folder counts, previews and global visibility for one entity list.
+ * @param {Entity[]} entities The current display list, before search and other list filters.
+ * @returns {{hidden: Set<Entity>, lists: {folder: Entity, count: number, visible: Entity[]}[]}} Folder membership for this list.
+ */
+function buildTagFolderIndex(entities) {
+    const folders = entities.filter(entity => entity.type === 'tag');
+    const members = new Map(folders.map(folder => [folder.id, []]));
+    const hidden = new Set();
+    if (folders.length) {
+        // Even in an unfiltered list, selected and excluded folders don't hide other folders' members.
+        const closedIds = new Set(filterByTagState(folders).filter(isClosedFolder).map(folder => folder.id));
+        for (const entity of entities) {
+            if (entity.type === 'tag') continue;
+            for (const id of members.keys()) {
+                if (!entitiesFilter.isElementTagged(entity, id)) continue;
+                members.get(id).push(entity);
+                if (closedIds.has(id)) hidden.add(entity);
+            }
+        }
+    }
+
+    const lists = folders.map(folder => {
+        const raw = members.get(folder.id);
+        let visible = raw;
+        if (hidden.size && !isClosedFolder(folder)) {
+            visible = raw.filter(entity => !hidden.has(entity));
+        } else if (members.size < folders.length) {
+            // Sorting mutates the list, so duplicate folder IDs need independent arrays.
+            visible = raw.slice();
+        }
+        return { folder, count: raw.length, visible };
+    });
+    return { hidden, lists };
 }
 
 /**
