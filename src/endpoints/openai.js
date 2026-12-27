@@ -624,8 +624,8 @@ router.post('/workers-ai/models/embedding', async (request, response) => {
 
 router.post('/generate-image', async (request, response) => {
     try {
-        const customAuth = request.body.api === 'custom' ? resolveCustomAuth(request.user.directories, request.body, request.body.server_url) : undefined;
         let key = '';
+        let apiUrl = 'https://api.openai.com/v1/images/generations';
 
         if (request.body.api === 'openai' && !request.body.reverse_proxy) {
             key = readSecret(request.user.directories, SECRET_KEYS.OPENAI);
@@ -635,8 +635,8 @@ router.post('/generate-image', async (request, response) => {
             key = request.body.proxy_password;
         }
 
-        if (request.body.api === 'custom') {
-            key = customAuth?.key ?? readSecret(request.user.directories, SECRET_KEYS.CUSTOM);
+        if (request.body.reverse_proxy) {
+            apiUrl = `${request.body.reverse_proxy}/images/generations`;
         }
 
         if (!key) {
@@ -645,11 +645,6 @@ router.post('/generate-image', async (request, response) => {
         }
 
         console.debug('OpenAI request', request.body);
-
-        let apiUrl = 'https://api.openai.com/v1/images/generations';
-        if (request.body.reverse_proxy) {
-            apiUrl = `${request.body.reverse_proxy}/images/generations`;
-        }
 
         const result = await fetch(apiUrl, {
             method: 'POST',

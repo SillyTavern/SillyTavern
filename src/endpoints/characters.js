@@ -335,11 +335,7 @@ async function tryReadImage(imgPath, crop) {
         const rawImg = await Jimp.read(imgPath);
         return await applyAvatarCropResize(rawImg, crop);
     } catch (error) {
-        // If the file does not exist at all, fall back to the default avatar
-        // so deleting a linked lorebook doesn't wipe a character's image.
-        if (!fs.existsSync(imgPath)) {
-            return await fs.promises.readFile(DEFAULT_AVATAR_PATH);
-        }
+        // If it's an unsupported type of image (APNG) - just read the file as buffer
         console.error(`Failed to read image: ${imgPath}`, error);
         return fs.readFileSync(imgPath);
     }
@@ -1542,7 +1538,7 @@ router.post('/all', async function (request, response) {
         const files = fs.readdirSync(request.user.directories.characters);
         const pngFiles = files.filter(file => file.endsWith('.png'));
         const processingPromises = pngFiles.map(file => processCharacter(file, request.user.directories, { shallow: useShallowCharacters }));
-        const data = (await Promise.all(processingPromises)).filter(Boolean).filter(c => c.name);
+        const data = (await Promise.all(processingPromises)).filter(c => c.name);
         return response.send(data);
     } catch (err) {
         console.error(err);
@@ -1656,6 +1652,16 @@ router.post('/import', async function (request, response) {
     const uploadPath = path.join(request.file.destination, request.file.filename);
     const format = request.body.file_type;
     const preservedFileName = getPreservedName(request);
+    const overwrite = request.body.overwrite === 'true' || request.body.overwrite === true;
+
+    // Server-side existence check: refuse to silently overwrite an existing character
+    // unless the client explicitly opted in with overwrite=true (after user confirmation).
+    if (preservedFileName && !overwrite) {
+        const targetPath = path.join(request.user.directories.characters, `${preservedFileName}.png`);
+        if (fs.existsSync(targetPath)) {
+            return response.status(409).send({ error: 'Character already exists', file_name: preservedFileName });
+        }
+    }
 
     const formatImportFunctions = {
         'yaml': importFromYaml,

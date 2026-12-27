@@ -1803,11 +1803,6 @@ export async function sendTextareaMessage({ forceChId } = {}) {
     if (is_send_press) return;
     if (isExecutingCommandsFromChatInput) return;
 
-    // Set the flag immediately, before any await, so that a second concurrent call
-    // (e.g. rapid double-Enter) is rejected at the top of this function instead of
-    // racing inside Generate() where is_send_press is only set after several awaits.
-    is_send_press = true;
-
     hideSwipeButtons(); //Swipe buttons must be hidden now, otherwise concurrent generations are possible.
 
     let generateType = 'normal';
@@ -4053,8 +4048,7 @@ class StreamingProcessor {
                     this.messageLogprobs.push(...(Array.isArray(logprobs) ? logprobs : [logprobs]));
                 }
                 // Get the updated reasoning string into the handler
-                const rawReasoning = state?.reasoning;
-                this.reasoningHandler.updateReasoning(this.messageId, Array.isArray(rawReasoning) ? rawReasoning.join('') : (rawReasoning || ''));
+                this.reasoningHandler.updateReasoning(this.messageId, state?.reasoning);
                 this.images = state?.images ?? [];
                 this.reasoningSignature = state?.signature ?? null;
                 await eventSource.emit(event_types.STREAM_TOKEN_RECEIVED, text);
@@ -6739,12 +6733,8 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
         }
     }
 
-    // Regex uses vars (e.g. Quick Variables {{.var += X}}), so run it once on the final text.
-    // During streaming (displayIncompleteSentences === true) skip it so stateful macros are not
-    // re-evaluated on every incoming token, which would corrupt variables like XP/HP trackers (#5894).
-    if (!displayIncompleteSentences) {
-        getMessage = getRegexedString(getMessage, isImpersonate ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT);
-    }
+    // Regex uses vars, so add before formatting
+    getMessage = getRegexedString(getMessage, isImpersonate ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT);
 
     if (power_user.collapse_newlines) {
         getMessage = collapseNewlines(getMessage);
@@ -6961,13 +6951,6 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         }
     } else if (type === 'append' || type === 'continue') {
         console.debug('Trying to append.');
-        // Never append a model continuation into a user message: that would merge the
-        // character's turn into the user's record, corrupting turn order and making the
-        // two voices inseparable (issue #6137). Fall through to the normal path so a
-        // fresh assistant message is pushed instead.
-        if (lastMessage.is_user) {
-            type = 'normal';
-        }
         oldMessage = lastMessage.mes;
         lastMessage.title = title;
         lastMessage.mes += getMessage;
@@ -7669,12 +7652,12 @@ export function saveChatDebounced() {
  */
 export async function saveChat({ chatName, withMetadata, mesId, force = false, chatData = undefined, newChat = false } = {}) {
     if (chatLoadFailed) {
-        return { status: 'skipped', reason: 'chat_load_failed' };
+        return;
     }
 
     if (areChatSavesPaused) {
         console.warn('saveChat skipped: another character is selected for a moment');
-        return { status: 'skipped', reason: 'saves_paused' };
+        return;
     }
 
     if (selected_group) {
@@ -7695,18 +7678,18 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
 
     if (!fileName && name2 === neutralCharacterName) {
         // TODO: Do something for a temporary chat with no character.
-        return { status: 'skipped', reason: 'no_file_name' };
+        return;
     }
 
     if (!fileName) {
         console.warn('saveChat called without chat_name and no chat file found');
-        return { status: 'skipped', reason: 'no_file_name' };
+        return;
     }
 
     // A chat snapshot passed in is saved as given. The chat in memory is incomplete while a chat loads.
     if (isChatLoading && !Array.isArray(chatData)) {
         console.warn('saveChat skipped: the chat is still loading');
-        return { status: 'skipped', reason: 'chat_loading' };
+        return;
     }
 
     characters[this_chid].date_last_chat = Date.now();
@@ -7723,9 +7706,6 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
         user_name: 'unused',
         character_name: 'unused',
     };
-    // Increment the revision so the server can reject stale saves from
-    // delayed requests or second windows (#6572).
-    metadata.revision = Number.isFinite(metadata.revision) ? metadata.revision + 1 : 1;
 
     try {
         const saveChatRequest = await compressRequest({
@@ -7744,13 +7724,13 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
         const result = await fetch('/api/chats/save', saveChatRequest);
 
         if (result.ok) {
-            return { status: 'saved', chatId };
+            return;
         }
 
         const errorData = await result.json();
         const isIntegrityError = errorData?.error === 'integrity' && !force;
         if (!isIntegrityError) {
-            return { status: 'failed', chatId, reason: result.statusText };
+            throw new Error(result.statusText);
         }
 
         // A new chat is refused when the chat file has messages that were not loaded.
@@ -7771,21 +7751,20 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
         if (!forceSaveConfirmed) {
             console.warn('Chat integrity check failed, and user did not confirm the overwrite. Reloading the page.');
             window.location.reload();
-            return { status: 'skipped', reason: 'user_cancelled_overwrite', chatId };
+            return;
         }
 
         // Another chat may have been opened, or this one reloaded, while the popup was up. The retry must not save over it.
         if (this_chid !== characterId || getCurrentChatId() !== chatId || isLoadStarted()) {
             console.warn('The chat changed before the overwrite was confirmed. Reloading the page.');
             window.location.reload();
-            return { status: 'skipped', reason: 'chat_changed', chatId };
+            return;
         }
 
-        return await saveChat({ chatName: fileName, withMetadata: metadata, mesId, force: true, chatData: trimmedChat });
+        await saveChat({ chatName: fileName, withMetadata: metadata, mesId, force: true, chatData: trimmedChat });
     } catch (error) {
         console.error(error);
         toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Chat could not be saved`);
-        return { status: 'failed', chatId, reason: String(error) };
     }
 }
 
@@ -8000,9 +7979,6 @@ export async function getChat() {
         if (!chat_metadata.integrity) {
             chat_metadata.integrity = uuidv4();
         }
-        if (!Number.isFinite(chat_metadata.revision)) {
-            chat_metadata.revision = 0;
-        }
         isChatLoading = false;
         await getChatResult();
         eventSource.emit(event_types.CHAT_LOADED, { detail: { id: this_chid, character: characters[this_chid] } });
@@ -8134,9 +8110,7 @@ function getFirstMessage() {
     };
 
     if (Array.isArray(alternateGreetings) && alternateGreetings.length > 0) {
-        // Store alternate greetings raw so macros (e.g. {{setvar}}) evaluate
-        // lazily when the greeting is actually displayed, not eagerly at chat creation.
-        const swipes = [message.mes, ...alternateGreetings];
+        const swipes = [message.mes, ...(alternateGreetings.map(greeting => getRegexedString(greeting, regex_placement.AI_OUTPUT)))];
 
         if (!message.mes) {
             swipes.shift();
@@ -9880,17 +9854,17 @@ export async function saveChatConditional({ newChat = false } = {}) {
     } catch {
         if (!chatLoadFailed) {
             console.warn('Timeout waiting for chat to save');
-            return { status: 'skipped', reason: 'save_lock_timeout', chatId };
+            return;
         }
     }
 
     if (chatLoadFailed) {
-        return { status: 'skipped', reason: 'chat_load_failed', chatId };
+        return new Promise(() => { });
     }
 
     // A save is only for the chat it was asked for. Another chat may have been opened while it waited.
     if (!isSameChat()) {
-        return { status: 'skipped', reason: 'chat_changed', chatId };
+        return;
     }
 
     try {
@@ -9910,7 +9884,7 @@ export async function saveChatConditional({ newChat = false } = {}) {
             saveTimer = setTimeout(() => reject(new Error('saveChat did not settle within the timeout; releasing the save lock')), SAVE_CHAT_HARD_TIMEOUT);
         });
         try {
-            var result = await Promise.race([savePromise, saveTimeout]);
+            await Promise.race([savePromise, saveTimeout]);
         } finally {
             clearTimeout(saveTimer);
         }
@@ -9920,12 +9894,15 @@ export async function saveChatConditional({ newChat = false } = {}) {
             saveTokenCache();
             saveItemizedPrompts(chatId);
         }
-        return result;
     } catch (error) {
         console.error('Error saving chat', error);
-        return { status: 'failed', chatId, reason: String(error) };
     } finally {
         isChatSaving = false;
+    }
+
+    // The save can end in a load error, whose popup can outlast the timeout above.
+    if (chatLoadFailed) {
+        return new Promise(() => { });
     }
 }
 
@@ -11056,13 +11033,16 @@ async function importCharacter(file, { preserveFileName = '', importTags = false
 
     const exists = preserveFileName ? characters.find(character => character.avatar === preserveFileName) : undefined;
 
-    if (exists && preserveFileName) {
-        const confirmed = await Popup.show.confirm(
-            t`Character Already Exists`,
-            t`A character named "${preserveFileName}" already exists. Do you want to replace it?`,
+    // Ask for confirmation before overwriting an existing character
+    if (exists) {
+        const confirm = await callGenericPopup(
+            t`A character named "${preserveFileName}" already exists. Overwrite it?`,
+            POPUP_TYPE.CONFIRM,
+            null,
+            { okButton: t`Overwrite`, cancelButton: t`Cancel` }
         );
-        if (!confirmed) {
-            throw new Error('Import cancelled: character already exists');
+        if (!confirm) {
+            return;
         }
     }
 
@@ -11073,6 +11053,7 @@ async function importCharacter(file, { preserveFileName = '', importTags = false
     formData.append('file_type', format);
     formData.append('user_name', name1);
     if (preserveFileName) formData.append('preserved_name', preserveFileName);
+    if (exists) formData.append('overwrite', 'true');
 
     try {
         const result = await fetch('/api/characters/import', {
