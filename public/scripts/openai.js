@@ -2637,7 +2637,7 @@ function getReasoningEffort(settings = null, model = null) {
                     }
                 }
 
-                return reasoning_effort_types.low;
+                return reasoning_effort_types.min;
             case reasoning_effort_types.max:
                 if ([chat_completion_sources.OPENAI, chat_completion_sources.AZURE_OPENAI].includes(settings.chat_completion_source)
                     && /^gpt-6(?:\.\d+)?-/.test(model)) {
@@ -2648,7 +2648,7 @@ function getReasoningEffort(settings = null, model = null) {
                     // GPT-5.6 reserves "max" effort for the Responses API.
                     return 'xhigh';
                 }
-                return reasoning_effort_types.high;
+                return reasoning_effort_types.max;
             default:
                 return settings.reasoning_effort;
         }
