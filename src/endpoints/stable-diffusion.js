@@ -1831,11 +1831,14 @@ aimlapi.post('/models', async (request, response) => {
         /** @type {any} */
         const data = await modelsResponse.json();
         const models = (data.data || [])
-            .filter(model =>
-                model.type === 'image' &&
-                model.id !== 'triposr' &&
-                model.id !== 'flux/dev/image-to-image',
-            )
+            .filter(model => {
+                // AI/ML API advertises image models as "openai/image-generations",
+                // not plain "image" (#6531). Accept both.
+                const isImageModel = model.type === 'image' || model.type === 'openai/image-generations';
+                return isImageModel &&
+                    model.id !== 'triposr' &&
+                    model.id !== 'flux/dev/image-to-image';
+            })
             .map(model => ({
                 value: model.id,
                 text: model.info?.name || model.id,
