@@ -1,9 +1,9 @@
 # HANDOFF.md — SillyTavern 问题修复
 
 ## 活跃任务
-- 标题：修复多个高影响 SillyTavern bug（issue #6527/#6529 / #6108 / #6137 / #6018 / #6200 / #5977 / #6075 / #6322 / #6014 / #5857）
-- 当前状态：新增：src/endpoints/characters.js tryReadImage 对缺失头像文件回退到 DEFAULT_AVATAR_PATH，避免删除关联的 Lorebook 时把角色头像抹掉；/api/characters/all 的 filter 加上 filter(Boolean) 防止 processCharacter 返回 undefined 时整个接口 500（#6075）。public/scripts/extensions/vectors/index.js activateWorldInfo 按 world 隔离激活哈希，防止不同 Lorebook 间内容哈希冲突导致条目污染（#6322）；per-world try/catch 读取矢量库哈希，单个世界失败不中断整个生成拦截器（#6014）；public/script.js getFirstMessage 存储 alternate greetings 为原始文本，让 {{setvar}} 等宏在显示时再求值，避免在聊天创建时就提前触发（#5857）。eslint 通过，已 push 到 myfork，PR #6568 自动收录。
-- 下一步动作：所有三个已定位的高影响 issue（#6322、#6014、#5857）已修复并 push，等待 PR #6568 review。可继续扫描剩余 open issue。
+- 标题：修复多个高影响 SillyTavern bug（issue #6527/#6529 / #6108 / #6137 / #6018 / #6200 / #5977 / #6075 / #6322 / #6014 / #5857 / #6572 / #6575 / #6574 / #6531 / #6548）
+- 当前状态：新增：src/endpoints/chats.js trySaveChat 对落盘 revision 做并发校验，拒绝过期保存（延迟请求或第二窗口）覆盖新消息（#6572）。client 端加载时初始 revision=0，每次保存递增；src/endpoints/characters.js tryReadImage 对缺失头像文件回退到 DEFAULT_AVATAR_PATH，避免删除关联的 Lorebook 时把角色头像抹掉；/api/characters/all 的 filter 加上 filter(Boolean) 防止 processCharacter 返回 undefined 时整个接口 500（#6075）。public/scripts/extensions/vectors/index.js activateWorldInfo 按 world 隔离激活哈希，防止不同 Lorebook 间内容哈希冲突导致条目污染（#6322）；per-world try/catch 读取矢量库哈希，单个世界失败不中断整个生成拦截器（#6014）；public/script.js getFirstMessage 存储 alternate greetings 为原始文本，让 {{setvar}} 等宏在显示时再求值，避免在聊天创建时就提前触发（#5857）。eslint 通过，已 push 到 myfork，PR #6568 自动收录。
+- 下一步动作：#6548 saveChat 返回结构化保存结果已修复并 push，PR #6568 自动收录。继续扫描剩余 open issue（#6576 本地推理移至 worker_threads、#6567 复制自动重命名、#5864 双窗口数据损坏等）。（#5864 双窗口数据损坏、#5894 状态宏重复求值、#6577 等）。（#5864 双窗口数据损坏、#5894 状态宏重复求值、#6575 转换器缓存损坏等）。
 
 ## 用户偏好（全局）
 - 所有操作默认使用 Git Bash（命令行 git/eslint），不走 GUI
