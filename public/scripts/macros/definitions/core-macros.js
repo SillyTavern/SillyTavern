@@ -185,6 +185,18 @@ export function registerCoreMacros() {
                 const macroDef = MacroRegistry.getPrimaryMacro(condition);
                 if (macroDef && macroDef.minArgs === 0) {
                     condition = resolve(`{{${condition}}}`);
+                } else {
+                    // Check if condition is a plain variable name (e.g., {{if myvar}})
+                    // Resolve as a local variable first, then global
+                    const localResolved = resolve(`{{getvar::${condition}}}`);
+                    if (localResolved !== condition) {
+                        condition = localResolved;
+                    } else {
+                        const globalResolved = resolve(`{{getglobalvar::${condition}}}`);
+                        if (globalResolved !== condition) {
+                            condition = globalResolved;
+                        }
+                    }
                 }
             }
 
