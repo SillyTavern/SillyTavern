@@ -7627,7 +7627,10 @@ export function initOpenAI() {
             return;
         }
         customConnectionRevision++;
-        cancelStatusCheck('Chat Completion source changed');
+        // A settings refresh can trigger this hidden form while another API owns the connection.
+        if (main_api === 'openai') {
+            cancelStatusCheck('Chat Completion source changed');
+        }
         model_list = [];
         oai_settings.chat_completion_source = source;
         toggleChatCompletionForms();
