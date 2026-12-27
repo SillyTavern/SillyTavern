@@ -7719,6 +7719,9 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
         user_name: 'unused',
         character_name: 'unused',
     };
+    // Increment the revision so the server can reject stale saves from
+    // delayed requests or second windows (#6572).
+    metadata.revision = Number.isFinite(metadata.revision) ? metadata.revision + 1 : 1;
 
     try {
         const saveChatRequest = await compressRequest({
@@ -7991,6 +7994,9 @@ export async function getChat() {
         }
         if (!chat_metadata.integrity) {
             chat_metadata.integrity = uuidv4();
+        }
+        if (!Number.isFinite(chat_metadata.revision)) {
+            chat_metadata.revision = 0;
         }
         isChatLoading = false;
         await getChatResult();

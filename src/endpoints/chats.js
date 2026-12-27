@@ -666,6 +666,7 @@ export async function trySaveChat(chatData, filePath, skipIntegrityCheck = false
 
     const doIntegrityCheck = (checkIntegrity && !skipIntegrityCheck);
     const chatIntegritySlug = doIntegrityCheck ? chatData?.[0]?.chat_metadata?.integrity : undefined;
+    const chatRevision = doIntegrityCheck ? chatData?.[0]?.chat_metadata?.revision : undefined;
 
     // Existing files with an integrity slug should not be overwritten if incoming metadata lost its slug
     if (doIntegrityCheck) {
@@ -684,6 +685,14 @@ export async function trySaveChat(chatData, filePath, skipIntegrityCheck = false
         }
         if (!valid) {
             throw new IntegrityMismatchError(`Chat integrity check failed for "${filePath}". The expected integrity slug was "${chatIntegritySlug}".`);
+        }
+
+        // Refuse saves older than the revision currently on disk. This stops a
+        // delayed save (e.g. after a client-side timeout or a second window) from
+        // overwriting newer messages with a stale copy.
+        const existingRevision = readChatRevision(filePath);
+        if (Number.isFinite(existingRevision) && Number.isFinite(chatRevision) && chatRevision <= existingRevision) {
+            throw new IntegrityMismatchError(`Chat save rejected for "${filePath}". Incoming revision ${chatRevision} is not newer than on-disk revision ${existingRevision}.`);
         }
     }
 
@@ -708,6 +717,28 @@ export async function trySaveChat(chatData, filePath, skipIntegrityCheck = false
 
     tryWriteFileSync(filePath, jsonlData);
     getBackupFunction(handle, cardName)(backupDirectory, cardName, jsonlData);
+}
+
+/**
+ * Reads the on-disk revision counter from a chat .jsonl file.
+ * Returns the revision value from chat_metadata of the first line, or undefined
+ * when the file is missing, empty, or has no usable revision.
+ * @param {string} filePath Target chat file path.
+ * @returns {number|undefined}
+ */
+function readChatRevision(filePath) {
+    try {
+        const raw = tryReadFileSync(filePath);
+        if (!raw) return undefined;
+        const firstLine = raw.split('\n')[0];
+        if (!firstLine) return undefined;
+        const jsonData = tryParse(firstLine);
+        if (!jsonData || !_.isObjectLike(jsonData.chat_metadata)) return undefined;
+        const rev = jsonData.chat_metadata.revision;
+        return typeof rev === 'number' && Number.isFinite(rev) ? rev : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 router.post('/save', validateAvatarUrlMiddleware, async function (request, response) {
