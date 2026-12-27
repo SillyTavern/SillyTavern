@@ -759,12 +759,12 @@ async function firstLoadInit() {
     addShowdownPatch(showdown);
     addDOMPurifyHooks();
     reloadMarkdownProcessor();
-    applyBrowserFixes();
-    await getClientVersion();
     await initSecrets();
-    await readSecretState();
-    await initLocales();
-    initChatUtilities();
+    await Promise.all([
+        getClientVersion(),
+        readSecretState(),
+        initLocales(),
+    ]);
     initDefaultSlashCommands();
     initTextGenModels();
     initOpenAI();
@@ -782,19 +782,19 @@ async function firstLoadInit() {
     initKeyboard();
     initDynamicStyles();
     initTags();
-    initBookmarks();
-    await getUserAvatars(true, user_avatar);
-    await getCharacters();
-    await getBackgrounds();
-    await initTokenizers();
+    await Promise.all([
+        getUserAvatars(true, user_avatar),
+        getCharacters(),
+        getBackgrounds(),
+        initTokenizers(),
+        initPersonas(),
+        initScrapers(),
+    ]);
     initBackgrounds();
     initAuthorsNote();
-    await initPersonas();
-    await initSlashCommandAutoComplete();
-    initMacroAutoComplete();
     initWorldInfo();
     initHorde();
-    initRossMods();
+
     initStats();
     initCfg();
     initLogprobs();
@@ -803,13 +803,11 @@ async function firstLoadInit() {
     initSettingsSearch();
     initBulkEdit();
     initReasoning();
-    initWelcomeScreen();
-    await initScrapers();
     initCustomSelectedSamplers();
     initDataMaid();
     initItemizedPrompts();
     initAccessibility();
-    initSwipePicker();
+
     addDebugFunctions();
     doDailyExtensionUpdatesCheck();
     await eventSource.emit(event_types.APP_INITIALIZED);
