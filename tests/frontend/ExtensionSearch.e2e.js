@@ -18,6 +18,33 @@ for (const width of [390, 1280]) {
             await page.locator('#extensions-settings-button > .drawer-toggle').click();
         });
 
+        if (width === 1280) {
+            test('keeps hovered titles searchable and keyboard accessible', async ({ page }) => {
+                const header = page.locator('#assets_container .inline-drawer-header');
+                const input = page.locator('#extension_search');
+                const result = page.locator('#extension_search_results button');
+                await page.addStyleTag({ content: '#assets_container .inline-drawer-header { transition: none !important; }' });
+                await header.locator('b').first().evaluate(label => label.textContent = 'Weather');
+                await input.focus();
+                await header.hover();
+                await expect(header).toHaveCSS('filter', 'brightness(1.5)');
+                await input.fill('Weather');
+                await expect(result).toHaveText(['Weather']);
+                await header.hover();
+                await expect(header).toHaveCSS('filter', 'brightness(1.5)');
+                await result.press('Enter');
+                await expect(header).toBeFocused();
+
+                for (const filter of ['brightness(0)', 'blur(4px)', 'opacity(0)', 'brightness(150%) blur(4px)', 'opacity(0) brightness(150%)']) {
+                    await header.evaluate((node, value) => { node.style.filter = value; }, filter);
+                    await input.fill('Weather');
+                    await expect(result).toHaveCount(0);
+                    await header.evaluate(node => node.style.removeProperty('filter'));
+                    await expect(result).toHaveText(['Weather']);
+                }
+            });
+        }
+
         test('does not copy or match masked text in a drawer header', async ({ page }) => {
             await page.addStyleTag({ content: '.fixture-mask { -webkit-text-security: disc; } .fixture-clip { clip-path: inset(100%); }' });
             await page.locator('#assets_container .inline-drawer-header').evaluate(header => {

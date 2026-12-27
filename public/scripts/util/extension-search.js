@@ -27,7 +27,9 @@ function getHeaderLabel(header) {
     for (let node = label; node && !node.matches(columnSelector); node = node.parentElement) {
         const css = getComputedStyle(node);
         const security = css.getPropertyValue('-webkit-text-security');
-        if ([security, css.clipPath, css.filter, css.maskImage].some(value => value && value !== 'none')
+        // Computed brightness(150%) is brightness(1.5). Allow only a single non-dimming filter.
+        if (css.filter && css.filter !== 'none' && !/^brightness\([1-9]\d*(?:\.\d+)?\)$/.test(css.filter)) return '';
+        if ([security, css.clipPath, css.maskImage].some(value => value && value !== 'none')
             || css.clip !== 'auto' || css.fontSize === '0px' || css.color === 'rgba(0, 0, 0, 0)') return '';
     }
     return Array.from(label.childNodes).filter(node => node.nodeType === Node.TEXT_NODE)
