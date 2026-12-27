@@ -3827,8 +3827,48 @@ export function initDefaultSlashCommands() {
         },
     }));
 
+    registerCharacterOverrideCommand('personality-override', [], 'personality', 'personality');
+    registerCharacterOverrideCommand('scenario-override', [], 'scenario', 'scenario');
+    registerCharacterOverrideCommand('exmes-override', [], 'mes_example', 'example messages');
+    registerCharacterOverrideCommand('main-prompt-override', ['sysprompt-override'], 'system_prompt', 'main prompt');
+
     registerVariableCommands();
     registerActionLoaderSlashCommands();
+}
+
+/**
+ * Registers a command that gets or sets one of the character settings overrides
+ * stored in the chat metadata.
+ * @param {string} name The command name
+ * @param {string[]} aliases The command aliases
+ * @param {string} metadataKey The chat metadata key holding the override
+ * @param {string} label The field name used in the help and argument text
+ */
+function registerCharacterOverrideCommand(name, aliases, metadataKey, label) {
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name,
+        aliases,
+        callback: (_, value) => {
+            if (!selected_group && (this_chid === undefined || !characters[this_chid])) {
+                toastr.warning(t`No character or group selected`);
+                return '';
+            }
+            if (!value) {
+                return String(chat_metadata[metadataKey] || '');
+            }
+            chat_metadata[metadataKey] = value;
+            saveMetadataDebounced();
+            return value;
+        },
+        returns: t`the current ${label} override`,
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({
+                description: t`the new ${label} override`,
+                typeList: [ARGUMENT_TYPE.STRING],
+            }),
+        ],
+        helpString: t`Sets the ${label} override for the current chat, or gets it if no text is given.`,
+    }));
 }
 
 const NARRATOR_NAME_KEY = 'narrator_name';
