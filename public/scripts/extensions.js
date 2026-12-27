@@ -10,6 +10,7 @@ import { isAdmin } from './user.js';
 import { addLocaleData, getCurrentLocale, t } from './i18n.js';
 import { debounce_timeout } from './constants.js';
 import { accountStorage } from './util/AccountStorage.js';
+import { initExtensionSearch } from './util/extension-search.js';
 import { SimpleMutex } from './util/SimpleMutex.js';
 
 export {
@@ -2321,6 +2322,7 @@ export function getAuthorFromUrl(url) {
 
 export async function initExtensions() {
     await addExtensionsButtonAndMenu();
+    initExtensionSearch();
     $('#extensionsMenuButton').css('display', 'flex');
 
     $('#extensions_connect').on('click', connectClickHandler);
