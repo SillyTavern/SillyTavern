@@ -28,4 +28,39 @@ test.describe('Extension prompt filter', () => {
 
         expect(result.split('\n')).toEqual(['async-true', 'no-filter', 'sync-true']);
     });
+
+    test('matching filters run in key order and changes apply on the next lookup', async ({ page }) => {
+        const result = await page.evaluate(async () => {
+            const { setExtensionPrompt, getExtensionPrompt, extension_prompts, extension_prompt_types, extension_prompt_roles } = await import('./script.js');
+            const position = extension_prompt_types.IN_CHAT;
+            const role = extension_prompt_roles.USER;
+            const depth = 9001;
+            const calls = [];
+            const lookup = () => getExtensionPrompt(position, depth, '|', role, false);
+
+            try {
+                setExtensionPrompt('order_test_2', 'second', position, depth, false, role, () => {
+                    calls.push('second');
+                    return true;
+                });
+                setExtensionPrompt('order_test_10', 'first', position, depth, false, role, async () => {
+                    calls.push('first');
+                    delete extension_prompts.order_test_2;
+                    return true;
+                });
+                setExtensionPrompt('order_test_other', 'other', position, depth + 1, false, role, () => {
+                    calls.push('other');
+                    return true;
+                });
+
+                return { first: await lookup(), next: await lookup(), calls };
+            } finally {
+                delete extension_prompts.order_test_2;
+                delete extension_prompts.order_test_10;
+                delete extension_prompts.order_test_other;
+            }
+        });
+
+        expect(result).toEqual({ first: 'first|second', next: 'first', calls: ['first', 'second', 'first'] });
+    });
 });

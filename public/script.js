@@ -3436,12 +3436,18 @@ export async function getExtensionPrompt(position = extension_prompt_types.IN_PR
         }
         return true;
     };
-    const candidates = Object.keys(extension_prompts)
-        .sort()
-        .map((x) => extension_prompts[x])
-        .filter(x => x.position == position && x.value)
-        .filter(x => depth === undefined || x.depth === undefined || x.depth === depth)
-        .filter(x => role === undefined || x.role === undefined || x.role === role);
+    // Most depth and role combinations have no matching prompts.
+    const keys = Object.keys(extension_prompts).filter(key => {
+        const prompt = extension_prompts[key];
+        return prompt.position == position && prompt.value
+            && (depth === undefined || prompt.depth === undefined || prompt.depth === depth)
+            && (role === undefined || prompt.role === undefined || prompt.role === role);
+    });
+    if (!keys.length) {
+        return '';
+    }
+
+    const candidates = keys.sort().map(key => extension_prompts[key]);
     // The filter function may be async, so it cannot be passed to Array.filter directly
     const passes = await Promise.all(candidates.map(filterByFunction));
     const prompts = candidates.filter((_, index) => passes[index]);
