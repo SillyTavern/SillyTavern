@@ -918,6 +918,44 @@ body .panelControlBar {
     }
 }
 
+#status_lines {
+    max-height: 25dvh;
+    overflow-y: auto;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-bottom: 0;
+    background-color: var(--SmartThemeBlurTintColor);
+    backdrop-filter: blur(var(--SmartThemeBlurStrength));
+}
+
+#status_lines:empty {
+    display: none;
+}
+
+.status_line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+
+    i {
+        flex: none;
+        opacity: 0.7;
+    }
+
+    span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+}
+
+.status_line.interactable {
+    cursor: pointer;
+}
+
+.status_line.interactable:hover {
+    background-color: var(--white20a);
+}
+
 #send_form {
     display: flex;
     flex-wrap: wrap;
