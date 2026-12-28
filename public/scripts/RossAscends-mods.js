@@ -44,6 +44,7 @@ import { accountStorage } from './util/AccountStorage.js';
 import { getCurrentUserHandle } from './user.js';
 import { kai_settings } from './kai-settings.js';
 import { t } from './i18n.js';
+import { keepPlaceOnWidthChange } from './chat-place.js';
 
 var RPanelPin = document.getElementById('rm_button_panel_pin');
 var LPanelPin = document.getElementById('lm_button_panel_pin');
@@ -885,6 +886,9 @@ export function initRossMods() {
 
         chatBlockResizeObserver.observe(chatBlock);
     }
+
+    // After the observer above, so that a change of both width and height ends with this one.
+    keepPlaceOnWidthChange(chatBlock);
 
     sendTextArea.addEventListener('input', () => {
         saveUserInputDebounced();
