@@ -195,6 +195,16 @@ describe('TavernCardValidator', () => {
             expect(v.lastValidationError).toBe('spec');
         });
 
+        for (const version of [undefined, 'unknown']) {
+            test(`rejects invalid spec_version ${version}`, () => {
+                const card = makeV3Card();
+                card.spec_version = version;
+                const v = new TavernCardValidator(card);
+                expect(v.validateV3()).toBe(false);
+                expect(v.lastValidationError).toBe('spec_version');
+            });
+        }
+
         test('rejects spec_version below 3.0', () => {
             const card = makeV3Card();
             card.spec_version = '2.9';
