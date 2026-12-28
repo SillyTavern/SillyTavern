@@ -734,7 +734,7 @@ async function classifyCallback(/** @type {{api: string?, filter: string?, promp
         return '';
     }
 
-    const expressionApi = EXPRESSION_API[api] || extension_settings.expressions.api;
+    const expressionApi = EXPRESSION_API[api] ?? extension_settings.expressions.api;
     const filterAvailable = !isFalseBoolean(filter);
 
     if (expressionApi === EXPRESSION_API.none) {
