@@ -1,0 +1,175 @@
+/* Tool calls inside an assistant message: one quiet line per call that opens for details. */
+.mes_swipe_tool_calls {
+    margin-right: var(--mes-right-spacing);
+    text-align: left;
+}
+
+.mes_swipe_tool_calls:empty {
+    display: none;
+}
+
+.tool_calls {
+    --tool-call-color: color-mix(in srgb, var(--SmartThemeBodyColor) 72%, transparent);
+    margin: 0.35em 0;
+    font-size: calc(var(--mainFontSize) * 0.9);
+}
+
+.tool_call_line > summary {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.45em;
+    max-width: 100%;
+    padding: 2px 6px 2px 0;
+    list-style: none;
+    cursor: pointer;
+    color: var(--tool-call-color);
+    border-radius: 5px;
+    transition: color var(--animation-duration);
+}
+
+.tool_call_line > summary::-webkit-details-marker {
+    display: none;
+}
+
+.tool_call_line > summary:hover,
+.tool_call_line[open] > summary,
+.tool_call_copy:hover {
+    color: var(--SmartThemeBodyColor);
+}
+
+.tool_call_line > summary > i {
+    font-size: 0.85em;
+}
+
+/* Themes color every <i> in a message as emphasis. */
+.mes_text .tool_calls summary i {
+    color: inherit;
+}
+
+.tool_call_title,
+.tool_call_hint {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+/* The title gives way last. */
+.tool_call_hint {
+    flex-shrink: 1000;
+}
+
+.tool_call_hint::before {
+    content: "·";
+    margin-right: 0.45em;
+}
+
+.tool_call_line > summary > .tool_call_arrow {
+    font-size: 0.65em;
+    opacity: 0;
+    transition: transform var(--animation-duration), opacity var(--animation-duration);
+}
+
+.tool_call_line > summary:hover > .tool_call_arrow,
+.tool_call_line > summary:focus-visible > .tool_call_arrow,
+.tool_call_line[open] > summary > .tool_call_arrow {
+    opacity: 1;
+}
+
+.tool_call_line[open] > summary > .tool_call_arrow {
+    transform: rotate(90deg);
+}
+
+.tool_call_line[data-state="running"] > summary > i:first-child {
+    animation: tool-call-spin 900ms linear infinite;
+}
+
+.tool_calls .tool_call_line[data-state="failed"] > summary > i:first-child {
+    color: #e5a13a;
+}
+
+@keyframes tool-call-spin {
+    to {
+        transform: rotate(1turn);
+    }
+}
+
+.tool_call_body,
+.tool_call_group,
+.tool_calls .tool_call_text {
+    padding: 4px 0 8px 1.75em;
+}
+
+.tool_calls .tool_call_text {
+    color: var(--tool-call-color);
+}
+
+.tool_call_body dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 2px 1em;
+    margin: 0;
+}
+
+.tool_call_body dt {
+    color: var(--tool-call-color);
+    font-weight: inherit;
+}
+
+.tool_call_body dd {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.tool_calls .tool_call_result {
+    margin: 8px 0 0;
+    padding: 0;
+    max-height: 14em;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: inherit;
+    background: none;
+    border: 0;
+}
+
+.tool_call_footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 1.2em;
+    margin-top: 8px;
+    color: var(--tool-call-color);
+}
+
+.tool_call_source > i {
+    margin-right: 0.35em;
+    font-size: 0.9em;
+}
+
+/* Same colors as the source marks of slash commands. */
+.tool_call_source.isThirdParty > i {
+    color: #F89406;
+}
+
+.tool_call_source.isCore > i {
+    color: #51A351;
+}
+
+.tool_call_copy {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tool_call_line > summary > i {
+        animation-duration: 3s !important;
+        transition: none !important;
+    }
+}

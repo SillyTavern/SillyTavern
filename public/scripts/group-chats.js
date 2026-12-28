@@ -65,6 +65,7 @@ import {
     eventSource,
     event_types,
     getCurrentChatId,
+    getMessagesToSave,
     setCharacterSettingsOverrides,
     system_avatar,
     isChatSaving,
@@ -716,7 +717,7 @@ async function saveGroupChat(groupId, shouldSaveGroup, force = false, newChat = 
     const saveGroupChatRequest = await compressRequest({
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ id: chatId, chat: [chatHeader, ...chat], force: force, new_chat: newChat }),
+        body: JSON.stringify({ id: chatId, chat: [chatHeader, ...getMessagesToSave()], force: force, new_chat: newChat }),
     });
     const response = await fetch('/api/chats/group/save', saveGroupChatRequest);
 
@@ -2502,8 +2503,8 @@ export async function saveGroupBookmarkChat(groupId, name, metadata, mesId, chat
     const trimmedChat = Array.isArray(chatData)
         ? chatData
         : (mesId !== undefined && mesId >= 0 && mesId < chat.length)
-            ? chat.slice(0, Number(mesId) + 1)
-            : chat;
+            ? getMessagesToSave().slice(0, Number(mesId) + 1)
+            : getMessagesToSave();
 
     await editGroup(groupId, true, false);
 

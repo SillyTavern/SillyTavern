@@ -5,7 +5,7 @@
 
 import { MACRO_IDENTIFIER_PATTERN } from './MacroLexer.js';
 
-import { isFalseBoolean, isTrueBoolean } from '../../utils.js';
+import { getCallingExtension, isFalseBoolean, isTrueBoolean } from '../../utils.js';
 import { MacroEngine } from './MacroEngine.js';
 import { createMacroRuntimeError, logMacroRegisterError, logMacroRegisterWarning, logMacroRuntimeWarning } from './MacroDiagnostics.js';
 
@@ -796,21 +796,10 @@ function isValueOfType(value, type) {
 function detectMacroSource() {
     const stack = new Error().stack?.split('\n').map(line => line.trim()) ?? [];
 
-    const isExtension = stack.some(line => line.includes('/scripts/extensions/'));
-    const isThirdParty = stack.some(line => line.includes('/scripts/extensions/third-party/'));
+    const extension = getCallingExtension(stack);
 
-    let source = 'unknown';
-    if (isThirdParty) {
-        const match = stack.find(line => line.includes('/scripts/extensions/third-party/'));
-        if (match) {
-            source = match.replace(/^.*?\/scripts\/extensions\/third-party\/([^/]+)\/.*$/, '$1');
-        }
-    } else if (isExtension) {
-        const match = stack.find(line => line.includes('/scripts/extensions/'));
-        if (match) {
-            source = match.replace(/^.*?\/scripts\/extensions\/([^/]+)\/.*$/, '$1');
-        }
-    } else {
+    let source = extension?.name ?? 'unknown';
+    if (!extension) {
         // Find the first meaningful caller outside MacroRegistry
         const callerIdx = stack.findIndex(line =>
             line.includes('registerMacro') && line.includes('MacroRegistry'),
@@ -825,5 +814,5 @@ function detectMacroSource() {
         }
     }
 
-    return { isExtension, isThirdParty, source };
+    return { isExtension: !!extension, isThirdParty: !!extension?.isThirdParty, source };
 }

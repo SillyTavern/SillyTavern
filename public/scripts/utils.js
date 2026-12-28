@@ -3120,3 +3120,22 @@ export function addLongPressEvent(selector, callback, delay = 500) {
         timer = null;
     }
 }
+
+/**
+ * @typedef {object} ExtensionSource
+ * @property {string} name Folder name of the extension
+ * @property {boolean} isThirdParty Whether the extension is a third-party extension
+ */
+
+/**
+ * Finds the extension that is calling, from the call stack.
+ * Use it where something gets registered, to show later which extension added it.
+ * @param {string[]} [stack] Lines of the call stack
+ * @returns {ExtensionSource|null} The extension, or null if no extension is calling
+ */
+export function getCallingExtension(stack = new Error().stack?.split('\n') ?? []) {
+    const findFolder = path => stack.find(line => line.includes(path))?.split(path)[1].split('/')[0];
+    const thirdParty = findFolder('/scripts/extensions/third-party/');
+    const name = thirdParty ?? findFolder('/scripts/extensions/');
+    return name ? { name, isThirdParty: !!thirdParty } : null;
+}
