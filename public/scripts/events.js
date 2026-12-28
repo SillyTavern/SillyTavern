@@ -24,6 +24,8 @@ export const event_types = {
     GENERATION_AFTER_COMMANDS: 'GENERATION_AFTER_COMMANDS',
     GENERATION_STARTED: 'generation_started',
     GENERATION_STOPPED: 'generation_stopped',
+    /** A generation failed, rather than being stopped. Passes `{ type, message, error }`, with the reason as text in `message`. */
+    GENERATION_FAILED: 'generation_failed',
     GENERATION_ENDED: 'generation_ended',
     SD_PROMPT_PROCESSING: 'sd_prompt_processing',
     EXTENSIONS_FIRST_LOAD: 'extensions_first_load',
