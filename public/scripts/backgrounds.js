@@ -1,5 +1,5 @@
 import { Fuse, localforage } from '../lib.js';
-import { characters, chat_metadata, eventSource, event_types, generateQuietPrompt, getCurrentChatId, getRequestHeaders, getThumbnailUrl, saveMetadata, saveSettingsDebounced, this_chid } from '../script.js';
+import { characters, chat_metadata, eventSource, event_types, generateQuietPrompt, getCurrentChatId, getRequestHeaders, getThumbnailUrl, saveMetadata, saveSettingsDebounced, this_chid, watchChatLoads } from '../script.js';
 import { openThirdPartyExtensionMenu, saveMetadataDebounced } from './extensions.js';
 import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
@@ -7,7 +7,7 @@ import { createThumbnail, escapeHtml, flashHighlight, getBase64Async, stringForm
 import { debounce_timeout } from './constants.js';
 import { t } from './i18n.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from './popup.js';
-import { groups, selected_group } from './group-chats.js';
+import { selected_group } from './group-chats.js';
 import { humanizedDateTime } from './RossAscends-mods.js';
 import { deleteMediaFromServer } from './chats.js';
 
@@ -1489,7 +1489,23 @@ async function onBackgroundUploadSelected(e) {
         return;
     }
 
+    const source = getActiveBackgroundTab();
+    const chatId = getCurrentChatId();
+    const groupId = selected_group;
+    const avatar = characters[this_chid]?.avatar;
+    const characterName = groupId ? String(groupId) : characters[this_chid]?.name;
+    const metadata = chat_metadata;
+    const isChatOutdated = watchChatLoads();
+    // A group can change speakers without changing chats. Solo chat filenames can overlap across avatars.
+    const isStale = () => source === BG_SOURCES.CHAT && (
+        isChatOutdated() || metadata !== chat_metadata || chatId !== getCurrentChatId() ||
+        groupId !== selected_group || (!groupId && avatar !== characters[this_chid]?.avatar)
+    );
+
     for (const file of input.files) {
+        if (isStale()) {
+            break;
+        }
         if (file.size === 0) {
             continue;
         }
@@ -1497,13 +1513,20 @@ async function onBackgroundUploadSelected(e) {
         const formData = new FormData();
         formData.append('avatar', file);
 
-        await convertFileIfVideo(formData);
-        switch (getActiveBackgroundTab()) {
+        if (source === BG_SOURCES.CHAT && !chatId) {
+            toastr.warning(t`Select a chat to upload a background for it`);
+            break;
+        }
+        await convertFileIfVideo(formData, isStale);
+        if (isStale()) {
+            break;
+        }
+        switch (source) {
             case BG_SOURCES.GLOBAL:
                 await uploadBackground(formData);
                 break;
             case BG_SOURCES.CHAT:
-                await uploadChatBackground(formData);
+                await uploadChatBackground(formData, characterName, isStale);
                 break;
             default:
                 console.error('Unknown background source type');
@@ -1518,9 +1541,10 @@ async function onBackgroundUploadSelected(e) {
 /**
  * Converts a video file to an animated webp format if the file is a video.
  * @param {FormData} formData
+ * @param {() => boolean} isStale Whether the upload target has changed
  * @returns {Promise<void>}
  */
-async function convertFileIfVideo(formData) {
+async function convertFileIfVideo(formData, isStale) {
     const file = formData.get('avatar');
     if (!(file instanceof File)) {
         return;
@@ -1542,16 +1566,22 @@ async function convertFileIfVideo(formData) {
     try {
         toastMessage = toastr.info(t`Preparing video for upload. This may take several minutes.`, t`Please wait`, { timeOut: 0, extendedTimeOut: 0 });
         const sourceBuffer = await file.arrayBuffer();
+        if (isStale()) {
+            return;
+        }
         const convertedBuffer = await globalThis.convertVideoToAnimatedWebp({ buffer: new Uint8Array(sourceBuffer), name: file.name });
+        if (isStale()) {
+            return;
+        }
         const convertedFileName = file.name.replace(/\.[^/.]+$/, '.webp');
         const convertedFile = new File([new Uint8Array(convertedBuffer)], convertedFileName, { type: 'image/webp' });
         formData.set('avatar', convertedFile);
-        toastMessage.remove();
     } catch (error) {
         formData.delete('avatar');
-        toastMessage.remove();
         console.error('Error converting video to animated webp:', error);
         toastr.error(t`Error converting video to animated webp`);
+    } finally {
+        toastMessage.remove();
     }
 }
 
@@ -1589,14 +1619,12 @@ async function uploadBackground(formData) {
 /**
  * Upload a chat background using a FormData object.
  * @param {FormData} formData FormData containing the background file
+ * @param {string} characterName Original character name or group ID
+ * @param {() => boolean} isStale Whether the upload target has changed
  * @returns {Promise<void>}
  */
-async function uploadChatBackground(formData) {
+async function uploadChatBackground(formData, characterName, isStale) {
     try {
-        if (!getCurrentChatId()) {
-            toastr.warning(t`Select a chat to upload a background for it`);
-            return;
-        }
         if (!formData.has('avatar')) {
             console.log('No file provided. Chat background upload cancelled.');
             return;
@@ -1609,18 +1637,24 @@ async function uploadChatBackground(formData) {
         }
 
         const imageDataUri = await getBase64Async(file);
+        if (isStale()) {
+            return;
+        }
         const base64Data = imageDataUri.split(',')[1];
         const extension = getFileExtension(file);
-        const characterName = selected_group
-            ? groups.find(g => g.id === selected_group)?.id?.toString()
-            : characters[this_chid]?.name;
         const filename = `${characterName}_${humanizedDateTime()}`;
         const imagePath = await saveBase64AsFile(base64Data, characterName, filename, extension);
+        if (isStale()) {
+            return;
+        }
 
         const list = chat_metadata[LIST_METADATA_KEY] || [];
         list.push(imagePath);
         chat_metadata[LIST_METADATA_KEY] = list;
         await saveMetadata();
+        if (isStale()) {
+            return;
+        }
         renderChatBackgrounds();
         highlightNewBackground(imagePath);
         highlightLockedBackground();
