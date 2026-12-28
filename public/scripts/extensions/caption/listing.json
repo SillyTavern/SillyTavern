@@ -1,0 +1,44 @@
+{
+    "description": "Generate text descriptions of images.",
+    "icon": "fa-closed-captioning",
+    "tags": [
+        "images",
+        "commands",
+        "wand-menu"
+    ],
+    "keywords": [
+        "vision",
+        "multimodal",
+        "describe",
+        "see",
+        "photo"
+    ],
+    "about": "Sends an image to a vision model and adds the description to the chat. Text-only models can then respond to the image.",
+    "steps": [
+        "Expand **Image Captioning** in the Extensions panel and select a source. **Local** needs no API key. **Multimodal** uses a configured API.",
+        "Select **Generate Caption** in the wand menu and choose an image."
+    ],
+    "notes": [
+        "The default source is Extras, which is discontinued. Select another source.",
+        "**Automatically caption images** captions every pasted or attached image.",
+        "Not required for models with vision support."
+    ],
+    "touches": {
+        "network": {
+            "answer": "depends",
+            "note": "Local runs on the server and downloads its model once. Other sources receive the image."
+        },
+        "cost": {
+            "answer": "depends",
+            "note": "Most Multimodal APIs require a key and may cost money. Local and Horde are free."
+        },
+        "data": {
+            "answer": "yes",
+            "note": "Adds images and captions to the chat."
+        },
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/extensions/captioning/"
+}

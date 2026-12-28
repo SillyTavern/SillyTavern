@@ -1,0 +1,35 @@
+{
+    "description": "Count the tokens of a text.",
+    "icon": "fa-calculator",
+    "tags": [
+        "prompt",
+        "commands",
+        "wand-menu"
+    ],
+    "keywords": [
+        "tokenizer",
+        "length",
+        "context size",
+        "count"
+    ],
+    "about": "Shows the number of tokens in a text and highlights each token.",
+    "steps": [
+        "Select **Token Counter** in the wand menu and enter a text.",
+        "Send `/count` to count the tokens of the current chat."
+    ],
+    "notes": [
+        "Uses the tokenizer of the current API. For some models, the count is an estimate."
+    ],
+    "touches": {
+        "network": {
+            "answer": "depends",
+            "note": "Some APIs count tokens on their own server and receive the text."
+        },
+        "cost": "no",
+        "data": "no",
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/usage/prompts/tokenizer/"
+}

@@ -1,0 +1,49 @@
+{
+    "name": "Text to Speech (TTS)",
+    "description": "Read messages aloud with a voice for each character.",
+    "icon": "fa-volume-high",
+    "tags": [
+        "audio",
+        "commands",
+        "wand-menu"
+    ],
+    "keywords": [
+        "text to speech",
+        "speak",
+        "narrate",
+        "read aloud",
+        "elevenlabs",
+        "kokoro",
+        "voice"
+    ],
+    "about": "Generates speech for messages. Characters and the narrator can have different voices. Supports system voices, local models and online services.",
+    "steps": [
+        "Expand **TTS** in the Extensions panel and select a provider. **System** needs no setup.",
+        "Check **Enabled**.",
+        "Open a chat and select a voice for the character.",
+        "Click the megaphone button in the menu of a message."
+    ],
+    "notes": [
+        "Characters without a voice use the default voice. If no default voice is set, they are not read.",
+        "**Auto Generation** reads new replies automatically.",
+        "Browsers block audio until the first click on the page."
+    ],
+    "touches": {
+        "network": {
+            "answer": "depends",
+            "note": "System and Kokoro run on the device. Online providers receive the message text."
+        },
+        "cost": {
+            "answer": "depends",
+            "note": "Some providers require a key or a subscription."
+        },
+        "data": "no",
+        "tools": "no",
+        "code": "no",
+        "plugin": {
+            "answer": "depends",
+            "note": "Required for some Edge TTS options."
+        }
+    },
+    "docs": "https://docs.sillytavern.app/extensions/tts/"
+}

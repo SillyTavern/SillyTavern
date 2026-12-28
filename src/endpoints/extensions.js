@@ -128,6 +128,27 @@ async function checkIfRepoIsUpToDate(extensionPath) {
     };
 }
 
+/**
+ * Reads where an extension was cloned from, without running Git or contacting the remote.
+ * @param {string} extensionPath Path of the extension folder
+ * @returns {string|undefined} Address of the origin remote without credentials, or undefined if there is none
+ */
+function readOriginUrl(extensionPath) {
+    const configPath = path.join(extensionPath, '.git', 'config');
+    try {
+        const config = fs.readFileSync(configPath, 'utf8');
+        const origin = config.split(/^\s*\[/m).find(section => section.startsWith('remote "origin"]'));
+        const url = origin?.match(/^\s*url\s*=\s*(.+?)\s*$/m)?.[1];
+        return url ? getDisplayRemoteUrl(url) : undefined;
+    } catch (error) {
+        // Copied by hand, or a submodule or worktree: there is no such file
+        if (!['ENOENT', 'ENOTDIR'].includes(error.code)) {
+            console.warn(`Could not read ${configPath}`, error);
+        }
+        return undefined;
+    }
+}
+
 export const router = express.Router();
 
 /**
@@ -580,7 +601,7 @@ router.get('/discover', function (request, response) {
         .readdirSync(path.join(request.user.directories.extensions))
         .filter(f => fs.statSync(path.join(request.user.directories.extensions, f)).isDirectory())
         .filter(f => hasManifest(request.user.directories.extensions, f))
-        .map(f => ({ type: 'local', name: `third-party/${f}` }));
+        .map(f => ({ type: 'local', name: `third-party/${f}`, url: readOriginUrl(path.join(request.user.directories.extensions, f)) }));
 
     // Get all folders in global extensions folder
     // In case of a conflict, the extension will be loaded from the user folder
@@ -588,7 +609,7 @@ router.get('/discover', function (request, response) {
         .readdirSync(PUBLIC_DIRECTORIES.globalExtensions)
         .filter(f => fs.statSync(path.join(PUBLIC_DIRECTORIES.globalExtensions, f)).isDirectory())
         .filter(f => hasManifest(PUBLIC_DIRECTORIES.globalExtensions, f))
-        .map(f => ({ type: 'global', name: `third-party/${f}` }))
+        .map(f => ({ type: 'global', name: `third-party/${f}`, url: readOriginUrl(path.join(PUBLIC_DIRECTORIES.globalExtensions, f)) }))
         .filter(f => !userExtensions.some(e => e.name === f.name));
 
     // Combine all extensions

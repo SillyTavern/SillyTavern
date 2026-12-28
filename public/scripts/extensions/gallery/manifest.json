@@ -1,5 +1,6 @@
 {
     "display_name": "Gallery",
+    "listing": "listing.json",
     "loading_order": 6,
     "requires": [],
     "optional": [

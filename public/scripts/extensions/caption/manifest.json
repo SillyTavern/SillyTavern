@@ -1,5 +1,6 @@
 {
     "display_name": "Image Captioning",
+    "listing": "listing.json",
     "loading_order": 4,
     "requires": [],
     "optional": [

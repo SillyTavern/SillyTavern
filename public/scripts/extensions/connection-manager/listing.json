@@ -1,0 +1,42 @@
+{
+    "description": "Save API, model, preset and template selections as profiles.",
+    "icon": "fa-plug-circle-bolt",
+    "tags": [
+        "prompt",
+        "commands",
+        "own-requests"
+    ],
+    "keywords": [
+        "profile",
+        "api",
+        "model",
+        "preset",
+        "switch",
+        "connection"
+    ],
+    "about": "A connection profile stores the API, model, settings preset, templates, API key and other selections. Selecting a profile applies all of them.\n\nOther extensions can use a profile for their own requests.",
+    "steps": [
+        "Configure the connection in **API Connections**.",
+        "Click the button for a new profile, select the settings to include and enter a name.",
+        "Select a profile in the list to switch."
+    ],
+    "notes": [
+        "Changed settings are saved to a profile only with the save button.",
+        "Profiles store the name of a preset. Changes to the preset affect every profile that uses it."
+    ],
+    "touches": {
+        "network": {
+            "answer": "no",
+            "note": "Connects only to the API of the selected profile."
+        },
+        "cost": "no",
+        "data": {
+            "answer": "no",
+            "note": "Selecting a profile changes the connection settings."
+        },
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/usage/core-concepts/connection-profiles/"
+}

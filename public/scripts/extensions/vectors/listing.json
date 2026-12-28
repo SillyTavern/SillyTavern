@@ -1,0 +1,49 @@
+{
+    "description": "Add relevant old messages and parts of files to the prompt.",
+    "icon": "fa-magnet",
+    "tags": [
+        "memory",
+        "commands",
+        "changes-prompt",
+        "own-requests",
+        "world-info"
+    ],
+    "keywords": [
+        "vector",
+        "embedding",
+        "rag",
+        "semantic search",
+        "data bank",
+        "recall",
+        "retrieval"
+    ],
+    "about": "Creates embeddings of chat messages, Data Bank files and World Info entries. Before each reply, the parts most similar to the last messages are added to the prompt.",
+    "steps": [
+        "Expand **Vector Storage** in the Extensions panel and select a source. **Local (Transformers)** needs no API key.",
+        "Check **Enabled for chat messages** or **Enable for files**.",
+        "For files, add a document to the Data Bank and click **Vectorize All**."
+    ],
+    "notes": [
+        "Results are based on text similarity and can be irrelevant.",
+        "After changing the source or the model, everything has to be vectorized again.",
+        "Changes the prompt for every reply, which reduces prompt caching."
+    ],
+    "touches": {
+        "network": {
+            "answer": "depends",
+            "note": "Local runs on the server and downloads its model once. Other sources receive the text of messages and files."
+        },
+        "cost": {
+            "answer": "depends",
+            "note": "Online sources require a key and may cost money."
+        },
+        "data": {
+            "answer": "depends",
+            "note": "Saves embeddings in the user folder."
+        },
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/extensions/chat-vectorization/"
+}

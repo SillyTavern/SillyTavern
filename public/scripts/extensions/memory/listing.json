@@ -1,0 +1,50 @@
+{
+    "description": "Summarize the chat and add the summary to the prompt.",
+    "icon": "fa-align-left",
+    "tags": [
+        "memory",
+        "commands",
+        "macros",
+        "changes-prompt",
+        "own-requests"
+    ],
+    "keywords": [
+        "summary",
+        "summarize",
+        "recap",
+        "long chat",
+        "context"
+    ],
+    "about": "Generates a summary of the chat and adds it to the prompt. The model can then use events from messages that no longer fit into the context.",
+    "steps": [
+        "Open a chat and expand **Summarize** in the Extensions panel.",
+        "Set **Summarize with** to **Main API**.",
+        "Click **Summarize now**.",
+        "Review and edit the summary."
+    ],
+    "notes": [
+        "The default source is Extras, which is discontinued. Select another source.",
+        "The summary is updated every 10 messages by default. Change the interval in **Summary Settings**, or check **Pause** to disable updates.",
+        "Summaries can contain errors.",
+        "**Restore Previous** restores the previous summary.",
+        "Each update changes the prompt. With prompt caching, this can increase the cost of requests."
+    ],
+    "touches": {
+        "network": {
+            "answer": "depends",
+            "note": "Main API sends the chat to the connected model. WebLLM runs in the browser."
+        },
+        "cost": {
+            "answer": "depends",
+            "note": "Each summary is an additional request to the model."
+        },
+        "data": {
+            "answer": "yes",
+            "note": "Saves the summary in the chat file."
+        },
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/extensions/summarize/"
+}

@@ -1,0 +1,49 @@
+{
+    "description": "Show character sprites that match the emotion of the last reply.",
+    "icon": "fa-face-grin",
+    "tags": [
+        "scenes",
+        "appearance",
+        "commands",
+        "macros",
+        "own-requests"
+    ],
+    "keywords": [
+        "sprite",
+        "emotion",
+        "mood",
+        "visual novel",
+        "face",
+        "classify"
+    ],
+    "about": "Classifies the emotion of each reply and shows the matching sprite of the character. Each group member has their own sprites.",
+    "steps": [
+        "Open a chat and expand **Character Expressions** in the Extensions panel.",
+        "Upload images for individual expressions, or a ZIP file with **Upload sprite pack**.",
+        "Select a **Classifier API**. **Local** runs on the server and downloads a model on first use."
+    ],
+    "notes": [
+        "Without a classifier, the sprite changes only when an image is clicked.",
+        "**Main API** sends one additional request per reply.",
+        "Visual novel mode in the User Settings shows large sprites behind the chat.",
+        "Not compatible with the expressions of the Prome extension."
+    ],
+    "touches": {
+        "network": {
+            "answer": "depends",
+            "note": "Local downloads its model once. Main API sends the reply to the connected model."
+        },
+        "cost": {
+            "answer": "depends",
+            "note": "Main API sends additional requests to the connected model."
+        },
+        "data": {
+            "answer": "yes",
+            "note": "Saves uploaded images in the folder of the character."
+        },
+        "tools": "no",
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/extensions/expression-images/"
+}

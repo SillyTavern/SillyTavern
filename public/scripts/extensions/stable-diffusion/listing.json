@@ -1,0 +1,58 @@
+{
+    "description": "Generate images from chats, characters or descriptions.",
+    "icon": "fa-palette",
+    "tags": [
+        "images",
+        "scenes",
+        "commands",
+        "macros",
+        "function-tools",
+        "wand-menu",
+        "own-requests"
+    ],
+    "keywords": [
+        "stable diffusion",
+        "comfyui",
+        "flux",
+        "picture",
+        "paint",
+        "draw",
+        "novelai",
+        "dall-e",
+        "imagine"
+    ],
+    "about": "Generates images with a local or online image model. The image prompt can be entered manually, or written by the chat model based on the current chat. Images are added to the chat and to the gallery of the character.",
+    "steps": [
+        "Expand **Image Generation** in the Extensions panel, select a **Source** and configure it. **Stable Horde** works without an API key.",
+        "Select a model.",
+        "Send `/sd a lighthouse in a storm`.",
+        "To generate from the current chat, select **Generate Image** in the wand menu, then **Yourself** or **Background**."
+    ],
+    "notes": [
+        "The default source is Extras, which is discontinued. Select another source.",
+        "Image prompts written by the chat model require an additional request.",
+        "Swipe an image to generate another one from the same prompt.",
+        "Styles store text that is added to every image prompt."
+    ],
+    "touches": {
+        "network": {
+            "answer": "yes",
+            "note": "Sends the image prompt to the selected source, which can run locally."
+        },
+        "cost": {
+            "answer": "depends",
+            "note": "Most online sources require a key and cost money. Local sources and Stable Horde are free."
+        },
+        "data": {
+            "answer": "yes",
+            "note": "Adds images to the chat and saves them in the user folder."
+        },
+        "tools": {
+            "answer": "depends",
+            "note": "**Use function tool** lets the model generate images. Off by default."
+        },
+        "code": "no",
+        "plugin": "no"
+    },
+    "docs": "https://docs.sillytavern.app/extensions/stable-diffusion/"
+}
