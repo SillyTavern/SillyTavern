@@ -1038,14 +1038,14 @@ export async function printCharacters(fullRefresh = false) {
     // Before printing the personas, we check if we should enable/disable search sorting
     verifyCharactersSearchSortRule();
 
-    // We are actually always reprinting filters, as it "doesn't hurt", and this way they are always up to date
     printTagFilters(tag_filter_type.character);
-    printTagFilters(tag_filter_type.group_members_list);
-    printTagFilters(tag_filter_type.group_candidates_list);
-
-    // We are also always reprinting the lists on character/group edit window, as these ones doesn't get updated otherwise
     applyTagsOnCharacterSelect();
-    applyTagsOnGroupSelect();
+
+    // Opening the group editor refreshes its own filters. Keep a detached
+    // member panel current even when the main panel is showing characters.
+    if (menu_type === 'group_edit' || menu_type === 'group_create' || document.getElementById('groupMemberListPopout')) {
+        applyTagsOnGroupSelect();
+    }
 
     const entities = getEntitiesList({ doFilter: true });
 

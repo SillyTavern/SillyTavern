@@ -87,7 +87,7 @@ import {
     startChatOpen,
     watchChatLoads,
 } from '../script.js';
-import { printTagList, createTagMapFromList, applyTagsOnCharacterSelect, tag_map, applyTagsOnGroupSelect, printTagFilters, tag_filter_type } from './tags.js';
+import { printTagList, createTagMapFromList, applyTagsOnCharacterSelect, tag_map, applyTagsOnGroupSelect, refreshGroupTagFilters } from './tags.js';
 import { FILTER_TYPES, FilterHelper } from './filters.js';
 import { isExternalMediaAllowed } from './chats.js';
 import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
@@ -1542,10 +1542,10 @@ async function modifyGroupMember(groupId, groupMember, isDelete) {
     printGroupMembers();
 
     // Refresh the tag filters for both lists to reflect any new tags
-    printTagFilters(tag_filter_type.group_candidates_list);
-    printTagFilters(tag_filter_type.group_members_list);
+    refreshGroupTagFilters(groupId ?? selected_group);
 
-    const groupHasMembers = getGroupCharacters({ doFilter: false, onlyMembers: true }).length > 0;
+    const currentMembers = new Set(membersArray);
+    const groupHasMembers = characters.some(character => currentMembers.has(character.avatar));
     $('#rm_group_submit').prop('disabled', !groupHasMembers);
 }
 
@@ -1632,20 +1632,6 @@ async function onGroupNameInput() {
 }
 
 /**
- * Checks if a character with the given avatar ID is a member of the group.
- * @param {Group} group Group object
- * @param {string} avatarId Avatar ID to check
- * @returns {boolean} True if the avatar is a member of the group, false otherwise
- */
-function isGroupMember(group, avatarId) {
-    if (group && Array.isArray(group.members)) {
-        return group.members.includes(avatarId);
-    } else {
-        return newGroupMembers.includes(avatarId);
-    }
-}
-
-/**
  * Gets group characters based on filters.
  * @param {object} param
  * @param {boolean} [param.doFilter=false] Whether to apply filters
@@ -1667,8 +1653,6 @@ function getGroupCharacters({ doFilter = false, onlyMembers = false } = {}) {
     function handleMembers(results, thisGroup) {
         const membersArray = thisGroup?.members ?? newGroupMembers;
 
-        // Create index map for O(1) lookups in member sort function
-        // (separate from characterIndexMap which maps character objects to their array indices)
         const memberIndexMap = new Map(membersArray.map((avatar, index) => [avatar, index]));
 
         function sortMembersFn(a, b) {
@@ -1695,13 +1679,13 @@ function getGroupCharacters({ doFilter = false, onlyMembers = false } = {}) {
 
     const thisGroup = openGroupId && groups.find((x) => x.id == openGroupId);
 
-    // Create index map for O(1) lookups when mapping characters to their array indices
-    // (separate from memberIndexMap used later for sorting members by their group order)
-    const characterIndexMap = new Map(characters.map((char, index) => [char, index]));
-
-    const results = characters
-        .filter((x) => isGroupMember(thisGroup, x.avatar) == onlyMembers)
-        .map((x) => ({ item: x, id: characterIndexMap.get(x), type: 'character' }));
+    const members = new Set(Array.isArray(thisGroup?.members) ? thisGroup.members : newGroupMembers);
+    const results = [];
+    characters.forEach((item, id) => {
+        if (members.has(item.avatar) === onlyMembers) {
+            results.push({ item, id, type: 'character' });
+        }
+    });
 
     // Early return for candidates (non-members)
     if (!onlyMembers) {
@@ -1735,7 +1719,7 @@ function printGroupCandidates() {
         callback: function (data) {
             $('#rm_group_add_members').empty();
             for (const i of data) {
-                $('#rm_group_add_members').append(getGroupCharacterBlock(i.item));
+                $('#rm_group_add_members').append(getGroupCharacterBlock(i.item, i.id));
             }
             localizePagination($('#rm_group_add_members_pagination'));
         },
@@ -1744,12 +1728,15 @@ function printGroupCandidates() {
 
 function printGroupMembers() {
     const storageKey = 'GroupMembers_PerPage';
-    $('.rm_group_members_pagination').each(function () {
+    const pagers = $('.rm_group_members_pagination');
+    if (!pagers.length) return;
+    const members = getGroupCharacters({ doFilter: true, onlyMembers: true });
+    pagers.each(function () {
         let that = this;
         const pageSize = Number(accountStorage.getItem(storageKey)) || 5;
         const sizeChangerOptions = [5, 10, 25, 50, 100, 200, 500, 1000];
         $(this).pagination({
-            dataSource: getGroupCharacters({ doFilter: true, onlyMembers: true }),
+            dataSource: members,
             pageRange: 1,
             position: 'top',
             showPageNumbers: false,
@@ -1767,7 +1754,7 @@ function printGroupMembers() {
             callback: function (data) {
                 $('.rm_group_members').empty();
                 for (const i of data) {
-                    $('.rm_group_members').append(getGroupCharacterBlock(i.item));
+                    $('.rm_group_members').append(getGroupCharacterBlock(i.item, i.id));
                 }
                 localizePagination($(that));
             },
@@ -1778,16 +1765,17 @@ function printGroupMembers() {
 /**
  * Creates a jQuery element representing a group character block.
  * @param {Character} character Character object
+ * @param {number} characterId Current character index
  * @returns {JQuery<HTMLElement>} jQuery element representing the group character block
  */
-function getGroupCharacterBlock(character) {
+function getGroupCharacterBlock(character, characterId) {
     const avatar = getThumbnailUrl('avatar', character.avatar);
     const template = $('#group_member_template .group_member').clone();
     const isFav = !!character.fav || character.fav == 'true';
     template.data('id', character.avatar);
     template.find('.avatar img').attr({ 'src': avatar, 'title': character.avatar });
     template.find('.ch_name').text(character.name);
-    template.attr('data-chid', characters.indexOf(character));
+    template.attr('data-chid', characterId);
     template.find('.ch_fav').val(String(isFav));
     template.toggleClass('is_fav', isFav);
 
@@ -1810,7 +1798,7 @@ function getGroupCharacterBlock(character) {
 
     // Display inline tags
     const tagsElement = template.find('.tags');
-    printTagList(tagsElement, { forEntityOrKey: characters.indexOf(character), tagOptions: { isCharacterList: true } });
+    printTagList(tagsElement, { forEntityOrKey: characterId, tagOptions: { isCharacterList: true } });
 
     if (!openGroupId) {
         template.find('[data-action="speak"]').hide();
