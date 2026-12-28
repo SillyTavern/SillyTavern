@@ -7639,18 +7639,6 @@ export function saveChatDebounced() {
 }
 
 /**
- * Saves the chat to the server.
- * @param {object} [options] - Additional options.
- * @param {string} [options.chatName] The name of the chat file to save to
- * @param {object} [options.withMetadata] Additional metadata to save with the chat
- * @param {number} [options.mesId] The message ID to save the chat up to
- * @param {boolean} [options.force] Force the saving despite the integrity check result
- * @param {ChatMessage[]} [options.chatData] Chat snapshot to save instead of the current in-memory chat
- * @param {boolean} [options.newChat] The chat was just started, so it must not replace a chat file that has messages
- *
- * @returns {Promise<void>}
- */
-/**
  * Issues the next save sequence for the current chat. Every save carries a
  * sequence higher than the previous one, so the server can refuse a slow
  * save that arrives after a newer save has already been written (#6572).
@@ -7665,6 +7653,18 @@ export function nextChatSaveSequence() {
     return sequence;
 }
 
+/**
+ * Saves the chat to the server.
+ * @param {object} [options] - Additional options.
+ * @param {string} [options.chatName] The name of the chat file to save to
+ * @param {object} [options.withMetadata] Additional metadata to save with the chat
+ * @param {number} [options.mesId] The message ID to save the chat up to
+ * @param {boolean} [options.force] Force the saving despite the integrity check result
+ * @param {ChatMessage[]} [options.chatData] Chat snapshot to save instead of the current in-memory chat
+ * @param {boolean} [options.newChat] The chat was just started, so it must not replace a chat file that has messages
+ *
+ * @returns {Promise<void>}
+ */
 export async function saveChat({ chatName, withMetadata, mesId, force = false, chatData = undefined, newChat = false } = {}) {
     if (chatLoadFailed) {
         return;
