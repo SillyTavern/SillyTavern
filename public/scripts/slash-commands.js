@@ -38,6 +38,7 @@ import {
     newAssistantChat,
     online_status,
     reloadCurrentChat,
+    reloadCurrentChatUnsafe,
     refreshSwipeButtons,
     removeMacros,
     renameCharacter,
@@ -5343,10 +5344,12 @@ async function goToCharacterCallback(_, name) {
 }
 
 async function openChat(chid) {
+    const isOtherChat = selected_group || String(this_chid) !== String(chid);
     resetSelectedGroup();
     setCharacterId(chid);
     await delay(1);
-    await reloadCurrentChat();
+    // While a reload is running, reloadCurrentChat() does nothing, and that reload is not for the chat to open.
+    await (isOtherChat ? reloadCurrentChatUnsafe() : reloadCurrentChat());
 }
 
 /**

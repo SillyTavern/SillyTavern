@@ -2140,7 +2140,7 @@ export async function openGroupById(groupId) {
             setCharacterId(undefined);
             setCharacterName('');
             resetSelectedGroup();
-            await clearChat({ clearData: true });
+            await clearChat({ beforeLoad: true });
             if (isOpenOutdated()) {
                 return false;
             }
@@ -2257,7 +2257,7 @@ export async function createNewGroupChat(groupId) {
         return;
     }
     const isOpenOutdated = startChatOpen();
-    await clearChat({ clearData: true });
+    await clearChat({ beforeLoad: true });
     if (isOpenOutdated() || selected_group !== groupId) {
         return;
     }
@@ -2326,7 +2326,7 @@ export async function openGroupChat(groupId, chatId) {
         return;
     }
 
-    await clearChat({ clearData: true });
+    await clearChat({ beforeLoad: true });
     if (isOutdated()) {
         return;
     }
