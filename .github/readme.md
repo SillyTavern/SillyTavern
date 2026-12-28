@@ -85,6 +85,10 @@ GNU Affero General Public License for more details.**
 * Docker guide by [@mrguymiah](https://github.com/mrguymiah) and [@Bronya-Rand](https://github.com/Bronya-Rand)
 * kokoro-js library by [@hexgrad](https://github.com/hexgrad) (Apache-2.0 License)
 
+### Derivative projects and mobile distribution
+
+We welcome independent projects, forks and mobile applications building upon SillyTavern, including commercial distribution. See our [Derivative Project and Distribution Policy](../DERIVATIVE_PROJECTS.md) for our position on licensing, attribution, branding and app stores.
+
 ## Top Contributors
 
 [![Contributors](https://contrib.rocks/image?repo=SillyTavern/SillyTavern)](https://github.com/SillyTavern/SillyTavern/graphs/contributors)
