@@ -14,6 +14,11 @@ import { isGeminiDeveloperTts, resolveGoogleTtsModel } from '../../public/script
 
 const API_MAKERSUITE = 'https://generativelanguage.googleapis.com';
 const API_VERTEX_AI = 'https://us-central1-aiplatform.googleapis.com';
+const VERTEX_TOKEN_TTL_MS = 50 * 60 * 1000; // 50 minutes (Google tokens expire at 60m)
+const VERTEX_TOKEN_MAX_RETRIES = 3;
+
+/** @type {Map<string, { token: string, expiresAt: number }>} */
+const vertexTokenCache = new Map();
 
 function createWavHeader(dataSize, sampleRate, numChannels = 1, bitsPerSample = 16) {
     const header = Buffer.alloc(44);
@@ -39,7 +44,7 @@ function createCompleteWavFile(pcmData, sampleRate) {
 }
 
 // Vertex AI authentication helper functions
-export async function getVertexAIAuth(request) {
+export async function getVertexAIAuth(request, { forceRefresh = false } = {}) {
     const authMode = request.body.vertexai_auth_mode || 'express';
 
     if (request.body.reverse_proxy) {
@@ -50,7 +55,7 @@ export async function getVertexAIAuth(request) {
     }
 
     if (authMode === 'express') {
-        const apiKey = readSecret(request.user.directories, SECRET_KEYS.VERTEXAI);
+        const apiKey = readSecret(request.user.directories, SECRET_KEYS.VERTEXAI, request.body.secret_id);
         if (apiKey) {
             return {
                 authHeader: `Bearer ${apiKey}`,
@@ -60,13 +65,27 @@ export async function getVertexAIAuth(request) {
         throw new Error('API key is required for Vertex AI Express mode');
     } else if (authMode === 'full') {
         // Get service account JSON from backend storage
-        const serviceAccountJson = readSecret(request.user.directories, SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT);
+        const serviceAccountJson = readSecret(request.user.directories, SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT, request.body.secret_id);
 
         if (serviceAccountJson) {
             try {
                 const serviceAccount = JSON.parse(serviceAccountJson);
+                const cacheKey = `${serviceAccount.project_id || ''}:${serviceAccount.client_email || ''}`;
+                if (!forceRefresh) {
+                    const cached = vertexTokenCache.get(cacheKey);
+                    if (cached && cached.expiresAt > Date.now()) {
+                        return {
+                            authHeader: `Bearer ${cached.token}`,
+                            authType: 'full',
+                        };
+                    }
+                }
                 const jwtToken = await generateJWTToken(serviceAccount);
                 const accessToken = await getAccessToken(jwtToken);
+                vertexTokenCache.set(cacheKey, {
+                    token: accessToken,
+                    expiresAt: Date.now() + VERTEX_TOKEN_TTL_MS,
+                });
                 return {
                     authHeader: `Bearer ${accessToken}`,
                     authType: 'full',
@@ -117,23 +136,42 @@ export async function generateJWTToken(serviceAccount) {
 }
 
 export async function getAccessToken(jwtToken) {
-    const response = await fetch('https://oauth2.googleapis.com/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-            grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-            assertion: jwtToken,
-        }),
-    });
+    let lastError = null;
+    for (let attempt = 1; attempt <= VERTEX_TOKEN_MAX_RETRIES; attempt++) {
+        try {
+            const response = await fetch('https://oauth2.googleapis.com/token', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: new URLSearchParams({
+                    grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+                    assertion: jwtToken,
+                }),
+            });
 
-    if (!response.ok) {
-        const error = await response.text();
-        throw new Error(`Failed to get access token: ${error}`);
+            if (!response.ok) {
+                const error = await response.text();
+                if (response.status >= 500 && attempt < VERTEX_TOKEN_MAX_RETRIES) {
+                    lastError = new Error(`Failed to get access token (${response.status}): ${error}`);
+                    await delay(500 * attempt);
+                    continue;
+                }
+                throw new Error(`Failed to get access token: ${error}`);
+            }
+
+            /** @type {any} */
+            const data = await response.json();
+            return data.access_token;
+        } catch (error) {
+            lastError = error;
+            const isRetryableNetwork = error?.type === 'system' || ['ECONNRESET', 'ETIMEDOUT', 'ECONNREFUSED', 'EPIPE'].includes(error?.code);
+            if (!isRetryableNetwork || attempt === VERTEX_TOKEN_MAX_RETRIES) {
+                throw error;
+            }
+            console.warn(`Vertex AI OAuth token request failed (attempt ${attempt}/${VERTEX_TOKEN_MAX_RETRIES}): ${error.message}`);
+            await delay(500 * attempt);
+        }
     }
-
-    /** @type {any} */
-    const data = await response.json();
-    return data.access_token;
+    throw lastError;
 }
 
 /**
