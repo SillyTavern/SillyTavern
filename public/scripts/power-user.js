@@ -2249,6 +2249,40 @@ export function fuzzySearchGroups(searchValue, fuzzySearchCaches = null) {
 }
 
 /**
+ * Bounded cache of compiled Handlebars templates keyed by the story string source.
+ * Story strings are re-rendered on every generation, but they only change when the
+ * user edits the template, so recompiling the same source is wasted work.
+ */
+const STORY_STRING_TEMPLATE_CACHE_LIMIT = 32;
+/** @type {Map<string, HandlebarsTemplateDelegate>} */
+const storyStringTemplateCache = new Map();
+
+/**
+ * Returns a compiled story string template, reusing a previously compiled one when possible.
+ * @param {string} storyString Story string template source.
+ * @returns {HandlebarsTemplateDelegate} Compiled template.
+ */
+function getCompiledStoryStringTemplate(storyString) {
+    const cached = storyStringTemplateCache.get(storyString);
+    if (cached) {
+        // Refresh insertion order so the least recently used template is evicted first.
+        storyStringTemplateCache.delete(storyString);
+        storyStringTemplateCache.set(storyString, cached);
+        return cached;
+    }
+
+    const compiled = Handlebars.compile(storyString, { noEscape: true });
+    if (storyStringTemplateCache.size >= STORY_STRING_TEMPLATE_CACHE_LIMIT) {
+        const oldestKey = storyStringTemplateCache.keys().next().value;
+        if (oldestKey !== undefined) {
+            storyStringTemplateCache.delete(oldestKey);
+        }
+    }
+    storyStringTemplateCache.set(storyString, compiled);
+    return compiled;
+}
+
+/**
  * Renders a story string template with the given parameters.
  * @param {object} params Template parameters.
  * @param {object} [options] Additional options.
@@ -2268,7 +2302,7 @@ export function renderStoryString(params, { customStoryString = null, customInst
         validateStoryString(storyString, params);
 
         // compile the story string template into a function, with no HTML escaping
-        const compiledTemplate = Handlebars.compile(storyString, { noEscape: true });
+        const compiledTemplate = getCompiledStoryStringTemplate(storyString);
 
         // render the story string template with the given params
         let output = compiledTemplate(params);
@@ -2305,10 +2339,12 @@ function validateStoryString(storyString, params) {
     const cache = JSON.parse(accountStorage.getItem(storage_keys.storyStringValidationCache)) ?? { hashCache: {} };
 
     const hash = getStringHash(storyString);
+    let cacheChanged = false;
 
     // Initialize the cache for the current hash if it doesn't exist
     if (!cache.hashCache[hash]) {
         cache.hashCache[hash] = { fieldsWarned: {} };
+        cacheChanged = true;
     }
 
     const currentCache = cache.hashCache[hash];
@@ -2321,6 +2357,7 @@ function validateStoryString(storyString, params) {
             if (!wasLogged) {
                 fieldsToWarn.push(field);
                 currentCache.fieldsWarned[field] = true;
+                cacheChanged = true;
             }
             console.warn(`The story string does not contain {{${field}}}, but it would contain content:\n`, params[field]);
         }
@@ -2339,7 +2376,11 @@ function validateStoryString(storyString, params) {
         toastr.warning(`The story string does not contain the following fields, but they would contain content: ${fieldsList}`, 'Story String Validation');
     }
 
-    accountStorage.setItem(storage_keys.storyStringValidationCache, JSON.stringify(cache));
+    // localStorage writes are synchronous and this runs for every generation,
+    // so only persist the cache when it actually changed.
+    if (cacheChanged) {
+        accountStorage.setItem(storage_keys.storyStringValidationCache, JSON.stringify(cache));
+    }
 }
 
 
