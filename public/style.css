@@ -1724,6 +1724,42 @@ button {
     }
 }
 
+/*
+ * Chat search operators dropdown (scripts/chat-search-autocomplete.js):
+ * anchored below the search input, at the input's width, instead of the
+ * floating layout that follows the keyboard cursor. The vars are measured
+ * from the input's rect by ChatSearchAutoComplete.
+ */
+.autoComplete-wrap.chat-search-autocomplete {
+    left: var(--searchAcLeft, 1vw);
+    right: var(--searchAcRight, 1vw);
+    top: var(--searchAcTop, auto);
+    bottom: auto !important;
+
+    /* The base cap (95vh minus the input's distance from the window bottom)
+       sizes an upward-growing list. This one grows downward, so its room is
+       whatever is below the input. */
+    .autoComplete {
+        max-height: calc(100vh - var(--searchAcTop, 0px));
+        max-height: calc(100dvh - var(--searchAcTop, 0px));
+    }
+}
+
+/* Same anchoring for the exact-match details hint: below the input, at its
+   width. The base rule stretches it from 5vh down to the input's top; the
+   spacers are what position it above the input and must not apply here. */
+.autoComplete-detailsWrap.chat-search-autocomplete {
+    left: var(--searchAcLeft, 1vw);
+    right: var(--searchAcRight, 1vw);
+    top: var(--searchAcTop, auto);
+    bottom: auto !important;
+
+    &:before,
+    &:after {
+        content: none;
+    }
+}
+
 .autoComplete-detailsWrap {
     --targetOffset: 0;
     --rightOffset: 1vw;
