@@ -97,6 +97,7 @@ import { PROVIDER_REQUEST_API_VERSION, createProviderKeyButton, getProviderKeyNa
 import { CUSTOM_PROVIDER_API_VERSION, CUSTOM_PROVIDER_CONTROLS, registerCustomProvider, getCustomProvider, listCustomProviders } from './custom-providers.js';
 import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { power_user, registerDebugFunction } from './power-user.js';
+import { overrideReplyRecovery } from './resumable-fetch.js';
 import { getPresetManager } from './preset-manager.js';
 import { humanizedDateTime, isMobile, shouldSendOnEnter } from './RossAscends-mods.js';
 import { ScraperManager } from './scrapers.js';
@@ -183,6 +184,7 @@ export function getContext() {
         sendStreamingRequest,
         sendGenerationRequest,
         stopGeneration,
+        overrideReplyRecovery,
         tokenizers,
         getTextTokens,
         /** @deprecated Use getTokenCountAsync instead */

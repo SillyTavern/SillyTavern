@@ -136,6 +136,7 @@ export const power_user = {
     smooth_streaming_no_think: false,
     smooth_streaming_speed: 50,
     stream_fade_in: false,
+    recover_replies: false,
 
     fast_ui_mode: true,
     avatar_style: avatar_styles.ROUND,
@@ -1781,6 +1782,7 @@ export async function loadPowerUserSettings(settings, data) {
     $('#smooth_streaming_speed').val(power_user.smooth_streaming_speed);
 
     $('#stream_fade_in').prop('checked', power_user.stream_fade_in);
+    $('#recover_replies').prop('checked', power_user.recover_replies);
 
     $('#font_scale').val(power_user.font_scale);
     $('#font_scale_counter').val(power_user.font_scale);
@@ -3456,6 +3458,11 @@ jQuery(() => {
 
     $('#stream_fade_in').on('input', function () {
         power_user.stream_fade_in = !!$(this).prop('checked');
+        saveSettingsDebounced();
+    });
+
+    $('#recover_replies').on('input', function () {
+        power_user.recover_replies = !!$(this).prop('checked');
         saveSettingsDebounced();
     });
 
