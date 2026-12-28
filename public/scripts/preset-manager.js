@@ -694,6 +694,7 @@ class PresetManager {
             'preset_settings',
             'streaming_novel',
             'nai_preamble',
+            'oa_system_prompt',
             'model_novel',
             'streaming_kobold',
             'enabled',

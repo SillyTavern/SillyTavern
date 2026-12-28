@@ -512,8 +512,9 @@ export function saveLogprobsForActiveMessage(logprobs, continueFrom) {
         return;
     }
 
-    // NovelAI only returns token IDs in logprobs data; convert to text tokens in-place
-    if (getGeneratingApi() === 'novel') {
+    // NovelAI's native API only returns token IDs in logprobs data; convert to text tokens in-place.
+    // GLM-4.6 and Xialong use NovelAI's OpenAI-compatible route, which already returns token text.
+    if (getGeneratingApi() === 'novel' && logprobs.some(x => typeof x?.token === 'number')) {
         convertTokenIdLogprobsToText(logprobs);
     }
 
