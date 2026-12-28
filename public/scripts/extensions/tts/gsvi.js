@@ -206,7 +206,7 @@ class GSVITtsProvider {
 
     async getVoice(voiceName) {
         if (this.voices.length == 0) {
-            this.fetchCharacterList();
+            await this.fetchCharacterList();
         }
         if (!this.voices.includes(voiceName)) {
             throw `TTS Voice name ${voiceName} not found`;
