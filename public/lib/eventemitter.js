@@ -34,6 +34,14 @@ var EventEmitter = function (autoFireAfterEmit = []) {
     this.autoFireAfterEmit = new Set(autoFireAfterEmit);
 };
 
+// Replay and synchronous dispatch cannot await listeners. Observe rejections
+// without delaying subsequent callbacks or changing the synchronous API.
+function observeListenerResult(result) {
+    if (typeof result?.then === 'function') {
+        Promise.resolve(result).catch(error => console.error(error));
+    }
+}
+
 /**
  * Adds a listener to an event.
  * @param {string} event Event name
@@ -54,7 +62,7 @@ EventEmitter.prototype.on = function (event, listener) {
     this.events[event].push(listener);
 
     if (this.autoFireAfterEmit.has(event) && this.autoFireLastArgs.has(event)) {
-        listener.apply(this, this.autoFireLastArgs.get(event));
+        observeListenerResult(listener.apply(this, this.autoFireLastArgs.get(event)));
     }
 };
 
@@ -78,7 +86,7 @@ EventEmitter.prototype.makeLast = function (event, listener) {
     events.push(listener);
 
     if (this.autoFireAfterEmit.has(event) && this.autoFireLastArgs.has(event)) {
-        listener.apply(this, this.autoFireLastArgs.get(event));
+        observeListenerResult(listener.apply(this, this.autoFireLastArgs.get(event)));
     }
 }
 
@@ -102,7 +110,7 @@ EventEmitter.prototype.makeFirst = function (event, listener) {
     events.unshift(listener);
 
     if (this.autoFireAfterEmit.has(event) && this.autoFireLastArgs.has(event)) {
-        listener.apply(this, this.autoFireLastArgs.get(event));
+        observeListenerResult(listener.apply(this, this.autoFireLastArgs.get(event)));
     }
 }
 
@@ -116,6 +124,9 @@ EventEmitter.prototype.removeListener = function (event, listener) {
 
     if (typeof this.events[event] === 'object') {
         idx = indexOf(this.events[event], listener);
+        if (idx === -1 && typeof listener === 'function') {
+            idx = this.events[event].findIndex(fn => fn?.onceListener === listener);
+        }
 
         if (idx > -1) {
             this.events[event].splice(idx, 1);
@@ -173,7 +184,7 @@ EventEmitter.prototype.emitAndWait = function (event) {
 
         for (i = 0; i < length; i++) {
             try {
-                listeners[i].apply(this, args);
+                observeListenerResult(listeners[i].apply(this, args));
             }
             catch (err) {
                 console.error(err);
@@ -188,10 +199,14 @@ EventEmitter.prototype.emitAndWait = function (event) {
 };
 
 EventEmitter.prototype.once = function (event, listener) {
-    this.on(event, function g() {
-        this.removeListener(event, g);
-        listener.apply(this, arguments);
-    });
+    function once() {
+        // Two overlapping emits may have snapshotted this same wrapper.
+        if (!this.events[event]?.includes(once)) return;
+        this.removeListener(event, once);
+        return listener.apply(this, arguments);
+    }
+    once.onceListener = listener;
+    this.on(event, once);
 };
 
 export { EventEmitter }
