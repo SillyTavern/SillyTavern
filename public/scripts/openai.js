@@ -3175,15 +3175,26 @@ export async function createGenerationParameters(settings, model, type, messages
     return { generate_data, stream, canMultiSwipe, customProviderId };
 }
 
+/**
+ * Gets the reason a provider gave for ending a reply.
+ * @param {object} data Response or stream event data
+ * @returns {string|undefined} Upper-case stop reason, if present
+ */
 function getReplyStopReason(data) {
     const choice = data?.choices?.[0];
     const reason = data?.candidates?.[0]?.finishReason
         ?? (choice?.index > 0 ? undefined : choice?.finish_reason)
         ?? data?.delta?.stop_reason
         ?? data?.delta?.finish_reason;
-    return typeof reason === 'string' ? reason.toUpperCase() : undefined;
+    return typeof reason === 'string' && reason ? reason.toUpperCase() : undefined;
 }
 
+/**
+ * Shows a warning if the provider ended the reply early.
+ * @param {string|undefined} reason Upper-case stop reason
+ * @param {string|undefined} blockedPrompt Reason the prompt was blocked, if it was
+ * @param {number|undefined} limit Requested response length in tokens
+ */
 function warnAboutEarlyStop(reason, blockedPrompt, limit) {
     if (blockedPrompt) {
         toastr.warning(t`The provider blocked the prompt (${blockedPrompt}).`);
@@ -3194,12 +3205,17 @@ function warnAboutEarlyStop(reason, blockedPrompt, limit) {
         case 'MAX_TOKENS':
         case 'MODEL_LENGTH':
         case 'LENGTH':
+        case 'MODEL_CONTEXT_WINDOW_EXCEEDED':
+            // Auto-Continue already continues replies that hit the limit.
+            if (power_user.auto_continue.enabled && power_user.auto_continue.allow_chat_completions) {
+                break;
+            }
             toastr.warning(limit
-                ? t`The reply reached the limit of ${limit} tokens. Reasoning can count toward this limit. Press Continue or increase Max Response Length.`
-                : t`The reply reached the token limit. Press Continue or increase Max Response Length.`);
+                ? t`The reply reached Max Response Length (${limit} tokens, including reasoning). Continue the message or increase the limit.`
+                : t`The reply reached Max Response Length. Continue the message or increase the limit.`);
             break;
         case 'RECITATION':
-            toastr.warning(t`The provider stopped the reply because it detected recitation.`);
+            toastr.warning(t`The provider stopped the reply as possible recitation of copyrighted text.`);
             break;
         case 'CONTENT_FILTER':
         case 'SAFETY':
@@ -3208,10 +3224,10 @@ function warnAboutEarlyStop(reason, blockedPrompt, limit) {
         case 'SPII':
         case 'IMAGE_SAFETY':
         case 'REFUSAL':
-            toastr.warning(t`The provider stopped the reply with a content filter (${reason}).`);
+            toastr.warning(t`The provider's content filter stopped the reply (${reason}).`);
             break;
         case 'OTHER':
-            toastr.warning(t`The provider stopped the reply without giving a specific reason.`);
+            toastr.warning(t`The provider stopped the reply for an unspecified reason.`);
             break;
     }
 }
