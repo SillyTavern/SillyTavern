@@ -358,6 +358,12 @@ let tag_map = {};
 let expanded_tags_cache = [];
 
 /**
+ * Position of each tag id in `tags`, used by `findTagById`. Ids that occur more than once map to -1.
+ * @type {{ source: Tag[]?, length: number, byId: Map<string, number> }}
+ */
+const tagPositions = { source: null, length: 0, byId: new Map() };
+
+/**
  * Applies the basic filter for the current state of the tags and their selection on an entity list.
  * @param {Array<Object>} entities List of entities for display, consisting of tags, characters and groups.
  * @param {Object} param1 Optional parameters, explained below.
@@ -629,6 +635,40 @@ function createTagMapFromList(listElement, key) {
     saveSettingsDebounced();
 }
 
+function rebuildTagPositions() {
+    tagPositions.source = tags;
+    tagPositions.length = tags.length;
+    tagPositions.byId = new Map();
+    tags.forEach((tag, position) => {
+        tagPositions.byId.set(tag.id, tagPositions.byId.has(tag.id) ? -1 : position);
+    });
+}
+
+/**
+ * Finds the first tag with the given id, like `tags.find(x => x.id === id)`, but
+ * uses an index of tag positions so that resolving many ids doesn't scan the list each time.
+ *
+ * @param {string} id - The tag id
+ * @returns {Tag|undefined} The tag, or undefined if no tag has this id
+ */
+function findTagById(id) {
+    if (tagPositions.source !== tags || tagPositions.length !== tags.length) {
+        rebuildTagPositions();
+    }
+
+    const position = tagPositions.byId.get(id);
+    if (position >= 0 && tags[position]?.id === id) {
+        return tags[position];
+    }
+
+    // Duplicate or unknown id, or the list was changed in place since it was indexed
+    const tag = tags.find(x => x.id === id);
+    if (tag && position !== -1) {
+        rebuildTagPositions();
+    }
+    return tag;
+}
+
 /**
  * Gets a list of all tags for a given entity key.
  * If you have an entity, you can get it's key easily via `getTagKeyForEntity(entity)`.
@@ -648,7 +688,7 @@ function getTagsList(key, sort = true) {
     }
 
     const list = tag_map[key]
-        .map(x => tags.find(y => y.id === x))
+        .map(x => findTagById(x))
         .filter(x => x);
     if (sort) list.sort(compareTagsForSort);
     return list;
