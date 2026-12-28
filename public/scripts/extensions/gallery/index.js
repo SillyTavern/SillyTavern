@@ -272,14 +272,14 @@ async function initGallery(items, url) {
 
     eventSource.on('resizeUI', resizeHandler);
 
-    eventSource.once(event_types.CHAT_CHANGED, function () {
-        gallery.closest('#gallery').remove();
-    });
+    const closeOnChatChange = () => gallery.closest('#gallery').remove();
+    eventSource.on(event_types.CHAT_CHANGED, closeOnChatChange);
 
     eventSource.once(CUSTOM_GALLERY_REMOVED_EVENT, function () {
+        eventSource.removeListener(event_types.CHAT_CHANGED, closeOnChatChange);
+        eventSource.removeListener('resizeUI', resizeHandler);
         gallery.nanogallery2('destroy');
         dragDropHandler.destroy();
-        eventSource.removeListener('resizeUI', resizeHandler);
     });
 
     // Set dropzone height to be the same as the parent
