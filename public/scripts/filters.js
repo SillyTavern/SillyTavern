@@ -222,34 +222,16 @@ export class FilterHelper {
      * @returns {any[]} The filtered data.
      */
     tagFilter(data) {
-        const TAG_LOGIC_AND = true; // switch to false to use OR logic for combining tags
         const { selected, excluded } = this.filterData[FILTER_TYPES.TAG];
-
         if (!selected.length && !excluded.length) {
             return data;
         }
 
-        const getIsTagged = (entity) => {
-            const isTag = entity.type === 'tag';
-            const tagFlags = selected.map(tagId => this.isElementTagged(entity, tagId));
-            const trueFlags = tagFlags.filter(x => x);
-            const isTagged = TAG_LOGIC_AND ? tagFlags.length === trueFlags.length : trueFlags.length > 0;
-
-            const excludedTagFlags = excluded.map(tagId => this.isElementTagged(entity, tagId));
-            const isExcluded = excludedTagFlags.includes(true);
-
-            if (isTag) {
-                return true;
-            } else if (isExcluded) {
-                return false;
-            } else if (selected.length > 0 && !isTagged) {
-                return false;
-            } else {
-                return true;
-            }
-        };
-
-        return data.filter(entity => getIsTagged(entity));
+        // Folder rows stay visible. Stop at the first missing or excluded tag.
+        return data.filter(entity => entity.type === 'tag' || (
+            selected.every(id => this.isElementTagged(entity, id))
+            && !excluded.some(id => this.isElementTagged(entity, id))
+        ));
     }
 
     /**
