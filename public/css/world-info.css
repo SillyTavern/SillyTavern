@@ -386,3 +386,16 @@ select.keyselect+span.select2-container .select2-selection--multiple {
 .cf_state_indicator.cf_state_excluded {
     color: var(--SmartThemeQuoteColor, #e74c3c);
 }
+
+.wi-folder-toggle {
+    justify-content: flex-start;
+    gap: 0.5em;
+    min-width: 0;
+}
+
+.wi-folder-entry,
+.wi-folder-toggle span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
