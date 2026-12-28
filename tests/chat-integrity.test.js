@@ -28,8 +28,11 @@ const OTHER_SLUG = 'f1c1d103-464a-418a-a643-f9dab81589b9';
  * @param {string|null} slug Integrity slug for the header, or null for none
  * @returns {object[]} Chat array
  */
-function makeChat(slug) {
+function makeChat(slug, saveSequence) {
     const metadata = slug ? { integrity: slug } : {};
+    if (saveSequence !== undefined) {
+        metadata.save_sequence = saveSequence;
+    }
     return [
         { user_name: 'User', character_name: 'Char', chat_metadata: metadata },
         { name: 'Char', is_user: false, mes: 'Hello' },
@@ -96,6 +99,48 @@ describe('trySaveChat integrity check', () => {
         } finally {
             spy.mockRestore();
         }
+    });
+
+    test('rejects a stale save whose sequence is older than the stored one', async () => {
+        const newer = makeChat(SLUG, 2000);
+        newer[1].mes = 'Newer';
+        fs.writeFileSync(chatFile, toJsonl(newer));
+        const stale = makeChat(SLUG, 1000);
+        stale[1].mes = 'Stale';
+        await expect(save(stale)).rejects.toThrow(/stale chat save/i);
+        expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newer));
+    });
+
+    test('accepts a save with a newer or equal sequence', async () => {
+        fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG, 2000)));
+        const equal = makeChat(SLUG, 2000);
+        equal[1].mes = 'Equal';
+        await save(equal);
+        expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(equal));
+        const newer = makeChat(SLUG, 3000);
+        newer[1].mes = 'Newer';
+        await save(newer);
+        expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newer));
+    });
+
+    test('accepts saves without a sequence on either side (legacy clients and files)', async () => {
+        fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG, 2000)));
+        const legacyClient = makeChat(SLUG);
+        legacyClient[1].mes = 'Legacy client';
+        await save(legacyClient);
+        expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(legacyClient));
+        const sequenced = makeChat(SLUG, 1000);
+        sequenced[1].mes = 'Sequenced over legacy file';
+        await save(sequenced);
+        expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(sequenced));
+    });
+
+    test('a forced save bypasses the stale sequence check', async () => {
+        fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG, 2000)));
+        const stale = makeChat(SLUG, 1000);
+        stale[1].mes = 'Forced';
+        await save(stale, { force: true });
+        expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(stale));
     });
 
     test('overwrites when the integrity slug matches', async () => {
