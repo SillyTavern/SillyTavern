@@ -19,7 +19,7 @@ import ipMatching from 'ip-matching';
 import { USER_DIRECTORY_TEMPLATE, DEFAULT_USER, PUBLIC_DIRECTORIES, SETTINGS_FILE, UPLOADS_DIRECTORY } from './constants.js';
 import { getConfigValue, color, delay, generateTimestamp, invalidateFirefoxCache, isPathUnderParent, resolveFileInDirectory, setPermissionsSync, setUserFileHeaders } from './util.js';
 import { allowKeysExposure, readSecret, writeSecret, SECRETS_FILE } from './endpoints/secrets.js';
-import { getContentOfType } from './endpoints/content-manager.js';
+import { getContentOfType, checkForNewContent, CONTENT_TYPES } from './endpoints/content-manager.js';
 import { serverDirectory } from './server-directory.js';
 import { filterValidIpPatterns, getIpFromRequest } from './express-common.js';
 import { extensionsEnabledFeatureGuard } from './endpoints/extensions.js';
@@ -32,6 +32,8 @@ const AUTHENTIK_AUTH = getConfigValue('sso.authentikAuth', false, 'boolean');
 const PER_USER_BASIC_AUTH = getConfigValue('perUserBasicAuth', false, 'boolean');
 const ANON_CSRF_SECRET = crypto.randomBytes(64).toString('base64');
 const TRUSTED_PROXIES = filterValidIpPatterns(getConfigValue('sso.trustedProxies', ['127.0.0.1', '::1']) ?? [], (entry, message) => `${color.red('Warning')}: Ignoring invalid sso.trustedProxies entry ${color.yellow(entry)} - ${message}`);
+const AUTO_CREATE_USER = getConfigValue('sso.autoCreateUser', false, 'boolean');
+const SSO_HANDLE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 /**
  * Cache for user directories.
@@ -935,9 +937,43 @@ async function headerUserLogin(request, header = 'Remote-User') {
                 setSessionUser(request.session, user);
                 return true;
             }
+
+            // The account exists but is disabled. Leave it as the administrator set it.
+            return false;
         }
     }
-    return false;
+
+    if (!AUTO_CREATE_USER) {
+        return false;
+    }
+
+    const handle = remoteUser.toLowerCase();
+    if (!SSO_HANDLE_PATTERN.test(handle)) {
+        console.warn(color.yellow(`Not creating an account for "${remoteUser}" from header ${header}: not a valid user handle.`));
+        return false;
+    }
+
+    const salt = getPasswordSalt();
+    const newUser = {
+        handle: handle,
+        name: remoteUser,
+        created: Date.now(),
+        // A random password keeps the account away from password-less login paths.
+        password: getPasswordHash(crypto.randomBytes(32).toString('hex'), salt),
+        salt: salt,
+        admin: false,
+        enabled: true,
+    };
+
+    await storage.setItem(toKey(handle), newUser);
+    console.info(color.green(`Auto-created account for SSO user: ${handle}`));
+
+    await ensurePublicDirectoriesExist();
+    const directories = getUserDirectories(handle);
+    await checkForNewContent([directories], [CONTENT_TYPES.SETTINGS]);
+
+    setSessionUser(request.session, newUser);
+    return true;
 }
 
 /**
