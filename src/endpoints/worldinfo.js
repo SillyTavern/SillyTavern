@@ -68,6 +68,17 @@ router.post('/list', async (request, response) => {
     }
 });
 
+// GET lets the browser revalidate a cached book with Express's content ETag.
+router.get('/get', (request, response) => {
+    const name = request.query.name;
+    if (typeof name !== 'string' || !name) {
+        return response.sendStatus(400);
+    }
+
+    response.set('Cache-Control', 'private, no-cache').vary('Cookie').vary('Authorization');
+    return response.send(readWorldInfoFile(request.user.directories, name, true));
+});
+
 router.post('/get', (request, response) => {
     if (!request.body?.name) {
         return response.sendStatus(400);
