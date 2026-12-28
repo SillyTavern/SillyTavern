@@ -41,8 +41,9 @@ import {
     resetScrollHeight,
     saveBase64AsFile,
     stringFormat,
+    textValueMatcher,
 } from '../../utils.js';
-import { getMessageTimeStamp, humanizedDateTime } from '../../RossAscends-mods.js';
+import { getMessageTimeStamp, humanizedDateTime, isMobile } from '../../RossAscends-mods.js';
 import { SECRET_KEYS, secret_state } from '../../secrets.js';
 import { getNovelAnlas, getNovelUnlimitedImageGeneration, loadNovelSubscriptionData } from '../../nai-settings.js';
 import { getMultimodalCaption } from '../shared.js';
@@ -99,6 +100,75 @@ const sources = {
     workersai: 'workersai',
     custom: 'custom',
 };
+
+/**
+ * @typedef {{value: string, text: string, defaults?: {steps?: number, scale?: number, clip_skip?: number}}} ImageOption
+ */
+/**
+ * @typedef {object} ImageSource
+ * @property {string} id Unique source ID, also used by /imagine-source
+ * @property {string} label
+ * @property {string} [notice] Plain text shown below the source picker
+ * @property {string[]} [controls] Optional data-sd-control names in settings.html
+ * @property {() => Promise<{model: ImageOption[], sampler?: ImageOption[], scheduler?: ImageOption[], vae?: ImageOption[], hr_upscaler?: ImageOption[]}>} loadOptions
+ * @property {(request: {prompt: string, negativePrompt: string, settings: object, signal: AbortSignal}) => Promise<{format: string, data: string}>} generate Return a base64 image without the data URL prefix.
+ */
+/** @type {Map<string, ImageSource>} */
+const extensionSources = new Map();
+let optionsRequest;
+const sourceSelections = new Map();
+const modelControls = ['steps', 'scale', 'clip_skip'];
+
+/** @param {ImageSource} source Image source supplied by an extension */
+function registerImageSource(source) {
+    const { id, label, loadOptions, generate } = source;
+    if (typeof id !== 'string' || !/^[a-z][a-z0-9_-]*$/.test(id) || !label
+        || Object.hasOwn(sources, id) || extensionSources.has(id)
+        || typeof loadOptions !== 'function' || typeof generate !== 'function') {
+        throw new Error('Invalid or duplicate image source.');
+    }
+    extensionSources.set(id, source);
+    $('#sd_source').append(new Option(label, id));
+}
+
+async function loadExtensionOptions(source) {
+    const request = Symbol();
+    optionsRequest = request;
+    const sd = extension_settings.sd;
+    const keys = ['sampler', 'scheduler', 'vae', 'hr_upscaler', 'model'];
+    for (const key of keys) {
+        $('#sd_' + key).empty();
+    }
+    try {
+        const options = await source.loadOptions();
+        if (request !== optionsRequest || sd.source !== source.id) return;
+        for (const key of keys) {
+            const items = options[key] ?? [];
+            const select = $('#sd_' + key);
+            for (const item of items) {
+                const option = new Option(item.text, item.value, false, item.value === sd[key]);
+                $(option).data('model', item);
+                select[0].add(option);
+            }
+            if (items.length && !items.some(item => item.value === sd[key])) {
+                select.val(items[0].value).trigger('change');
+            }
+        }
+        if (!isMobile() && options.model.length) {
+            $('#sd_model').data('sdSearch', true).select2({
+                width: '100%',
+                searchInputPlaceholder: t`Search models...`,
+                searchInputCssClass: 'text_pole',
+                matcher: textValueMatcher,
+            });
+        }
+    } catch (error) {
+        if (request === optionsRequest && sd.source === source.id) {
+            toastr.error(error.message, source.label, { escapeHtml: true });
+        }
+    }
+}
+
 const comfyTypes = {
     standard: 'standard',
     runpod_serverless: 'runpod_serverless',
@@ -461,9 +531,12 @@ function getSdRequestBody() {
 }
 
 function toggleSourceControls() {
+    const provider = extensionSources.get(extension_settings.sd.source);
+    $('#sd_source_notice').text(provider?.notice ?? '').prop('hidden', !provider?.notice);
     $('.sd_settings [data-sd-source]').each(function () {
         const source = $(this).data('sd-source').split(',');
-        $(this).toggle(source.includes(extension_settings.sd.source));
+        const supported = provider?.controls?.includes(this.dataset.sdControl);
+        $(this).toggle(supported || source.includes(extension_settings.sd.source));
     });
     $('.sd_settings [data-sd-comfy-type]').each(function () {
         const source = $(this).data('sd-comfy-type').split(',');
@@ -631,6 +704,9 @@ function getClosestKnownResolution() {
 }
 
 async function loadSettingOptions() {
+    if (extensionSources.has(extension_settings.sd.source)) {
+        return loadModels();
+    }
     return Promise.all([
         loadSamplers(),
         loadModels(),
@@ -1158,11 +1234,22 @@ function onSwapDimensionsClick() {
 }
 
 async function onSourceChange() {
-    extension_settings.sd.source = $('#sd_source').find(':selected').val();
-    extension_settings.sd.model = null;
-    extension_settings.sd.sampler = null;
-    extension_settings.sd.scheduler = null;
-    extension_settings.sd.vae = null;
+    const sd = extension_settings.sd;
+    const next = $('#sd_source').val();
+    // A model preset and source-specific pickers must not replace another source's values.
+    const switchingExtension = extensionSources.has(sd.source) || extensionSources.has(next);
+    if (switchingExtension) {
+        const keys = [...modelControls, 'model', 'sampler', 'scheduler', 'vae', 'hr_upscaler'];
+        sourceSelections.set(sd.source, Object.fromEntries(keys.map(key => [key, sd[key]])));
+    }
+    const previous = switchingExtension ? sourceSelections.get(next) : null;
+    Object.assign(sd, { source: next, model: null, sampler: null, scheduler: null, vae: null });
+    if (previous) {
+        Object.assign(sd, previous);
+        for (const key of modelControls) {
+            $('#sd_' + key).val(sd[key]).trigger('input');
+        }
+    }
     toggleSourceControls();
     toggleMinimaxModelControls();
     saveSettingsDebounced();
@@ -1532,6 +1619,15 @@ async function onModelChange() {
         ensureElectronHubQualitySelect(models);
     }
 
+    if (extensionSources.has(extension_settings.sd.source)) {
+        const defaults = selectedModel.data('model')?.defaults;
+        for (const key of modelControls) {
+            if (Number.isFinite(defaults?.[key])) {
+                $('#sd_' + key).val(defaults[key]).trigger('input');
+            }
+        }
+    }
+
     switchModelSpecificControls(extension_settings.sd.model);
 
     const updateRemoteModelSources = [
@@ -1707,6 +1803,7 @@ async function updateExtrasRemoteModel() {
 }
 
 async function loadSamplers() {
+    const source = extension_settings.sd.source;
     $('#sd_sampler').empty();
     let samplers = [];
 
@@ -1788,6 +1885,8 @@ async function loadSamplers() {
             samplers = ['N/A'];
             break;
     }
+
+    if (source !== extension_settings.sd.source) return;
 
     for (const sampler of samplers) {
         const option = document.createElement('option');
@@ -1964,6 +2063,13 @@ async function loadComfySamplers() {
 }
 
 async function loadModels() {
+    if ($('#sd_model').data('sdSearch')) {
+        $('#sd_model').select2('destroy').removeData('sdSearch');
+    }
+    const source = extension_settings.sd.source;
+    if (extensionSources.has(source)) {
+        return loadExtensionOptions(extensionSources.get(source));
+    }
     $('#sd_model').empty();
     let models = [];
 
@@ -2048,7 +2154,9 @@ async function loadModels() {
             break;
     }
 
-    if (extension_settings.sd.source === sources.electronhub) {
+    if (source !== extension_settings.sd.source) return;
+
+    if (source === sources.electronhub) {
         ensureElectronHubQualitySelect(models);
     }
 
@@ -2342,6 +2450,7 @@ async function loadExtrasModels() {
 
     if (getCurrentModelResult.ok) {
         const data = await getCurrentModelResult.json();
+        if (extension_settings.sd.source !== sources.extras) return [];
         extension_settings.sd.model = data.model;
     }
 
@@ -2363,6 +2472,7 @@ async function loadAutoModels() {
 
     try {
         const currentModel = await getAutoRemoteModel();
+        if (extension_settings.sd.source !== sources.auto) return [];
 
         if (currentModel) {
             extension_settings.sd.model = currentModel;
@@ -2379,6 +2489,7 @@ async function loadAutoModels() {
         }
 
         const upscalers = await getAutoRemoteUpscalers();
+        if (extension_settings.sd.source !== sources.auto) return [];
 
         if (Array.isArray(upscalers) && upscalers.length > 0) {
             $('#sd_hr_upscaler').empty();
@@ -2405,6 +2516,7 @@ async function loadDrawthingsModels() {
 
     try {
         const currentModel = await getDrawthingsRemoteModel();
+        if (extension_settings.sd.source !== sources.drawthings) return [];
 
         if (currentModel) {
             extension_settings.sd.model = currentModel;
@@ -2414,6 +2526,7 @@ async function loadDrawthingsModels() {
 
 
         const upscalers = await getDrawthingsRemoteUpscalers();
+        if (extension_settings.sd.source !== sources.drawthings) return [];
 
         if (Array.isArray(upscalers) && upscalers.length > 0) {
             $('#sd_hr_upscaler').empty();
@@ -2495,6 +2608,7 @@ async function loadVladModels() {
 
     try {
         const currentModel = await getAutoRemoteModel();
+        if (extension_settings.sd.source !== sources.vlad) return [];
 
         if (currentModel) {
             extension_settings.sd.model = currentModel;
@@ -2511,6 +2625,7 @@ async function loadVladModels() {
         }
 
         const upscalers = await getVladRemoteUpscalers();
+        if (extension_settings.sd.source !== sources.vlad) return [];
 
         if (Array.isArray(upscalers) && upscalers.length > 0) {
             $('#sd_hr_upscaler').empty();
@@ -2643,6 +2758,7 @@ async function loadComfyModels() {
 }
 
 async function loadSchedulers() {
+    const source = extension_settings.sd.source;
     $('#sd_scheduler').empty();
     let schedulers = [];
 
@@ -2724,6 +2840,8 @@ async function loadSchedulers() {
             break;
     }
 
+    if (source !== extension_settings.sd.source) return;
+
     for (const scheduler of schedulers) {
         const option = document.createElement('option');
         option.innerText = scheduler;
@@ -2769,6 +2887,7 @@ async function loadSdcppSchedulers() {
 }
 
 async function loadVaes() {
+    const source = extension_settings.sd.source;
     $('#sd_vae').empty();
     let vaes = [];
 
@@ -2849,6 +2968,8 @@ async function loadVaes() {
             vaes = ['N/A'];
             break;
     }
+
+    if (source !== extension_settings.sd.source) return;
 
     for (const vae of vaes) {
         const option = document.createElement('option');
@@ -3506,6 +3627,15 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
             case sources.custom:
                 result = await generateCustomImage(prefixedPrompt, signal);
                 break;
+            default: {
+                const provider = extensionSources.get(extension_settings.sd.source);
+                if (!provider) break;
+                const keys = ['model', 'width', 'height', 'steps', 'scale', 'seed', 'sampler', 'scheduler', 'vae',
+                    'clip_skip', 'hr_upscaler', 'hr_scale', 'enable_hr', 'restore_faces', 'denoising_strength'];
+                const settings = Object.fromEntries(keys.map(key => [key, extension_settings.sd[key]]));
+                result = await provider.generate({ prompt: prefixedPrompt, negativePrompt, settings, signal });
+                break;
+            }
         }
 
         if (!result.data) {
@@ -5238,6 +5368,9 @@ async function addSDGenButtons() {
 }
 
 function isValidState() {
+    if (extensionSources.has(extension_settings.sd.source)) {
+        return Boolean($('#sd_model').val());
+    }
     switch (extension_settings.sd.source) {
         case sources.extras:
             return modules.includes('sd');
@@ -5613,6 +5746,17 @@ function applyCommandArguments(args) {
         }
     }
 
+    if (extensionSources.has(extension_settings.sd.source) && overrideSettings.model && overrideSettings.model !== extension_settings.sd.model) {
+        const options = Array.from(document.querySelectorAll('#sd_model option'));
+        const model = options.find(option => option.value === overrideSettings.model);
+        const defaults = $(model).data('model')?.defaults;
+        for (const key of modelControls) {
+            if (overrideSettings[key] === undefined && Number.isFinite(defaults?.[key])) {
+                currentSettings[key] = extension_settings.sd[key];
+                overrideSettings[key] = defaults[key];
+            }
+        }
+    }
     Object.assign(extension_settings.sd, overrideSettings);
     return currentSettings;
 }
@@ -5912,7 +6056,7 @@ export async function init() {
             if (!name) {
                 return extension_settings.sd.source;
             }
-            const isKnownSource = Object.keys(sources).includes(String(name));
+            const isKnownSource = Object.hasOwn(sources, name) || extensionSources.has(name);
             if (!isKnownSource) {
                 throw new Error('The value provided is not a valid image generation source.');
             }
@@ -6138,6 +6282,16 @@ export async function init() {
     });
 
     await loadSettings();
+    eventSource.on(event_types.APP_INITIALIZED, async () => {
+        await eventSource.emit(event_types.SD_SOURCE_REGISTRATION, { register: registerImageSource });
+        const source = extension_settings.sd.source;
+        $('#sd_source').val(source);
+        if (extensionSources.has(source)) {
+            toggleSourceControls();
+            // Catalog requests must not block application startup.
+            void loadSettingOptions();
+        }
+    });
     $('body').addClass('sd');
 
     const getMacroValue = ({ isNegative }) => {
