@@ -680,12 +680,13 @@ export function hasExternalCssReference(value) {
  * @param {string} text Message text
  * @param {object} options Options object
  * @param {string} options.prefix Prefix the selectors with this value
+ * @param {boolean} [options.forbidCreatorNotesMedia=false] Apply the Creator's Notes media preference
  * @returns {string} Sanitized message text
  * @copyright https://github.com/kwaroran/risuAI
  */
-export function decodeStyleTags(text, { prefix } = { prefix: '.mes_text ' }) {
+export function decodeStyleTags(text, { prefix, forbidCreatorNotesMedia = false } = { prefix: '.mes_text ' }) {
     const styleDecodeRegex = /<custom-style>(.+?)<\/custom-style>/gms;
-    const mediaAllowed = isExternalMediaAllowed();
+    const mediaAllowed = !forbidCreatorNotesMedia && isExternalMediaAllowed();
 
     function sanitizeRule(rule) {
         if (Array.isArray(rule.selectors)) {
@@ -734,6 +735,12 @@ export function decodeStyleTags(text, { prefix } = { prefix: '.mes_text ' }) {
     function sanitizeRuleSet(ruleSet) {
         if (Array.isArray(ruleSet.selectors) || Array.isArray(ruleSet.declarations)) {
             sanitizeRule(ruleSet);
+        }
+
+        if (forbidCreatorNotesMedia && Array.isArray(ruleSet.keyframes)) {
+            for (const frame of ruleSet.keyframes) {
+                sanitizeRuleSet(frame);
+            }
         }
 
         if (Array.isArray(ruleSet.rules)) {
@@ -821,13 +828,16 @@ class StylesPreference {
 export function formatCreatorNotes(text, avatarId) {
     const preference = new StylesPreference(avatarId);
     const sanitizeStyles = !preference.get();
-    const decodeStyleParam = { prefix: sanitizeStyles ? '#creator_notes_spoiler ' : '' };
-    /** @type {DOMPurify.Config} */
+    const forbidCreatorNotesMedia = power_user.forbid_external_media_in_creator_notes;
+    const decodeStyleParam = { prefix: sanitizeStyles ? '#creator_notes_spoiler ' : '', forbidCreatorNotesMedia };
+    /** @type {DOMPurify.Config & { FORBID_CREATOR_NOTES_MEDIA: boolean }} */
     const config = {
         RETURN_DOM: false,
         RETURN_DOM_FRAGMENT: false,
         RETURN_TRUSTED_TYPE: false,
         MESSAGE_SANITIZE: true,
+        FORBID_CREATOR_NOTES_MEDIA: forbidCreatorNotesMedia,
+        ...(forbidCreatorNotesMedia ? { FORBID_TAGS: ['style'] } : {}),
         ADD_TAGS: ['custom-style'],
     };
 
@@ -947,8 +957,9 @@ function getStyleContentsFromMarkdown(text) {
     }
 
     const html = converter.makeHtml(substituteParams(text));
-    const parsedDocument = new DOMParser().parseFromString(html, 'text/html');
-    const styleElements = Array.from(parsedDocument.querySelectorAll('style'));
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    const styleElements = Array.from(template.content.querySelectorAll('style'));
     return styleElements
         .filter(s => s.textContent.trim().length > 0)
         .map(s => s.textContent.trim())
@@ -2035,6 +2046,15 @@ export function registerFileConverter(mimeType, converter) {
     converters[mimeType] = converter;
 }
 
+/**
+ * Checks the media policy for the current message or Creator's Notes render.
+ * @param {DOMPurify.Config & { FORBID_CREATOR_NOTES_MEDIA?: boolean }} config
+ * @returns {boolean}
+ */
+function isMediaAllowedForRender(config) {
+    return !config.FORBID_CREATOR_NOTES_MEDIA && isExternalMediaAllowed();
+}
+
 export function addDOMPurifyHooks() {
     // Allow target="_blank" in links
     DOMPurify.addHook('afterSanitizeAttributes', function (node) {
@@ -2069,7 +2089,7 @@ export function addDOMPurifyHooks() {
                 break;
             }
             case 'style': {
-                if (data.attrValue && !isExternalMediaAllowed() && hasExternalCssReference(data.attrValue)) {
+                if (data.attrValue && !isMediaAllowedForRender(config) && hasExternalCssReference(data.attrValue)) {
                     console.warn('External media blocked', data.attrValue);
                     data.keepAttr = false;
                 }
@@ -2077,7 +2097,7 @@ export function addDOMPurifyHooks() {
             }
             case 'background':
             case 'poster': {
-                if (data.attrValue && !isExternalMediaAllowed() && isExternalUrl(data.attrValue)) {
+                if (data.attrValue && !isMediaAllowedForRender(config) && isExternalUrl(data.attrValue)) {
                     console.warn('External media blocked', data.attrValue);
                     data.keepAttr = false;
                 }
@@ -2088,7 +2108,7 @@ export function addDOMPurifyHooks() {
             case 'xlink:href': {
                 // Elements that load what they point to, other than the media elements that are removed as a whole
                 const loadingElements = ['image', 'feimage', 'use', 'input'];
-                if (data.attrValue && loadingElements.includes(node.nodeName.toLowerCase()) && !isExternalMediaAllowed() && isExternalUrl(data.attrValue)) {
+                if (data.attrValue && loadingElements.includes(node.nodeName.toLowerCase()) && !isMediaAllowedForRender(config) && isExternalUrl(data.attrValue)) {
                     console.warn('External media blocked', data.attrValue);
                     data.keepAttr = false;
                 }
@@ -2134,7 +2154,7 @@ export function addDOMPurifyHooks() {
             }
         }
 
-        const isMediaAllowed = isExternalMediaAllowed();
+        const isMediaAllowed = isMediaAllowedForRender(config);
         if (isMediaAllowed) {
             return;
         }
@@ -2192,7 +2212,7 @@ export function addDOMPurifyHooks() {
                 break;
         }
 
-        if (mediaBlocked) {
+        if (mediaBlocked && !config.FORBID_CREATOR_NOTES_MEDIA) {
             const entityId = getCurrentEntityId();
             const warningShownKey = `mediaWarningShown:${entityId}`;
 
