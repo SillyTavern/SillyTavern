@@ -644,6 +644,11 @@ function addPromptTemplates() {
     $('#sd_prompt_templates').empty();
 
     for (const [name, prompt] of Object.entries(extension_settings.sd.prompts).sort((a, b) => Number(a[0]) - Number(b[0]))) {
+        // Raw Last Message builds the image prompt directly from the chat.
+        if (name === String(generationMode.RAW_LAST)) {
+            continue;
+        }
+
         const label = $('<label></label>')
             .text(modeLabels[name])
             .attr('for', `sd_prompt_${name}`)
