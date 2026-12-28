@@ -41,7 +41,11 @@
     },
     {
         "lang": "pt-pt",
-        "display": "Português (Portuguese brazil)"
+        "display": "Português de Portugal (European Portuguese)"
+    },
+    {
+        "lang": "pt-br",
+        "display": "Português do Brasil (Brazilian Portuguese)"
     },
     {
         "lang": "ru-ru",
