@@ -31,6 +31,7 @@ const OPENROUTER_PROVIDERS = [
     'AI21',
     'AionLabs',
     'AkashML',
+    'Alchemy',
     'Alibaba',
     'Amazon Bedrock',
     'Amazon Nova',
