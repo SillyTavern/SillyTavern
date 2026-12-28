@@ -211,6 +211,9 @@ function initializeScrollResetBehaviors(element = document) {
  * @param {KeyboardEvent} event - The keyboard event
  */
 function handleGlobalKeyDown(event) {
+    if (event.isComposing)
+        return;
+
     if (event.key === 'Enter') {
         if (!(event.target instanceof HTMLElement))
             return;

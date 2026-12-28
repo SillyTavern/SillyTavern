@@ -644,7 +644,7 @@ export class QuickReply {
                 return lineStart;
             };
             message.addEventListener('keydown', async (evt) => {
-                if (this.isExecuting) return;
+                if (this.isExecuting || evt.isComposing) return;
                 if (evt.key == 'Tab' && !evt.shiftKey && !evt.ctrlKey && !evt.altKey) {
                     // increase indent
                     evt.preventDefault();
