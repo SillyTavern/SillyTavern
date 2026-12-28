@@ -1,3 +1,4 @@
+/* eslint-disable playwright/no-standalone-expect -- Jest test.each is not recognized by the shared Playwright rule. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -144,5 +145,33 @@ describe('character rename', () => {
         expect(fs.existsSync(renamedPath)).toBe(false);
         expect(fs.existsSync(path.join(oldChats, 'chat-A.jsonl'))).toBe(true);
         expect(fs.existsSync(path.join(chatsDir, 'Renamed'))).toBe(false);
+    });
+
+    test.each([
+        { oldChats: false, expectedAvatar: 'Renamed.png' },
+        { oldChats: true, expectedAvatar: 'Renamed1.png' },
+    ])('moves the chats (chats of a deleted character under the new name: $oldChats)', async ({ oldChats, expectedAvatar }) => {
+        const chatsDir = path.join(testDir, 'chats');
+        directories.chats = chatsDir;
+        fs.mkdirSync(path.join(chatsDir, 'Test'), { recursive: true });
+        fs.writeFileSync(path.join(chatsDir, 'Test', 'chat-A.jsonl'), '{}\n');
+        if (oldChats) {
+            fs.mkdirSync(path.join(chatsDir, 'Renamed'));
+            fs.writeFileSync(path.join(chatsDir, 'Renamed', 'old-chat.jsonl'), '{}\n');
+        }
+
+        const response = await fetch(`${baseUrl}/api/characters/rename`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ avatar_url: 'Test.png', new_name: 'Renamed' }),
+        });
+
+        expect(await response.json()).toEqual({ avatar: expectedAvatar });
+        const card = JSON.parse(read(fs.readFileSync(path.join(directories.characters, expectedAvatar))));
+        expect(card.name).toBe('Renamed');
+        expect(fs.readdirSync(path.join(chatsDir, path.parse(expectedAvatar).name))).toEqual(['chat-A.jsonl']);
+        expect(fs.existsSync(path.join(chatsDir, 'Renamed', 'old-chat.jsonl'))).toBe(oldChats);
+        expect(fs.existsSync(path.join(chatsDir, 'Test'))).toBe(false);
+        expect(fs.existsSync(avatarPath)).toBe(false);
     });
 });

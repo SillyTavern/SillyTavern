@@ -1921,26 +1921,50 @@ function detectImageFormat(buffer) {
     return 'png';
 }
 
+/** Most redirects followed for an image link of a custom endpoint. */
+const MAX_CUSTOM_IMAGE_REDIRECTS = 5;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
 /**
  * Downloads an image that the endpoint answered with as a link.
- * Links to another host than the configured endpoint may not lead to private addresses.
+ * Links to another host than the configured endpoint may not lead to private addresses. Redirects are followed one by
+ * one, so that this also applies to a redirect from the endpoint to another host.
  * @param {string} imageUrl Address of the image
  * @param {string} endpointUrl Configured endpoint URL
  * @returns {Promise<Buffer>} Image data
  */
 async function downloadCustomImage(imageUrl, endpointUrl) {
-    if (!isWebUrl(imageUrl)) {
-        throw new Error('The endpoint returned an image link that is not a web address.');
+    const endpointHost = new URL(endpointUrl).host;
+    let currentUrl = imageUrl;
+
+    for (let redirects = 0; redirects <= MAX_CUSTOM_IMAGE_REDIRECTS; redirects++) {
+        if (!isWebUrl(currentUrl)) {
+            throw new Error('The endpoint returned an image link that is not a web address.');
+        }
+
+        const isSameHost = new URL(currentUrl).host === endpointHost;
+        const imageResponse = await fetch(currentUrl, {
+            redirect: 'manual',
+            ...(isSameHost ? {} : { agent: getUntrustedRequestAgent() }),
+        });
+
+        if (REDIRECT_STATUSES.has(imageResponse.status)) {
+            const location = imageResponse.headers.get('location');
+            if (!location) {
+                throw new Error('The image link redirected without a location.');
+            }
+            currentUrl = new URL(location, currentUrl).href;
+            continue;
+        }
+
+        if (!imageResponse.ok) {
+            throw new Error('Failed to fetch generated image.');
+        }
+
+        return Buffer.from(await imageResponse.arrayBuffer());
     }
 
-    const isSameHost = new URL(imageUrl).host === new URL(endpointUrl).host;
-    const imageResponse = await fetch(imageUrl, isSameHost ? {} : { agent: getUntrustedRequestAgent() });
-
-    if (!imageResponse.ok) {
-        throw new Error('Failed to fetch generated image.');
-    }
-
-    return Buffer.from(await imageResponse.arrayBuffer());
+    throw new Error('The image link redirected too often.');
 }
 
 customOpenai.post('/models', async (request, response) => {
