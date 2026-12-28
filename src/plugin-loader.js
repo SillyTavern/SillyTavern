@@ -155,6 +155,10 @@ async function loadFromFile(app, pluginFilePath, exitHooks) {
         return await initPlugin(app, plugin, exitHooks);
     } catch (error) {
         console.error(`Failed to load plugin from ${pluginFilePath}: ${error}`);
+        // Express 5's path-to-regexp reports the rejected pattern on PathError.
+        if (error instanceof TypeError && typeof error.originalPath === 'string') {
+            console.error(`Update this server plugin for Express 5. The route "${error.originalPath}" uses unsupported syntax. See https://expressjs.com/en/guide/migrating-5.html#path-syntax`);
+        }
         return false;
     }
 }

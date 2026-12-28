@@ -35,7 +35,7 @@ export function removePrivateHeaders(headers) {
  * @param {import('express').Response} res Express response object
  */
 export default async function corsProxyMiddleware(req, res) {
-    const url = req.params.url; // get the url from the request path
+    const url = req.params.url?.join('/') ?? ''; // get the url from the request path
 
     // Disallow circular requests
     const serverUrl = req.protocol + '://' + req.get('host');
