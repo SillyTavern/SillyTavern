@@ -391,6 +391,16 @@ export async function getGroupChat(groupId, reload = false) {
  * @param {string} [groupId=selected_group] - The ID of the group to retrieve members from. Defaults to the currently selected group.
  * @returns {Character[]} An array of character objects representing the members of the group. If the group is not found, an empty array is returned.
  */
+/**
+ * Returns the custom avatar URL of a group, if one is set.
+ * @param {string} groupId Group Id
+ * @returns {string} Avatar URL or empty string
+ */
+export function getGroupAvatarUrl(groupId = selected_group) {
+    const group = groups.find(x => x.id === groupId);
+    return group?.avatar_url || '';
+}
+
 export function getGroupMembers(groupId = selected_group) {
     const group = groups.find((x) => x.id === groupId);
     return group?.members.map(member => characters.find(x => x.avatar === member)) ?? [];
