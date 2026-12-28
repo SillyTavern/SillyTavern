@@ -2912,7 +2912,9 @@ export function scrollChatToBottom({ waitForFrame } = {}) {
             const lastMessage = chatElement.find('.mes').last();
             if (lastMessage.length) {
                 const lastMessagePosition = lastMessage.position().top;
-                position = chatElement.scrollTop() + lastMessagePosition;
+                // Themes and apps can set this if something covers the top of the chat.
+                const coveredTop = parseFloat(chatElement.css('scroll-padding-top')) || 0;
+                position = chatElement.scrollTop() + lastMessagePosition - coveredTop;
             }
         }
 
