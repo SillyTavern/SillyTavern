@@ -866,7 +866,7 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
         return response.sendStatus(400);
     }
     let exportfilename = request.body.exportfilename;
-    if (!fs.existsSync(filename)) {
+    if (!fs.existsSync(filename) || !fs.statSync(filename).isFile()) {
         const errorMessage = {
             message: `Could not find JSONL file to export. Source chat file: ${filename}.`,
         };
@@ -898,6 +898,13 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
         const readStream = fs.createReadStream(filename);
         const rl = readline.createInterface({
             input: readStream,
+        });
+        // Stream errors arrive after this handler returned; without a listener they stop the server
+        rl.on('error', (error) => {
+            console.error('Chat export failed.', error);
+            if (!response.headersSent) {
+                response.sendStatus(500);
+            }
         });
         let buffer = '';
         rl.on('line', (line) => {
