@@ -168,7 +168,7 @@ const KNOWN_DECORATORS = ['@@activate', '@@dont_activate'];
  * @property {Array} worldInfoDepth - Array of depth entries
  * @property {Array} anBefore - Array of entries before Author's Note
  * @property {Array} anAfter - Array of entries after Author's Note
- * @property {{[key: string]: string[]}} outletEntries - Array of entries to be added to an outlet
+ * @property {{[key: string]: {content: string, role: number}[]}} outletEntries - Outlet entries with roles, in scan order: lower order first, equal order kept by unshift
  */
 
 /**
@@ -179,7 +179,7 @@ const KNOWN_DECORATORS = ['@@activate', '@@dont_activate'];
  * @property {any[]} WIDepthEntries The depth entries.
  * @property {any[]} ANBeforeEntries The entries before Author's Note.
  * @property {any[]} ANAfterEntries The entries after Author's Note.
- * @property {{[key: string]: string[]}} outletEntries - Array of entries to be added to an outlet
+ * @property {{[key: string]: {content: string, role: number}[]}} outletEntries - Outlet entries with roles, in scan order: lower order first, equal order kept by unshift
  * @property {Set<any>} allActivatedEntries All entries.
  */
 
@@ -877,6 +877,19 @@ export const wi_anchor_position = {
     before: 0,
     after: 1,
 };
+
+/**
+ * Keeps an outlet entry role inside system, user, and assistant.
+ * @param {number|null|undefined} role
+ * @returns {number}
+ */
+function normalizeOutletRole(role) {
+    const value = Number(role);
+    if (value === extension_prompt_roles.USER || value === extension_prompt_roles.ASSISTANT) {
+        return value;
+    }
+    return extension_prompt_roles.SYSTEM;
+}
 
 /**
  * The cache of all world info data that was loaded from the backend.
@@ -1644,6 +1657,7 @@ function registerWorldInfoSlashCommands() {
             case world_info_position.ANTop: return '↑AT';
             case world_info_position.ANBottom: return '↓AT';
             case world_info_position.atDepth: return `@D${enumIcons.getRoleIcon(entry.role)}`;
+            case world_info_position.outlet: return `➡️${enumIcons.getRoleIcon(entry.role ?? extension_prompt_roles.SYSTEM)}`;
             default: return '<Unknown>';
         }
     }
@@ -3685,6 +3699,11 @@ export async function getWorldEntry(name, data, entry) {
             depthInput.css('visibility', 'visible');
             const role = Number($(this).find(':selected').data('role'));
             data.entries[uid].role = role;
+        } else if (value === world_info_position.outlet) {
+            depthInput.prop('disabled', true);
+            depthInput.css('visibility', 'hidden');
+            data.entries[uid].role = normalizeOutletRole(data.entries[uid].role);
+            headerTemplate.find('select[name="outletRole"]').val(String(data.entries[uid].role));
         } else {
             depthInput.prop('disabled', true);
             depthInput.css('visibility', 'hidden');
@@ -3962,6 +3981,21 @@ export async function getWorldEntry(name, data, entry) {
         });
         outletNameInput.val(entry.outletName ?? '').trigger('input', { noSave: true });
         setTimeout(() => createEntryInputAutocomplete(outletNameInput, getOutletNameCallback(data), { allowMultiple: true }), 1);
+
+        const outletRoleInput = editTemplate.find('select[name="outletRole"]');
+        outletRoleInput.data('uid', entry.uid);
+        outletRoleInput.on('input', async function (_, { noSave = false } = {}) {
+            const uid = $(this).data('uid');
+            if (data.entries[uid].position !== world_info_position.outlet) {
+                return;
+            }
+            data.entries[uid].role = normalizeOutletRole(Number($(this).val()));
+            setWIOriginalDataValue(data, uid, 'extensions.role', data.entries[uid].role);
+            !noSave && await saveWorldInfo(name, data);
+        });
+        outletRoleInput.val(String(entry.position === world_info_position.outlet
+            ? normalizeOutletRole(entry.role)
+            : extension_prompt_roles.SYSTEM));
 
         // Scan depth
         const scanDepthInput = editTemplate.find('input[name="scanDepth"]');
@@ -5438,7 +5472,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
     const ANTopEntries = [];
     const ANBottomEntries = [];
     const WIDepthEntries = [];
-    /** @type {{[key: string]: string[]}} */
+    /** @type {{[key: string]: {content: string, role: number}[]}} */
     const WIOutletEntries = {};
 
     // Appends from insertion order 999 to 1. Use unshift for this purpose
@@ -5493,10 +5527,14 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
                     console.warn(`[WI] Entry ${entry.uid} has position 'outlet' but no outlet name. Skipping.`);
                     break;
                 }
+                const fragment = {
+                    content,
+                    role: entry.role ?? extension_prompt_roles.SYSTEM,
+                };
                 if (Array.isArray(WIOutletEntries[entry.outletName])) {
-                    WIOutletEntries[entry.outletName].unshift(content);
+                    WIOutletEntries[entry.outletName].unshift(fragment);
                 } else {
-                    WIOutletEntries[entry.outletName] = [content];
+                    WIOutletEntries[entry.outletName] = [fragment];
                 }
                 break;
             }
