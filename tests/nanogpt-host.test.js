@@ -3,6 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 
+// Each test imports an endpoint module again, which takes several seconds while the other test files run
+jest.setTimeout(20000);
+
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-nanogpt-'));
 const ENV_KEY = 'SILLYTAVERN_NANOGPT_USEDIRECTAPI';
 const WEBSITE = 'https://nano-gpt.com';

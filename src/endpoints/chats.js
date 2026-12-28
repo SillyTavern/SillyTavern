@@ -673,7 +673,11 @@ export async function trySaveChat(chatData, filePath, skipIntegrityCheck = false
         const before = fs.statSync(filePath, { bigint: true, throwIfNoEntry: false });
         const valid = await checkChatIntegrity(filePath, chatIntegritySlug, before);
         const after = fs.statSync(filePath, { bigint: true, throwIfNoEntry: false });
-        if (!valid || before?.ino !== after?.ino || before?.ctimeNs !== after?.ctimeNs || before?.size !== after?.size) {
+        // Metadata changes can update ctime even when the chat contents are unchanged.
+        if (before?.ino !== after?.ino || before?.mtimeNs !== after?.mtimeNs || before?.size !== after?.size) {
+            throw new IntegrityMismatchError(`Chat integrity check failed for "${filePath}". The file changed during the integrity check.`);
+        }
+        if (!valid) {
             throw new IntegrityMismatchError(`Chat integrity check failed for "${filePath}". The expected integrity slug was "${chatIntegritySlug}".`);
         }
     }
@@ -862,7 +866,7 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
         return response.sendStatus(400);
     }
     let exportfilename = request.body.exportfilename;
-    if (!fs.existsSync(filename)) {
+    if (!fs.existsSync(filename) || !fs.statSync(filename).isFile()) {
         const errorMessage = {
             message: `Could not find JSONL file to export. Source chat file: ${filename}.`,
         };
@@ -894,6 +898,13 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
         const readStream = fs.createReadStream(filename);
         const rl = readline.createInterface({
             input: readStream,
+        });
+        // Stream errors arrive after this handler returned; without a listener they stop the server
+        rl.on('error', (error) => {
+            console.error('Chat export failed.', error);
+            if (!response.headersSent) {
+                response.sendStatus(500);
+            }
         });
         let buffer = '';
         rl.on('line', (line) => {

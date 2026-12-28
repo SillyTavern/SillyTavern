@@ -106,6 +106,84 @@ describe('trySaveChat integrity check', () => {
         expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newChat));
     });
 
+    test('allows saving when only the file metadata change time has changed', async () => {
+        fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG)));
+        const newChat = makeChat(SLUG);
+        newChat[1].mes = 'Updated';
+        const statSync = fs.statSync;
+        let observations = 0;
+        const spy = jest.spyOn(fs, 'statSync').mockImplementation((file, options) => {
+            const stats = statSync(file, options);
+            // Reproduce the reported metadata-only change regardless of the filesystem's timestamp behavior.
+            if (file === chatFile && options?.bigint && ++observations === 2) {
+                stats.ctimeNs += 1000000000n;
+            }
+            return stats;
+        });
+        try {
+            await save(newChat);
+            expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newChat));
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    test('rejects a same-size in-place content change during the header read', async () => {
+        fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG)));
+        const olderTime = new Date(Date.now() - 60000);
+        fs.utimesSync(chatFile, olderTime, olderTime);
+        const newer = makeChat(SLUG);
+        newer[1].mes = 'World';
+        const openStream = fs.createReadStream;
+        const spy = jest.spyOn(fs, 'createReadStream').mockImplementationOnce((file, options) => {
+            const stream = openStream(file, options);
+            stream.once('open', () => fs.writeFileSync(chatFile, toJsonl(newer)));
+            return stream;
+        });
+        try {
+            await expect(save(makeChat(SLUG))).rejects.toThrow(/file changed during the integrity check/i);
+            expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newer));
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    test('rejects an overlapping save after another save replaces the chat with the same integrity slug', async () => {
+        fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG)));
+        const stale = makeChat(SLUG);
+        stale[1].mes = 'Stale';
+        const newer = makeChat(SLUG);
+        newer[1].mes = 'Newer';
+
+        let releaseOpen;
+        const ready = new Promise(resolve => { releaseOpen = resolve; });
+        const openStream = fs.createReadStream;
+        const spy = jest.spyOn(fs, 'createReadStream').mockImplementationOnce((file, options) => {
+            // Delay the first read until the competing save finishes. No file handle is held open during replacement.
+            return openStream(file, {
+                ...options,
+                fs: {
+                    open: (...args) => { ready.then(() => fs.open(...args)); },
+                    read: fs.read,
+                    close: fs.close,
+                },
+            });
+        });
+        try {
+            const staleSave = save(stale);
+            const newerSave = save(newer).finally(releaseOpen);
+            const [staleResult, newerResult] = await Promise.allSettled([staleSave, newerSave]);
+            expect(newerResult.status).toBe('fulfilled');
+            expect(staleResult).toMatchObject({
+                status: 'rejected',
+                reason: expect.objectContaining({ message: expect.stringMatching(/file changed during the integrity check/i) }),
+            });
+            expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newer));
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
     test('refuses to overwrite when the integrity slug mismatches and keeps the original bytes', async () => {
         const originalBytes = toJsonl(makeChat(SLUG));
         fs.writeFileSync(chatFile, originalBytes);
