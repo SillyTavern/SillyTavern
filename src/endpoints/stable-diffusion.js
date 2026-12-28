@@ -1809,18 +1809,9 @@ const aimlapi = express.Router();
 
 aimlapi.post('/models', async (request, response) => {
     try {
-        const key = readSecret(request.user.directories, SECRET_KEYS.AIMLAPI);
-
-        if (!key) {
-            console.warn('AI/ML API key not found.');
-            return response.sendStatus(400);
-        }
-
+        // No authorization necessary to list models.
         const modelsResponse = await fetch('https://api.aimlapi.com/v1/models', {
             method: 'GET',
-            headers: {
-                Authorization: `Bearer ${key}`,
-            },
         });
 
         if (!modelsResponse.ok) {
@@ -1832,7 +1823,7 @@ aimlapi.post('/models', async (request, response) => {
         const data = await modelsResponse.json();
         const models = (data.data || [])
             .filter(model =>
-                model.type === 'image' &&
+                (model.type === 'image' || model.type === 'openai/image-generations') &&
                 model.id !== 'triposr' &&
                 model.id !== 'flux/dev/image-to-image',
             )
