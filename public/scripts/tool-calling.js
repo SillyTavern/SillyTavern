@@ -14,6 +14,13 @@ import { getCallingExtension, isTrueBoolean } from './utils.js';
 import { t } from './i18n.js';
 import { getToolAccess, isAllowedToRun, TOOL_RULE, TOOL_STATE } from './tool-access.js';
 import { isToolFound } from './tool-lookup.js';
+import { askForAnswer, askUser, getAnsweredQuestion } from './tool-questions.js';
+
+/** What the model is told about a call when the user stopped the reply */
+const STOP_NOTE = {
+    NOT_RUN: 'The user stopped the reply, so this tool was not run.',
+    RUNNING: 'The user stopped this tool before it was done. It may still have taken effect.',
+};
 
 /**
  * @typedef {object} ToolInvocation
@@ -29,6 +36,7 @@ import { isToolFound } from './tool-lookup.js';
  * @property {import('./utils.js').ExtensionSource} [extension] - The extension that the tool was from.
  * @property {string} [connection] - Name of the connection that the tool was from.
  * @property {ToolResultBlock[]} [blocks] - What the user sees of the result. The model only gets the result itself.
+ * @property {import('./tool-questions.js').AnsweredQuestion[]} [questions] - What the tool asked the user. Only for display.
  */
 
 /**
@@ -41,6 +49,8 @@ import { isToolFound } from './tool-lookup.js';
  * @typedef {object} ToolCallContext
  * @property {AbortSignal} signal - Aborts when the user stops the reply. Use it to cancel requests.
  * @property {string?} toolCallId - ID of the call. Null if the model did not make it, like with /tools-invoke.
+ * @property {(question: Parameters<typeof askForAnswer>[0]) => ReturnType<typeof askForAnswer>} ask - Asks the user a question with options, a text field or both, and waits for the answer. Null if the user skipped it.
+ * @property {(question: import('./tool-questions.js').Question) => Promise<import('./tool-questions.js').QuestionAnswer>} askForm - Asks the user for several things at once, or to open a page.
  */
 
 /**
@@ -437,13 +447,16 @@ export class ToolManager {
      * Runs a tool until it is done or the user stops it.
      * @param {string} name The name of the tool
      * @param {object} parameters Function parameters
-     * @param {ToolCallContext} context What the tool gets to know about the call
+     * @param {Pick<ToolCallContext, 'signal'|'toolCallId'>} context What the tool gets to know about the call
+     * @param {(question: import('./tool-questions.js').AnsweredQuestion) => void} [onAnswered] Called after the user answered a question of the tool
      * @returns {Promise<ToolResult|Error>} The result, or an error if the tool threw one or was stopped
      */
-    static async #runTool(name, parameters, context) {
+    static async #runTool(name, parameters, context, onAnswered = () => { }) {
         const waiting = new AbortController();
+        // False while the user is still asked if the tool may run
+        let isStarted = false;
         const stopped = new Promise((_, reject) => {
-            context.signal.addEventListener('abort', () => reject(new Error('Stopped by the user.')), { once: true, signal: waiting.signal });
+            context.signal.addEventListener('abort', () => reject(new Error(isStarted ? STOP_NOTE.RUNNING : STOP_NOTE.NOT_RUN)), { once: true, signal: waiting.signal });
         });
 
         try {
@@ -456,9 +469,17 @@ export class ToolManager {
             const tool = this.#tools.get(name);
             const run = async () => {
                 const details = { title: tool.displayName || name, source: tool.connection?.name, parameters: invokeParameters };
-                return await isAllowedToRun(tool.access, details, context.signal)
-                    ? await tool.invoke(invokeParameters, context)
-                    : new ToolResult('The user did not allow this tool to run. It was not run.', { isError: true });
+                const askForm = async question => {
+                    const answer = await askUser(question, context.signal);
+                    onAnswered(getAnsweredQuestion(question, answer));
+                    return answer;
+                };
+                const ask = question => askForAnswer(question, tool.displayName || name, askForm);
+                if (!await isAllowedToRun(tool.access, details, context.signal)) {
+                    return new ToolResult('The user did not allow this tool to run. It was not run.', { isError: true });
+                }
+                isStarted = true;
+                return await tool.invoke(invokeParameters, { ...context, ask, askForm });
             };
             const result = await Promise.race([run(), stopped]);
             return result instanceof ToolResult ? result : new ToolResult(result);
@@ -1014,7 +1035,7 @@ export class ToolManager {
             // The model needs a result for every call, also for those that never ran
             const skipCall = () => isStealth
                 ? result.stealthCalls.push(name)
-                : result.invocations.push({ ...baseInvocation, result: 'The user stopped the reply, so this tool was not run.', error: true, stopped: true });
+                : result.invocations.push({ ...baseInvocation, result: STOP_NOTE.NOT_RUN, error: true, stopped: true });
             if (signal.aborted) {
                 skipCall();
                 continue;
@@ -1022,7 +1043,10 @@ export class ToolManager {
 
             const message = await ToolManager.formatToolCallMessage(name, parameters);
             const showProgress = onProgress && !isStealth;
-            showProgress && await onProgress([...result.invocations, { ...baseInvocation, result: '', pending: true, message }]);
+            /** @type {import('./tool-questions.js').AnsweredQuestion[]} */
+            const questions = [];
+            const updateProgress = () => showProgress && onProgress([...result.invocations, { ...baseInvocation, result: '', pending: true, message, questions }]);
+            await updateProgress();
             // Saving the chat takes a moment, and the user may have stopped the reply meanwhile
             if (signal.aborted) {
                 skipCall();
@@ -1032,9 +1056,13 @@ export class ToolManager {
             const problem = ToolManager.#getProblem(name, offeredTools);
             const toolResult = problem
                 ? new ToolResult(problem, { isError: true })
-                : await ToolManager.#runTool(name, parameters, { signal, toolCallId: id });
+                : await ToolManager.#runTool(name, parameters, { signal, toolCallId: id }, question => {
+                    questions.push(question);
+                    updateProgress();
+                });
             toast && toastr.clear(toast);
             console.log('[ToolManager] Function tool result:', result);
+            const asked = questions.length ? { questions } : {};
 
             // Handle tool errors — still create an invocation so the LLM sees the failure
             if (toolResult instanceof Error) {
@@ -1045,7 +1073,8 @@ export class ToolManager {
                 } else {
                     result.invocations.push({
                         ...baseInvocation,
-                        result: stopped ? 'The user stopped this tool before it was done. It may still have taken effect.' : toolResult.toString(),
+                        ...asked,
+                        result: stopped ? toolResult.message : toolResult.toString(),
                         error: true,
                         ...(stopped && { stopped }),
                     });
@@ -1060,7 +1089,7 @@ export class ToolManager {
             }
 
             const { text, blocks, isError } = toolResult;
-            result.invocations.push({ ...baseInvocation, result: text, error: isError, ...(blocks.length && { blocks }) });
+            result.invocations.push({ ...baseInvocation, ...asked, result: text, error: isError, ...(blocks.length && { blocks }) });
         }
 
         return result;
@@ -1093,6 +1122,7 @@ export class ToolManager {
         codeElement.classList.add('language-json');
         data.forEach(i => {
             delete i.blocks;
+            delete i.questions;
             delete i.extension;
             delete i.connection;
             i.parameters = tryParse(i.parameters);

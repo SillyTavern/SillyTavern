@@ -43,7 +43,7 @@ test.describe('Tools of an MCP server', () => {
     }, { url, key: KEY, rules, name: `Test harbour ${url}` });
 
     const offeredTools = request => (request.tools ?? []).map(tool => tool.function.name);
-    const question = page => page.locator('dialog[open]').filter({ has: page.locator('.tool_question') });
+    const question = page => page.locator('.last_mes .tool_ask');
 
     test('are offered to the model and run after the user allowed it', async ({ page }) => {
         const requests = await setupToolCallChat(page, true, [
