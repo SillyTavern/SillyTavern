@@ -11219,6 +11219,14 @@ jQuery(async function () {
 
     /////////////////
 
+    // The details toggle event does not bubble. Only recount the message that changed.
+    chatElement[0].addEventListener('toggle', event => {
+        if (power_user.message_word_count_enabled && event.target instanceof HTMLDetailsElement) {
+            const message = event.target.closest('.mes_text')?.closest('.mes');
+            if (message) updateWordCounts([message]);
+        }
+    }, true);
+
     $('#swipes-checkbox').on('change', function () {
         swipes = !!$('#swipes-checkbox').prop('checked');
         if (swipes) {

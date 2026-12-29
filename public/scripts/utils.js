@@ -1020,29 +1020,59 @@ export function countOccurrences(string, character) {
     return count;
 }
 
+const wordBoundaries = new Set([
+    'address', 'article', 'aside', 'blockquote', 'br', 'caption', 'center', 'dd', 'details', 'dialog', 'div',
+    'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+    'header', 'hgroup', 'hr', 'legend', 'li', 'main', 'menu', 'nav', 'ol', 'p', 'pre', 'search', 'section',
+    'summary', 'table', 'td', 'th', 'tr', 'ul',
+]);
+
+/** @type {Intl.Segmenter} */
+let wordSegmenter;
+
 /**
- * Counts the words of an element as they are displayed: <style>, <script> and the contents of collapsed <details>
- * are skipped (their summary is counted), and line and block boundaries separate words.
- * @param {Element} element Element to count the words in, such as a rendered message text.
+ * Counts words across inline markup without cloning the message or forcing layout.
+ * Block elements separate words. Collapsed details contribute only their summary.
+ * @param {Element} element Rendered message text.
  * @returns {number} The number of words.
  */
 export function countRenderedWords(element) {
-    const clone = element.cloneNode(true);
-    clone.querySelectorAll('style, script').forEach(node => node.remove());
-    // A collapsed <details> shows only its summary.
-    clone.querySelectorAll('details:not([open])').forEach(node => node.replaceChildren(...node.querySelectorAll(':scope > summary:first-of-type')));
-    clone.querySelectorAll('address, article, aside, blockquote, br, caption, center, dd, details, dialog, div, dl, dt, fieldset, figcaption, figure, footer, form, h1, h2, h3, h4, h5, h6, header, hgroup, hr, legend, li, main, menu, nav, ol, p, pre, search, section, summary, table, td, th, tr, ul').forEach(node => {
-        node.before(' ');
-        node.after(' ');
-    });
-    const text = clone.textContent;
+    let text = '';
 
-    if (isSegmenterSupported()) {
-        const segments = new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text);
-        return Array.from(segments).filter(segment => segment.isWordLike).length;
+    /** @param {Node} node */
+    function collectText(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+            text += node.nodeValue;
+            return;
+        }
+        if (!(node instanceof Element) || node.localName === 'style' || node.localName === 'script') {
+            return;
+        }
+
+        const boundary = wordBoundaries.has(node.localName);
+        if (boundary) text += ' ';
+        if (node instanceof HTMLDetailsElement && !node.open) {
+            const summary = node.querySelector(':scope > summary');
+            if (summary) collectText(summary);
+        } else {
+            for (let child = node.firstChild; child; child = child.nextSibling) {
+                collectText(child);
+            }
+        }
+        if (boundary) text += ' ';
     }
 
-    return text.split(/\s+/).filter(Boolean).length;
+    collectText(element);
+    if (!isSegmenterSupported()) {
+        return text.split(/\s+/).filter(Boolean).length;
+    }
+
+    wordSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'word' });
+    let count = 0;
+    for (const segment of wordSegmenter.segment(text)) {
+        if (segment.isWordLike) count++;
+    }
+    return count;
 }
 
 /**
