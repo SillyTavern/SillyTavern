@@ -69,7 +69,7 @@ import {
     textValueMatcher,
     uuidv4,
 } from './utils.js';
-import { countTokensOpenAIAsync, getTokenizerModel } from './tokenizers.js';
+import { BYTES_PER_TOKEN, countTokensOpenAIAsync, getTokenizerModel, prefetchOpenAITokenCounts, TOKEN_COUNT_DYNAMIC_TEXT } from './tokenizers.js';
 import { isMobile } from './RossAscends-mods.js';
 import { saveLogprobsForActiveMessage } from './logprobs.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
@@ -81,7 +81,7 @@ import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { t } from './i18n.js';
 import { ToolManager } from './tool-calling.js';
 import { accountStorage } from './util/AccountStorage.js';
-import { COMETAPI_IGNORE_PATTERNS, IGNORE_SYMBOL, MEDIA_DISPLAY, MEDIA_TYPE } from './constants.js';
+import { COMETAPI_IGNORE_PATTERNS, IGNORE_SYMBOL, MEDIA_DISPLAY, MEDIA_TYPE, TOKEN_COUNT_BATCH_CHARACTERS, TOKEN_COUNT_BATCH_SIZE } from './constants.js';
 import { syncNanoGptProvidersForModel, syncOpenRouterProvidersForModel, updateNanoGptProvidersWarning, updateOpenRouterProvidersWarning } from './textgen-models.js';
 
 export {
@@ -878,6 +878,40 @@ async function populationInjectionPrompts(prompts, messages) {
     return messages;
 }
 
+function getHistoryMessageName(name) {
+    if (promptManager.serviceSettings.names_behavior === character_names_behavior.COMPLETION && name) {
+        return promptManager.isValidName(name) ? name : promptManager.sanitizeName(name);
+    }
+}
+
+/**
+ * Only prefetch text. Expanding macros or loading attachments ahead of the budget check
+ * could have side effects for history that will never be included in the prompt.
+ * @param {{role: string, content: string, name?: string}[]} prompts Text candidates in consumption order.
+ * @param {number} start First candidate to consider.
+ * @param {number} budget Tokens still available.
+ * @param {boolean} history Include the optional chat participant name.
+ * @returns {Promise<number>} Start of the next window.
+ */
+async function prefetchPromptTokens(prompts, start, budget, history) {
+    const messages = [];
+    let chars = 0;
+    let index = start;
+    // This estimate only limits lookahead. The original per-message budget check is authoritative.
+    const limit = Math.min(TOKEN_COUNT_BATCH_CHARACTERS, budget * BYTES_PER_TOKEN);
+    for (; index < prompts.length && index < start + TOKEN_COUNT_BATCH_SIZE; index++) {
+        const { role, content, name } = prompts[index];
+        if (typeof content !== 'string' || !content) continue;
+        if (chars + content.length > limit) break;
+        chars += content.length;
+        if (history && (TOKEN_COUNT_DYNAMIC_TEXT.test(content) || (name && typeof name !== 'string'))) continue;
+        messages.push({ role: role || 'system', content, name: history ? getHistoryMessageName(name) : undefined });
+    }
+
+    if (messages.length > 1) await prefetchOpenAITokenCounts(messages);
+    return Math.max(start + 1, index);
+}
+
 /**
  * Populates the chat history of the conversation.
  * @param {object[]} messages - Array containing all messages.
@@ -950,18 +984,17 @@ async function populateChatHistory(messages, prompts, chatCompletion, type = nul
 
     // Insert chat messages as long as there is budget available
     const chatPool = [...messages].reverse();
+    let nextBatch = 0;
     for (let index = 0; index < chatPool.length; index++) {
+        if (index === nextBatch) {
+            nextBatch = await prefetchPromptTokens(chatPool, index, chatCompletion.tokenBudget, true);
+        }
         const chatPrompt = chatPool[index];
 
         // We do not want to mutate the prompt
         const prompt = new Prompt(chatPrompt);
         prompt.identifier = `chatHistory-${messages.length - index}`;
-        const chatMessage = await Message.fromPromptAsync(promptManager.preparePrompt(prompt));
-
-        if (promptManager.serviceSettings.names_behavior === character_names_behavior.COMPLETION && prompt.name) {
-            const messageName = promptManager.isValidName(prompt.name) ? prompt.name : promptManager.sanitizeName(prompt.name);
-            await chatMessage.setName(messageName);
-        }
+        const chatMessage = await Message.fromPromptAsync(promptManager.preparePrompt(prompt), { name: getHistoryMessageName(prompt.name) });
 
         /**
          * Inline a media attachment into the chat message.
@@ -1120,8 +1153,7 @@ async function populateDialogueExamples(prompts, chatCompletion, messageExamples
                 const content = prompt.content || '';
                 const identifier = `dialogueExamples ${dialogueIndex}-${promptIndex}`;
 
-                const chatMessage = await Message.createAsync(role, content, identifier);
-                await chatMessage.setName(prompt.name);
+                const chatMessage = await Message.createAsync(role, content, identifier, { name: prompt.name });
                 chatMessages.push(chatMessage);
             }
 
@@ -1212,6 +1244,16 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
     };
 
     chatCompletion.reserveBudget(3); // every reply is primed with <|start|>assistant<|message|>
+    const textPrompts = prompts.collection.filter(prompt => {
+        if (!prompt.content || prompt.injection_position === INJECTION_POSITION.ABSOLUTE) return false;
+        if (prompt.identifier === 'groupNudge') return selected_group && type !== 'impersonate';
+        if (prompt.identifier === 'impersonate') return type === 'impersonate';
+        return prompt.identifier === 'main' || !promptManager.isPromptDisabledForActiveCharacter(prompt.identifier);
+    });
+    for (let index = 0; index < textPrompts.length;) {
+        index = await prefetchPromptTokens(textPrompts, index, chatCompletion.tokenBudget, false);
+    }
+
     // Character and world information
     await addToChatCompletion('worldInfoBefore');
     await addToChatCompletion('main');
@@ -1225,8 +1267,9 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
     chatCompletion.setOverriddenPrompts(prompts.overriddenPrompts);
     const controlPrompts = new MessageCollection('controlPrompts');
 
-    const impersonateMessage = await Message.fromPromptAsync(prompts.get('impersonate')) ?? null;
-    if (type === 'impersonate') controlPrompts.add(impersonateMessage);
+    if (type === 'impersonate') {
+        controlPrompts.add(await Message.fromPromptAsync(prompts.get('impersonate')));
+    }
 
     // Add quiet prompt to control prompts
     // This should always be last, even in control prompts. Add all further control prompts BEFORE this prompt
@@ -1328,8 +1371,8 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
         const namesInCompletion = oai_settings.names_behavior === character_names_behavior.COMPLETION;
         const assistantPrefill = isAssistantRole && supportsAssistantPrefill ? substituteParams(oai_settings.assistant_prefill) : '';
         const messageContent = [assistantPrefill, chatMessage.content].filter(x => x).join('\n\n');
-        const continueMessage = await Message.createAsync(chatMessage.role, messageContent, 'continuePrefill');
-        chatMessage.name && namesInCompletion && await continueMessage.setName(promptManager.sanitizeName(chatMessage.name));
+        const name = chatMessage.name && namesInCompletion ? promptManager.sanitizeName(chatMessage.name) : undefined;
+        const continueMessage = await Message.createAsync(chatMessage.role, messageContent, 'continuePrefill', { name });
         controlPrompts.add(continueMessage);
         chatCompletion.reserveBudget(continueMessage);
     }
@@ -3670,12 +3713,16 @@ class Message {
      * @param {string} role
      * @param {string} content
      * @param {string} identifier
+     * @param {object} [options] Optional message properties.
+     * @param {string} [options.name] Participant name included in the initial token count.
      * @returns {Promise<Message>} Message instance
      */
-    static async createAsync(role, content, identifier) {
+    static async createAsync(role, content, identifier, { name } = {}) {
         const message = new Message(role, content, identifier);
 
-        if (typeof message.content === 'string' && message.content.length > 0) {
+        if (name !== undefined) {
+            await message.setName(name);
+        } else if (typeof message.content === 'string' && message.content.length > 0) {
             message.tokens = await tokenHandler.countAsync({ role: message.role, content: message.content });
         }
 
@@ -3904,10 +3951,12 @@ class Message {
      * Create a new Message instance from a prompt asynchronously.
      * @static
      * @param {Object} prompt - The prompt object.
+     * @param {object} [options] Optional message properties.
+     * @param {string} [options.name] Participant name.
      * @returns {Promise<Message>} A new instance of Message.
      */
-    static fromPromptAsync(prompt) {
-        return Message.createAsync(prompt.role, prompt.content, prompt.identifier);
+    static fromPromptAsync(prompt, { name } = {}) {
+        return Message.createAsync(prompt.role, prompt.content, prompt.identifier, { name });
     }
 
     /**

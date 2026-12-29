@@ -24,6 +24,12 @@ export const debounce_timeout = {
  */
 export const IGNORE_SYMBOL = Symbol.for('ignore');
 
+/** Maximum number of independently counted messages per tokenizer request. */
+export const TOKEN_COUNT_BATCH_SIZE = 32;
+
+/** Upper bound on text preloaded for one round of token counting. */
+export const TOKEN_COUNT_BATCH_CHARACTERS = 64 * 1024;
+
 /**
  * Common video file extensions. Should be the same as supported by Gemini.
  * https://ai.google.dev/gemini-api/docs/video-understanding#supported-formats

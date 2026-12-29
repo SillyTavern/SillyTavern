@@ -15,6 +15,7 @@ import tiktoken from 'tiktoken';
 import { TEXTGEN_TYPES } from '../constants.js';
 import { setAdditionalHeaders } from '../additional-headers.js';
 import { getConfigValue, isValidUrl, trimV1 } from '../util.js';
+import { TOKEN_COUNT_BATCH_SIZE } from '../../public/scripts/constants.js';
 
 /**
  * @typedef { (req: import('express').Request, res: import('express').Response) => Promise<any> } TokenizationHandler
@@ -913,95 +914,34 @@ router.post('/openai/decode', async function (req, res) {
     }
 });
 
-router.post('/openai/count', async function (req, res) {
+/**
+ * Count one request, including any fixed overhead added by the tokenizer.
+ * @param {string} queryModel Requested model name.
+ * @param {object[]} messages Messages in this request.
+ * @returns {Promise<number>} Token count.
+ */
+async function countOpenAIMessages(queryModel, messages) {
     try {
-        if (!req.body) return res.sendStatus(400);
-
-        let num_tokens = 0;
-        const queryModel = String(req.query.model || '');
         const model = getTokenizerModel(queryModel);
 
-        if (model === 'claude') {
-            const instance = await claude_tokenizer.get();
-            if (!instance) throw new Error('Failed to load the Claude tokenizer');
-            num_tokens = countWebTokenizerTokens(instance, req.body);
-            return res.send({ 'token_count': num_tokens });
+        if (webTokenizers.includes(model)) {
+            const instance = await getWebTokenizer(model).get();
+            if (!instance) throw new Error(`Failed to load the ${model} tokenizer`);
+            return countWebTokenizerTokens(instance, messages);
         }
 
-        if (model === 'llama3' || model === 'llama-3') {
-            const instance = await llama3_tokenizer.get();
-            if (!instance) throw new Error('Failed to load the Llama3 tokenizer');
-            num_tokens = countWebTokenizerTokens(instance, req.body);
-            return res.send({ 'token_count': num_tokens });
+        if (sentencepieceTokenizers.includes(model)) {
+            return await countSentencepieceArrayTokens(getSentencepiceTokenizer(model), messages);
         }
 
-        if (model === 'llama') {
-            num_tokens = await countSentencepieceArrayTokens(spp_llama, req.body);
-            return res.send({ 'token_count': num_tokens });
-        }
-
-        if (model === 'mistral') {
-            num_tokens = await countSentencepieceArrayTokens(spp_mistral, req.body);
-            return res.send({ 'token_count': num_tokens });
-        }
-
-        if (model === 'yi') {
-            num_tokens = await countSentencepieceArrayTokens(spp_yi, req.body);
-            return res.send({ 'token_count': num_tokens });
-        }
-
-        if (model === 'gemma' || model === 'gemini') {
-            num_tokens = await countSentencepieceArrayTokens(spp_gemma, req.body);
-            return res.send({ 'token_count': num_tokens });
-        }
-
-        if (model === 'jamba') {
-            num_tokens = await countSentencepieceArrayTokens(spp_jamba, req.body);
-            return res.send({ 'token_count': num_tokens });
-        }
-
-        if (model === 'qwen2') {
-            const instance = await qwen2Tokenizer.get();
-            if (!instance) throw new Error('Failed to load the Qwen2 tokenizer');
-            num_tokens = countWebTokenizerTokens(instance, req.body);
-            return res.send({ 'token_count': num_tokens });
-        }
-
-        if (model === 'command-r') {
-            const instance = await commandRTokenizer.get();
-            if (!instance) throw new Error('Failed to load the Command-R tokenizer');
-            num_tokens = countWebTokenizerTokens(instance, req.body);
-            return res.send({ 'token_count': num_tokens });
-        }
-
-        if (model === 'command-a') {
-            const instance = await commandATokenizer.get();
-            if (!instance) throw new Error('Failed to load the Command-A tokenizer');
-            num_tokens = countWebTokenizerTokens(instance, req.body);
-            return res.send({ 'token_count': num_tokens });
-        }
-
-        if (model === 'nemo') {
-            const instance = await nemoTokenizer.get();
-            if (!instance) throw new Error('Failed to load the Nemo tokenizer');
-            num_tokens = countWebTokenizerTokens(instance, req.body);
-            return res.send({ 'token_count': num_tokens });
-        }
-
-        if (model === 'deepseek') {
-            const instance = await deepseekTokenizer.get();
-            if (!instance) throw new Error('Failed to load the DeepSeek tokenizer');
-            num_tokens = countWebTokenizerTokens(instance, req.body);
-            return res.send({ 'token_count': num_tokens });
-        }
-
+        let num_tokens = 0;
         const tokensPerName = queryModel.includes('gpt-3.5-turbo-0301') ? -1 : 1;
         const tokensPerMessage = queryModel.includes('gpt-3.5-turbo-0301') ? 4 : 3;
         const tokensPadding = 3;
 
         const tokenizer = getTiktokenTokenizer(model);
 
-        for (const msg of req.body) {
+        for (const msg of messages) {
             try {
                 num_tokens += tokensPerMessage;
                 for (const [key, value] of Object.entries(msg)) {
@@ -1022,16 +962,31 @@ router.post('/openai/count', async function (req, res) {
             num_tokens += 9;
         }
 
-        // not needed for cached tokenizers
-        //tokenizer.free();
-
-        res.send({ 'token_count': num_tokens });
+        return num_tokens;
     } catch (error) {
         console.error('An error counting tokens, using fallback estimation method', error);
-        const jsonBody = JSON.stringify(req.body);
-        const num_tokens = guesstimate(jsonBody);
-        res.send({ 'token_count': num_tokens });
+        return guesstimate(JSON.stringify(messages));
     }
+}
+
+router.post('/openai/count', async function (req, res) {
+    if (!req.body) return res.sendStatus(400);
+
+    const queryModel = String(req.query.model || '');
+    if (req.query.per_message === 'true') {
+        if (!Array.isArray(req.body) || req.body.length > TOKEN_COUNT_BATCH_SIZE || req.body.some(m => !m || typeof m !== 'object' || Array.isArray(m))) {
+            return res.sendStatus(400);
+        }
+
+        // Count each item as its own request. Encoding a joined prompt changes padding and token boundaries.
+        const counts = [];
+        for (const message of req.body) {
+            counts.push(await countOpenAIMessages(queryModel, [message]));
+        }
+        return res.send({ token_counts: counts });
+    }
+
+    return res.send({ token_count: await countOpenAIMessages(queryModel, req.body) });
 });
 
 router.post('/remote/kobold/count', async function (request, response) {

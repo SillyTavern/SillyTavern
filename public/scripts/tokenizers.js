@@ -8,6 +8,7 @@ import { kai_flags, kai_settings } from './kai-settings.js';
 import { textgen_types, textgenerationwebui_settings as textgen_settings, getTextGenServer, getTextGenModel } from './textgen-settings.js';
 import { getCurrentDreamGenModelTokenizer, getCurrentOpenRouterModelTokenizer, openRouterModels } from './textgen-models.js';
 import { t } from './i18n.js';
+import { TOKEN_COUNT_BATCH_CHARACTERS, TOKEN_COUNT_BATCH_SIZE } from './constants.js';
 export { BYTES_PER_TOKEN as CHARACTERS_PER_TOKEN_RATIO };
 
 export const BYTES_PER_TOKEN = 3.35;
@@ -795,7 +796,8 @@ export function getTokenizerModel() {
  * @deprecated Use countTokensOpenAIAsync instead.
  */
 export function countTokensOpenAI(messages, full = false) {
-    const tokenizerEndpoint = `/api/tokenizers/openai/count?model=${getTokenizerModel()}`;
+    const model = getTokenizerModel();
+    const tokenizerEndpoint = getOpenAITokenCountUrl(model);
     const cacheObject = getTokenCacheObject();
 
     if (!Array.isArray(messages)) {
@@ -805,14 +807,11 @@ export function countTokensOpenAI(messages, full = false) {
     let token_count = 0;
 
     for (const message of messages) {
-        const model = getTokenizerModel();
-
         if (model === 'claude') {
             full = true;
         }
 
-        const hash = getStringHash(JSON.stringify(message));
-        const cacheKey = `${model}-${hash}`;
+        const cacheKey = getOpenAITokenCacheKey(model, message);
         const cachedCount = cacheObject[cacheKey];
 
         if (typeof cachedCount === 'number') {
@@ -838,6 +837,73 @@ export function countTokensOpenAI(messages, full = false) {
     return token_count;
 }
 
+/** Skip speculative tokenization of text that may still change during macro expansion. */
+export const TOKEN_COUNT_DYNAMIC_TEXT = /{{|<(?:user|bot|char|charifnotgroup|group)>/i;
+
+let supportsPerMessageCount = true;
+
+function getOpenAITokenCountUrl(model) {
+    return `/api/tokenizers/openai/count?model=${encodeURIComponent(model)}`;
+}
+
+/**
+ * Populate the existing per-chat cache without preparing or inserting any messages.
+ * @param {object[]} messages Candidate messages, newest first for history.
+ * @returns {Promise<void>}
+ */
+export async function prefetchOpenAITokenCounts(messages) {
+    if (messages.length < 2 || !supportsPerMessageCount) return;
+
+    await prefetchTokenBatch(messages, getTokenizerModel(), getTokenCacheObject());
+}
+
+async function prefetchTokenBatch(messages, model, cache) {
+    const missing = new Map();
+    let characters = 0;
+    for (const message of messages) {
+        const key = getOpenAITokenCacheKey(model, message);
+        if (typeof cache[key] === 'number' || missing.has(key)) continue;
+        if (typeof message?.content !== 'string') break;
+        characters += message.content.length;
+        if (characters > TOKEN_COUNT_BATCH_CHARACTERS || missing.size >= TOKEN_COUNT_BATCH_SIZE) break;
+        missing.set(key, message);
+    }
+
+    // One miss is already a single request in the normal counting path.
+    if (missing.size < 2) return;
+
+    try {
+        const { token_count, token_counts } = await jQuery.ajax({
+            type: 'POST',
+            url: getOpenAITokenCountUrl(model) + '&per_message=true',
+            data: JSON.stringify([...missing.values()]),
+            dataType: 'json',
+            contentType: 'application/json',
+        });
+
+        // Older servers return a single total, which can't be divided between messages.
+        if (typeof token_count === 'number' && token_counts === undefined) {
+            supportsPerMessageCount = false;
+            return;
+        }
+        if (!Array.isArray(token_counts) || token_counts.length !== missing.size || !token_counts.every(n => Number.isSafeInteger(n) && n >= 0)) {
+            console.warn('Invalid per-message token counts, counting messages individually.');
+            return;
+        }
+
+        let index = 0;
+        for (const key of missing.keys()) {
+            cache[key] = token_counts[index++];
+        }
+    } catch (error) {
+        console.warn('Token prefetch failed, counting messages individually.', error);
+    }
+}
+
+function getOpenAITokenCacheKey(model, message) {
+    return `${model}-${getStringHash(JSON.stringify(message))}`;
+}
+
 /**
  * Returns the token count for a message using the OpenAI tokenizer.
  * @param {object[]|object} messages
@@ -845,33 +911,32 @@ export function countTokensOpenAI(messages, full = false) {
  * @returns {Promise<number>} Token count.
  */
 export async function countTokensOpenAIAsync(messages, full = false) {
-    const tokenizerEndpoint = `/api/tokenizers/openai/count?model=${getTokenizerModel()}`;
+    const model = getTokenizerModel();
     const cacheObject = getTokenCacheObject();
 
     if (!Array.isArray(messages)) {
         messages = [messages];
     }
 
+    if (model === 'claude' && messages.length) full = true;
+
     let token_count = 0;
-
-    for (const message of messages) {
-        const model = getTokenizerModel();
-
-        if (model === 'claude') {
-            full = true;
+    let nextBatch = 0;
+    for (let index = 0; index < messages.length; index++) {
+        const message = messages[index];
+        const cacheKey = getOpenAITokenCacheKey(model, message);
+        if (supportsPerMessageCount && index >= nextBatch && index + 1 < messages.length && typeof cacheObject[cacheKey] !== 'number') {
+            nextBatch = index + TOKEN_COUNT_BATCH_SIZE;
+            await prefetchTokenBatch(messages.slice(index, nextBatch), model, cacheObject);
         }
-
-        const hash = getStringHash(JSON.stringify(message));
-        const cacheKey = `${model}-${hash}`;
         const cachedCount = cacheObject[cacheKey];
 
         if (typeof cachedCount === 'number') {
             token_count += cachedCount;
         } else {
             const data = await jQuery.ajax({
-                async: true,
-                type: 'POST', //
-                url: tokenizerEndpoint,
+                type: 'POST',
+                url: getOpenAITokenCountUrl(model),
                 data: JSON.stringify([message]),
                 dataType: 'json',
                 contentType: 'application/json',
