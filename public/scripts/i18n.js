@@ -107,7 +107,8 @@ export function translate(text, key = null) {
     if (trackMissingDynamicTranslate && localeData && !Object.hasOwn(localeData, translationKey)) {
         trackMissingDynamicTranslate.add(translationKey);
     }
-    return localeData?.[translationKey] || text;
+    // Texts can also come from users and extensions, so `constructor` is just another word
+    return (localeData && Object.hasOwn(localeData, translationKey) && localeData[translationKey]) || text;
 }
 
 /**

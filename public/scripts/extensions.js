@@ -263,7 +263,7 @@ function getExtensionType(externalId) {
  * @param {string} name Extension name, with or without the leading 'third-party/' or '/'
  * @returns {string} Folder name
  */
-function getExtensionFolder(name) {
+export function getExtensionFolder(name) {
     return name.replace(/^third-party(?=\/)/, '').replace(/^\//, '');
 }
 
@@ -2332,6 +2332,16 @@ export async function openThirdPartyExtensionMenu(suggestUrl = '') {
 }
 
 /**
+ * Opens the extension library. It is only loaded when somebody needs it.
+ * @param {object} [options] See `openExtensionLibrary` in `extension-library/window.js`
+ * @returns {Promise<void>} Resolves when the library is closed
+ */
+export async function openExtensionLibrary(options) {
+    const library = await import('./extension-library/window.js');
+    await library.openExtensionLibrary(options);
+}
+
+/**
  * Sentinel value representing an empty author, used when author information cannot be extracted from a URL.
  * @type {{name: string, url: string}}
  */
@@ -2371,6 +2381,7 @@ export async function initExtensions() {
     $('#extensions_connect').on('click', connectClickHandler);
     $('#extensions_autoconnect').on('input', autoConnectInputHandler);
     $('#extensions_details').on('click', showExtensionsDetails);
+    $(document).on('click', '.open_extension_library', () => openExtensionLibrary());
     $('#extensions_notify_updates').on('input', notifyUpdatesInputHandler);
     $(document).on('click', '.extensions_info .extension_block .toggle_disable', onDisableExtensionClick);
     $(document).on('click', '.extensions_info .extension_block .toggle_enable', onEnableExtensionClick);
