@@ -62,6 +62,63 @@ for (const width of [390, 1280]) {
             await expect(page.locator('#hidden_fixture')).toBeHidden();
         });
 
+        test('restores the height of revealed textareas on the field-sizing fallback', async ({ page }) => {
+            await page.evaluate(() => {
+                const supports = CSS.supports.bind(CSS);
+                CSS.supports = (...args) => args[0] === 'field-sizing' && args[1] === 'content'
+                    ? false
+                    : supports(...args);
+            });
+            // Emulate the unsupported CSS property while keeping real browser layout and scrollHeight.
+            await page.addStyleTag({ content: 'textarea.autoSetHeight { field-sizing: fixed !important; }' });
+            const toggle = page.locator('#extensions-settings-button > .drawer-toggle');
+            const imageDrawer = page.locator('#sd_container .inline-drawer').first();
+            const textarea = page.locator('#sd_prompt_prefix');
+            const input = page.locator('#extension_search');
+
+            await imageDrawer.locator(':scope > .inline-drawer-header .inline-drawer-icon').click();
+            await textarea.fill('First line\nSecond line\nThird line\nFourth line');
+            const initialHeight = await textarea.evaluate(node => node.clientHeight);
+            expect(initialHeight).toBeGreaterThan(3);
+
+            // The navbar's fallback also visits hidden textarea descendants when reopened.
+            await imageDrawer.locator(':scope > .inline-drawer-content').evaluate(content => {
+                content.insertAdjacentHTML('beforeend', '<div hidden><textarea id="hidden_height_fixture" class="autoSetHeight">Hidden</textarea></div>');
+            });
+            const hiddenTextarea = page.locator('#hidden_height_fixture');
+            await input.fill('regex');
+            await expect(imageDrawer).toBeHidden();
+            await toggle.click();
+            await expect(input).toBeHidden();
+            await toggle.click();
+            await expect(input).toBeVisible();
+            await expect(imageDrawer).toBeHidden();
+            await expect.poll(() => textarea.evaluate(node => node.style.height)).toBe('3px');
+
+            await input.fill('');
+            await expect(imageDrawer.locator(':scope > .inline-drawer-content')).toBeVisible();
+            await expect(textarea).toHaveValue('First line\nSecond line\nThird line\nFourth line');
+            await expect.poll(() => textarea.evaluate(node => parseFloat(node.style.height))).toBeGreaterThan(3);
+            await expect.poll(() => textarea.evaluate(node => node.clientHeight)).toBeGreaterThanOrEqual(initialHeight);
+            await expect(hiddenTextarea).toBeHidden();
+            await expect.poll(() => hiddenTextarea.evaluate(node => node.style.height)).toBe('3px');
+        });
+
+        test('leaves native field-sizing textareas alone when filtering', async ({ page }) => {
+            expect(await page.evaluate(() => CSS.supports('field-sizing', 'content'))).toBe(true);
+            const imageDrawer = page.locator('#sd_container .inline-drawer').first();
+            const textarea = page.locator('#sd_prompt_prefix');
+            const input = page.locator('#extension_search');
+            await imageDrawer.locator(':scope > .inline-drawer-header .inline-drawer-icon').click();
+            await textarea.evaluate(node => node.style.height = '200px');
+
+            await input.fill('regex');
+            await expect(imageDrawer).toBeHidden();
+            await input.fill('');
+            await expect(textarea).toBeVisible();
+            await expect.poll(() => textarea.evaluate(node => node.style.height)).toBe('200px');
+        });
+
         test('matches themed titles and refreshes late panels on focus and input', async ({ page }) => {
             const assets = page.locator('#assets_container .inline-drawer').first();
             const regex = page.locator('#regex_container .inline-drawer').first();
