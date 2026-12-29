@@ -245,7 +245,6 @@ function drawList() {
     const addButton = create('button', { type: 'button', class: 'menu_button', 'data-key': 'add', onclick: () => showForm() }, createIcon('fa-plus'), t`Add connection`);
 
     elements.useTools.checked = oai_settings.function_calling;
-    elements.list.classList.toggle('tools_disabled', !oai_settings.function_calling);
     elements.list.replaceChildren(...[
         createSection(t`Connections`, entries.filter(entry => entry.connection), t`MCP servers provide tools for the model.`, addButton),
         createSection(t`Tools`, entries.filter(entry => !entry.connection), t`No tools from extensions.`),
