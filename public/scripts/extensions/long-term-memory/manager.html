@@ -1,11 +1,17 @@
 <div class="long_term_memory_manager flex-container flexFlowColumn">
-    <h3 class="margin0" data-i18n="Memories">Memories</h3>
+    <div class="flex-container alignitemscenter">
+        <h3 class="margin0 flex1" data-i18n="Memories">Memories</h3>
+        <button type="button" class="menu_button menu_button_icon" data-action="add" title="Add a memory" data-i18n="[title]Add a memory">
+            <i class="fa-solid fa-plus"></i>
+            <span data-i18n="New">New</span>
+        </button>
+    </div>
     <div class="long_term_memory_status" role="status"></div>
 
     <div class="inline-drawer" data-part="chat">
         <div class="inline-drawer-toggle inline-drawer-header">
             <div>
-                <b data-i18n="This chat">This chat</b>
+                <b data-i18n="Chat settings">Chat settings</b>
                 <small data-part="count"></small>
             </div>
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
@@ -46,15 +52,11 @@
     </div>
 
     <div class="long_term_memory_toolbar">
-        <input type="search" class="text_pole" data-part="search" placeholder="Search" data-i18n="[placeholder]Search">
+        <input type="search" class="text_pole" data-part="search" placeholder="Search memories" aria-label="Search memories" data-i18n="[placeholder]Search memories;[aria-label]Search memories">
         <select class="text_pole" data-part="owner" title="Filter by character" data-i18n="[title]Filter by character"></select>
         <button type="button" class="menu_button menu_button_icon" data-action="only-pinned" aria-pressed="false" title="Show only pinned memories" data-i18n="[title]Show only pinned memories">
             <i class="fa-solid fa-thumbtack"></i>
             <span data-i18n="Pinned">Pinned</span>
-        </button>
-        <button type="button" class="menu_button menu_button_icon" data-action="add" title="Add a memory" data-i18n="[title]Add a memory">
-            <i class="fa-solid fa-plus"></i>
-            <span data-i18n="New">New</span>
         </button>
     </div>
 

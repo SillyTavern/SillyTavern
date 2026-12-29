@@ -1,13 +1,11 @@
 .long_term_memory_status:not(:empty) {
-    padding: 5px 10px;
-    border-radius: 5px;
-    border: 1px solid var(--SmartThemeBorderColor);
-    background-color: var(--black30a);
+    padding-block: 0.3em;
     overflow-wrap: anywhere;
 }
 
 .long_term_memory_status.has_problem {
-    border-color: var(--fullred);
+    padding-inline-start: 0.6em;
+    border-inline-start: 2px solid var(--fullred);
 }
 
 .long_term_memory_label {
@@ -35,9 +33,33 @@
     gap: 5px;
 }
 
+.long_term_memory_views {
+    border-bottom: 1px solid var(--SmartThemeBorderColor);
+}
+
+.long_term_memory_views:has([data-view="chat"]:disabled) {
+    display: none;
+}
+
 .long_term_memory_views .menu_button {
     width: auto;
-    white-space: nowrap;
+    padding: 0.45em 0.3em;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: none;
+    transition: border-color var(--animation-duration);
+}
+
+.long_term_memory_views .menu_button[aria-pressed="true"] {
+    color: var(--SmartThemeQuoteColor);
+    border-bottom-color: currentColor;
+    box-shadow: none;
+}
+
+.long_term_memory_manager [data-part="new"]:empty,
+.long_term_memory_manager .long_term_memory_status:empty {
+    display: none;
 }
 
 .long_term_memory_toolbar input,
@@ -51,14 +73,11 @@
 .long_term_memory_list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
 }
 
-.long_term_memory_note,
-.long_term_memory_entry {
-    padding: 8px 10px;
-    border-radius: 5px;
-    background-color: var(--black30a);
+.long_term_memory_note {
+    padding: 0.75em 0;
+    color: var(--SmartThemeEmColor);
 }
 
 .long_term_memory_note.has_problem {
@@ -68,7 +87,9 @@
 .long_term_memory_entry {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 0.35em;
+    padding-block: 0.65em;
+    border-top: 1px solid var(--SmartThemeBorderColor);
     overflow-wrap: anywhere;
 }
 
@@ -97,13 +118,12 @@ button.long_term_memory_source:focus-visible {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding-left: 8px;
-    border-left: 2px solid transparent;
-    transition: border-color var(--animation-duration) ease;
+    line-height: 1.4;
 }
 
 .long_term_memory_fact.is_pinned {
-    border-left-color: var(--active);
+    padding-inline-start: 0.5em;
+    border-inline-start: 2px solid var(--active);
 }
 
 .long_term_memory_fact > :first-child {
@@ -125,7 +145,7 @@ button.long_term_memory_source:focus-visible {
 }
 
 .long_term_memory_actions .menu_button:not(.toggleEnabled) {
-    opacity: 0.6;
+    opacity: 0.8;
     transition: opacity var(--animation-duration) ease;
 }
 
@@ -155,6 +175,10 @@ button.long_term_memory_source:focus-visible {
 
 /* Long texts get a line of their own, and short ones stay beside the buttons */
 @media (max-width: 600px) {
+    .long_term_memory_toolbar input {
+        flex-basis: 8em;
+    }
+
     .long_term_memory_fact {
         flex-wrap: wrap;
         gap: 5px;
@@ -165,7 +189,7 @@ button.long_term_memory_source:focus-visible {
     }
 
     .long_term_memory_actions {
-        margin-left: auto;
+        margin-inline-start: auto;
     }
 }
 
