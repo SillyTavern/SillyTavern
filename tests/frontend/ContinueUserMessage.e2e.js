@@ -72,12 +72,53 @@ test.describe('Continue on a user message with instruct sequences', () => {
         await page.route('**/api/settings/get', async route => {
             const response = await route.fetch();
             const data = await response.json();
-            data.settings = JSON.stringify({ ...JSON.parse(data.settings), main_api: 'kobold' });
+            data.settings = JSON.stringify({ ...JSON.parse(data.settings), firstRun: false, main_api: 'kobold' });
             await route.fulfill({ response, json: data });
         });
         await page.route('**/api/settings/save', route => route.fulfill({ json: { result: 'ok' } }));
         await testSetup.awaitST({ page });
     });
+
+    for (const stream of [false, true]) {
+        test(`preserves the user's original text across two continuations (streaming: ${stream})`, async ({ page }) => {
+            const replies = [' sat down.', ' I waited.'];
+            const requests = [];
+            await page.route('**/api/backends/text-completions/generate', route => {
+                requests.push(Boolean(route.request().postDataJSON().stream));
+                const chunks = [replies.shift(), '\n<|tu', 'rn>model\nThis is the character reply.'];
+                if (stream) {
+                    const events = chunks.map(text => `data: ${JSON.stringify({ choices: [{ text }] })}\n\n`);
+                    return route.fulfill({ contentType: 'text/event-stream', body: events.join('') + 'data: [DONE]\n\n' });
+                }
+                return route.fulfill({ json: { choices: [{ text: chunks.join('') }] } });
+            });
+            await page.waitForFunction(() => window.SillyTavern?.getContext().eventSource.autoFireLastArgs.has('app_ready'));
+            const result = await page.evaluate(async stream => {
+                const { Generate, changeMainAPI, chat, newAssistantChat, sendMessageAsUser, setOnlineStatus } = await import('/script.js');
+                const { power_user } = await import('/scripts/power-user.js');
+                const { textgenerationwebui_settings } = await import('/scripts/textgen-settings.js');
+                await newAssistantChat({ temporary: true });
+                changeMainAPI('textgenerationwebui');
+                Object.assign(textgenerationwebui_settings, { type: 'generic', streaming: stream, bypass_status_check: true });
+                Object.assign(power_user.instruct, { enabled: true, output_sequence: '<|turn>model\n', sequences_as_stop_strings: true });
+                setOnlineStatus('Valid');
+                await sendMessageAsUser('I typed <|endoftext|> and');
+                await Generate('continue');
+                const first = chat.at(-1).mes;
+                await Generate('continue');
+                const last = chat.at(-1);
+                return { first, second: last.mes, swipe: last.swipes[last.swipe_id], isUser: last.is_user };
+            }, stream);
+
+            expect(requests).toEqual([stream, stream]);
+            expect(result).toEqual({
+                first: 'I typed <|endoftext|> and sat down.',
+                second: 'I typed <|endoftext|> and sat down. I waited.',
+                swipe: 'I typed <|endoftext|> and sat down. I waited.',
+                isUser: true,
+            });
+        });
+    }
 
     test('cuts the continuation where the character turn starts', async ({ page }) => {
         const result = await cleanUpWithInstruct(page, {
