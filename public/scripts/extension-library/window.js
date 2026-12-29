@@ -377,10 +377,10 @@ const createRefreshButton = () => button(state.loading ? t`Downloading...` : sta
 function createOffer() {
     const url = getListUrl();
     if (state.copy || !url) return null;
-    return h('section', { class: 'extlib-offer' },
-        h('h3', {}, t`Download more extensions`),
+    return h('details', { class: 'extlib-offer', open: !!state.error || state.loading },
+        h('summary', {}, t`Get more extensions`),
         createError(),
-        h('p', {}, t`Downloads the extension list, pictures and star counts from this address. The server receives your IP address.`),
+        h('p', {}, t`Download the extension list, pictures and star counts. The server receives your IP address.`),
         h('p', { class: 'extlib-url' }, url),
         h('div', { class: 'extlib-actions' }, createRefreshButton(), button(t`Change list`, () => showPane('list'))));
 }
@@ -557,6 +557,8 @@ function drawFilters() {
         return keys.length ? h('div', { role: 'group', 'aria-label': label }, h('small', {}, label), createChips(keys, state.tags, { onToggle, chosen: state.chosenTags })) : null;
     };
     filters.replaceChildren(...[createGroup(t`Purpose`, 'purpose'), createGroup(t`Features`, 'uses')].filter(Boolean));
+    const size = state.chosenTags.size;
+    root.querySelector('.extlib-filter-toggle span').textContent = size ? t`Filters (${size})` : t`Filters`;
     if (focused) document.getElementById(focused)?.focus();
 }
 
@@ -618,14 +620,18 @@ function createWindow() {
     search = h('input', { class: 'text_pole', type: 'search', placeholder: t`Search by name, tag or /command`, 'aria-label': t`Search extensions`, oninput: onSearch });
     order = h('select', { class: 'text_pole', 'aria-label': t`Sort extensions`, onchange: onOrder });
     count = h('span', { class: 'extlib-count', role: 'status' });
-    filters = h('div', { class: 'extlib-filters' });
+    filters = h('div', { class: 'extlib-filters', id: 'extlib-filters', hidden: true });
+    const toggleFilters = button([icon('fa-filter'), h('span', {}, t`Filters`)], () => {
+        filters.hidden = !filters.hidden;
+        toggleFilters.setAttribute('aria-expanded', String(!filters.hidden));
+    }, { class: 'extlib-filter-toggle', 'aria-controls': filters.id, 'aria-expanded': 'false' });
     listName = h('div', { class: 'extlib-list' });
     rows = h('div', { class: 'extlib-rows', onkeydown: onRowsKeyDown });
     pane = h('div', { class: 'extlib-pane', tabindex: '-1' });
     root = h('div', { class: 'extlib' },
         h('div', { class: 'extlib-top' }, h('h2', {}, t`Extension library`), listName),
         h('div', { class: 'extlib-tools' },
-            h('div', { class: 'extlib-find' }, search, order,
+            h('div', { class: 'extlib-find' }, search, order, toggleFilters,
                 h('div', { class: 'extlib-views', role: 'group', 'aria-label': t`View` }, createViewButton('gallery', 'fa-grip', t`Gallery`), createViewButton('list', 'fa-list', t`List`))),
             h('div', { class: 'extlib-scopebar' },
                 h('div', { class: 'extlib-scopes', role: 'group', 'aria-label': t`Filter` },

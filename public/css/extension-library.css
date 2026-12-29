@@ -177,7 +177,7 @@
 
 .extlib-find {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 13em) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 13em) auto auto;
     gap: 8px;
 }
 
@@ -211,8 +211,22 @@
     gap: 12px;
 }
 
-.extlib-filters {
+.extlib .extlib-filter-toggle {
     display: flex;
+    align-items: center;
+    gap: 0.4em;
+    white-space: nowrap;
+    transition: background-color var(--animation-duration);
+}
+
+.extlib .extlib-filter-toggle[aria-expanded=true] {
+    background: var(--extlib-chosen);
+}
+
+.extlib-filters:not([hidden]) {
+    display: flex;
+    max-height: 25dvh;
+    overflow-y: auto;
     flex-wrap: wrap;
     gap: 6px 24px;
 }
@@ -619,14 +633,22 @@
 }
 
 .extlib-gallery .extlib-narrow {
-    display: grid;
-    padding: 12px 10px 18px;
+    display: block;
+    padding: 0 10px 0.4em;
+}
+
+.extlib-offer summary {
+    cursor: pointer;
+    font-weight: 600;
+    padding-block: 0.5em;
+}
+
+.extlib-offer > :not(summary) {
+    margin-block: 0.5em;
 }
 
 .extlib-offer {
-    display: grid;
-    gap: 10px;
-    padding-bottom: 20px;
+    padding-bottom: 0.4em;
     border-bottom: 1px solid var(--extlib-line);
     margin-bottom: 4px;
 }
@@ -773,6 +795,7 @@
     display: grid;
     gap: 10px;
     background: var(--SmartThemeBlurTintColor);
+    background: rgb(from var(--SmartThemeBlurTintColor) r g b / 1);
     border-top: 1px solid var(--extlib-line);
 }
 
@@ -827,6 +850,11 @@
         display: none;
     }
 
+    /* Keep the scroll position without showing the list through a translucent theme. */
+    .extlib.extlib-open .extlib-rows {
+        visibility: hidden;
+    }
+
     .extlib .extlib-pane {
         display: none;
         padding-inline: 14px;
@@ -845,8 +873,8 @@
     }
 
     .extlib:not(.extlib-gallery) .extlib-narrow {
-        display: grid;
-        padding: 4px 10px 18px;
+        display: block;
+        padding: 0 10px 0.4em;
         margin-bottom: 6px;
     }
 
@@ -860,11 +888,19 @@
     }
 
     .extlib-find {
-        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-columns: minmax(0, 1fr) auto auto;
     }
 
     .extlib-find > input {
         grid-column: 1 / -1;
+    }
+
+    .extlib-scopes {
+        flex-wrap: wrap;
+    }
+
+    .extlib .extlib-scopes button {
+        padding-inline: 0.35em;
     }
 
     .extlib .extlib-views button {
@@ -872,16 +908,14 @@
         min-height: 40px;
     }
 
-    .extlib-filters {
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        scrollbar-width: none;
-        padding: 3px;
-        margin: -3px;
+    .extlib-filters > div {
+        flex-direction: column;
+        align-items: start;
+        gap: 4px;
     }
 
     .extlib-filters .tags {
-        flex-wrap: nowrap;
+        flex-wrap: wrap;
     }
 
     .extlib .tag.extlib-toggle {
