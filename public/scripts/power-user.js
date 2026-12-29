@@ -1,4 +1,5 @@
 import { Fuse, Handlebars } from '../lib.js';
+import { refreshStyles } from './util/refresh-styles.js';
 
 import {
     saveSettingsDebounced,
@@ -3928,6 +3929,19 @@ jQuery(() => {
     $('#disable_group_trimming').on('input', function () {
         power_user.disable_group_trimming = !!$(this).prop('checked');
         saveSettingsDebounced();
+    });
+
+    $('#refresh_styles').on('click', async function () {
+        this.disabled = true;
+        try {
+            await refreshStyles();
+            toastr.success(t`Styles reloaded`);
+        } catch (error) {
+            console.error('Could not reload styles', error);
+            toastr.error(t`Could not reload styles`);
+        } finally {
+            this.disabled = false;
+        }
     });
 
     $('#debug_menu').on('click', function () {
