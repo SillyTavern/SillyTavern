@@ -1824,8 +1824,7 @@ function calculateOpenRouterCost() {
     }
 
     if (oai_settings.enable_web_search) {
-        const webSearchCost = (0.02).toFixed(2);
-        cost = t`${cost} + $${webSearchCost}`;
+        cost = t`${cost} + web search`;
     }
 
     $('#openrouter_max_prompt_cost').text(cost);

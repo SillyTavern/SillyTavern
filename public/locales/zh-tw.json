@@ -2577,7 +2577,6 @@
     "openai_reasoning_effort_auto": "自動",
     "openai_reasoning_effort_maximum": "最大",
     "openai_reasoning_effort_minimum": "最小",
-    "openrouter_web_search_fee": "需付費。每次提示詞將額外收取 0.02 美元費用。",
     "Pooled order": "合併順序",
     "Request inline images": "請求內嵌圖片",
     "Request inline images_desc_2": "與以下功能不相容：函數調用、網路搜尋、系統提示詞。",
