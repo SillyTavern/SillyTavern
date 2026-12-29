@@ -194,6 +194,30 @@ test.describe('Opening a chat', () => {
         await post(page, '/api/groups/delete', { id: group.id });
     });
 
+    test('keeps the draft when another character is opened while creating the assistant', async ({ page }) => {
+        await select(page, second);
+        await page.evaluate(async () => (await import('./script.js')).closeCurrentChat());
+        const cleanup = await prepareFirstAssistantSend(page);
+        const refresh = await hold(page, '**/api/characters/all', { times: 1 });
+        const draft = 'A message for the assistant';
+        const sending = page.evaluate(async text => (await import('./script.js')).sendChatInput(text), draft);
+        try {
+            try {
+                await refresh.asked;
+                await select(page, second);
+            } finally {
+                refresh.resolve();
+                await sending;
+            }
+
+            await expect(getMessages(page)).toHaveText([second.greeting]);
+            await expect(page.locator('#send_textarea')).toHaveValue(draft);
+            expect(await getSavedMessages(page, second)).toEqual([second.greeting]);
+        } finally {
+            await cleanup();
+        }
+    });
+
     test('from the start page stops when another character is opened', async ({ page }) => {
         await select(page, second);
         await select(page, first);
@@ -434,6 +458,25 @@ async function getChatFiles(page, { avatar }) {
 async function getSavedMessages(page, character) {
     const file_name = await getChatName(page, character);
     return JSON.parse(await post(page, '/api/chats/get', { avatar_url: character.avatar, file_name })).slice(1).map(x => x.mes);
+}
+
+/** Hide an existing assistant on this page only. The refresh after creation will find it again. */
+async function prepareFirstAssistantSend(page) {
+    const { avatar, exists } = await page.evaluate(async () => {
+        const { getPermanentAssistantAvatar } = await import('./scripts/welcome-screen.js');
+        const avatar = getPermanentAssistantAvatar();
+        const { characters } = SillyTavern.getContext();
+        const index = characters.findIndex(c => c.avatar === avatar);
+        if (index !== -1) {
+            characters.splice(index, 1);
+        }
+        return { avatar, exists: index !== -1 };
+    });
+    if (exists) {
+        await page.route('**/api/characters/create', route => route.fulfill({ body: avatar }), { times: 1 });
+        return () => {};
+    }
+    return () => post(page, '/api/characters/delete', { avatar_url: avatar, delete_chats: true });
 }
 
 /** Holds back the requests to a route until resolve() is called. */

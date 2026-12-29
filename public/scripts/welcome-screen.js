@@ -27,6 +27,7 @@ import {
     this_chid,
     unshallowCharacter,
     updateRemoteChatName,
+    watchChatLoads,
 } from '../script.js';
 import { getRegexedString, regex_placement } from './extensions/regex/engine.js';
 import { deleteGroupChatByName, getGroupAvatar, groups, is_group_generating, openGroupById, openGroupChat, selected_group } from './group-chats.js';
@@ -836,7 +837,11 @@ export async function openPermanentAssistantChat({ tryCreate = true, created = f
 
         try {
             console.log(`Character not found for avatar ID: ${avatar}. Creating new assistant.`);
+            const isLoadStarted = watchChatLoads();
             await createPermanentAssistant();
+            if (isLoadStarted()) {
+                return;
+            }
             return openPermanentAssistantChat({ tryCreate: false, created: true });
         } catch (error) {
             console.error('Error creating permanent assistant:', error);
