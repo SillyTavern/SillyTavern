@@ -26,6 +26,7 @@ import {
     POLLINATIONS_ENDPOINT,
 } from '../../constants.js';
 import {
+    Cache,
     forwardFetchResponse,
     getConfigValue,
     tryParse,
@@ -127,23 +128,33 @@ function getAffinityKey() {
     return affinityKey;
 }
 
-/**
- * Cache for OpenRouter model metadata, keyed by model ID.
- * @type {Map<string, any>}
- */
-const openRouterModels = new Map();
+// Match the two-minute max-age of OpenRouter's public model list.
+const openRouterModelCache = new Cache(2 * 60 * 1000);
+/** @type {Promise<Map<string, any> | undefined>} */
+let openRouterModelsRequest;
 
 /**
  * Gets the metadata of an OpenRouter model.
- * Uses a cache to avoid repeated API calls.
  * @param {string} modelId - The OpenRouter model ID
  * @returns {Promise<any>} Model metadata, or `undefined` if unavailable
  */
 async function getOpenRouterModel(modelId) {
-    if (openRouterModels.has(modelId)) {
-        return openRouterModels.get(modelId);
+    const models = openRouterModelCache.get('models');
+    if (models) {
+        return models.get(modelId);
     }
 
+    openRouterModelsRequest ??= fetchOpenRouterModels().finally(() => {
+        openRouterModelsRequest = undefined;
+    });
+    return (await openRouterModelsRequest)?.get(modelId);
+}
+
+/**
+ * Fetches the public model list and replaces the previous snapshot on success.
+ * @returns {Promise<Map<string, any> | undefined>} Models keyed by ID
+ */
+async function fetchOpenRouterModels() {
     try {
         const response = await fetch(`${API_OPENROUTER}/models`, {
             method: 'GET',
@@ -159,49 +170,33 @@ async function getOpenRouterModel(modelId) {
         /** @type {any} */
         const data = await response.json();
 
-        if (!Array.isArray(data?.data)) {
+        if (!Array.isArray(data?.data) || !data.data.length || data.data.some(model => typeof model?.id !== 'string' || !model.id)) {
             console.warn('OpenRouter API response format unexpected');
             return undefined;
         }
 
-        for (const model of data.data) {
-            openRouterModels.set(model.id, model);
-        }
-
-        return openRouterModels.get(modelId);
+        const models = new Map(data.data.map(model => [model.id, model]));
+        openRouterModelCache.set('models', models);
+        return models;
     } catch (error) {
-        console.warn(`Failed to fetch OpenRouter model info for ${modelId}:`, error.message);
+        console.warn('Failed to fetch OpenRouter models:', error.message);
         return undefined;
     }
 }
 
 /**
- * Checks if an OpenRouter model supports prompt cache writing.
- * @param {string} modelId - The OpenRouter model ID
- * @returns {Promise<boolean>} `true` if the model supports writing cache
- */
-async function isOpenRouterModelCacheable(modelId) {
-    const model = await getOpenRouterModel(modelId);
-    return model?.pricing?.input_cache_write != null;
-}
-
-/**
- * Checks if web search can be sent to OpenRouter as a server tool.
+ * Checks whether to look up server tool support for this request.
  * @param {import('express').Request} request Express request
- * @returns {Promise<boolean>} `true` if the server tool can be used
+ * @returns {boolean} Whether the request allows a web search tool
  */
-async function canUseOpenRouterWebSearchTool(request) {
-    const { model, messages, provider, quantizations, json_schema: jsonSchema } = request.body;
+function shouldCheckOpenRouterWebSearchTool(request) {
+    const { messages, provider, quantizations, json_schema: jsonSchema } = request.body;
     // Text prompts are sent without tools, and some models reject tools together with a response schema.
-    if (!Array.isArray(messages) || jsonSchema) {
+    if (!request.body.enable_web_search || !Array.isArray(messages) || jsonSchema) {
         return false;
     }
     // OpenRouter skips providers without tool support, which could rule out the ones the user selected.
-    if (provider?.length || quantizations?.length) {
-        return false;
-    }
-    const modelInfo = await getOpenRouterModel(model);
-    return Boolean(modelInfo?.supported_parameters?.includes('tools'));
+    return !provider?.length && !quantizations?.length;
 }
 
 /**
@@ -2383,7 +2378,14 @@ router.post('/generate', async function (request, response) {
             // OpenRouter needs to pass the Referer and X-Title: https://openrouter.ai/docs#requests
             headers = { ...OPENROUTER_HEADERS };
             const includeReasoning = Boolean(request.body.include_reasoning);
-            const useWebSearchTool = Boolean(request.body.enable_web_search) && await canUseOpenRouterWebSearchTool(request);
+            const isGemini = /google\/gemini/.test(request.body.model);
+            const cacheGeminiPrompt = isGemini && Array.isArray(request.body.messages)
+                && getConfigValue('gemini.enableSystemPromptCache', false, 'boolean');
+            const checkWebSearch = shouldCheckOpenRouterWebSearchTool(request);
+            const modelInfo = checkWebSearch || cacheGeminiPrompt ? await getOpenRouterModel(request.body.model) : undefined;
+            const supportedParams = modelInfo?.supported_parameters;
+            const useWebSearchTool = checkWebSearch && Array.isArray(supportedParams) && supportedParams.includes('tools');
+
             bodyParams = {
                 transforms: getOpenRouterTransforms(request),
                 plugins: getOpenRouterPlugins(request, useWebSearchTool),
@@ -2451,9 +2453,6 @@ router.post('/generate', async function (request, response) {
             }
 
             const isClaude = /^~?anthropic\/claude/.test(request.body.model); // "~" marks the "latest" aliases
-            const isGemini = /google\/gemini/.test(request.body.model);
-            const isCacheableGemini = isGemini && await isOpenRouterModelCacheable(request.body.model);
-            const enableGeminiSystemPromptCache = getConfigValue('gemini.enableSystemPromptCache', false, 'boolean');
 
             if (Array.isArray(request.body.messages)) {
                 embedOpenRouterMedia(request.body.messages, { audio: true, video: true });
@@ -2469,7 +2468,7 @@ router.post('/generate', async function (request, response) {
                     }
                 }
 
-                if (isCacheableGemini && enableGeminiSystemPromptCache) {
+                if (cacheGeminiPrompt && modelInfo?.pricing?.input_cache_write != null) {
                     cachingSystemPromptForOpenRouter(request.body.messages);
                 }
             }
