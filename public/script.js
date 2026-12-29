@@ -6289,7 +6289,7 @@ function addChatsSeparator(mesSendString) {
  * Duplicates a character.
  * @param {object} [options={}] - Options
  * @param {string} [options.avatar] - Avatar key of the character to duplicate. Uses current character if not provided.
- * @param {boolean} [options.silent=false] - Whether to skip the confirmation popup
+ * @param {boolean} [options.silent=false] - Whether to skip the popup that confirms the duplication and asks for a name
  * @returns {Promise<string>} The avatar key of the duplicated character, or empty string if cancelled/failed
  */
 export async function duplicateCharacter({ avatar = null, silent = false } = {}) {
@@ -6310,18 +6310,29 @@ export async function duplicateCharacter({ avatar = null, silent = false } = {})
         targetAvatar = characters[this_chid].avatar;
     }
 
+    const body = { avatar_url: targetAvatar };
+
     // Show confirmation unless silent
     if (!silent) {
+        const currentName = characters.find(c => c.avatar === targetAvatar).name;
         const confirmMessage = $(await renderTemplateAsync('duplicateConfirm'));
-        const confirm = await callGenericPopup(confirmMessage, POPUP_TYPE.CONFIRM);
+        const newName = await callGenericPopup(confirmMessage, POPUP_TYPE.INPUT, currentName);
 
-        if (!confirm) {
+        if (newName === '') {
+            toastr.warning(t`No character name provided.`);
+            return '';
+        }
+
+        if (!newName) {
             console.log('User cancelled duplication');
             return '';
         }
+
+        if (newName !== currentName) {
+            body.new_name = newName;
+        }
     }
 
-    const body = { avatar_url: targetAvatar };
     const response = await fetch('/api/characters/duplicate', {
         method: 'POST',
         headers: getRequestHeaders(),
