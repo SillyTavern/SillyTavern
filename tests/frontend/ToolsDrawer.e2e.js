@@ -35,6 +35,7 @@ test.describe('Tools drawer', () => {
     const addConnection = async (page, key) => {
         await page.getByRole('button', { name: 'Add connection' }).click();
         await page.locator('#tools_drawer').getByLabel('Address').fill(url);
+        await page.locator('#tools_drawer').getByLabel('Login', { exact: true }).selectOption('Key');
         await page.locator('#tools_drawer').getByLabel('Key', { exact: true }).fill(key);
         await page.locator('#tools_drawer').getByLabel('Name').fill(name);
         await page.getByRole('button', { name: 'Connect', exact: true }).click();

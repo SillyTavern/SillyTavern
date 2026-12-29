@@ -1,6 +1,6 @@
 import { main_api } from '../script.js';
 import { t } from './i18n.js';
-import { areLocalProgramsAllowed, deleteMcpConnection, getMcpStatus, refreshMcpTools, saveMcpConnection, showConnectionError } from './mcp.js';
+import { areLocalProgramsAllowed, deleteMcpConnection, finishMcpSignIn, getMcpRedirectUrl, getMcpStatus, refreshMcpTools, saveMcpConnection, showConnectionError, signOutOfMcp, startMcpSignIn } from './mcp.js';
 import { oai_settings } from './openai.js';
 import { Popup, POPUP_RESULT } from './popup.js';
 import { power_user } from './power-user.js';
@@ -11,6 +11,7 @@ import { ToolManager } from './tool-calling.js';
 import { getToolsToLookUp } from './tool-lookup.js';
 import { changeToolState, getToolEntries, registerToolStateCommand } from './tool-entries.js';
 import { createToolsProfile, deleteToolsProfile, findToolsProfile, isToolsProfileChanged, registerToolsProfileCommand, renameToolsProfile, selectToolsProfile, updateToolsProfile } from './tools-profiles.js';
+import { escapeHtml } from './utils.js';
 
 /** @typedef {import('./mcp.js').McpConnection} McpConnection */
 /** @typedef {import('./tool-entries.js').ToolEntry} ToolEntry */
@@ -18,6 +19,8 @@ import { createToolsProfile, deleteToolsProfile, findToolsProfile, isToolsProfil
 
 const getStateLabels = () => ({ [TOOL_STATE.ALWAYS]: t`Always on`, [TOOL_STATE.DEMAND]: t`On demand`, [TOOL_STATE.OFF]: t`Off` });
 const getRuleLabels = () => ({ [TOOL_RULE.FREE]: t`Always allow`, [TOOL_RULE.ASK]: t`Ask first`, [TOOL_RULE.BLOCKED]: t`Blocked` });
+
+const getLoginLabels = () => ({ auto: t`Automatic`, key: t`Key`, client: t`Client ID and secret` });
 
 const openEntries = new Set();
 let search = '';
@@ -82,6 +85,48 @@ function createRuleSelect(entry, tool) {
 }
 
 /**
+ * @param {McpConnection} connection The connection
+ * @param {{needsLogin?: boolean}|null} error Why it cannot be used
+ * @returns {boolean} Whether the user can solve the problem by signing in
+ */
+const canSignIn = (connection, error) => connection.auth?.mode === 'auto' && !!error?.needsLogin;
+
+/**
+ * Some servers list their tools without a login, for example those of Google. Who entered the client ID of an own app wants to sign in right away.
+ * @param {McpConnection} connection The connection
+ * @returns {boolean} Whether the sign-in is offered although the server did not ask for it yet
+ */
+const canSignInEarly = connection => connection.auth?.mode === 'auto' && !!connection.auth.clientId && !connection.isSignedIn;
+
+/**
+ * Opens the page of a server where the user signs in. The connection is loaded again when the user comes back.
+ * @param {McpConnection} connection The connection
+ */
+async function signIn(connection) {
+    // Opened before the request, browsers block windows that do not open right after a click
+    const page = window.open('about:blank', '_blank');
+    try {
+        const { url, needsAddress } = await startMcpSignIn(connection.id);
+        if (page) {
+            // The page of the server gets no access to SillyTavern
+            page.opener = null;
+            page.location.replace(url);
+        }
+        const title = t`Sign in to "${escapeHtml(connection.name)}"`;
+        const link = `<p><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${t`Open the sign-in page`}</a></p>`;
+        if (needsAddress) {
+            const address = await Popup.show.input(title, `${link}<p>${t`The last page fails to load on this device. Copy its full address and paste it here.`}</p>`);
+            address && await finishMcpSignIn(address);
+        } else if (!page) {
+            await Popup.show.text(title, link);
+        }
+    } catch (error) {
+        page?.close();
+        showConnectionError(connection, error);
+    }
+}
+
+/**
  * Creates the short text next to the name of a connection.
  * @param {ToolEntry} entry The entry
  * @returns {HTMLElement|null} The text
@@ -92,7 +137,7 @@ function createStatusText(entry) {
         return null;
     }
     if (error) {
-        return create('span', { class: 'tools_problem' }, error.needsLogin ? t`Login failed` : t`Not connected`);
+        return create('span', { class: 'tools_problem' }, canSignIn(entry.connection, error) ? t`Sign-in needed` : error.needsLogin ? t`Login failed` : t`Not connected`);
     }
     const usable = entry.tools.filter(tool => tool.rule !== TOOL_RULE.BLOCKED).length;
     return create('span', { class: 'tools_quiet' }, isLoading ? t`Connecting…` : usable === 1 ? t`1 tool` : t`${usable} tools`);
@@ -108,7 +153,7 @@ function createConnectionDetails(entry) {
     const { error, isLoading } = getMcpStatus(entry.id);
     const isOff = entry.state === TOOL_STATE.OFF;
     const remove = async () => {
-        const answer = await Popup.show.confirm(t`Remove "${connection.name}"?`, t`Its address, key and tool settings are deleted.`);
+        const answer = await Popup.show.confirm(t`Remove "${escapeHtml(connection.name)}"?`, t`The address, login and tool settings will be deleted.`);
         if (answer === POPUP_RESULT.AFFIRMATIVE) {
             await deleteMcpConnection(entry.id).catch(error => showConnectionError(connection, error));
         }
@@ -123,7 +168,9 @@ function createConnectionDetails(entry) {
                 tool.about && create('div', { class: 'tools_quiet tools_about', title: tool.about }, tool.about)),
             createRuleSelect(entry, tool))),
         create('div', { class: 'tools_actions' },
+            !isOff && !isLoading && (canSignIn(connection, error) || canSignInEarly(connection)) && createButton(t`Sign in`, () => signIn(connection), `login ${entry.id}`),
             !isOff && !isLoading && createButton(error ? t`Try again` : t`Refresh tools`, () => changeToolState(entry, entry.state), `refresh ${entry.id}`),
+            !error && connection.isSignedIn && createButton(t`Sign out`, () => signOutOfMcp(entry.id).catch(error => showConnectionError(connection, error)), `login ${entry.id}`),
             createButton(t`Edit`, () => showForm(connection), `edit ${entry.id}`),
             createButton(t`Remove`, remove, `remove ${entry.id}`)),
     ].filter(Boolean);
@@ -205,7 +252,7 @@ function createProfileLine() {
     const options = { '': t`None`, ...Object.fromEntries(power_user.tools.profiles.map(({ id, name }) => [id, name])) };
     const createAction = (icon, label, key, onclick) => create('button', { type: 'button', class: 'menu_button', title: label, 'aria-label': label, 'data-key': key, onclick }, createIcon(icon));
     const remove = async () => {
-        const answer = await Popup.show.confirm(t`Delete the tools profile "${profile.name}"?`, t`This action cannot be undone.`);
+        const answer = await Popup.show.confirm(t`Delete the tools profile "${escapeHtml(profile.name)}"?`, t`This action cannot be undone.`);
         answer === POPUP_RESULT.AFFIRMATIVE && deleteToolsProfile(profile);
     };
     return [
@@ -287,23 +334,60 @@ async function drawTotals() {
  * @returns {{http: HTMLElement, stdio: HTMLElement}} Fields by kind
  */
 function createKindFields(connection) {
-    const headerName = connection?.auth?.mode === 'header' ? connection.auth.name : '';
-    const env = (connection?.env ?? []).map(name => `${name}=`);
+    const getNames = (names, separator) => (names ?? []).map(name => name + separator);
     return {
         http: create('div', { class: 'tools_fields' },
             createField(t`Address`, createInput('url', connection?.url, { placeholder: 'https://example.com/mcp', inputmode: 'url' })),
-            createField(t`Key`, createInput('key', '', { type: 'password', autocomplete: 'new-password', placeholder: connection?.hasKey ? t`A key is saved. Leave empty to keep it.` : t`Only if the server needs one` })),
-            create('details', { open: !!headerName },
-                create('summary', {}, t`More options`),
-                createField(t`Header for the key`, createInput('header', headerName, { placeholder: 'Authorization' }), t`Leave empty unless the server asks for a different header.`),
-                connection?.hasKey && create('label', { class: 'checkbox_label' }, create('input', { type: 'checkbox', name: 'forgetKey' }), create('span', {}, t`Delete the saved key`)))),
+            ...createLoginFields(connection, getNames(connection?.headers, ':'))),
         stdio: create('div', { class: 'tools_fields' },
             create('p', { class: 'tools_quiet' }, t`Runs a program on the SillyTavern server. Only add programs you trust.`),
             createField(t`Program`, createInput('command', connection?.command, { placeholder: 'npx' })),
             createField(t`Arguments, one per line`, createArea('args', connection?.args ?? [], '-y\nsome-mcp-server')),
             createField(t`Working directory`, createInput('cwd', connection?.cwd), t`Optional`),
-            createField(t`Environment variables, one per line`, createArea('env', env, 'API_KEY=…'), t`Leave a value empty to keep the saved one.`)),
+            createField(t`Environment variables, one per line`, createArea('env', getNames(connection?.env, '='), 'API_KEY=…'), t`Leave a value empty to keep the saved one.`)),
     };
+}
+
+/**
+ * Creates the fields for the login to a server.
+ * @param {McpConnection|null} connection The connection to change
+ * @param {string[]} headers Lines with the names of the stored headers
+ * @returns {HTMLElement[]} Fields
+ */
+function createLoginFields(connection, headers) {
+    const { mode = 'auto', clientId = '', scope = '' } = connection?.auth ?? {};
+    const getSecretAttributes = isSaved => ({ type: 'password', autocomplete: 'new-password', placeholder: isSaved ? t`Saved. Leave empty to keep.` : '' });
+    const hint = create('span', { class: 'tools_quiet' });
+    const hints = {
+        auto: t`Sign in with the browser if the server requires it.`,
+        key: t`API key or token. Use {key} in the address to insert it there.`,
+        client: t`OAuth client credentials. The secret can also be a private key.`,
+    };
+    const key = createField(t`Key`, createInput('key', '', getSecretAttributes(connection?.hasKey)));
+    const app = create('div', { class: 'tools_fields' },
+        createField(t`Client ID`, createInput('clientId', clientId)),
+        createField(t`Client secret`, createInput('clientSecret', '', getSecretAttributes(connection?.hasClientSecret))));
+    const appHint = create('p', { class: 'tools_quiet' }, t`Required if the server does not register apps automatically. Redirect address: ${getMcpRedirectUrl()}`);
+    const scopeField = createField(t`Scope`, createInput('scope', scope), t`OAuth scope, if the server requires one`);
+    const main = create('div', { class: 'tools_fields' });
+    const more = create('div', { class: 'tools_fields' });
+
+    const showMode = value => {
+        hint.textContent = hints[value];
+        main.replaceChildren(...{ auto: [], key: [key], client: [app] }[value]);
+        more.replaceChildren(
+            ...{ auto: [app, appHint, scopeField], key: [], client: [scopeField] }[value],
+            headersField);
+    };
+    const headersField = createField(t`Headers, one per line`, createArea('headers', headers, 'X-Team: …'), t`Sent with every request. Leave a value empty to keep the saved one.`);
+    const login = createSelect(getLoginLabels(), mode, t`Login`, 'login', showMode);
+    login.name = 'login';
+    showMode(mode);
+    return [
+        create('label', { class: 'tools_field' }, create('span', {}, t`Login`), login, hint),
+        main,
+        create('details', { open: !!(headers.length || scope || (mode === 'auto' && clientId)) }, create('summary', {}, t`More options`), more),
+    ];
 }
 
 const createField = (label, input, hint = '') => create('label', { class: 'tools_field' }, create('span', {}, label), input, hint && create('span', { class: 'tools_quiet' }, hint));
@@ -337,7 +421,8 @@ function showForm(connection = null) {
             const saved = await saveMcpConnection({ id: connection?.id, type, ...readForm(new FormData(form), type, connection) });
             close();
             openEntries.add(saved.id);
-            await refreshMcpTools(saved.id).catch(error => showConnectionError(saved, error));
+            // The button to sign in is right there, an error message would only be in the way
+            await refreshMcpTools(saved.id).catch(error => canSignIn(saved, error) || showConnectionError(saved, error));
         } catch (error) {
             problem.textContent = error.message;
             submit.disabled = false;
@@ -368,23 +453,27 @@ function showForm(connection = null) {
 function readForm(data, type, connection) {
     const get = name => String(data.get(name) ?? '').trim();
     const getLines = name => String(data.get(name) ?? '').split(/\r?\n/).filter(line => line.trim());
+    // Values by name. A stored value is not shown, so it stays when its line has no value.
+    const getSecretValues = (field, separator, saved = []) => Object.fromEntries(getLines(field).map(line => {
+        const [name, ...rest] = line.split(separator);
+        const value = rest.join(separator).replace(/^ /, '');
+        return [name.trim(), value || (saved.includes(name.trim()) ? null : '')];
+    }));
 
     if (type === 'stdio') {
         const command = get('command');
-        const env = Object.fromEntries(getLines('env').map(line => {
-            const [name, ...value] = line.split('=');
-            const isSaved = connection?.env.includes(name.trim());
-            return [name.trim(), value.join('=') || (isSaved ? null : '')];
-        }));
-        return { name: get('name') || command.split(/[\\/]/).pop(), command, args: getLines('args'), cwd: get('cwd'), env };
+        return { name: get('name') || command.split(/[\\/]/).pop(), command, args: getLines('args'), cwd: get('cwd'), env: getSecretValues('env', '=', connection?.env) };
     }
 
     const url = get('url');
-    const key = get('key');
-    const header = get('header');
-    const keepsKey = connection?.hasKey && !data.has('forgetKey');
-    const auth = !key && !keepsKey ? { mode: 'none' } : header ? { mode: 'header', name: header } : { mode: 'bearer' };
-    return { name: get('name') || (URL.canParse(url) ? new URL(url).hostname : t`MCP server`), url, key, auth };
+    return {
+        name: get('name') || (URL.canParse(url) ? new URL(url).hostname : t`MCP server`),
+        url,
+        auth: { mode: get('login'), clientId: get('clientId'), scope: get('scope') },
+        key: get('key'),
+        clientSecret: get('clientSecret'),
+        headers: getSecretValues('headers', ':', connection?.headers),
+    };
 }
 
 /** Creates the drawer with the connections and the tools. */

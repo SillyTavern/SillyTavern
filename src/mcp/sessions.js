@@ -1,9 +1,8 @@
-import { Readable } from 'node:stream';
-import fetch from 'node-fetch';
-import { Client, SdkError, SdkErrorCode, SdkHttpError, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client';
+import { Client, SdkHttpError, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { createAgentSelector } from '../private-request-filter.js';
 import { getVersion } from '../util.js';
+import { createAuthProvider, rememberMissingRights } from './login.js';
+import { createServerFetch, toServerError } from './requests.js';
 
 /** @typedef {import('./connections.js').McpConnection} McpConnection */
 /** @typedef {import('./connections.js').McpCredentials} McpCredentials */
@@ -17,23 +16,9 @@ import { getVersion } from '../util.js';
 const CONNECT_TIMEOUT = 30 * 1000;
 const CALL_TIMEOUT = 5 * 60 * 1000;
 const CLOSE_TIMEOUT = 5 * 1000;
-const ERROR_TEXT_LIMIT = 500;
-// Enough for large images. The answer of a server has to fit into the memory.
-const RESPONSE_SIZE_LIMIT = 50 * 1024 * 1024;
+// Where the key goes in the address. A URL turns the brackets in its path into codes.
+const KEY_PLACEHOLDER = /\{key\}|%7Bkey%7D/i;
 const PROGRAM_OUTPUT_LIMIT = 4 * 1024;
-const MIN_REDACTED_LENGTH = 8;
-
-/** A problem with an MCP server. Its message has no stored keys in it and can be shown to the user. */
-export class McpServerError extends Error {
-    /**
-     * @param {string} message Error message
-     * @param {{needsLogin?: boolean}} [options] Whether the server did not accept the login
-     */
-    constructor(message, { needsLogin = false } = {}) {
-        super(message);
-        this.needsLogin = needsLogin;
-    }
-}
 
 /**
  * Open sessions, by user and connection.
@@ -45,50 +30,22 @@ const sessions = new Map();
 let version = null;
 
 /**
- * Creates a stream that stops when a server sends too much.
- * @returns {TransformStream<Uint8Array, Uint8Array>} Stream for the answer
- */
-function createSizeLimit() {
-    let size = 0;
-    return new TransformStream({
-        transform(chunk, controller) {
-            size += chunk.length;
-            size > RESPONSE_SIZE_LIMIT ? controller.error(new McpServerError('The server response is too large.')) : controller.enqueue(chunk);
-        },
-    });
-}
-
-/**
- * Creates what sends the requests of the MCP client, the same way as all other requests of the server.
- * The built-in fetch would go past the private request filter and the request proxy.
- * @param {string} address Address of the server that the user entered. A server on the internet cannot lead into the private network.
- * @returns {(url: string|URL, init?: RequestInit) => Promise<Response>} Sends a request
- */
-function createServerFetch(address) {
-    const agent = createAgentSelector(address);
-    return async (url, init) => {
-        const response = await fetch(url, /** @type {any} */ ({ ...init, agent }));
-        const hasBody = response.body && ![204, 205, 304].includes(response.status);
-        return new Response(hasBody ? /** @type {any} */ (Readable.toWeb(/** @type {Readable} */ (response.body))).pipeThrough(createSizeLimit()) : null, {
-            status: response.status,
-            statusText: response.statusText,
-            headers: [...response.headers],
-        });
-    };
-}
-
-/**
  * Creates the transport of a connection.
+ * @param {import('./connections.js').McpConnectionStore} store Connections of the user
  * @param {McpConnection} connection The connection
  * @param {McpCredentials} credentials Stored values of the connection
  * @returns {{transport: StreamableHTTPClientTransport|StdioClientTransport, getProgramOutput: () => string}} Transport
  */
-function createTransport(connection, credentials) {
+function createTransport(store, connection, credentials) {
     if (connection.type === 'http') {
-        const headers = 'name' in connection.auth && credentials.key
-            ? { [connection.auth.name]: connection.auth.prefix + credentials.key }
-            : {};
-        const transport = new StreamableHTTPClientTransport(new URL(connection.url), { fetch: createServerFetch(connection.url), requestInit: { headers } });
+        const { key, headers } = credentials;
+        const url = connection.url.replace(KEY_PLACEHOLDER, encodeURIComponent(key));
+        const isKeyInUrl = url !== connection.url;
+        const transport = new StreamableHTTPClientTransport(new URL(url), {
+            fetch: createServerFetch(url),
+            requestInit: { headers: { ...(key && !isKeyInUrl ? { Authorization: `Bearer ${key}` } : {}), ...headers } },
+            authProvider: createAuthProvider(store, connection),
+        });
         return { transport, getProgramOutput: () => '' };
     }
 
@@ -106,42 +63,15 @@ function createTransport(connection, credentials) {
 }
 
 /**
- * Turns an error into one that can be shown to the user.
- * @param {any} error Original error
- * @param {McpCredentials} credentials Stored values, removed from the message
- * @param {string} [programOutput] Last output of a local program
- * @returns {McpServerError} Error for the user
- */
-function toServerError(error, credentials, programOutput = '') {
-    if (error instanceof McpServerError) {
-        return error;
-    }
-    if (error instanceof UnauthorizedError || (error instanceof SdkHttpError && [401, 403].includes(error.status))) {
-        return new McpServerError('The server did not accept the login. Check the key of this connection.', { needsLogin: true });
-    }
-    if (error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout) {
-        return new McpServerError('The server did not respond in time.');
-    }
-    if (error?.code === 'ENOENT') {
-        return new McpServerError('The program or its folder was not found.');
-    }
-
-    const values = [credentials.key, ...Object.values(credentials.env).filter(x => x.length >= MIN_REDACTED_LENGTH)];
-    const redact = text => values.filter(Boolean).reduce((result, value) => result.replaceAll(value, '[redacted]'), text);
-    const message = redact(String(error?.message ?? error)).slice(0, ERROR_TEXT_LIMIT);
-    const output = redact(programOutput).slice(-ERROR_TEXT_LIMIT);
-    return new McpServerError(output ? `${message}\n${output}` : message);
-}
-
-/**
  * Connects to a server.
+ * @param {import('./connections.js').McpConnectionStore} store Connections of the user
  * @param {McpConnection} connection The connection
  * @param {McpCredentials} credentials Stored values of the connection
  * @param {() => void} onClose Called when the session ended
  * @returns {Promise<McpSession>} The session
  */
-async function openSession(connection, credentials, onClose) {
-    const { transport, getProgramOutput } = createTransport(connection, credentials);
+async function openSession(store, connection, credentials, onClose) {
+    const { transport, getProgramOutput } = createTransport(store, connection, credentials);
     const { pkgVersion } = await (version ??= getVersion());
     const client = new Client({ name: 'SillyTavern', version: pkgVersion }, {
         // Uses the current protocol, and the older one for servers that do not know it yet.
@@ -163,7 +93,7 @@ async function openSession(connection, credentials, onClose) {
         return { client, close };
     } catch (error) {
         await client.close().catch(() => { });
-        throw toServerError(error, credentials, getProgramOutput());
+        throw toServerError(error, connection, store.getCredentials(connection.id), getProgramOutput());
     }
 }
 
@@ -243,7 +173,8 @@ export class McpSessions {
                 await this.close(id);
                 return this.#use(id, action, true);
             }
-            throw toServerError(error, credentials);
+            rememberMissingRights(this.store, id, error);
+            throw toServerError(error, connection, this.store.getCredentials(id));
         }
     }
 
@@ -265,7 +196,7 @@ export class McpSessions {
                 sessions.delete(key);
             }
         };
-        const session = openSession(connection, credentials, forget);
+        const session = openSession(this.store, connection, credentials, forget);
         sessions.set(key, session);
         session.catch(forget);
         return session;

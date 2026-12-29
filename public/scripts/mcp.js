@@ -12,8 +12,11 @@ import { saveBase64AsFile } from './utils.js';
  * @property {string} target Identifies the server it leads to
  * @property {'http'|'stdio'} type Server with a web address, or program on the computer that runs SillyTavern
  * @property {string} [url] Address of the server
- * @property {{mode: string, name?: string, prefix?: string}} [auth] How the key is sent
+ * @property {{mode: 'auto'|'key'|'client', clientId?: string, scope?: string}} [auth] How SillyTavern logs in
  * @property {boolean} [hasKey] Whether a key is stored
+ * @property {boolean} [hasClientSecret] Whether a client secret is stored
+ * @property {boolean} [isSignedIn] Whether the user signed in with the browser
+ * @property {string[]} [headers] Names of the stored additional headers
  * @property {string} [command] Program to start
  * @property {string[]} [args] Arguments of the program
  * @property {string} [cwd] Folder the program runs in
@@ -36,6 +39,8 @@ import { saveBase64AsFile } from './utils.js';
  */
 
 const IMAGE_FOLDER = 'mcp';
+// Same name as in the page that the server shows after a sign-in
+const SIGN_IN_CHANNEL = 'mcp-sign-in';
 // What the model providers accept as the name of a tool.
 const INVALID_TOOL_NAME_CHARACTERS = /[^a-zA-Z0-9_-]/g;
 const MAX_TOOL_NAME_LENGTH = 64;
@@ -43,6 +48,7 @@ const MAX_TOOL_NAME_LENGTH = 64;
 /** @type {McpConnection[]} */
 let connections = [];
 let canUseLocalPrograms = false;
+let redirectUrl = '';
 
 /** @type {Map<string, McpStatus>} */
 const statuses = new Map();
@@ -80,6 +86,14 @@ export function areLocalProgramsAllowed() {
 }
 
 /**
+ * Gets the address that login servers send the user back to. Some servers want to know it in advance.
+ * @returns {string} Address
+ */
+export function getMcpRedirectUrl() {
+    return redirectUrl;
+}
+
+/**
  * Gets what is known about the server of a connection.
  * @param {string} id Id of the connection
  * @returns {McpStatus} Status
@@ -108,7 +122,7 @@ function setConnections(list) {
 
 /**
  * Adds a connection and turns it on, or changes an existing one.
- * @param {object} details Connection, with the key or environment variables if they change
+ * @param {object} details Connection, with its secret values if they change
  * @returns {Promise<McpConnection>} The saved connection. Its tools are not loaded yet.
  */
 export async function saveMcpConnection(details) {
@@ -129,6 +143,45 @@ export async function deleteMcpConnection(id) {
     connections = connections.filter(x => x.id !== id);
     statuses.delete(id);
     forgetToolAccess(id);
+}
+
+/**
+ * Starts to sign in to a server.
+ * @param {string} id Id of the connection
+ * @returns {Promise<{url: string, needsAddress: boolean}>} Page for the user to open, and whether the user has to copy the address it ends at
+ */
+export async function startMcpSignIn(id) {
+    return request('sign-in', { id });
+}
+
+/**
+ * Finishes a sign-in whose last page could not be opened by the browser.
+ * @param {string} address Address of that page
+ */
+export async function finishMcpSignIn(address) {
+    const { id } = await request('sign-in/finish', { address });
+    await loadSignedInConnection(id);
+}
+
+/**
+ * Signs out of a server.
+ * @param {string} id Id of the connection
+ */
+export async function signOutOfMcp(id) {
+    const connection = await request('sign-out', { id });
+    setConnections(connections.map(x => x.id === id ? connection : x));
+    // Now the server asks for a login again, which is what the user wanted
+    await refreshMcpTools(id).catch(() => { });
+}
+
+/**
+ * Gets the tools of a connection after the user signed in.
+ * @param {string} id Id of the connection
+ */
+async function loadSignedInConnection(id) {
+    const { connections: current } = await request('list');
+    setConnections(connections.map(x => x.id === id ? current.find(y => y.id === id) ?? x : x));
+    await refreshMcpTools(id);
 }
 
 /**
@@ -195,10 +248,16 @@ function registerTool(connection, tool) {
         parameters: tool.inputSchema,
         connection: { id: connection.id, name: connection.name, tool: tool.name, target: connection.target },
         action: async (args, { signal }) => {
-            // The user may have changed the connection while a question was open
-            const { id, target } = getUsableConnection(connection.id, connection.target);
-            const result = await request('call', { id, target, name: tool.name, args: args ?? {} }, signal);
-            return createToolResult(result, tool);
+            try {
+                // The user may have changed the connection while a question was open
+                const { id, target } = getUsableConnection(connection.id, connection.target);
+                const result = await request('call', { id, target, name: tool.name, args: args ?? {} }, signal);
+                return await createToolResult(result, tool);
+            } catch (error) {
+                // Some servers only ask for a login once a tool is used. The drawer then offers to sign in.
+                error.needsLogin && updateStatus(connection.id, { error });
+                throw error;
+            }
         },
     });
 }
@@ -301,12 +360,14 @@ export function showConnectionError(connection, error) {
 export async function initMcp() {
     try {
         const result = await request('list');
-        canUseLocalPrograms = result.localPrograms;
+        ({ redirectUrl, localPrograms: canUseLocalPrograms } = result);
         setConnections(result.connections);
         toolEvents.dispatchEvent(new Event('change'));
     } catch (error) {
         console.error('[MCP] Could not load the connections:', error);
         return;
     }
-    connections.forEach(connection => refreshMcpTools(connection.id).catch(error => showConnectionError(connection, error)));
+    const showError = id => error => showConnectionError(connections.find(x => x.id === id), error);
+    new BroadcastChannel(SIGN_IN_CHANNEL).addEventListener('message', ({ data: id }) => loadSignedInConnection(id).catch(showError(id)));
+    connections.forEach(({ id }) => refreshMcpTools(id).catch(showError(id)));
 }
