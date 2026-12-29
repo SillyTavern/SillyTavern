@@ -5,7 +5,7 @@ const fn = () => jest.fn();
 const stub = (keys) => Object.fromEntries(keys.map((k) => [k, fn()]));
 for (const [mod, exports] of [
     ['../public/lib.js', stub(['moment'])],
-    ['../public/script.js', { ...stub(['closeMessageEditor', 'messageFormatting', 'saveChatConditional', 'saveChatDebounced', 'saveSettingsDebounced', 'substituteParams', 'syncMesToSwipe', 'updateMessageBlock']), chat: [], event_types: {}, eventSource: { emit: fn() }, main_api: 'openai' }],
+    ['../public/script.js', { ...stub(['closeMessageEditor', 'messageFormatting', 'saveChatConditional', 'saveChatDebounced', 'saveSettingsDebounced', 'substituteParams', 'syncMesToSwipe', 'updateMessageBlock', 'updateMessageTokenCount']), chat: [], event_types: {}, eventSource: { emit: fn() }, main_api: 'openai' }],
     ['../public/scripts/extensions/regex/engine.js', { getRegexedString: fn(), regex_placement: {} }],
     ['../public/scripts/i18n.js', stub(['getCurrentLocale', 't', 'translate'])],
     ['../public/scripts/macros/macro-system.js', { macros: {}, MacroCategory: {} }],

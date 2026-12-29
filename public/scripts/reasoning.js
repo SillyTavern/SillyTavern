@@ -1,7 +1,7 @@
 import {
     moment,
 } from '../lib.js';
-import { chat, closeMessageEditor, event_types, eventSource, main_api, messageFormatting, saveChatConditional, saveChatDebounced, saveSettingsDebounced, substituteParams, syncMesToSwipe, updateMessageBlock } from '../script.js';
+import { chat, closeMessageEditor, event_types, eventSource, main_api, messageFormatting, saveChatConditional, saveChatDebounced, saveSettingsDebounced, substituteParams, syncMesToSwipe, updateMessageBlock, updateMessageTokenCount } from '../script.js';
 import { getRegexedString, regex_placement } from './extensions/regex/engine.js';
 import { getCurrentLocale, t, translate } from './i18n.js';
 import { macros, MacroCategory } from './macros/macro-system.js';
@@ -961,6 +961,7 @@ function registerReasoningSlashCommands() {
 
             message.extra.reasoning = String(value ?? '');
             message.extra.reasoning_type = ReasoningType.Manual;
+            updateMessageTokenCount(message);
             await saveChatConditional();
 
             closeMessageEditor('reasoning');
@@ -1319,10 +1320,15 @@ function setReasoningEventHandlers() {
         newReasoning = substituteParams(newReasoning);
         textarea.remove();
         if (newReasoning === message.extra.reasoning) {
+            // With auto-save on, the edit is already in the message.
+            if (power_user.auto_save_msg_edits) {
+                updateMessageTokenCount(message);
+            }
             closeReasoningDetailsWithoutContent(messageBlock);
             return;
         }
         updateReasoningFromValue(message, newReasoning);
+        updateMessageTokenCount(message);
         await saveChatConditional();
         updateMessageBlock(messageId, message, { rerenderMessage: !messageBlock.find('.edit_textarea').length });
         closeReasoningDetailsWithoutContent(messageBlock);
@@ -1335,7 +1341,7 @@ function setReasoningEventHandlers() {
         e.stopPropagation();
         e.preventDefault();
 
-        const { messageBlock } = getMessageFromJquery(this);
+        const { message, messageBlock } = getMessageFromJquery(this);
         const textarea = messageBlock.find('.reasoning_edit_textarea');
         textarea.remove();
 
@@ -1343,6 +1349,11 @@ function setReasoningEventHandlers() {
 
         updateReasoningUI(messageBlock);
         closeReasoningDetailsWithoutContent(messageBlock);
+
+        // With auto-save on, the canceled edit is already in the message.
+        if (power_user.auto_save_msg_edits) {
+            updateMessageTokenCount(message);
+        }
     });
 
     $(document).on('click', '.mes_edit_add_reasoning', async function () {
@@ -1392,6 +1403,7 @@ function setReasoningEventHandlers() {
         message.extra.reasoning = '';
         delete message.extra.reasoning_type;
         delete message.extra.reasoning_duration;
+        updateMessageTokenCount(message);
         await saveChatConditional();
         updateMessageBlock(messageId, message, { rerenderMessage: !messageBlock.find('.edit_textarea').length });
         const textarea = messageBlock.find('.reasoning_edit_textarea');

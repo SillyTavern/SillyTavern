@@ -8745,12 +8745,72 @@ export async function messageEdit(editMessageId) {
 }
 
 /**
+ * Recounts the tokens of a message after its text or reasoning was changed.
+ * Doesn't have to be awaited: a count that is outdated when it arrives is ignored.
+ * Call it right before saving the chat, so that the new count is usually part of that save.
+ * @param {ChatMessage} message Message object
+ * @returns {Promise<void>}
+ */
+export async function updateMessageTokenCount(message) {
+    // System messages are not counted, but a message that was counted before it was hidden is kept up to date.
+    const isCounted = message?.extra?.token_count || (power_user.message_token_count_enabled && message && !message.is_system);
+    if (!isCounted) {
+        return;
+    }
+
+    try {
+        const messageId = chat.indexOf(message);
+        const swipeId = message.swipe_id;
+        if (messageId === -1 || swipeId >= message.swipes?.length) {
+            return;
+        }
+
+        // Save the edit on its swipe even if the token count doesn't change.
+        syncMesToSwipe(messageId);
+        const swipe = message.swipe_info?.[swipeId];
+        const countedText = (message.extra?.reasoning || '') + message.mes;
+        const tokenCount = await getTokenCountAsync(countedText, 0);
+
+        // The message may have moved, or its swipe may have been deleted or replaced.
+        const currentId = chat.indexOf(message);
+        if (currentId === -1 || message.swipe_info?.[swipeId] !== swipe) {
+            return;
+        }
+
+        const isActive = message.swipe_id === swipeId;
+        const text = isActive ? message.mes : message.swipes?.[swipeId];
+        const extra = isActive ? message.extra : swipe?.extra;
+        if ((extra?.reasoning || '') + text !== countedText || tokenCount === extra?.token_count) {
+            return;
+        }
+
+        if (swipe) {
+            swipe.extra ??= {};
+            swipe.extra.token_count = tokenCount;
+        }
+        if (isActive) {
+            message.extra ??= {};
+            message.extra.token_count = tokenCount;
+            chatElement.find(`.mes[mesid="${currentId}"] .tokenCounterDisplay`).text(tokenCount ? `${tokenCount}t` : '');
+        }
+
+        // An unfinished swipe must not be saved. The count is then saved with the next change to the chat.
+        if (swipeState === SWIPE_STATE.NONE) {
+            saveChatDebounced();
+        }
+    } catch (error) {
+        console.warn('Could not update the token count of a message', error);
+    }
+}
+
+/**
  * Close the open message editor.
  * This deletes the user's unsaved changes.
  * @param {number} [messageId=this_edit_mes_id]
  */
 async function messageEditCancel(messageId = this_edit_mes_id) {
-    let text = chat[messageId].mes;
+    const message = chat[messageId];
+    let text = message.mes;
     let thisMesDiv;
     // If this is the button then select it's parent. Otherwise, select by messageId.
     if (this?.classList?.contains('mes_edit_cancel')) {
@@ -8789,6 +8849,11 @@ async function messageEditCancel(messageId = this_edit_mes_id) {
     }
 
     showSwipeButtons();
+
+    // With auto-save on, the canceled edits are already in the message.
+    if (power_user.auto_save_msg_edits) {
+        updateMessageTokenCount(message);
+    }
 }
 
 /**
@@ -8883,6 +8948,7 @@ async function messageEditDone(div) {
 
     await eventSource.emit(event_types.MESSAGE_UPDATED, this_edit_mes_id);
     this_edit_mes_id = undefined;
+    updateMessageTokenCount(mes);
     await saveChatConditional();
     showSwipeButtons();
 }
@@ -12526,6 +12592,7 @@ jQuery(async function () {
         this_edit_mes_element.after(newMessageElement);
 
         updateViewMessageIds();
+        updateMessageTokenCount(clone);
         await saveChatConditional();
         chatElement[0].scrollTop = oldScroll;
         showSwipeButtons();
