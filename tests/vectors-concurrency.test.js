@@ -62,3 +62,17 @@ test('parallel writes survive a provider JSON error and subsequent writes', asyn
         await fs.rm(vectors, { recursive: true, force: true });
     }
 });
+
+test('a provider error before index creation logs only the original error', async () => {
+    const vectors = await fs.mkdtemp(path.join(os.tmpdir(), 'st-vectors-'));
+    const error = new SyntaxError('Invalid provider response');
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+        embed.mockRejectedValueOnce(error);
+        expect(await request(vectors, '/insert', [{ hash: 1, text: 'one', index: 0 }])).toBe(500);
+        expect(log.mock.calls).toEqual([[error]]);
+    } finally {
+        log.mockRestore();
+        await fs.rm(vectors, { recursive: true, force: true });
+    }
+});
