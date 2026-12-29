@@ -4413,5 +4413,20 @@
     "sd_prompt_8": "Personaje (modo multimodal)",
     "sd_prompt_9": "Usuario (modo multimodal)",
     "stats_header_Character": "personaje",
-    "stats_header_User": "usuario"
+    "stats_header_User": "usuario",
+    "Extension ${0} could not be deleted. See the browser console for details.": "La extensión ${0} no se pudo borrar. Más detalles en la consola del navegador.",
+    "No messages, only chat details": "No hay mensajes, sólo metadatos del chat",
+    "Personality": "Personalidad",
+    "Sets the ${0} override for the current chat. Returns the current one if no text is given.": "Establece una anulación de ${0} para el chat actual. Si no hay texto, devuelve la actual.",
+    "The provider blocked the prompt (${0}).": "El proveedor bloqueó el prompt (${0}).",
+    "The provider stopped the reply as possible recitation of copyrighted text.": "El proveedor frenó la respuesta por posible violación de copyright.",
+    "The provider stopped the reply for an unspecified reason.": "El proveedor frenó la respuesta sin motivo especificado.",
+    "The provider's content filter stopped the reply (${0}).": "El filtro de contenido del proveedor frenó la respuesta (${0}).",
+    "The reply reached Max Response Length (${0} tokens, including reasoning). Continue the message or increase the limit.": "La respuesta alcanzó la longitud máxima (${0} tokens, incl. razon.). Dale a Continuar o aumenta el límite.",
+    "The reply reached Max Response Length. Continue the message or increase the limit.": "La respuesta alcanzó la longitud máxima. Dale a Continuar o aumenta el límite.",
+    "This chat has no messages. Its file only has chat details, like the creation date and settings. Write a message to start.": "Este chat no tiene mensajes. El archivo sólo contiene metadatos, como la fecha y ajustes de creación. Escribe un mensaje para empezar.",
+    "Type Personality here...": "Escribe la personalidad aquí...",
+    "remove the override": "eliminar la anulación",
+    "the current ${0} override": "la anulación de ${0} actual",
+    "the new ${0} override": "la nueva anulación de ${0}"
 }
