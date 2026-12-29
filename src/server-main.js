@@ -245,7 +245,18 @@ app.use('/api/users', usersPublicRouter);
 
 // Everything below this line requires authentication
 app.use(requireLoginMiddleware);
-app.post('/api/ping', (request, response) => {
+
+// /version JSON describes the current checkout. Compare the running build
+// on both routes even if the checkout changes before the next restart.
+let serverVersion;
+function reportServerVersion(_request, response, next) {
+    if (serverVersion) {
+        response.set('X-ST-Server-Version', serverVersion);
+    }
+    next();
+}
+
+app.post('/api/ping', reportServerVersion, (request, response) => {
     if (request.query.extend && request.session) {
         request.session.touch = Date.now();
     }
@@ -269,7 +280,7 @@ app.use(getUploadMiddleware(uploadsPath));
 app.use(multerMonkeyPatch);
 app.use(removeUploadWhenDone);
 
-app.get('/version', async function (_, response) {
+app.get('/version', reportServerVersion, async function (_, response) {
     const data = await getVersion();
     response.send(data);
 });
@@ -283,6 +294,12 @@ setupPrivateEndpoints(app);
  */
 async function preSetupTasks() {
     const version = await getVersion();
+    if (/^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(version.pkgVersion)) {
+        serverVersion = version.pkgVersion;
+        if (/^[a-f\d]{7,64}$/i.test(version.gitRevision)) {
+            serverVersion += '/' + version.gitRevision;
+        }
+    }
 
     // Print formatted header
     console.log();

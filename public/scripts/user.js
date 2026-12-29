@@ -1,4 +1,5 @@
 import { getRequestHeaders } from '../script.js';
+import { checkServerVersion } from './util/server-version.js';
 import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from './popup.js';
 import { canViewSecrets } from './secrets.js';
 import { renderTemplateAsync } from './templates.js';
@@ -912,6 +913,8 @@ async function extendUserSession() {
         if (!response.ok) {
             throw new Error('Ping did not succeed', { cause: response.status });
         }
+
+        checkServerVersion(response);
     } catch (error) {
         console.error('Failed to extend user session', error);
     }
