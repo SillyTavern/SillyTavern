@@ -2457,6 +2457,15 @@ router.post('/generate', async function (request, response) {
                 bodyParams.logprobs = true;
             }
 
+            if (!isTextCompletion && getConfigValue('openai.looseCustomModelChecks', false, 'boolean')) {
+                for (const key of ['reasoning_effort', 'verbosity']) {
+                    const value = request.body[key];
+                    if (typeof value === 'string' && value && value !== 'auto') {
+                        bodyParams[key] = value;
+                    }
+                }
+            }
+
             mergeObjectWithYaml(headers, request.body.custom_include_headers);
             addClientNameHeaders(headers);
             embedOpenRouterMedia(request.body.messages, { audio: true, video: false });
