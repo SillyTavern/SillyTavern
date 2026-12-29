@@ -511,7 +511,10 @@ async function regenerateCorruptedIndexErrorHandler(req, res, error) {
                 return res.redirect(307, req.originalUrl + '?regenerated=true');
             }
         } catch (recoveryError) {
-            console.error(recoveryError);
+            // A provider can fail before the first insert creates index.json.
+            if (recoveryError.code !== 'ENOENT') {
+                console.error(recoveryError);
+            }
         }
     }
 
