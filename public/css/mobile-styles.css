@@ -654,3 +654,9 @@
         height: unset;
     }
 }
+
+@media (max-width: 1000px) and (pointer: coarse) {
+    :where(body:not(.movingUI, .waifuMode)) #sheld:where(.keyboard-overlay) {
+        max-height: var(--keyboard-panel-height);
+    }
+}
