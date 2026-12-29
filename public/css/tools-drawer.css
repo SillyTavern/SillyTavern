@@ -345,7 +345,7 @@
 }
 
 .skill_choices {
-    max-height: 45vh;
+    max-height: 45dvh;
     overflow-y: auto;
     border-block: 1px solid var(--tools-line);
 }
@@ -354,8 +354,17 @@
     display: flex;
     align-items: baseline;
     gap: 10px;
-    padding: 8px 2px;
+    padding: 0.65em 0.4em;
     cursor: pointer;
+}
+
+.skill_choice:has(:checked) {
+    background-color: var(--tools-hover);
+}
+
+.skill_choice:focus-within {
+    outline: 2px solid var(--SmartThemeBodyColor);
+    outline-offset: -2px;
 }
 
 .skill_choice + .skill_choice {
