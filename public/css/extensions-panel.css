@@ -35,17 +35,8 @@ label[for="extensions_autoconnect"] {
     padding: 0.05px;
 }
 
-#extension_search_results {
-    max-height: min(15em, 30dvh);
-    overflow-y: auto;
-    overflow-wrap: anywhere;
-}
-
-#extension_search_results > button {
-    width: 100%;
-    justify-content: start;
-    text-align: start;
-    white-space: normal;
+.extension_search_hidden {
+    display: none !important;
 }
 
 .extensions_info {

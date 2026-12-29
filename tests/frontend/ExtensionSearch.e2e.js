@@ -18,75 +18,80 @@ for (const width of [390, 1280]) {
             await page.locator('#extensions-settings-button > .drawer-toggle').click();
         });
 
-        if (width === 1280) {
-            test('keeps hovered titles searchable and keyboard accessible', async ({ page }) => {
-                const header = page.locator('#assets_container .inline-drawer-header');
-                const input = page.locator('#extension_search');
-                const result = page.locator('#extension_search_results button');
-                await page.addStyleTag({ content: '#assets_container .inline-drawer-header { transition: none !important; }' });
-                await header.locator('b').first().evaluate(label => label.textContent = 'Weather');
-                await input.focus();
-                await header.hover();
-                await expect(header).toHaveCSS('filter', 'brightness(1.5)');
-                await input.fill('Weather');
-                await expect(result).toHaveText(['Weather']);
-                await header.hover();
-                await expect(header).toHaveCSS('filter', 'brightness(1.5)');
-                await result.press('Enter');
-                await expect(header).toBeFocused();
-
-                for (const filter of ['brightness(0)', 'blur(4px)', 'opacity(0)', 'brightness(150%) blur(4px)', 'opacity(0) brightness(150%)']) {
-                    await header.evaluate((node, value) => { node.style.filter = value; }, filter);
-                    await input.fill('Weather');
-                    await expect(result).toHaveCount(0);
-                    await header.evaluate(node => node.style.removeProperty('filter'));
-                    await expect(result).toHaveText(['Weather']);
-                }
-            });
-        }
-
-        test('does not copy or match masked text in a drawer header', async ({ page }) => {
-            await page.addStyleTag({ content: '.fixture-mask { -webkit-text-security: disc; } .fixture-clip { clip-path: inset(100%); }' });
-            await page.locator('#assets_container .inline-drawer-header').evaluate(header => {
-                header.innerHTML = '<b>Weather<span class="fixture-mask">MaskedFixture</span></b><span class="fixture-clip">ClippedFixture</span>';
-            });
+        test('filters both columns by title while preserving drawer state and visibility', async ({ page }) => {
+            const assets = page.locator('#assets_container .inline-drawer').first();
+            const regex = page.locator('#regex_container .inline-drawer').first();
             const input = page.locator('#extension_search');
-            const results = page.locator('#extension_search_results button');
-            await input.fill('Weather');
-            await expect(results).toHaveText(['Weather']);
-            await input.fill('Fixture');
-            await expect(results).toHaveCount(0);
-            for (const mask of ['fixture-mask', 'fixture-clip']) {
-                await page.locator('#assets_container b').first().evaluate((label, name) => { label.className = name; }, mask);
-                await input.fill('Weather');
-                await expect(results).toHaveCount(0);
-                await page.locator('#assets_container b').first().evaluate(label => label.removeAttribute('class'));
-                await expect(results).toHaveText(['Weather']);
-            }
-        });
-
-        test('searches headers in both columns and focuses a match without expanding it', async ({ page }) => {
-            const input = page.locator('#extension_search');
-            const results = page.locator('#extension_search_results button');
-            const headers = page.locator('#assets_container .inline-drawer-header, #regex_container .inline-drawer-header');
-            await expect(headers).toHaveCount(2);
-            await headers.evaluateAll(nodes => {
-                for (const header of nodes) header.querySelector('b').append(' Fixture');
-                nodes[0].insertAdjacentHTML('beforeend', '<span hidden>Private</span><textarea>Private</textarea>');
+            await input.fill('regex');
+            await expect(regex).toBeVisible();
+            await expect(assets).toBeHidden();
+            await input.fill('');
+            await assets.locator(':scope > .inline-drawer-header > b').evaluate(label => label.textContent = 'Weather Fixture');
+            await regex.locator(':scope > .inline-drawer-header > b').evaluate(label => label.textContent = 'Regex Fixture');
+            await assets.locator(':scope > .inline-drawer-content').evaluate(content => {
+                content.insertAdjacentHTML('beforeend', '<textarea>Private Fixture</textarea><div id="nested_fixture" class="inline-drawer"><div class="inline-drawer-header"><b>Nested</b></div></div>');
             });
-            await input.fill('private');
-            await expect(results).toHaveCount(0);
-            await input.fill('fixture');
-            await expect(results).toHaveCount(2);
-            await headers.first().evaluate(header => header.querySelector('b').replaceChildren('Renamed'));
-            await expect(results).toHaveCount(1);
-            await results.first().click();
-            await expect(headers.last()).toBeFocused();
-            await expect(headers.last()).toBeInViewport();
-            await expect(page.locator('#regex_container .inline-drawer-content')).toBeHidden();
+            await page.locator('#extensions_settings2').evaluate(column => {
+                column.insertAdjacentHTML('beforeend', '<div id="hidden_fixture" class="inline-drawer displayNone"><div class="inline-drawer-header"><b>Weather Fixture</b></div></div>');
+            });
+            await assets.locator(':scope > .inline-drawer-header .inline-drawer-icon').click();
+            await expect(assets.locator(':scope > .inline-drawer-content')).toBeVisible();
+            await expect(regex.locator(':scope > .inline-drawer-content')).toBeHidden();
+
+            await input.fill('  WEATHER  ');
+            await expect(assets).toBeVisible();
+            await expect(regex).toBeHidden();
+            await expect(page.locator('#nested_fixture')).toBeVisible();
+            await expect(page.locator('#hidden_fixture')).toBeHidden();
+
+            await input.fill('Private Fixture');
+            await expect(assets).toBeHidden();
+            await expect(regex).toBeHidden();
+            await input.fill('regex');
+            await expect(assets).toBeHidden();
+            await expect(regex).toBeVisible();
+            await expect(regex.locator(':scope > .inline-drawer-content')).toBeHidden();
+            await regex.locator(':scope > .inline-drawer-header .inline-drawer-icon').press('Enter');
+            await expect(regex.locator(':scope > .inline-drawer-content')).toBeVisible();
+
             await input.press('Escape');
             await expect(input).toHaveValue('');
-            await expect(input).toBeVisible();
+            await expect(assets).toBeVisible();
+            await expect(assets.locator(':scope > .inline-drawer-content')).toBeVisible();
+            await expect(regex.locator(':scope > .inline-drawer-content')).toBeVisible();
+            await expect(page.locator('#hidden_fixture')).toBeHidden();
+        });
+
+        test('matches themed titles and refreshes late panels on focus and input', async ({ page }) => {
+            const assets = page.locator('#assets_container .inline-drawer').first();
+            const regex = page.locator('#regex_container .inline-drawer').first();
+            const input = page.locator('#extension_search');
+            await assets.locator(':scope > .inline-drawer-header > b').evaluate(label => {
+                label.textContent = 'Weather';
+                label.style.background = 'linear-gradient(red, blue)';
+                label.style.backgroundClip = 'text';
+                label.style.color = 'transparent';
+            });
+            await assets.locator(':scope > .inline-drawer-header').evaluate(header => header.style.filter = 'drop-shadow(1px 1px 2px black) saturate(1.2)');
+            await input.fill('weather');
+            await expect(assets).toBeVisible();
+            await expect(regex).toBeHidden();
+
+            await input.evaluate(node => node.blur());
+            await page.locator('#extensions_settings2').evaluate(column => {
+                column.insertAdjacentHTML('beforeend', '<div id="late_fixture" class="inline-drawer"><div class="inline-drawer-header"><strong>Late panel</strong></div></div>');
+            });
+            const late = page.locator('#late_fixture');
+            await input.focus();
+            await expect(late).toBeHidden();
+
+            await input.fill('late');
+            await expect(late).toBeVisible();
+            await expect(assets).toBeHidden();
+            await input.fill('');
+            await expect(late).toBeVisible();
+            await expect(assets).toBeVisible();
+            await expect(regex).toBeVisible();
         });
     });
 }
