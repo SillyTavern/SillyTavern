@@ -1070,7 +1070,8 @@ export function countRenderedWords(element) {
     wordSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'word' });
     let count = 0;
     for (const segment of wordSegmenter.segment(text)) {
-        if (segment.isWordLike) count++;
+        // WebKit can return false for both numbers and words ending in digits.
+        if (segment.isWordLike || /\p{Decimal_Number}/u.test(segment.segment)) count++;
     }
     return count;
 }

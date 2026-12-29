@@ -31,6 +31,16 @@ test('counts inline words, block boundaries and summaries without changing the m
     expect(result).toEqual({ count: 6, unchanged: true });
 });
 
+test('counts numbers and alphanumeric words once and skips punctuation', async ({ page }) => {
+    const count = await page.evaluate(async () => {
+        const { countRenderedWords } = await import('/scripts/utils.js');
+        const element = document.createElement('div');
+        element.textContent = 'Room 12, floor ３. ٤٢! … 3.14 A1';
+        return countRenderedWords(element);
+    });
+    expect(count).toBe(7);
+});
+
 test('falls back to whitespace when word segmentation is unavailable', async ({ page }) => {
     const count = await page.evaluate(async () => {
         const { countRenderedWords } = await import('/scripts/utils.js');
