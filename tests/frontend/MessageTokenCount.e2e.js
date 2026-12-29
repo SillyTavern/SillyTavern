@@ -115,6 +115,58 @@ test.describe('Message token count after an edit', () => {
         expect(result).toBe(999);
     });
 
+    test('keeps a pending count on the edited swipe even when another has the same text', async ({ page }) => {
+        const { id, message } = await openEditor(page);
+        await message.locator('.mes_edit_cancel').click();
+        const result = await page.evaluate(async id => {
+            const { chat, syncMesToSwipe, syncSwipeToMes, updateMessageTokenCount } = await import('./script.js');
+            const { getTokenCountAsync } = await import('./scripts/tokenizers.js');
+            const mes = chat[id];
+            mes.mes = 'Edited text';
+            syncMesToSwipe(id);
+            mes.swipes.push(mes.mes);
+            mes.swipe_info.push({ extra: { ...mes.extra, token_count: 123 } });
+
+            const count = updateMessageTokenCount(mes);
+            syncSwipeToMes(id, 1);
+            await count;
+            const expected = await getTokenCountAsync(mes.extra.reasoning + mes.mes, 0);
+            return { expected, visible: mes.extra.token_count, counts: mes.swipe_info.map(swipe => swipe.extra.token_count) };
+        }, id);
+        expect(result.counts).toEqual([result.expected, 123]);
+        expect(result.visible).toBe(123);
+    });
+
+    test('saves edited reasoning on the swipe when the token count stays the same', async ({ page }) => {
+        const { id } = await openEditor(page);
+        const reasoning = await page.evaluate(async id => {
+            const { chat, syncMesToSwipe, syncSwipeToMes, updateMessageTokenCount } = await import('./script.js');
+            const { getTokenCountAsync } = await import('./scripts/tokenizers.js');
+            const mes = chat[id];
+            mes.extra.token_count = await getTokenCountAsync('Changed reasoning' + mes.mes, 0);
+            syncMesToSwipe(id);
+            mes.extra.reasoning = 'Changed reasoning';
+            await updateMessageTokenCount(mes);
+            syncSwipeToMes(id, 0);
+            return mes.extra.reasoning;
+        }, id);
+        expect(reasoning).toBe('Changed reasoning');
+    });
+
+    test('ignores a count if the edited swipe is replaced at the same index', async ({ page }) => {
+        const { id } = await openEditor(page);
+        const result = await page.evaluate(async id => {
+            const { chat, syncSwipeToMes, updateMessageTokenCount } = await import('./script.js');
+            const mes = chat[id];
+            const count = updateMessageTokenCount(mes);
+            mes.swipe_info[0] = { extra: { ...mes.extra, token_count: 123 } };
+            syncSwipeToMes(id, 0);
+            await count;
+            return [mes.extra.token_count, mes.swipe_info[0].extra.token_count];
+        }, id);
+        expect(result).toEqual([123, 123]);
+    });
+
     test('recounts an earlier message while a swipe is generated', async ({ page }) => {
         const { id, message } = await openEditor(page);
         let finishReply = () => { };

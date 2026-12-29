@@ -8725,21 +8725,40 @@ export async function updateMessageTokenCount(message) {
     }
 
     try {
-        const getText = () => (message.extra?.reasoning || '') + message.mes;
-        const countedText = getText();
-        const tokenCount = await getTokenCountAsync(countedText, 0);
-
-        // The chat, the text or the swipe may have changed while counting.
         const messageId = chat.indexOf(message);
-        const isNewSwipe = message.swipe_id >= message.swipes?.length;
-        if (messageId === -1 || isNewSwipe || getText() !== countedText || tokenCount === message.extra?.token_count) {
+        const swipeId = message.swipe_id;
+        if (messageId === -1 || swipeId >= message.swipes?.length) {
             return;
         }
 
-        message.extra ??= {};
-        message.extra.token_count = tokenCount;
+        // Save the edit on its swipe even if the token count doesn't change.
         syncMesToSwipe(messageId);
-        chatElement.find(`.mes[mesid="${messageId}"] .tokenCounterDisplay`).text(tokenCount ? `${tokenCount}t` : '');
+        const swipe = message.swipe_info?.[swipeId];
+        const countedText = (message.extra?.reasoning || '') + message.mes;
+        const tokenCount = await getTokenCountAsync(countedText, 0);
+
+        // The message may have moved, or its swipe may have been deleted or replaced.
+        const currentId = chat.indexOf(message);
+        if (currentId === -1 || message.swipe_info?.[swipeId] !== swipe) {
+            return;
+        }
+
+        const isActive = message.swipe_id === swipeId;
+        const text = isActive ? message.mes : message.swipes?.[swipeId];
+        const extra = isActive ? message.extra : swipe?.extra;
+        if ((extra?.reasoning || '') + text !== countedText || tokenCount === extra?.token_count) {
+            return;
+        }
+
+        if (swipe) {
+            swipe.extra ??= {};
+            swipe.extra.token_count = tokenCount;
+        }
+        if (isActive) {
+            message.extra ??= {};
+            message.extra.token_count = tokenCount;
+            chatElement.find(`.mes[mesid="${currentId}"] .tokenCounterDisplay`).text(tokenCount ? `${tokenCount}t` : '');
+        }
 
         // An unfinished swipe must not be saved. The count is then saved with the next change to the chat.
         if (swipeState === SWIPE_STATE.NONE) {
