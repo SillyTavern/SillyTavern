@@ -34,6 +34,28 @@ test.describe('Opening a chat', () => {
         await expect(page.locator('#curEditTextarea')).toHaveValue(first.greeting);
     });
 
+    test('does not rewrite a chat opened while clearing the previous one for deletion', async ({ page }) => {
+        await select(page, second);
+        const file_name = await getChatName(page, second);
+        const read = () => post(page, '/api/chats/get', { avatar_url: second.avatar, file_name });
+        const before = await read();
+        await select(page, first);
+
+        await page.evaluate(async avatar => {
+            const { characters, eventSource, eventTypes, selectCharacterById } = SillyTavern.getContext();
+            async function switchChat() {
+                eventSource.removeListener(eventTypes.ITEMIZED_PROMPTS_SAVED, switchChat);
+                await selectCharacterById(characters.findIndex(x => x.avatar === avatar));
+            }
+            eventSource.on(eventTypes.ITEMIZED_PROMPTS_SAVED, switchChat);
+            await (await import('./script.js')).doNewChat({ deleteCurrentChat: true });
+        }, second.avatar);
+
+        await expect(getMessages(page)).toHaveText([second.greeting]);
+        expect(await read()).toBe(before);
+        expect(await getSavedMessages(page, first)).toEqual([first.greeting]);
+    });
+
     test('works while the characters are refreshed and get another index', async ({ page }) => {
         const answer = await hold(page, '**/api/chats/get');
         const index = await page.evaluate(avatar => SillyTavern.getContext().characters.findIndex(x => x.avatar === avatar), second.avatar);

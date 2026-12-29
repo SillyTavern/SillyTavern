@@ -11167,9 +11167,9 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
 
     chat_file_for_del = getCurrentChatDetails()?.sessionName;
 
-    // Make it easier to find in backups
-    if (deleteCurrentChat) {
-        await saveChatConditional();
+    // Stop the caller until the page reloads if the chat failed to load.
+    if (chatLoadFailed) {
+        return new Promise(() => { });
     }
 
     if (isOpenOutdated()) {
