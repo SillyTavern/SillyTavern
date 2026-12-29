@@ -102,4 +102,95 @@ test.describe('Collapsible <details> preservation during streaming updates', () 
 
         expect(result.unrelatedOpen).toBe(false);
     });
+
+    test('preserves <details> state through updateMessageBlock, ReasoningHandler, and StreamingDisplay', async ({ page }) => {
+        const result = await page.evaluate(async () => {
+            const [{ updateMessageBlock }, { ReasoningHandler }, { StreamingDisplay }] = await Promise.all([
+                import('/script.js'),
+                import('/scripts/reasoning.js'),
+                import('/scripts/streaming-display.js'),
+            ]);
+            const context = window.SillyTavern.getContext();
+            const chatEl = document.getElementById('chat');
+            if (!chatEl) throw new Error('Missing #chat container');
+
+            context.chat.length = 0;
+            context.chat.push({
+                name: 'Bot',
+                is_user: false,
+                is_system: false,
+                mes: '<details><summary>Thoughts</summary><p>First line</p></details><p>Body 1</p>',
+                extra: { reasoning: '<details><summary>Step 1</summary><p>Plan A</p></details>' },
+            });
+            chatEl.innerHTML = `
+                <div class="mes" mesid="0">
+                    <div class="mes_block">
+                        <div class="mes_edit_buttons"><div class="mes_edit_add_reasoning"></div></div>
+                        <details class="mes_reasoning_details" open>
+                            <summary class="mes_reasoning_summary"><span class="mes_reasoning_header_title"></span></summary>
+                            <div class="mes_reasoning"></div>
+                        </details>
+                        <div class="mes_text"></div>
+                    </div>
+                </div>
+            `;
+
+            updateMessageBlock(0, context.chat[0]);
+            const details = chatEl.querySelector('.mes_text details');
+            details.querySelector('summary').click();
+
+            context.chat[0].mes = '<details><summary>Thoughts</summary><p>First line, second line</p></details><p>Body 2</p>';
+            updateMessageBlock(0, context.chat[0]);
+
+            const afterUpdateBlock = {
+                sameNode: chatEl.querySelector('.mes_text details') === details,
+                open: chatEl.querySelector('.mes_text details').open,
+                text: chatEl.querySelector('.mes_text details').textContent,
+            };
+
+            const reasoningHandler = new ReasoningHandler(new Date());
+            reasoningHandler.updateReasoning(0, '<details><summary>Step 1</summary><p>Plan A</p></details>', { persist: true });
+            reasoningHandler.updateDom(0);
+            const reasoningInner = chatEl.querySelector('.mes_reasoning details');
+            reasoningInner.querySelector('summary').click();
+
+            reasoningHandler.updateReasoning(0, '<details><summary>Step 1</summary><p>Plan A + B</p></details>', { persist: true });
+            reasoningHandler.updateDom(0);
+            const afterReasoning = {
+                sameNode: chatEl.querySelector('.mes_reasoning details') === reasoningInner,
+                open: chatEl.querySelector('.mes_reasoning details').open,
+                text: chatEl.querySelector('.mes_reasoning details').textContent,
+            };
+
+            const display = new StreamingDisplay();
+            display.show({ label: 'Streaming' });
+            let afterDisplay;
+            try {
+                display.updateContent('<details><summary>Preview</summary><p>Chunk 1</p></details>');
+                const previewDetails = document.querySelector('.streaming-display-text-content details');
+                previewDetails.querySelector('summary').click();
+
+                display.updateContent('<details><summary>Preview</summary><p>Chunk 1 + Chunk 2</p></details>');
+                afterDisplay = {
+                    sameNode: document.querySelector('.streaming-display-text-content details') === previewDetails,
+                    open: document.querySelector('.streaming-display-text-content details').open,
+                };
+            } finally {
+                display.hide({ instant: true });
+            }
+
+            return { afterUpdateBlock, afterReasoning, afterDisplay };
+        });
+
+        expect(result.afterUpdateBlock.sameNode).toBe(true);
+        expect(result.afterUpdateBlock.open).toBe(true);
+        expect(result.afterUpdateBlock.text).toContain('second line');
+        expect(result.afterReasoning.sameNode).toBe(true);
+        expect(result.afterReasoning.open).toBe(true);
+        expect(result.afterReasoning.text).toContain('Plan A + B');
+        expect(result.afterDisplay).toEqual({
+            sameNode: true,
+            open: true,
+        });
+    });
 });
