@@ -66,3 +66,9 @@ If only one extension needs a route, it may be a [server plugin](https://docs.si
 ## Check
 
 Run `npm run lint` and the unit tests. Route handlers can be tested without starting a server; see [st-testing](../.agents/skills/st-testing/SKILL.md).
+
+## Code Review Rules
+
+- Flag route changes that break existing callers through altered paths, request fields, response shapes or responses missing on reachable paths. Explain what caller fails and how to keep the route compatible.
+- Check changed file writes against the file-ownership and persistence rules above. Do not treat unreadable data as empty or silently discard unknown fields. Flag a concrete data-loss or wrong-account path; use the established utilities.
+- Check changed provider requests for relevant timeout, cancellation, error and empty-response handling. Keep existing provider-neutral behavior intact. Do not expose private security findings in public comments; follow [SECURITY.md](../SECURITY.md) and the root review guidance.
