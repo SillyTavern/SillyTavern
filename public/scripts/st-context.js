@@ -108,7 +108,7 @@ import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { tag_map, tags, importTags } from './tags.js';
 import { getTextGenServer, textgenerationwebui_settings } from './textgen-settings.js';
 import { tokenizers, getTextTokens, getTokenCount, getTokenCountAsync, getTokenizerModel } from './tokenizers.js';
-import { ToolManager } from './tool-calling.js';
+import { ToolManager, ToolResult } from './tool-calling.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { timestampToMoment, uuidv4, importFromExternalUrl, getCallingExtensionId } from './utils.js';
 import { addGlobalVariable, addLocalVariable, decrementGlobalVariable, decrementLocalVariable, deleteGlobalVariable, deleteLocalVariable, existsGlobalVariable, existsLocalVariable, getGlobalVariable, getLocalVariable, incrementGlobalVariable, incrementLocalVariable, setGlobalVariable, setLocalVariable } from './variables.js';
@@ -284,6 +284,10 @@ export function getContext() {
         macros,
         messageFormatter: MessageFormatter,
         loader,
+        /** Function tools: return a ToolResult from a tool to show images or HTML in the chat. */
+        tools: {
+            ToolResult,
+        },
         /** The chat box: send a message and manage the files that go out with it. */
         chatInput: {
             send: sendChatInput,
