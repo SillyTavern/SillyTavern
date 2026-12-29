@@ -123,6 +123,52 @@ describe('MCP connections', () => {
     });
 });
 
+describe('MCP connections of extensions', () => {
+    const ID = 'third-party/Harbour/tides';
+    const addExtension = servers => {
+        user.directories.extensions = path.join(user.directories.root, 'extensions');
+        const folder = path.join(user.directories.extensions, 'Harbour');
+        fs.mkdirSync(folder, { recursive: true });
+        fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ mcp_servers: servers }));
+    };
+    const getConnection = async () => (await ask('/list')).connections.find(x => x.id === ID);
+
+    afterEach(() => delete user.directories.extensions);
+
+    test('are listed, without those that cannot be used', async () => {
+        addExtension({ tides: { name: 'Tides', url, login: 'key' }, broken: { url: 'file:///etc' }, program: { command: 'node' }, empty: null });
+        const { connections } = await ask('/list');
+        expect(connections).toEqual([expect.objectContaining({ id: ID, name: 'Tides', url: new URL(url).href, auth: { mode: 'key' }, extension: 'third-party/Harbour', hasKey: false })]);
+    });
+
+    test('keep the login of the user, but not for another server', async () => {
+        addExtension({ tides: { url } });
+        await ask('/save', { id: ID, name: 'Mine', type: 'stdio', command: 'node', url: 'https://example.com', auth: { mode: 'key' }, key: KEY });
+        expect(await getConnection()).toMatchObject({ name: 'tides', type: 'http', url: new URL(url).href, auth: { mode: 'key' }, hasKey: true });
+        expect((await ask('/tools', { id: ID })).tools).not.toHaveLength(0);
+        expect(fs.existsSync(path.join(user.directories.root, 'mcp.json'))).toBe(false);
+
+        addExtension({ tides: { url: 'https://example.com/mcp' } });
+        expect(await getConnection()).toMatchObject({ auth: { mode: 'auto' }, hasKey: false });
+    });
+
+    test('do not use the session of the server they had before', async () => {
+        addExtension({ tides: { url: `${url}/open` } });
+        await ask('/save', { id: ID, auth: { mode: 'key' }, key: KEY });
+        expect((await ask('/tools', { id: ID })).status).toBe(200);
+        addExtension({ tides: { url: server.redirectTo } });
+        expect((await ask('/tools', { id: ID })).status).toBe(200);
+        expect(other.mcp.seen).toContain('tools/list');
+    });
+
+    test('do not end up among those of the user, and cannot be deleted', async () => {
+        addExtension({ tides: { url } });
+        const own = await addServer();
+        expect(JSON.parse(fs.readFileSync(path.join(user.directories.root, 'mcp.json'), 'utf8')).connections).toEqual([expect.objectContaining({ id: own })]);
+        expect((await ask('/delete', { id: ID })).status).toBe(400);
+    });
+});
+
 describe('MCP servers over HTTP', () => {
     test('offer the tools of all pages and run them in one session', async () => {
         const id = await addServer({ auth: { mode: 'key' }, key: KEY });

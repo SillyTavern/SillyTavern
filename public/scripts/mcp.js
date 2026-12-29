@@ -1,6 +1,7 @@
 import { lodash } from '../lib.js';
 import { getRequestHeaders } from '../script.js';
 import { t } from './i18n.js';
+import { extension_settings } from './extensions.js';
 import { getAppAddress, isForApps, isForModel, openNewApp } from './mcp-apps.js';
 import { createMcpQuestion } from './mcp-questions.js';
 import { checkPermissions, forgetToolAccess, getToolAccess, isAllowedToRun, setToolState, toolEvents, TOOL_STATE } from './tool-access.js';
@@ -24,6 +25,7 @@ import { saveBase64AsFile } from './utils.js';
  * @property {string[]} [args] Arguments of the program
  * @property {string} [cwd] Folder the program runs in
  * @property {string[]} [env] Names of the stored environment variables
+ * @property {string} [extension] Extension that brings the connection
  */
 
 /**
@@ -74,11 +76,11 @@ async function request(route, body = {}, signal = undefined) {
 }
 
 /**
- * Gets all connections of the user.
+ * Gets all connections of the user, without those of extensions that are turned off.
  * @returns {McpConnection[]} Connections
  */
 export function getMcpConnections() {
-    return [...connections];
+    return connections.filter(({ extension }) => !extension || !extension_settings.disabledExtensions.includes(extension));
 }
 
 /**
@@ -444,5 +446,5 @@ export async function initMcp() {
     }
     const showError = id => error => showConnectionError(connections.find(x => x.id === id), error);
     new BroadcastChannel(SIGN_IN_CHANNEL).addEventListener('message', ({ data: id }) => loadSignedInConnection(id).catch(showError(id)));
-    connections.forEach(({ id }) => refreshMcpTools(id).catch(showError(id)));
+    getMcpConnections().forEach(({ id }) => refreshMcpTools(id).catch(showError(id)));
 }

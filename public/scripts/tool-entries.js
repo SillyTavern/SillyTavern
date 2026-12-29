@@ -27,8 +27,17 @@ import { ToolManager } from './tool-calling.js';
  * @property {ToolRow[]} tools Tools of the entry
  * @property {import('./mcp.js').McpConnection} [connection] The connection
  * @property {import('./skills.js').Skill} [skill] The skill
- * @property {import('./utils.js').ExtensionSource?} [extension] The extension that added the tool
+ * @property {import('./utils.js').ExtensionSource?} [extension] The extension that brings it
  */
+
+/**
+ * @param {string} [extension] Extension with its folder, for example "third-party/Harbour"
+ * @returns {import('./utils.js').ExtensionSource?} The extension, or null if there is none
+ */
+function getSource(extension) {
+    const name = extension?.split('/').pop();
+    return name ? { name, isThirdParty: name !== extension } : null;
+}
 
 /**
  * Gets everything that can be turned on or off.
@@ -49,11 +58,12 @@ export function getToolEntries() {
                 rule: getAccess(tool.name).rule,
             })),
             connection,
+            extension: getSource(connection.extension),
         };
     });
     const skills = getSkills().map(skill => {
         const { entry, state } = getSkillAccess(skill);
-        return { id: entry, title: skill.name, icon: 'fa-book', state, tools: [], skill };
+        return { id: entry, title: skill.name, icon: 'fa-book', state, tools: [], skill, extension: getSource(skill.extension) };
     });
     const tools = ToolManager.tools.filter(tool => !tool.connection && !isInternalTool(tool.name)).map(tool => {
         const { entry, state, rule } = tool.access;
