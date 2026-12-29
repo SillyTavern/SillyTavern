@@ -3,6 +3,10 @@ let dynamicStyleSheet = null;
 /** @type {CSSStyleSheet} */
 let dynamicExtensionStyleSheet = null;
 
+// Keep the original cascade position even for sources with no hover rules.
+/** @type {{link: HTMLLinkElement, start: number, owned: CSSRule[]}[]} */
+const focusSources = [];
+
 /**
  * An observer that will check if any new stylesheets are added to the head
  * @type {MutationObserver}
@@ -13,9 +17,10 @@ const observer = new MutationObserver(mutations => {
 
         mutation.addedNodes.forEach(node => {
             if (node instanceof HTMLLinkElement && node.tagName === 'LINK' && node.rel === 'stylesheet') {
+                if (node.hasAttribute('data-refresh-staged')) return;
                 node.addEventListener('load', () => {
                     try {
-                        applyDynamicFocusStyles(node.sheet);
+                        applyDynamicFocusStyles(node);
                     } catch (e) {
                         console.warn('Failed to process new stylesheet:', e);
                     }
@@ -29,10 +34,9 @@ const observer = new MutationObserver(mutations => {
  * Generates dynamic focus styles based on the given stylesheet, taking its hover styles as reference
  *
  * @param {CSSStyleSheet} styleSheet - The stylesheet to process
- * @param {object} [options] - Optional configuration options
- * @param {boolean} [options.fromExtension=false] - Indicates if the styles are from an extension
+ * @returns {string[]} Generated rules in source order
  */
-function applyDynamicFocusStyles(styleSheet, { fromExtension = false } = {}) {
+function getDynamicFocusRules(styleSheet) {
     /** @typedef {{ type: 'media'|'supports'|'container', conditionText: string }} WrapperCond */
     /** @type {{baseSelector: string, rule: CSSStyleRule, wrappers: WrapperCond[]}[]} */
     const hoverRules = [];
@@ -103,22 +107,24 @@ function applyDynamicFocusStyles(styleSheet, { fromExtension = false } = {}) {
      * @param {WrapperCond[]} wrappers - Wrapper conditions inherited from (at)import media
      */
     function processImportedStylesheet(sheet, wrappers = []) {
-        if (sheet && sheet.cssRules) {
-            processRules(sheet.cssRules, wrappers);
+        let rules;
+        try {
+            rules = sheet?.cssRules;
+        } catch (error) {
+            // Cross-origin imports can apply even when their rules are not readable.
+            if (error instanceof DOMException && error.name === 'SecurityError') return;
+            throw error;
         }
+        if (rules) processRules(rules, wrappers);
     }
 
     processRules(styleSheet.cssRules, []);
 
-    /** @type {CSSStyleSheet} */
-    let targetStyleSheet = null;
+    const generated = [];
 
     // Now finally create the dynamic focus rules
     hoverRules.forEach(({ baseSelector, rule, wrappers }) => {
         if (!focusRules.has(`${baseSelector}|${wrapperSignature(wrappers)}`)) {
-            // Only initialize the dynamic stylesheet if needed
-            targetStyleSheet ??= getDynamicStyleSheet({ fromExtension });
-
             // The closest keyboard-equivalent to :hover styling is utilizing the :focus-visible rule from modern browsers.
             // It let's the browser decide whether a focus highlighting is expected and makes sense.
             // So we take all :hover rules that don't have a manually defined focus rule yet, and create their
@@ -146,13 +152,91 @@ function applyDynamicFocusStyles(styleSheet, { fromExtension = false } = {}) {
                 }, focusRule);
             }
 
-            try {
-                targetStyleSheet.insertRule(focusRule, targetStyleSheet.cssRules.length);
-            } catch (e) {
-                console.warn('Failed to insert focus rule:', e);
-            }
+            generated.push(focusRule);
         }
     });
+    return generated;
+}
+
+/**
+ * @param {HTMLLinkElement|HTMLStyleElement|SVGStyleElement} link Source element
+ * @param {{fromExtension?: boolean}} [options] Target selection
+ */
+function applyDynamicFocusStyles(link, { fromExtension = false } = {}) {
+    const source = !fromExtension && link instanceof HTMLLinkElement && link.hasAttribute('data-refreshable')
+        ? { link, start: dynamicStyleSheet?.cssRules.length ?? 0, owned: [] }
+        : null;
+    if (source) focusSources.push(source);
+
+    if (!link.sheet) return;
+    const rules = getDynamicFocusRules(link.sheet);
+    if (!rules.length) return;
+    const target = getDynamicStyleSheet({ fromExtension });
+    for (const rule of rules) {
+        try {
+            const index = target.insertRule(rule, target.cssRules.length);
+            source?.owned.push(target.cssRules[index]);
+        } catch (e) {
+            console.warn('Failed to insert focus rule:', e);
+        }
+    }
+}
+
+/**
+ * Replace generated rules synchronously, without rebuilding unrelated sources.
+ * @param {{link: HTMLLinkElement, next: HTMLLinkElement}[]} pairs Loaded stylesheets
+ */
+export function replaceDynamicFocusStyles(pairs) {
+    const replacements = new Map(pairs.map(({ link, next }) => [link, next]));
+    // Selectors may rely on @namespace declarations local to their source.
+    // Parse in an empty sheet first; any failure in the live swap still rolls back.
+    const probe = new CSSStyleSheet();
+    const canInsert = rule => {
+        try {
+            probe.insertRule(rule, probe.cssRules.length);
+            return true;
+        } catch (error) {
+            if (error instanceof DOMException && error.name === 'SyntaxError') return false;
+            throw error;
+        }
+    };
+    const changes = focusSources.map(source => {
+        const next = replacements.get(source.link);
+        // Do not delete another owner's rules if the generated sheet was edited directly.
+        if (next && source.owned.some((rule, i) => dynamicStyleSheet.cssRules[source.start + i] !== rule)) {
+            throw new Error('Generated focus rules changed during reload');
+        }
+        return { source, next, rules: next ? getDynamicFocusRules(next.sheet).filter(canInsert) : null };
+    });
+
+    // Insert before each old range, keeping the originals until all inserts succeed.
+    const inserted = [];
+    try {
+        for (const { source, rules } of changes) {
+            if (!rules) continue;
+            for (const rule of rules) {
+                const target = getDynamicStyleSheet({});
+                inserted.push(target.insertRule(rule, source.start + inserted.length));
+            }
+        }
+    } catch (error) {
+        for (const index of inserted.reverse()) {
+            dynamicStyleSheet.deleteRule(index);
+        }
+        throw error;
+    }
+
+    let shift = 0;
+    for (const { source, next, rules } of changes) {
+        source.start += shift;
+        if (!rules) continue;
+        for (let i = 0; i < source.owned.length; i++) {
+            dynamicStyleSheet.deleteRule(source.start + rules.length);
+        }
+        shift += rules.length - source.owned.length;
+        source.link = next;
+        source.owned = rules.map((_, i) => dynamicStyleSheet.cssRules[source.start + i]);
+    }
 }
 
 /**
@@ -192,10 +276,12 @@ export function initDynamicStyles() {
         subtree: true,
     });
 
-    // Process all stylesheets on initial load
-    Array.from(document.styleSheets).forEach(sheet => {
+    // Reserve an empty range in cascade order even for refreshable links missing
+    // from document.styleSheets. A successful reload will fill it in place.
+    document.querySelectorAll('style, link[rel~="stylesheet" i]').forEach(link => {
+        if (link.hasAttribute('data-refresh-staged')) return;
         try {
-            applyDynamicFocusStyles(sheet, { fromExtension: sheet.href?.toLowerCase().includes('scripts/extensions') == true });
+            applyDynamicFocusStyles(link, { fromExtension: link.sheet?.href?.toLowerCase().includes('scripts/extensions') == true });
         } catch (e) {
             console.warn('Failed to process stylesheet on initial load:', e);
         }
