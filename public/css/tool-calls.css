@@ -210,10 +210,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .tool_ask_place > .tool_ask {
-        animation: none;
-    }
-
     .tool_call_line > summary > i {
         animation: none !important;
         transition: none !important;
@@ -390,14 +386,19 @@ tool-call-app:popover-open > iframe {
 }
 
 .tool_ask_place > .tool_ask {
-    margin: 4px 0 10px;
-    padding: 12px;
+    margin: 0.4em 0 0.75em;
+    padding: 0.25em 0 0.25em 0.75em;
     font-size: var(--mainFontSize);
-    background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 5%, transparent);
+    background: none;
     backdrop-filter: none;
-    border: 1px solid var(--tool-ask-line);
-    border-radius: 10px;
-    animation: tool-ask-in var(--animation-duration) ease-out;
+    border: 0;
+    border-inline-start: 2px solid var(--SmartThemeQuoteColor);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .tool_ask_place > .tool_ask {
+        animation: tool-ask-in var(--animation-duration) ease-out;
+    }
 }
 
 @keyframes tool-ask-in {
@@ -501,18 +502,19 @@ tool-call-app:popover-open > iframe {
     align-items: center;
     gap: 10px;
     min-height: 40px;
-    padding: 6px 12px;
+    padding: 0.45em 0.7em;
     font: inherit;
     color: inherit;
     text-align: left;
     background: none;
     border: 1px solid var(--tool-ask-line);
-    border-radius: 8px;
+    border-radius: 5px;
     cursor: pointer;
-    transition: background-color var(--animation-duration);
+    transition: background-color var(--animation-duration), border-color var(--animation-duration);
 }
 
-.tool_ask_option:is(:hover, :has(:checked)) {
+.tool_ask_option:is(:hover, :has(:checked), :focus-visible) {
+    border-color: var(--SmartThemeQuoteColor);
     background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent);
 }
 
@@ -524,6 +526,10 @@ tool-call-app:popover-open > iframe {
 .tool_ask_option input {
     flex: none;
     margin: 0;
+}
+
+.tool_ask_option_text > :first-child {
+    font-weight: 600;
 }
 
 .tool_ask_option_text {
