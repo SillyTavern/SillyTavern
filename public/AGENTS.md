@@ -108,3 +108,10 @@ New context functions go into a named group, like `chatInput` or `swipe` in `scr
 Chats have thousands of messages, World Info books thousands of entries, and users run hundreds of regex scripts. Do not add work for every message, entry or streamed token without testing it at that size. Avoid repeated DOM queries and forced layout in loops, and use the debounced save functions.
 
 Regex scripts run through `getRegexedString()` in `scripts/extensions/regex/engine.js`, at display, in prompts, on edits, on World Info and on reasoning. Changing when it runs, its order, or its input breaks setups people have built over years. Treat that as a breaking change.
+
+## Code Review Rules
+
+- When message or swipe data changes, check both representations and persistence in [Messages and swipes](#messages-and-swipes). Flag a concrete path that loses an edit or associates it with the wrong swipe; use the existing synchronization helpers.
+- When a setting changes, check its correct ownership, old saved values, defaults, saving/loading and any relevant preset or profile switching. Do not demand a new toggle when a feature works with the existing default or a command.
+- For changes to UI controls or text, flag concrete loss of functionality on touch/narrow screens, keyboard access, translation, or existing themes. Point to existing control, CSS and localization patterns or [st-ui-text](../.agents/skills/st-ui-text/SKILL.md) as appropriate. Do not demand subjective redesigns or comment on every wording preference.
+- In hot paths, flag newly introduced per-message, per-World-Info-entry or per-streamed-token work with a realistic consequence at supported sizes. Preserve existing regex order and behavior; avoid speculative performance claims.
