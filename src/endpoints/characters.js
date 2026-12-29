@@ -1704,6 +1704,25 @@ router.post('/duplicate', validateAvatarUrlMiddleware, async function (request, 
             console.error('file for dupe not found', filename);
             return response.sendStatus(404);
         }
+
+        if (request.body.new_name !== undefined) {
+            const newName = sanitizeFileName(request.body.new_name);
+            // A deleted character can have left its chats. The copy needs a folder of its own.
+            const newInternalName = getPngName(newName, request.user.directories, { needsNewChatsFolder: true });
+            if (!newInternalName) {
+                return response.sendStatus(400);
+            }
+
+            const image = fs.readFileSync(filename);
+            const card = getCharaCardV2(JSON.parse(read(image)), request.user.directories);
+            _.set(card, 'data.name', newName);
+            _.set(card, 'name', newName);
+
+            const newAvatarName = `${newInternalName}.png`;
+            writeFileAtomicSync(path.join(request.user.directories.characters, newAvatarName), write(image, JSON.stringify(card)));
+            return response.send({ path: newAvatarName });
+        }
+
         let suffix = 1;
         let newFilename = filename;
 
@@ -1733,7 +1752,7 @@ router.post('/duplicate', validateAvatarUrlMiddleware, async function (request, 
         response.send({ path: path.parse(newFilename).base });
     } catch (error) {
         console.error(error);
-        return response.send({ error: true });
+        return response.status(500).send({ error: true });
     }
 });
 
