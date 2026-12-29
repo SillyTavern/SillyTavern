@@ -101,6 +101,8 @@ export class DataMaidService {
     constructor(handle, directories) {
         this.handle = handle;
         this.directories = directories;
+        /** @type {Promise<string[]>|null} */
+        this.toolResultUrls = null;
     }
 
     /**
@@ -175,7 +177,7 @@ export class DataMaidService {
 
         try {
             const messages = await this.#parseAllChats(x => !!x?.extra?.image || !!x?.extra?.video || Array.isArray(x?.extra?.image_swipes) || Array.isArray(x?.extra?.media));
-            const knownImages = new Set();
+            const knownImages = new Set(await this.#getToolResultUrls());
             for (const message of messages) {
                 if (message?.extra?.image) {
                     knownImages.add(message.extra.image);
@@ -256,7 +258,7 @@ export class DataMaidService {
 
         try {
             const messages = await this.#parseAllChats(x => !!x?.extra?.file?.url || (Array.isArray(x?.extra?.files) && x.extra.files.length > 0));
-            const knownFiles = new Set();
+            const knownFiles = new Set(await this.#getToolResultUrls());
             for (const message of messages) {
                 if (message?.extra?.file?.url) {
                     knownFiles.add(message.extra.file.url);
@@ -568,6 +570,24 @@ export class DataMaidService {
             console.error('[Data Maid] Error parsing chats:', error);
             return [];
         }
+    }
+
+    /**
+     * Gets the links to the images and files that tools returned in all chats, also in the other swipes of a message.
+     * @returns {Promise<string[]>} Links
+     */
+    #getToolResultUrls() {
+        const getInvocations = extra => [
+            ...(Array.isArray(extra?.tool_invocations) ? extra.tool_invocations : []),
+            ...(Array.isArray(extra?.swipe_tool_calls) ? extra.swipe_tool_calls.flatMap(round => round?.tool_invocations ?? []) : []),
+        ];
+        const getUrls = message => [message?.extra, ...(Array.isArray(message?.swipe_info) ? message.swipe_info.map(swipe => swipe?.extra) : [])]
+            .flatMap(getInvocations)
+            .flatMap(invocation => Array.isArray(invocation?.blocks) ? invocation.blocks : [])
+            .map(block => block?.url)
+            .filter(url => typeof url === 'string');
+        this.toolResultUrls ??= this.#parseAllChats(message => getUrls(message).length > 0).then(messages => messages.flatMap(getUrls));
+        return this.toolResultUrls;
     }
 
     /**

@@ -219,7 +219,7 @@ test.describe('Assistant reply with tool calls', () => {
         });
     }
 
-    test('shows images and HTML that a tool returns, and sends only its text to the model', async ({ page }) => {
+    test('shows images and HTML that a tool returns, and sends only its text and its own images to the model', async ({ page }) => {
         const requests = await setupToolCallChat(page, false, [{ content: '', tool_calls: [toolCall('map', 'map')] }, { content: 'There.' }]);
         const external = [];
         await page.route('https://example.com/**', route => { external.push(route.request().url()); return route.abort(); });
@@ -240,7 +240,11 @@ test.describe('Assistant reply with tool calls', () => {
         });
         await send(page, 'Where is it?');
         await expect(lastMessage(page).locator('.mes_text')).toHaveText('There.');
-        expect(getPrompt(requests[1]).at(-1)).toBe('result map: {"place":"Bree"}');
+        expect(getPrompt(requests[1]).at(-2)).toBe('result map: {"place":"Bree"}');
+        const images = requests[1].messages.at(-1).content.filter(part => part.type === 'image_url');
+        expect(images).toHaveLength(1);
+        expect(images[0].image_url.url).toMatch(/^data:image\/png;base64,/);
+        expect(JSON.stringify(requests[1])).not.toMatch(/example\.com|javascript:/);
 
         const blocks = lastMessage(page).locator('.tool_calls > .tool_call_block');
         await expect(blocks.locator('b')).toBeVisible();

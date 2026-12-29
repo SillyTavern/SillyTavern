@@ -593,7 +593,7 @@ export function encodeStyleTags(text) {
  * @param {string} url URL to check
  * @returns {boolean} True if the URL is external
  */
-function isExternalUrl(url) {
+export function isExternalUrl(url) {
     const value = String(url ?? '').trim();
     if (!value) {
         return false;

@@ -24,6 +24,12 @@ const CLOSE_TIMEOUT = 5 * 1000;
 const KEY_PLACEHOLDER = /\{key\}|%7Bkey%7D/i;
 const PROGRAM_OUTPUT_LIMIT = 4 * 1024;
 
+/** Tells servers that the pages of their tools can be shown. */
+const APPS_EXTENSION = {
+    id: 'io.modelcontextprotocol/ui',
+    setup: context => context.capability({ mimeTypes: ['text/html;profile=mcp-app'] }),
+};
+
 /**
  * What asks the user for the call whose answer is being read. A question of a server does not say which call it belongs to,
  * but over HTTP it comes with the answer to this call.
@@ -88,6 +94,7 @@ async function openSession(store, connection, credentials, onClose) {
         // Uses the current protocol, and the older one for servers that do not know it yet.
         versionNegotiation: { mode: 'auto' },
         capabilities: { elicitation: { form: {}, url: {} } },
+        extensions: [APPS_EXTENSION],
     });
     const askers = [];
     client.setRequestHandler('elicitation/create', async ({ params }) => {
@@ -176,6 +183,16 @@ export class McpSessions {
     async listTools(id) {
         const { tools } = await this.#use(id, ({ client }) => client.listTools({}, { cacheMode: 'refresh', timeout: CONNECT_TIMEOUT }));
         return tools;
+    }
+
+    /**
+     * Reads something a server offers, for example the page that shows the results of a tool.
+     * @param {string} id Id of the connection
+     * @param {string} uri Address of the resource on the server
+     * @returns {Promise<import('@modelcontextprotocol/client').ReadResourceResult>} Content of the resource
+     */
+    async readResource(id, uri) {
+        return this.#use(id, ({ client }) => client.readResource({ uri }, { timeout: CONNECT_TIMEOUT }));
     }
 
     /**

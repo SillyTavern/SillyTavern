@@ -1,9 +1,11 @@
 import { lodash } from '../lib.js';
 import { getRequestHeaders } from '../script.js';
 import { t } from './i18n.js';
+import { getAppAddress, isForApps, isForModel, openNewApp } from './mcp-apps.js';
 import { createMcpQuestion } from './mcp-questions.js';
-import { checkPermissions, forgetToolAccess, getToolAccess, setToolState, toolEvents, TOOL_STATE } from './tool-access.js';
+import { checkPermissions, forgetToolAccess, getToolAccess, isAllowedToRun, setToolState, toolEvents, TOOL_STATE } from './tool-access.js';
 import { ToolManager, ToolResult } from './tool-calling.js';
+import { askUser } from './tool-questions.js';
 import { saveBase64AsFile } from './utils.js';
 
 /**
@@ -37,6 +39,7 @@ import { saveBase64AsFile } from './utils.js';
  * @property {string} [title] Name shown to the user
  * @property {string} [description] What the tool does
  * @property {object} inputSchema Parameters of the tool
+ * @property {Record<string, any>} [_meta] More about the tool, for example the page that shows its results
  */
 
 const IMAGE_FOLDER = 'mcp';
@@ -215,7 +218,7 @@ export async function refreshMcpTools(id) {
         // It may have been turned off, changed or removed while the server was answering
         if (connections.includes(connection) && isOn(id)) {
             unregisterTools(id);
-            tools.forEach(tool => registerTool(connection, tool));
+            tools.filter(isForModel).forEach(tool => registerTool(connection, tool));
             updateStatus(id, { tools, isLoading: false });
         }
     } catch (error) {
@@ -250,7 +253,7 @@ function registerTool(connection, tool) {
         connection: { id: connection.id, name: connection.name, tool: tool.name, target: connection.target },
         action: async (args, { signal, askForm }) => {
             try {
-                return await createToolResult(await callTool(connection, tool.name, args ?? {}, signal, askForm), tool);
+                return await createToolResult(await callTool(connection, tool.name, args ?? {}, signal, askForm), tool, connection);
             } catch (error) {
                 // Some servers only ask for a login once a tool is used. The drawer then offers to sign in.
                 error.needsLogin && updateStatus(connection.id, { error });
@@ -288,23 +291,64 @@ async function callTool(connection, name, args, signal, askForm) {
 }
 
 /**
+ * Whether a connection still leads to the same server.
+ * @param {string} id Id of the connection
+ * @param {string} target What identifies the server
+ * @returns {boolean} Whether it does
+ */
+export function leadsTo(id, target) {
+    return connections.some(x => x.id === id && x.target === target);
+}
+
+/**
  * Gets a connection that is on and still leads to the same server.
  * @param {string} id Id of the connection
  * @param {string} target What identifies the server
  * @returns {McpConnection} The connection
  */
-function getUsableConnection(id, target) {
+export function getUsableConnection(id, target) {
     const connection = connections.find(x => x.id === id);
     if (!connection) {
         throw new Error(t`This connection no longer exists.`);
     }
-    if (connection.target !== target) {
+    if (!leadsTo(id, target)) {
         throw new Error(t`"${connection.name}" now uses a different server.`);
     }
     if (!isOn(id)) {
         throw new Error(t`Turn on "${connection.name}" in the Tools menu first.`);
     }
     return connection;
+}
+
+/**
+ * Reads something from a server.
+ * @param {{connection: string, target: string}} server Id of the connection, and what identifies the server
+ * @param {string} uri Address on the server
+ * @param {AbortSignal} signal Cancels the request
+ * @returns {Promise<{contents: {uri: string, mimeType?: string, text?: string, blob?: string, _meta?: Record<string, any>}[]}>} Content
+ */
+export async function readMcpResource({ connection, target }, uri, signal) {
+    const { id } = getUsableConnection(connection, target);
+    return request('resource', { id, target, uri }, signal);
+}
+
+/**
+ * Runs a tool for an app, if the server offers it to apps and the user allows it.
+ * @param {{connection: string, target: string}} server Id of the connection the app belongs to, and what identifies the server
+ * @param {string} name Name of the tool
+ * @param {object} args Arguments of the tool
+ * @param {AbortSignal} signal Cancels the call
+ * @returns {Promise<any>} Result of the server, or null if the user did not allow the call
+ */
+export async function callToolForApp({ connection: id, target }, name, args, signal) {
+    const connection = getUsableConnection(id, target);
+    const tool = getMcpStatus(id).tools.find(x => x.name === name);
+    if (!tool || !isForApps(tool)) {
+        throw new Error(`There is no tool "${name}" for apps.`);
+    }
+    const access = getToolAccess('', { id, name: connection.name, tool: name });
+    const isAllowed = await isAllowedToRun(access, { title: tool.title || name, source: connection.name, parameters: args }, signal);
+    return isAllowed ? callTool(connection, name, args, signal, question => askUser(question, signal)) : null;
 }
 
 /**
@@ -324,9 +368,11 @@ function isSameJson(text, value) {
  * Turns the result of a server into text for the model and blocks for the user.
  * @param {{content?: any[], structuredContent?: object, isError?: boolean}} result Result of the server
  * @param {McpTool} tool The tool
+ * @param {McpConnection} connection Connection the tool belongs to
  * @returns {Promise<ToolResult>} Tool result
  */
-async function createToolResult({ content = [], structuredContent, isError = false }, tool) {
+async function createToolResult(result, tool, connection) {
+    const { content = [], structuredContent, isError = false } = result;
     const texts = [];
     const blocks = [];
     for (const item of content) {
@@ -344,9 +390,13 @@ async function createToolResult({ content = [], structuredContent, isError = fal
             texts.push(`[Content of the type "${item.type}" that cannot be shown.]`);
         }
     }
-    // Servers should repeat it as text. Many do, others only write a short summary.
-    if (structuredContent && !texts.some(text => isSameJson(text, structuredContent))) {
+    // Servers should repeat it as text. Many do, others only write a short summary. With an app it is data for the page.
+    const isForPage = getAppAddress(tool) && texts.length;
+    if (structuredContent && !isForPage && !texts.some(text => isSameJson(text, structuredContent))) {
         texts.push(JSON.stringify(structuredContent));
+    }
+    if (getAppAddress(tool) && !isError) {
+        blocks.push(openNewApp(connection, tool, result));
     }
     return new ToolResult(texts.join('\n\n'), { blocks, isError });
 }

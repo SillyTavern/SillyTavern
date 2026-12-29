@@ -1,6 +1,7 @@
 import { sanitizeMessageHtml } from '../script.js';
 import { getExtensionManifest } from './extensions.js';
 import { t } from './i18n.js';
+import { APP_SELECTOR, createAppBlock, isAppRunning } from './mcp-apps.js';
 import { ASK_USER } from './tool-access.js';
 import { formatQuestion, QUESTION_PLACE } from './tool-questions.js';
 import { copyText } from './utils.js';
@@ -196,9 +197,13 @@ const isAnswered = invocation => invocation.name === ASK_USER && !('pending' in 
 
 /**
  * @param {import('./tool-calling.js').ToolResultBlock} block What a tool shows to the user
+ * @param {ToolInvocation|PendingToolInvocation} invocation The tool call
  * @returns {HTMLElement?} The block, or null if nothing of it may be shown
  */
-function createResultBlock(block) {
+function createResultBlock(block, invocation) {
+    if (block?.type === 'app') {
+        return createAppBlock(block, parseValue(invocation.parameters));
+    }
     let html = '';
     if (block?.type === 'html') {
         html = String(block.html ?? '');
@@ -234,7 +239,7 @@ export function createToolCallLines(invocations) {
         const isQuestion = isAnswered(invocation);
         const blocks = [
             ...(isQuestion ? [] : invocation.questions ?? []).map(createAnsweredQuestion),
-            ...(invocation.blocks ?? []).map(createResultBlock).filter(Boolean),
+            ...(invocation.blocks ?? []).map(block => createResultBlock(block, invocation)).filter(Boolean),
             ...('pending' in invocation ? [createBlock(QUESTION_PLACE)] : []),
         ];
         if (blocks.length || isQuestion) {
@@ -245,6 +250,30 @@ export function createToolCallLines(invocations) {
     }
     flush();
     return createBlock('tool_calls', ...lines);
+}
+
+/**
+ * Replaces what is drawn in an element. Apps that are running stay where they are, because a page starts again when it is moved.
+ * @param {Element} parent Element to draw into
+ * @param {Element[]} children New content
+ */
+export function replaceToolCalls(parent, children) {
+    const getApps = element => element.matches(APP_SELECTOR) ? [element] : [...element.querySelectorAll(APP_SELECTOR)];
+    const running = new Map([...parent.children].flatMap(child => getApps(child).filter(isAppRunning).map(app => [app.dataset.app, child])));
+    const kept = new Map(children.map(child => [child, getApps(child).map(app => running.get(app.dataset.app)).find(Boolean)]));
+    const keptChildren = new Set(kept.values());
+    [...parent.children].filter(child => !keptChildren.has(child)).forEach(child => child.remove());
+
+    let next = null;
+    for (const child of children.toReversed()) {
+        const old = kept.get(child);
+        if (!old) {
+            parent.insertBefore(child, next);
+        } else if (!old.matches(APP_SELECTOR)) {
+            replaceToolCalls(old, [...child.children]);
+        }
+        next = old ?? child;
+    }
 }
 
 /**
