@@ -31,3 +31,8 @@ Extensions by the SillyTavern team that live in their own repositories are looke
 - `extensionSettings` is for small settings only. Put large data into files.
 - Clean up after yourself with the `disable`, `delete` and `clean` hooks.
 - When it is ready for others, it can be submitted to the [official extension list](https://github.com/SillyTavern/SillyTavern-Content#extension-submissions).
+
+## Code Review Rules
+
+- Check changes to core functions, selectors, events, or extension settings against the corresponding built-in extension consumers. Flag an actual broken consumer or saved-setting migration, not merely a renamed private variable.
+- Preserve the established behavior of built-in extensions, including regex ordering and the settings/commands used by other modules. New third-party extension behavior should use public context APIs and events rather than replacing functions or patching core files.
