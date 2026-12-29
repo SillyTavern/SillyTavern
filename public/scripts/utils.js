@@ -2401,6 +2401,53 @@ export function select2ChoiceClickSubscribe(control, action, { buttonStyle = fal
 }
 
 /**
+ * Puts a button next to a select that opens its options in a popup with a search field.
+ * Meant for mobile, where long lists use the browser's own picker, which has no search.
+ *
+ * @param {JQuery<HTMLElement>} select - The select to make searchable
+ */
+export function addSelectSearchButton(select) {
+    const button = $('<div class="menu_button fa-solid fa-magnifying-glass"></div>').attr('title', t`Search`);
+    button.on('click', () => showSelectSearchPopup(select));
+    select.wrap('<div class="select_search_wrapper"></div>').after(button);
+}
+
+/**
+ * Shows the options of a select in a popup with a search field, and applies the choice when it is confirmed.
+ *
+ * @param {JQuery<HTMLElement>} select - The select to choose options for
+ */
+async function showSelectSearchPopup(select) {
+    const isMultiple = select.prop('multiple');
+    // The list can be reloaded while the popup is open, so compare with what the popup was opened with
+    const oldValues = String(select.val());
+    const search = $('<input type="search" class="text_pole" autofocus>').attr('placeholder', t`Search...`);
+    const list = $('<div class="select_search_list"></div>');
+
+    for (const option of select.find('option')) {
+        // In a multiple select, the empty option is only a placeholder
+        if (isMultiple && !option.value) continue;
+        const input = $('<input name="select_search_option">')
+            .attr({ type: isMultiple ? 'checkbox' : 'radio', value: option.value })
+            .prop('checked', option.selected);
+        list.append($('<label class="checkbox_label"></label>').append(input, $('<span></span>').text(option.text)));
+    }
+
+    search.on('input', () => {
+        for (const label of list.children()) {
+            $(label).toggle(includesIgnoreCaseAndAccents(label.textContent, String(search.val())));
+        }
+    });
+
+    const popup = new Popup($('<div></div>').append(search, list), POPUP_TYPE.TEXT, '', { cancelButton: true, leftAlign: true });
+    if (await popup.show() !== POPUP_RESULT.AFFIRMATIVE) return;
+
+    const values = list.find(':checked').map((_, input) => input.value).get();
+    if (String(values) === oldValues) return;
+    select.val(values).trigger('change');
+}
+
+/**
  * Applies syntax highlighting to a given regex string by generating HTML with classes
  *
  * @param {string} regexStr - The javascript compatible regex string

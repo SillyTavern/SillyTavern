@@ -2717,6 +2717,30 @@ select.text_pole {
     padding-right: 20px;
 }
 
+.select_search_wrapper {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: 1;
+    min-width: 8em;
+}
+
+.select_search_wrapper select {
+    flex: 1;
+    min-width: 0;
+}
+
+/* The height is fixed so that the popup does not move while typing */
+.select_search_list {
+    height: 50dvh;
+    overflow-y: auto;
+}
+
+.select_search_list label {
+    padding: 10px 5px;
+    overflow-wrap: anywhere;
+}
+
 
 .chat_injections_list:empty {
     width: 100%;

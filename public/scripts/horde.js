@@ -9,7 +9,7 @@ import {
     setOnlineStatus,
 } from '../script.js';
 import { SECRET_KEYS, writeSecret } from './secrets.js';
-import { delay, escapeHtml } from './utils.js';
+import { addSelectSearchButton, delay, escapeHtml } from './utils.js';
 import { isMobile } from './RossAscends-mods.js';
 import { autoSelectInstructPreset } from './instruct-mode.js';
 import { t } from './i18n.js';
@@ -480,8 +480,9 @@ export function initHorde() {
     $('#horde_refresh').on('click', () => getHordeModels(true));
     $('#horde_kudos').on('click', showKudos);
 
-    // Not needed on mobile
-    if (!isMobile()) {
+    if (isMobile()) {
+        addSelectSearchButton($('#horde_model'));
+    } else {
         $('#horde_model').select2({
             width: '100%',
             placeholder: t`Select Horde models`,

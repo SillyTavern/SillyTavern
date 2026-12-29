@@ -186,6 +186,7 @@ import {
     clamp,
     shakeElement,
     createTimeout,
+    addSelectSearchButton,
 } from './scripts/utils.js';
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
 
@@ -10113,8 +10114,9 @@ async function openCharacterWorldPopup() {
             primarySelect.on('change', handlePrimaryWorldSelect);
             extrasSelect.on('change', handleExtrasWorldSelect);
 
-            // Not needed on mobile.
-            if (!isMobile()) {
+            if (isMobile()) {
+                addSelectSearchButton(extrasSelect);
+            } else {
                 extrasSelect.select2({
                     width: '100%',
                     placeholder: t`No auxiliary Lorebooks set. Click here to select.`,
