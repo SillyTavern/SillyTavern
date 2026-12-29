@@ -338,6 +338,13 @@
     text-wrap: pretty;
 }
 
+#skill_instructions {
+    line-height: 1.4;
+    min-height: 7em;
+    max-height: 40dvh;
+    resize: vertical;
+}
+
 .skill_expand {
     display: flex;
     align-items: center;
