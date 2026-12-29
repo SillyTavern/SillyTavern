@@ -60,6 +60,7 @@ import {
     sendMessageAsUser,
     getBiasStrings,
     saveChatConditional,
+    nextChatSaveSequence,
     deactivateSendButtons,
     activateSendButtons,
     eventSource,
@@ -624,12 +625,13 @@ export function getGroupCharacterCardsLazy(groupId, characterId) {
         return values.filter(x => x.length).join('\n');
     }
 
+    const personalityOverride = String(chat_metadata.personality || '');
     const scenarioOverride = String(chat_metadata.scenario || '');
     const mesExamplesOverride = String(chat_metadata.mes_example || '');
 
     return createLazyFields({
         description: () => collectField('Description', c => c.description),
-        personality: () => collectField('Personality', c => c.personality),
+        personality: () => baseChatReplace(personalityOverride?.trim()) || collectField('Personality', c => c.personality),
         scenario: () => baseChatReplace(scenarioOverride?.trim()) || collectField('Scenario', c => c.scenario),
         mesExamples: () => baseChatReplace(mesExamplesOverride?.trim()) ||
             collectField('Example Messages', c => c.mes_example, x => !x.startsWith('<START>') ? `<START>\n${x}` : x),
@@ -709,7 +711,7 @@ async function saveGroupChat(groupId, shouldSaveGroup, force = false, newChat = 
     group.date_last_chat = Date.now();
     /** @type {ChatHeader} */
     const chatHeader = {
-        chat_metadata: { ...chat_metadata },
+        chat_metadata: { ...chat_metadata, save_sequence: nextChatSaveSequence() },
         user_name: 'unused',
         character_name: 'unused',
     };
@@ -722,7 +724,13 @@ async function saveGroupChat(groupId, shouldSaveGroup, force = false, newChat = 
 
     if (!response.ok) {
         const errorData = await response.json();
-        const isIntegrityError = errorData?.error === 'integrity' && !force;
+        // A newer save was issued after this one, so this stale save being
+        // refused is expected and must not prompt or reload the page.
+        if (errorData?.error === 'stale_save' && Number(chat_metadata?.save_sequence) > chatHeader.chat_metadata.save_sequence) {
+            console.warn('A stale group chat save was refused by the server; a newer save supersedes it.');
+            return;
+        }
+        const isIntegrityError = (errorData?.error === 'integrity' || errorData?.error === 'stale_save') && !force;
         if (!isIntegrityError) {
             toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Group Chat could not be saved`);
             console.error('Group chat could not be saved', response);
@@ -2133,7 +2141,7 @@ export async function openGroupById(groupId) {
             setCharacterId(undefined);
             setCharacterName('');
             resetSelectedGroup();
-            await clearChat({ clearData: true });
+            await clearChat({ beforeLoad: true });
             if (isOpenOutdated()) {
                 return false;
             }
@@ -2250,7 +2258,7 @@ export async function createNewGroupChat(groupId) {
         return;
     }
     const isOpenOutdated = startChatOpen();
-    await clearChat({ clearData: true });
+    await clearChat({ beforeLoad: true });
     if (isOpenOutdated() || selected_group !== groupId) {
         return;
     }
@@ -2319,7 +2327,7 @@ export async function openGroupChat(groupId, chatId) {
         return;
     }
 
-    await clearChat({ clearData: true });
+    await clearChat({ beforeLoad: true });
     if (isOutdated()) {
         return;
     }

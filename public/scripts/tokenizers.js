@@ -234,11 +234,9 @@ async function resetTokenCache() {
     try {
         console.debug('Chat Completions: resetting token cache');
         Object.keys(tokenCache).forEach(key => delete tokenCache[key]);
+        // Mark the in-memory change even if removal fails, so the next save retries it.
+        markTokenCacheDirty();
         await objectStore.removeItem('tokenCache');
-        // The removed cache differs from storage; keep the cache dirty so the next save
-        // recreates an empty entry, matching the previous always-write behavior.
-        tokenCacheDirty = true;
-        tokenCacheGeneration++;
         toastr.success(t`Token cache cleared. Please reload the chat to re-tokenize it.`);
     } catch (e) {
         console.log('Chat Completions: unable to reset token cache', e);
@@ -1280,12 +1278,6 @@ export async function initTokenizers() {
         }
     });
     await loadTokenCache();
-    // Flush any pending dirty state when the page is being unloaded/navigated away.
-    // IndexedDB may not complete the write during unload, but when it does this avoids
-    // losing the last batch of computed token counts.
-    window.addEventListener('pagehide', () => {
-        void saveTokenCache();
-    });
     registerDebugFunction('resetTokenCache', 'Reset token cache', 'Purges the calculated token counts. Use this if you want to force a full re-tokenization of all chats or suspect the token counts are wrong.', resetTokenCache);
 }
 
