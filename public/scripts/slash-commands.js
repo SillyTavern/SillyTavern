@@ -3848,9 +3848,14 @@ function registerCharacterOverrideCommand(name, aliases, metadataKey, label) {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name,
         aliases,
-        callback: (_, value) => {
+        callback: (args, value) => {
             if (!selected_group && (this_chid === undefined || !characters[this_chid])) {
                 toastr.warning(t`No character or group selected`);
+                return '';
+            }
+            if (isTrueBoolean(String(args.clear))) {
+                chat_metadata[metadataKey] = '';
+                saveMetadataDebounced();
                 return '';
             }
             if (!value) {
@@ -3861,13 +3866,22 @@ function registerCharacterOverrideCommand(name, aliases, metadataKey, label) {
             return value;
         },
         returns: t`the current ${label} override`,
+        namedArgumentList: [
+            SlashCommandNamedArgument.fromProps({
+                name: 'clear',
+                description: t`remove the override`,
+                typeList: [ARGUMENT_TYPE.BOOLEAN],
+                defaultValue: 'false',
+                enumList: commonEnumProviders.boolean('trueFalse')(),
+            }),
+        ],
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({
                 description: t`the new ${label} override`,
                 typeList: [ARGUMENT_TYPE.STRING],
             }),
         ],
-        helpString: t`Sets the ${label} override for the current chat, or gets it if no text is given.`,
+        helpString: t`Sets the ${label} override for the current chat. Returns the current one if no text is given.`,
     }));
 }
 
