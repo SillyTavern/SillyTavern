@@ -7,9 +7,10 @@ import { droppedConnectionMessage, generationErrorBody } from '../src/generation
 import { setConfigFilePath } from '../src/util.js';
 
 setConfigFilePath(new URL('../default/config.yaml', import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1'));
-jest.unstable_mockModule('node-fetch', () => ({
-    default: async url => { throw Object.assign(new Error(`request to ${url} failed, reason: socket hang up`), { code: 'ECONNRESET' }); },
-}));
+const upstream = jest.fn(async url => {
+    throw Object.assign(new Error(`request to ${url} failed, reason: socket hang up`), { code: 'ECONNRESET' });
+});
+jest.unstable_mockModule('node-fetch', () => ({ default: upstream }));
 jest.unstable_mockModule('../src/users.js', () => ({ getCookieSecret: () => 'synthetic-cookie' }));
 const { SecretManager, SECRET_KEYS } = await import('../src/endpoints/secrets.js');
 
@@ -48,6 +49,9 @@ describe('droppedConnectionMessage', () => {
         ['ECONNRESET', 'request to https://example.test/v1/chat failed, reason: socket hang up', 'example.test', 'socket hang up'],
         ['ECONNRESET', 'request to http://127.0.0.1:5001/v1/completions failed, reason: read ECONNRESET', '127.0.0.1:5001', 'read ECONNRESET'],
         ['ERR_STREAM_PREMATURE_CLOSE', 'Invalid response body while trying to fetch https://example.test/v1/chat: Premature close', 'example.test', 'Premature close'],
+        ['ECONNRESET', `request to https://example.test/v1/chat?key=${KEY} failed`, 'example.test', 'ECONNRESET'],
+        ['EPIPE', `write failed: https://example.test/${KEY}/chat`, 'example.test', 'EPIPE'],
+        ['ECONNRESET', 'request to https://example.test failed, reason: read ECONNRESET ::1:443', 'example.test', 'read ECONNRESET ::1:443'],
         ['EPIPE', '', 'the server', 'EPIPE'],
     ])('names the server and the reason for %s', (code, message, host, reason) => {
         expect(droppedConnectionMessage(Object.assign(new Error(message), { code })))
@@ -60,7 +64,7 @@ describe('droppedConnectionMessage', () => {
     });
 });
 
-describe('a streamed request that gets no answer', () => {
+describe('a generation request that gets no answer', () => {
     let directory;
     let server;
     let base;
@@ -87,6 +91,27 @@ describe('a streamed request that gets no answer', () => {
         await new Promise(resolve => server.close(resolve));
         fs.rmSync(directory, { recursive: true });
         jest.restoreAllMocks();
+    });
+
+    test.each([
+        ['chat', { chat_completion_source: 'openai' }],
+        ['text', { api_type: 'generic' }],
+    ])('%s keeps the reason and origin when a connection is refused', async (route, body) => {
+        const url = `https://example.test/v1/chat?key=${KEY}`;
+        const message = `request to ${url} failed, reason: connect ECONNREFUSED`;
+        upstream.mockRejectedValueOnce(Object.assign(new Error(message), { code: 'ECONNREFUSED', url }));
+        console.error.mockClear();
+        const response = await fetch(`${base}/${route}/generate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...body, messages: [], prompt: 'Hi', model: 'model', api_server: 'http://127.0.0.1:5001' }),
+        });
+        const result = await response.json();
+
+        expect(result.error.message).toContain('https://example.test failed, reason: connect ECONNREFUSED');
+        expect(JSON.stringify(result)).not.toContain(KEY);
+        expect(console.error).toHaveBeenCalled();
+        expect(console.error.mock.calls.flat().map(String).join(' ')).not.toContain(KEY);
     });
 
     const sources = ['openai', 'openrouter', 'claude', 'makersuite', 'ai21', 'mistralai', 'cohere', 'deepseek', 'xai', 'aimlapi', 'electronhub', 'chutes', 'minimax'];

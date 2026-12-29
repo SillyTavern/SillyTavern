@@ -10,10 +10,13 @@ export function droppedConnectionMessage(error, requestUrl) {
     }
 
     const message = String(error.message ?? '');
-    const url = message.match(/https?:\/\/\S+/i)?.[0] ?? requestUrl;
+    const address = /https?:\/\/\S+/i;
+    const url = message.match(address)?.[0] ?? requestUrl;
     // Only the host is shown, because some request addresses contain the API key.
     const host = url && URL.canParse(url) ? new URL(url).host : 'the server';
-    const reason = message.match(/: ([^:]+)$/)?.[1] ?? (message || error.code);
+    // A fetch error may have no separate reason, or include another address in it.
+    const detail = message.match(/: (.+)$/)?.[1]?.trim() || message.trim();
+    const reason = detail && !address.test(detail) ? detail : error.code;
     return `The connection to ${host} dropped before the full reply arrived. Reason: ${reason}`;
 }
 
@@ -36,10 +39,12 @@ export function generationErrorBody(error, requestUrl) {
  * @param {import('node-fetch').Response} from Response that broke off
  * @param {import('express').Response} to Response to the client
  * @param {any} error Caught error
- * @param {boolean} [isEventStream] Whether the client reads server-sent events
+ * @param {object} [options] Forwarding options
+ * @param {boolean} [options.isEventStream] Whether the client reads server-sent events
+ * @param {(text: string) => string} [options.transformErrorText] Same filter as for HTTP errors
  * @returns {void}
  */
-export function endBrokenResponse(from, to, error, isEventStream = /^text\/event-stream/i.test(from.headers.get('content-type') ?? '')) {
+export function endBrokenResponse(from, to, error, { isEventStream, transformErrorText } = {}) {
     // The client is gone, for example because the user pressed Stop.
     if (to.writableEnded || to.destroyed || error?.name === 'AbortError') {
         to.end();
@@ -47,6 +52,11 @@ export function endBrokenResponse(from, to, error, isEventStream = /^text\/event
     }
 
     const body = generationErrorBody(error, from.url);
+    if (transformErrorText) {
+        body.error.message = transformErrorText(body.error.message);
+        body.response = body.error.message;
+    }
+    console.warn('Streaming request failed:', body.error.message);
     if (!to.headersSent) {
         to.statusMessage = '';
         to.status(502).send(body);
@@ -54,5 +64,6 @@ export function endBrokenResponse(from, to, error, isEventStream = /^text\/event
     }
 
     // The line break ends a line that was cut off. The client drops what came before the event name.
+    isEventStream ??= /^text\/event-stream/i.test(from.headers.get('content-type') ?? '');
     to.end(isEventStream ? `\nevent: connection_dropped\ndata: ${JSON.stringify(body)}\n\n` : undefined);
 }

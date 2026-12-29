@@ -23,7 +23,9 @@ describe('a response that breaks off while it is forwarded', () => {
             setTimeout(() => res.destroy(), 50);
         });
         const providerUrl = await listen(provider);
-        const app = http.createServer(express().use(async (req, res) => forwardFetchResponse(await nodeFetch(`${providerUrl}${req.url}`), res)));
+        const app = http.createServer(express().use(async (req, res) => forwardFetchResponse(await nodeFetch(`${providerUrl}${req.url}`), res, {
+            transformErrorText: req.url.includes('transform') ? text => text.replace('127.0.0.1', 'filtered') : undefined,
+        })));
         baseUrl = await listen(app);
         servers = [provider, app];
     });
@@ -46,6 +48,13 @@ describe('a response that breaks off while it is forwarded', () => {
 
         expect(body).toMatch(/^data: \{"text":"One"\}\n\ndata: \{"te\nevent: connection_dropped\ndata: \{"error":\{"message":"The connection to .*\}\n\n$/);
         expect(body).not.toContain(KEY);
+    });
+
+    test.each(['', 'data: {}\n\n'])('applies the error filter before and after the first event: %p', async text => {
+        const body = await (await get('text/event-stream', text, 'transform')).text();
+
+        expect(body).toContain('The connection to filtered:');
+        expect(body).not.toContain('127.0.0.1');
     });
 
     test('adds nothing to other data, such as audio', async () => {

@@ -829,8 +829,7 @@ export async function forwardFetchResponse(from, to, { transformErrorText } = {}
             console.warn(`Streaming request failed with status ${from.status} ${statusText}: ${detail}`);
             to.end(errorText, 'utf-8');
         } catch (error) {
-            console.warn(`Streaming request failed with status ${from.status} ${statusText}: Unknown error occurred`);
-            endBrokenResponse(from, to, error);
+            endBrokenResponse(from, to, error, { transformErrorText });
         }
 
         return;
@@ -851,8 +850,7 @@ export async function forwardFetchResponse(from, to, { transformErrorText } = {}
         });
 
         from.body.on('error', function (error) {
-            console.warn('Streaming request failed:', error?.message);
-            endBrokenResponse(from, to, error);
+            endBrokenResponse(from, to, error, { transformErrorText });
         });
     } else {
         to.end();
