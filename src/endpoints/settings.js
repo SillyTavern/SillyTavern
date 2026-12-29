@@ -175,13 +175,22 @@ function isDuplicateBackup(handle, sourceFile) {
  * @param {string} file2 File path
  */
 function areFilesEqual(file1, file2) {
-    if (!fs.existsSync(file1) || !fs.existsSync(file2)) {
+    let stat1, stat2;
+    try {
+        stat1 = fs.statSync(file1);
+        stat2 = fs.statSync(file2);
+    } catch {
+        return false;
+    }
+
+    // A cheap size check avoids reading both (potentially ~1.2MB) files when they differ.
+    if (stat1.size !== stat2.size) {
         return false;
     }
 
     const content1 = fs.readFileSync(file1);
     const content2 = fs.readFileSync(file2);
-    return content1.toString() === content2.toString();
+    return content1.equals(content2);
 }
 
 /**
@@ -191,10 +200,15 @@ function areFilesEqual(file1, file2) {
  */
 function getLatestBackup(handle) {
     const userDirectories = getUserDirectories(handle);
-    const backupFiles = fs.readdirSync(userDirectories.backups)
-        .filter(x => x.startsWith(getSettingsBackupFilePrefix(handle)))
-        .map(x => ({ name: x, ctime: fs.statSync(path.join(userDirectories.backups, x)).ctimeMs }));
-    const latestBackup = backupFiles.sort((a, b) => b.ctime - a.ctime)[0]?.name;
+    const prefix = getSettingsBackupFilePrefix(handle);
+    // Backup filenames embed a sortable timestamp: `${prefix}YYYYMMDD-HHmmss.json`.
+    // Picking the lexicographically greatest name avoids a statSync per backup file.
+    let latestBackup = null;
+    for (const name of fs.readdirSync(userDirectories.backups)) {
+        if (name.startsWith(prefix) && (latestBackup === null || name > latestBackup)) {
+            latestBackup = name;
+        }
+    }
     if (!latestBackup) {
         return null;
     }
@@ -362,9 +376,19 @@ router.post('/restore-snapshot', getFileNameValidationFunction('name'), async (r
             return response.sendStatus(404);
         }
 
+        const content = fs.readFileSync(snapshotPath, 'utf8').replace(/^\uFEFF/, '');
+        let settings;
+        try {
+            settings = JSON.parse(content);
+        } catch {
+            settings = null;
+        }
+        if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+            return response.status(400).send({ error: 'The snapshot is not a valid settings file.' });
+        }
+
         const pathToSettings = path.join(request.user.directories.root, SETTINGS_FILE);
-        fs.rmSync(pathToSettings, { force: true });
-        fs.copyFileSync(snapshotPath, pathToSettings);
+        writeFileAtomicSync(pathToSettings, content, 'utf8');
 
         response.sendStatus(204);
     } catch (error) {

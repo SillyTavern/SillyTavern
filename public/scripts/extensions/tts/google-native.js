@@ -2,6 +2,7 @@ import { getRequestHeaders } from '../../../script.js';
 import { oai_settings } from '../../openai.js';
 import { isValidUrl } from '../../utils.js';
 import { getPreviewString, saveTtsProviderSettings } from './index.js';
+import { isGeminiDeveloperTts, resolveGoogleTtsModel } from './google-native-models.js';
 
 
 export class GoogleNativeTtsProvider {
@@ -12,7 +13,7 @@ export class GoogleNativeTtsProvider {
 
     defaultSettings = {
         voiceMap: {},
-        model: 'gemini-3.1-flash-tts-preview',
+        model: '',
         apiType: 'makersuite',
     };
 
@@ -30,9 +31,13 @@ export class GoogleNativeTtsProvider {
             <div>
                 <label for="google-tts-model">Model:</label>
                 <select id="google-tts-model">
-                    <option value="gemini-2.5-flash-preview-tts">Gemini 2.5 Flash Preview TTS</option>
-                    <option value="gemini-2.5-pro-preview-tts">Gemini 2.5 Pro Preview TTS</option>
-                    <option value="gemini-3.1-flash-tts-preview">Gemini 3.1 Flash TTS Preview</option>
+                    <option value="gemini-3.8-flash-lite-tts">Gemini 3.8 Flash-Lite TTS</option>
+                    <option value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS</option>
+                    <optgroup id="google-tts-legacy-models" label="Legacy models (custom endpoints only)">
+                        <option value="gemini-2.5-flash-preview-tts">Gemini 2.5 Flash Preview TTS</option>
+                        <option value="gemini-2.5-pro-preview-tts">Gemini 2.5 Pro Preview TTS</option>
+                        <option value="gemini-3.1-flash-tts-preview">Gemini 3.1 Flash TTS Preview</option>
+                    </optgroup>
                 </select>
             </div>
         </div>`;
@@ -45,8 +50,11 @@ export class GoogleNativeTtsProvider {
 
         this.settings = { ...this.defaultSettings, ...settings };
 
+        const reverseProxy = this.reverseProxy;
+        const isNative = isGeminiDeveloperTts(this.settings.apiType, reverseProxy);
         $('#google-tts-api-type').val(this.settings.apiType);
-        $('#google-tts-model').val(this.settings.model);
+        $('#google-tts-legacy-models').prop('disabled', isNative);
+        $('#google-tts-model').val(resolveGoogleTtsModel(this.settings.model, this.settings.apiType, reverseProxy));
 
         $('#google-tts-api-type, #google-tts-model').on('change', () => this.onSettingsChange());
 
@@ -157,9 +165,14 @@ export class GoogleNativeTtsProvider {
         }
     }
 
+    get reverseProxy() {
+        const url = oai_settings.reverse_proxy;
+        return url && isValidUrl(url) ? url : '';
+    }
+
     async fetchNativeTtsGeneration(text, voiceId) {
         console.info(`Generating native Google TTS for voice_id ${voiceId}`);
-        const useReverseProxy = oai_settings.reverse_proxy && isValidUrl(oai_settings.reverse_proxy);
+        const reverseProxy = this.reverseProxy;
 
         const response = await fetch('/api/google/generate-native-tts', {
             method: 'POST',
@@ -169,8 +182,8 @@ export class GoogleNativeTtsProvider {
                 voice: voiceId,
                 model: this.settings.model,
                 api: this.settings.apiType,
-                reverse_proxy: useReverseProxy ? oai_settings.reverse_proxy : '',
-                proxy_password: useReverseProxy ? oai_settings.proxy_password : '',
+                reverse_proxy: reverseProxy,
+                proxy_password: reverseProxy ? oai_settings.proxy_password : '',
                 vertexai_auth_mode: oai_settings.vertexai_auth_mode,
                 vertexai_region: oai_settings.vertexai_region,
                 vertexai_express_project_id: oai_settings.vertexai_express_project_id,

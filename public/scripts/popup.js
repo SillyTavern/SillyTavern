@@ -1,4 +1,5 @@
 import dialogPolyfill from '../lib/dialog-polyfill.esm.js';
+import { event_types, eventSource } from './events.js';
 import { shouldSendOnEnter } from './RossAscends-mods.js';
 import { t } from './i18n.js';
 import { power_user, toastPositionClasses } from './power-user.js';
@@ -699,6 +700,9 @@ export class Popup {
         this.#promise = new Promise((resolve) => {
             this.#resolver = resolve;
         });
+
+        void eventSource.emit(event_types.POPUP_OPENED, this);
+
         return this.#promise;
     }
 
@@ -836,6 +840,8 @@ export class Popup {
 
             // Remove it from the popup references
             removeFromArray(Popup.util.popups, this);
+
+            void eventSource.emit(event_types.POPUP_CLOSED, this);
 
             // If there is any popup below this one, see if we can set the focus
             if (Popup.util.popups.length > 0) {

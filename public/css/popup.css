@@ -175,8 +175,10 @@ body.no-blur .popup[open]::backdrop {
 .popup-controls {
     margin-top: 10px;
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     align-self: center;
-    gap: 20px;
+    gap: 10px 20px;
 }
 
 .menu_button.menu_button_default {

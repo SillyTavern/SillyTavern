@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { sync as commandExistsSync } from 'command-exists';
 import git from 'isomorphic-git';
 import http from 'isomorphic-git/http/node';
-import simpleGit from 'simple-git';
+import { simpleGit } from 'simple-git';
 
 /** @type {{ AUTO: 'auto', SYSTEM: 'system', BUILTIN: 'builtin' }} */
 export const GIT_BACKENDS = {
@@ -64,13 +64,13 @@ function normalizeCloneOptions(options = {}) {
  */
 
 /**
- * @param {{ backend?: string }} [options]
+ * @param {{ backend?: string, config?: string[] }} [options] The config values are passed to the system git binary with -c.
  * @returns {GitClient}
  */
 export function createGitClient(options = {}) {
     const backend = resolveBackend(options.backend);
     if (backend === GIT_BACKENDS.SYSTEM) {
-        return new SimpleGitClient();
+        return new SimpleGitClient(options.config);
     }
 
     return new IsomorphicGitClient();
@@ -80,9 +80,12 @@ export function createGitClient(options = {}) {
  * @implements {GitClient}
  */
 class SimpleGitClient {
-    constructor() {
+    /**
+     * @param {string[]} [config] Values for git's -c option
+     */
+    constructor(config = []) {
         this.backend = GIT_BACKENDS.SYSTEM;
-        this.git = simpleGit();
+        this.git = simpleGit({ config });
     }
 
     /**

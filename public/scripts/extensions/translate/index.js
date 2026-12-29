@@ -19,6 +19,7 @@ import { enumIcons } from '../../slash-commands/SlashCommandCommonEnumsProvider.
 import { enumTypes, SlashCommandEnumValue } from '../../slash-commands/SlashCommandEnumValue.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { splitRecursive } from '../../utils.js';
+import { t } from '../../i18n.js';
 
 export const autoModeOptions = {
     NONE: 'none',
@@ -557,11 +558,11 @@ async function onTranslateInputMessageClick() {
     }
 
     if (!textarea.value) {
-        toastr.warning('Enter a message first');
+        toastr.warning(t`Enter a message first`);
         return;
     }
 
-    const toast = toastr.info('Input Message is translating', 'Please wait...');
+    const toast = toastr.info(t`Input Message is translating`, 'Please wait...');
     const translatedText = await translate(textarea.value, extension_settings.translate.internal_language);
     textarea.value = translatedText;
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
@@ -591,7 +592,7 @@ async function onTranslateChatClick() {
         await context.saveChat();
     } catch (error) {
         console.log(error);
-        toastr.error('Failed to translate chat');
+        toastr.error(t`Failed to translate chat`);
     } finally {
         translateChatExecuting = false;
     }

@@ -5,7 +5,7 @@ import vectra from 'vectra';
 import express from 'express';
 import sanitize from 'sanitize-filename';
 
-import { getConfigValue } from '../util.js';
+import { getConfigValue, sanitizeFileName } from '../util.js';
 
 import { getNomicAIBatchVector, getNomicAIVector } from '../vectors/nomicai-vectors.js';
 import { getOpenAIVector, getOpenAIBatchVector } from '../vectors/openai-vectors.js';
@@ -290,24 +290,68 @@ function getModelScope(sourceSettings) {
     return (sourceSettings?.model || '');
 }
 
+// Register each operation before waiting so a queued purge also blocks later child operations.
+const pendingOperations = new Set();
+
+/**
+ * Serialize access to overlapping index directories within this server process.
+ * @template T
+ * @param {string} directory Target directory
+ * @param {() => Promise<T>} run Index operation
+ * @returns {Promise<T>} Operation result
+ */
+async function withPathLock(directory, run) {
+    const absolute = path.resolve(directory);
+    const key = (process.platform === 'win32' ? absolute.toLowerCase() : absolute) + path.sep;
+    const blockers = [];
+    for (const entry of pendingOperations) {
+        if (key.startsWith(entry.key) || entry.key.startsWith(key)) {
+            blockers.push(entry.done);
+        }
+    }
+
+    const result = Promise.all(blockers).then(run);
+    const entry = { key, done: result.then(() => {}, () => {}) };
+    pendingOperations.add(entry);
+    try {
+        return await result;
+    } finally {
+        pendingOperations.delete(entry);
+    }
+}
+
 /**
  * Gets the index for the vector collection
  * @param {import('../users.js').UserDirectoryList} directories - User directories
  * @param {string} collectionId - The collection ID
  * @param {string} source - The source of the vector
  * @param {object} sourceSettings - The model for the source
- * @returns {Promise<vectra.LocalIndex>} - The index for the collection
+ * @returns {vectra.LocalIndex} - The index for the collection
  */
-async function getIndex(directories, collectionId, source, sourceSettings) {
+function getIndex(directories, collectionId, source, sourceSettings) {
     const model = getModelScope(sourceSettings);
-    const pathToFile = path.join(directories.vectors, sanitize(source), sanitize(collectionId), sanitize(model));
-    const store = new vectra.LocalIndex(pathToFile);
-
-    if (!await store.isIndexCreated()) {
-        await store.createIndex();
+    const sourceFolder = sanitizeFileName(source);
+    const collectionFolder = sanitizeFileName(collectionId);
+    if (!sourceFolder || !collectionFolder) {
+        throw new Error('Vector source or collection ID is empty after sanitizing');
     }
+    const pathToFile = path.join(directories.vectors, sourceFolder, collectionFolder, sanitize(model));
+    return new vectra.LocalIndex(pathToFile);
+}
 
-    return store;
+/**
+ * @template T
+ * @param {vectra.LocalIndex} store Collection index
+ * @param {() => Promise<T>} run Operation on the initialized index
+ * @returns {Promise<T>} Operation result
+ */
+function withIndex(store, run) {
+    return withPathLock(store.folderPath, async () => {
+        if (!await store.isIndexCreated()) {
+            await store.createIndex();
+        }
+        return run();
+    });
 }
 
 /**
@@ -319,19 +363,17 @@ async function getIndex(directories, collectionId, source, sourceSettings) {
  * @param {{ hash: number; text: string; index: number; }[]} items - The items to insert
  */
 async function insertVectorItems(directories, collectionId, source, sourceSettings, items) {
-    const store = await getIndex(directories, collectionId, source, sourceSettings);
-
-    await store.beginUpdate();
-
+    const store = getIndex(directories, collectionId, source, sourceSettings);
     const vectors = await getBatchVector(source, sourceSettings, items.map(x => x.text), false, directories);
-
-    for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        const vector = vectors[i];
-        await store.upsertItem({ vector: vector, metadata: { hash: item.hash, text: item.text, index: item.index } });
-    }
-
-    await store.endUpdate();
+    return withIndex(store, async () => {
+        await store.beginUpdate();
+        for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            const vector = vectors[i];
+            await store.upsertItem({ vector: vector, metadata: { hash: item.hash, text: item.text, index: item.index } });
+        }
+        await store.endUpdate();
+    });
 }
 
 /**
@@ -343,12 +385,12 @@ async function insertVectorItems(directories, collectionId, source, sourceSettin
  * @returns {Promise<number[]>} - The hashes of the items in the collection
  */
 async function getSavedHashes(directories, collectionId, source, sourceSettings) {
-    const store = await getIndex(directories, collectionId, source, sourceSettings);
-
-    const items = await store.listItems();
-    const hashes = items.map(x => Number(x.metadata.hash));
-
-    return hashes;
+    const store = getIndex(directories, collectionId, source, sourceSettings);
+    return withIndex(store, async () => {
+        const items = await store.listItems();
+        const hashes = items.map(x => Number(x.metadata.hash));
+        return hashes;
+    });
 }
 
 /**
@@ -360,16 +402,15 @@ async function getSavedHashes(directories, collectionId, source, sourceSettings)
  * @param {number[]} hashes - The hashes of the items to delete
  */
 async function deleteVectorItems(directories, collectionId, source, sourceSettings, hashes) {
-    const store = await getIndex(directories, collectionId, source, sourceSettings);
-    const items = await store.listItemsByMetadata({ hash: { '$in': hashes } });
-
-    await store.beginUpdate();
-
-    for (const item of items) {
-        await store.deleteItem(item.id);
-    }
-
-    await store.endUpdate();
+    const store = getIndex(directories, collectionId, source, sourceSettings);
+    return withIndex(store, async () => {
+        const items = await store.listItemsByMetadata({ hash: { '$in': hashes } });
+        await store.beginUpdate();
+        for (const item of items) {
+            await store.deleteItem(item.id);
+        }
+        await store.endUpdate();
+    });
 }
 
 /**
@@ -384,13 +425,14 @@ async function deleteVectorItems(directories, collectionId, source, sourceSettin
  * @returns {Promise<{hashes: number[], metadata: object[]}>} - The metadata of the items that match the search text
  */
 async function queryCollection(directories, collectionId, source, sourceSettings, searchText, topK, threshold) {
-    const store = await getIndex(directories, collectionId, source, sourceSettings);
+    const store = getIndex(directories, collectionId, source, sourceSettings);
     const vector = await getVector(source, sourceSettings, searchText, true, directories);
-
-    const result = await store.queryItems(vector, topK);
-    const metadata = result.filter(x => x.score >= threshold).map(x => x.item.metadata);
-    const hashes = result.map(x => Number(x.item.metadata.hash));
-    return { metadata, hashes };
+    return withIndex(store, async () => {
+        const result = await store.queryItems(vector, topK);
+        const metadata = result.filter(x => x.score >= threshold).map(x => x.item.metadata);
+        const hashes = result.map(x => Number(x.item.metadata.hash));
+        return { metadata, hashes };
+    });
 }
 
 /**
@@ -410,8 +452,8 @@ async function multiQueryCollection(directories, collectionIds, source, sourceSe
     const results = [];
 
     for (const collectionId of collectionIds) {
-        const store = await getIndex(directories, collectionId, source, sourceSettings);
-        const result = await store.queryItems(vector, topK);
+        const store = getIndex(directories, collectionId, source, sourceSettings);
+        const result = await withIndex(store, () => store.queryItems(vector, topK));
         results.push(...result.map(result => ({ collectionId, result })));
     }
 
@@ -446,21 +488,30 @@ async function multiQueryCollection(directories, collectionIds, source, sourceSe
  * @returns {Promise<any>} Promise
  */
 async function regenerateCorruptedIndexErrorHandler(req, res, error) {
-    if (error instanceof SyntaxError && !req.query.regenerated) {
-        const collectionId = String(req.body.collectionId);
-        const source = String(req.body.source) || 'transformers';
-        const sourceSettings = getSourceSettings(source, req);
-
-        if (collectionId && source) {
-            const index = await getIndex(req.user.directories, collectionId, source, sourceSettings);
-            const exists = await index.isIndexCreated();
-
-            if (exists) {
-                const path = index.folderPath;
-                console.warn(`Corrupted index detected at ${path}, regenerating...`);
-                await index.deleteIndex();
+    if (error instanceof SyntaxError && !req.query.regenerated && req.body.collectionId) {
+        try {
+            const source = String(req.body.source);
+            const index = getIndex(req.user.directories, String(req.body.collectionId), source, getSourceSettings(source, req));
+            const deleted = await withPathLock(index.folderPath, async () => {
+                // A provider can also throw SyntaxError, or another request may have repaired the index.
+                const data = await fs.promises.readFile(path.join(index.folderPath, 'index.json'), 'utf8');
+                try {
+                    JSON.parse(data);
+                    return false;
+                } catch (parseError) {
+                    if (!(parseError instanceof SyntaxError)) {
+                        throw parseError;
+                    }
+                    console.warn(`Corrupted index detected at ${index.folderPath}, regenerating...`);
+                    await index.deleteIndex();
+                    return true;
+                }
+            });
+            if (deleted) {
                 return res.redirect(307, req.originalUrl + '?regenerated=true');
             }
+        } catch (recoveryError) {
+            console.error(recoveryError);
         }
     }
 
@@ -567,11 +618,12 @@ router.post('/purge-all', async (req, res) => {
     try {
         for (const source of SOURCES) {
             const sourcePath = path.join(req.user.directories.vectors, sanitize(source));
-            if (!fs.existsSync(sourcePath)) {
-                continue;
-            }
-            await fs.promises.rm(sourcePath, { recursive: true });
-            console.info(`Deleted vector source store at ${sourcePath}`);
+            await withPathLock(sourcePath, async () => {
+                if (fs.existsSync(sourcePath)) {
+                    await fs.promises.rm(sourcePath, { recursive: true });
+                    console.info(`Deleted vector source store at ${sourcePath}`);
+                }
+            });
         }
 
         return res.sendStatus(200);
@@ -583,19 +635,19 @@ router.post('/purge-all', async (req, res) => {
 
 router.post('/purge', async (req, res) => {
     try {
-        if (!req.body.collectionId) {
+        const collectionFolder = sanitizeFileName(String(req.body.collectionId ?? ''));
+        if (!collectionFolder) {
             return res.sendStatus(400);
         }
 
-        const collectionId = String(req.body.collectionId);
-
         for (const source of SOURCES) {
-            const sourcePath = path.join(req.user.directories.vectors, sanitize(source), sanitize(collectionId));
-            if (!fs.existsSync(sourcePath)) {
-                continue;
-            }
-            await fs.promises.rm(sourcePath, { recursive: true });
-            console.info(`Deleted vector index at ${sourcePath}`);
+            const sourcePath = path.join(req.user.directories.vectors, sanitize(source), collectionFolder);
+            await withPathLock(sourcePath, async () => {
+                if (fs.existsSync(sourcePath)) {
+                    await fs.promises.rm(sourcePath, { recursive: true });
+                    console.info(`Deleted vector index at ${sourcePath}`);
+                }
+            });
         }
 
         return res.sendStatus(200);

@@ -1,0 +1,73 @@
+# Categories for GitHub's "Generate release notes" button.
+# A PR is listed under the first category whose labels it carries.
+changelog:
+  exclude:
+    labels:
+      - '🤖 Auto'
+      - 'dependencies'
+      - '💀 Spam'
+    authors:
+      - 'dependabot[bot]'
+      - 'github-actions[bot]'
+  categories:
+    - title: 💥 Breaking Changes
+      labels:
+        - '💥💣 Breaking Changes'
+    - title: ✨ New Features
+      labels:
+        - '✨ New Feature'
+    - title: 🦋 Bug Fixes
+      labels:
+        - '🦋 Bug Fix'
+        - '🚑 Hot Fix'
+        - '🐛 Bug'
+    - title: 🚄 Performance
+      labels:
+        - '🚄 Performance'
+    - title: 🤖 Backends and Models
+      labels:
+        - '🤖 API / Model'
+        - '🧠 Reasoning'
+        - '🔨 Tool Calling'
+    - title: 🧩 Macros and STscript
+      labels:
+        - '🧩 Macros'
+        - '📜 STscript'
+    - title: ➕ Extensions
+      labels:
+        - '➕ Extension'
+        - '🎙️ TTS / Voice'
+        - '🖼️ Image Gen'
+    - title: 🌟 Improvements
+      labels:
+        - '✨ Feature Changes'
+        - '🌟 UX'
+        - '💄 Stylistic Changes'
+        - '🦼 Accessibility'
+        - '📱 Mobile'
+        - '🦊 Firefox'
+        - '🗺️ World Info'
+        - '📜 Prompt'
+        - '⚙️ Preset'
+        - '🧑‍🤝‍🧑 Group Chat'
+        - '🏷️ Tags / Folders'
+        - '🌐 Language'
+    - title: 🏭 Server
+      labels:
+        - '🏭 Backend Changes'
+        - '⚙️ config.yaml'
+        - '🐋 Docker'
+    - title: 📕 Documentation
+      labels:
+        - '📕 Docs'
+    - title: 🛠️ Build and Maintenance
+      labels:
+        - '🛠️ Build Changes / Workflows'
+        - '🛠️ Build Changes'
+        - '🚚 Refactor'
+        - '🏗️ Architectural Changes'
+        - '📥 Dependencies'
+        - '🌱 Minor Changes'
+    - title: Other Changes
+      labels:
+        - '*'

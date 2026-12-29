@@ -20,11 +20,7 @@ import { isFalseBoolean, convertValueType, isTrueBoolean } from './utils.js';
 const MAX_LOOPS = 100;
 
 export function getLocalVariable(name, args = {}) {
-    if (!chat_metadata.variables) {
-        chat_metadata.variables = {};
-    }
-
-    let localVariable = chat_metadata?.variables[args.key ?? name];
+    let localVariable = chat_metadata?.variables?.[args.key ?? name];
     if (args.index !== undefined) {
         try {
             localVariable = JSON.parse(localVariable);
@@ -266,14 +262,12 @@ async function listVariablesCallback(args) {
 
     // Now the actual new return type handling
     const scope = String(args?.scope || '').toLowerCase().trim() || 'all';
-    if (!chat_metadata.variables) {
-        chat_metadata.variables = {};
-    }
+    const localEntries = Object.entries(chat_metadata.variables ?? {});
 
     const includeLocalVariables = scope === 'all' || scope === 'local';
     const includeGlobalVariables = scope === 'all' || scope === 'global';
 
-    const localVariables = includeLocalVariables ? Object.entries(chat_metadata.variables).map(([name, value]) => `${name}: ${value}`) : [];
+    const localVariables = includeLocalVariables ? localEntries.map(([name, value]) => `${name}: ${value}`) : [];
     const globalVariables = includeGlobalVariables ? Object.entries(extension_settings.variables.global).map(([name, value]) => `${name}: ${value}`) : [];
 
     const buildTextValue = (_) => {
@@ -289,7 +283,7 @@ async function listVariablesCallback(args) {
     };
 
     const jsonVariables = [
-        ...Object.entries(chat_metadata.variables).map(x => ({ key: x[0], value: x[1], scope: 'local' })),
+        ...localEntries.map(x => ({ key: x[0], value: x[1], scope: 'local' })),
         ...Object.entries(extension_settings.variables.global).map(x => ({ key: x[0], value: x[1], scope: 'global' })),
     ];
 

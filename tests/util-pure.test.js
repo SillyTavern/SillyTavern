@@ -1,5 +1,6 @@
 import { describe, test, expect, jest } from '@jest/globals';
 import {
+    isValidHostLabel,
     keyToEnv,
     getBasicAuthHeader,
     getHexString,
@@ -87,7 +88,13 @@ describe('normalizeZipEntryPath', () => {
         expect(normalizeZipEntryPath('/absolute/path.txt')).toBe('absolute/path.txt');
     });
 
+    test('should preserve file and directory names starting with two dots', () => {
+        expect(normalizeZipEntryPath('..icon.png')).toBe('..icon.png');
+        expect(normalizeZipEntryPath('..assets/icon.png')).toBe('..assets/icon.png');
+    });
+
     test('should reject path traversal', () => {
+        expect(normalizeZipEntryPath('..')).toBeNull();
         expect(normalizeZipEntryPath('../etc/passwd')).toBeNull();
     });
 
@@ -716,5 +723,23 @@ describe('MemoryLimitedMap', () => {
         expect(MemoryLimitedMap.estimateStringSize('hello')).toBe(10);
         expect(MemoryLimitedMap.estimateStringSize('')).toBe(0);
         expect(MemoryLimitedMap.estimateStringSize(null)).toBe(0);
+    });
+});
+
+describe('isValidHostLabel', () => {
+    test('accepts letters, digits and hyphens', () => {
+        expect(isValidHostLabel('eastus')).toBe(true);
+        expect(isValidHostLabel('us-central1')).toBe(true);
+        expect(isValidHostLabel('chutes-qwen-qwen3-embedding-8b')).toBe(true);
+    });
+
+    test('rejects anything that would change the host name', () => {
+        expect(isValidHostLabel('east.us')).toBe(false);
+        expect(isValidHostLabel('east/us')).toBe(false);
+        expect(isValidHostLabel('east us')).toBe(false);
+        expect(isValidHostLabel('-eastus')).toBe(false);
+        expect(isValidHostLabel('')).toBe(false);
+        expect(isValidHostLabel(undefined)).toBe(false);
+        expect(isValidHostLabel(42)).toBe(false);
     });
 });

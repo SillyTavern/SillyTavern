@@ -301,7 +301,7 @@ function onPrefixClicked(offset = undefined) {
 
 function checkGenerateReady() {
     if (is_send_press) {
-        toastr.warning('Please wait for the current generation to complete.');
+        toastr.warning(t`Please wait for the current generation to complete.`);
         return false;
     }
     return true;

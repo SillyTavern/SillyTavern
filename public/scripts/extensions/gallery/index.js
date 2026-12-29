@@ -317,7 +317,7 @@ async function showCharGallery(deleteModeState = false) {
             'js',
         );
         firstTime = false;
-        toastr.info('Images can also be found in the folder `user/images`', 'Drag and drop images onto the gallery to upload them', { timeOut: 6000 });
+        toastr.info(t`Images can also be found in the folder \`user/images\``, 'Drag and drop images onto the gallery to upload them', { timeOut: 6000 });
     }
 
     try {

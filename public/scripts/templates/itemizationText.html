@@ -35,34 +35,34 @@
         <div class="flex-container wide50p">
             <div class="wide100p flex-container flexNoGap flexFlowColumn">
                 <div class="wide100p flex-container">
-                    <div class="flex1" style="color: indianred;"> Character Definitions:</div>
+                    <div class="flex1" style="color: indianred;" data-i18n="Character Definitions:"> Character Definitions:</div>
                     <div class=""> {{storyStringTokens}}</div>
                 </div>
                 <div class="flex-container">
-                    <div class=" flex1 tokenItemizingSubclass">-- Description: </div>
+                    <div class=" flex1 tokenItemizingSubclass" data-i18n="-- Description:">-- Description: </div>
                     <div class="tokenItemizingSubclass">{{charDescriptionTokens}}</div>
                 </div>
                 <div class="flex-container">
-                    <div class=" flex1 tokenItemizingSubclass">-- Personality:</div>
+                    <div class=" flex1 tokenItemizingSubclass" data-i18n="-- Personality:">-- Personality:</div>
                     <div class="tokenItemizingSubclass"> {{charPersonalityTokens}}</div>
                 </div>
                 <div class="flex-container">
-                    <div class=" flex1 tokenItemizingSubclass">-- Scenario: </div>
+                    <div class=" flex1 tokenItemizingSubclass" data-i18n="-- Scenario:">-- Scenario: </div>
                     <div class="tokenItemizingSubclass">{{scenarioTextTokens}}</div>
                 </div>
                 <div class="flex-container">
                     <div class=" flex1 tokenItemizingSubclass">
-                        <span>-- Examples:</span>
+                        <span data-i18n="-- Examples:">-- Examples:</span>
                         {{#if examplesCount}}<small>({{examplesCount}})</small>{{/if}}
                     </div>
                     <div class="tokenItemizingSubclass"> {{examplesStringTokens}}</div>
                 </div>
                 <div class="flex-container">
-                    <div class=" flex1 tokenItemizingSubclass">-- User Persona:</div>
+                    <div class=" flex1 tokenItemizingSubclass" data-i18n="-- User Persona:">-- User Persona:</div>
                     <div class="tokenItemizingSubclass"> {{userPersonaStringTokens}}</div>
                 </div>
                 <div class="flex-container">
-                    <div class=" flex1 tokenItemizingSubclass">-- System Prompt (Instruct):</div>
+                    <div class=" flex1 tokenItemizingSubclass" data-i18n="-- System Prompt (Instruct):">-- System Prompt (Instruct):</div>
                     <div class="tokenItemizingSubclass"> {{instructionTokens}}</div>
                 </div>
             </div>
@@ -83,23 +83,23 @@
                     <div class="">{{allAnchorsTokens}}</div>
                 </div>
                 <div class="flex-container">
-                    <div class=" flex1 tokenItemizingSubclass">-- Summarize: </div>
+                    <div class=" flex1 tokenItemizingSubclass" data-i18n="-- Summarize:">-- Summarize: </div>
                     <div class="tokenItemizingSubclass">{{summarizeStringTokens}}</div>
                 </div>
                 <div class="flex-container">
-                    <div class=" flex1 tokenItemizingSubclass">-- Author's Note:</div>
+                    <div class=" flex1 tokenItemizingSubclass" data-i18n="-- Author's Note:">-- Author's Note:</div>
                     <div class="tokenItemizingSubclass"> {{authorsNoteStringTokens}}</div>
                 </div>
                 <div class="flex-container">
-                    <div class=" flex1 tokenItemizingSubclass">-- Smart Context:</div>
+                    <div class=" flex1 tokenItemizingSubclass" data-i18n="-- Smart Context:">-- Smart Context:</div>
                     <div class="tokenItemizingSubclass"> {{smartContextStringTokens}}</div>
                 </div>
                 <div class="flex-container ">
-                    <div class=" flex1 tokenItemizingSubclass">-- Vector Storage (Chats):</div>
+                    <div class=" flex1 tokenItemizingSubclass" data-i18n="-- Vector Storage (Chats):">-- Vector Storage (Chats):</div>
                     <div class="tokenItemizingSubclass"> {{chatVectorsStringTokens}}</div>
                 </div>
                 <div class="flex-container ">
-                    <div class=" flex1 tokenItemizingSubclass">-- Vector Storage (Data Bank):</div>
+                    <div class=" flex1 tokenItemizingSubclass" data-i18n="-- Vector Storage (Data Bank):">-- Vector Storage (Data Bank):</div>
                     <div class="tokenItemizingSubclass"> {{dataBankVectorsStringTokens}}</div>
                 </div>
             </div>
@@ -121,11 +121,11 @@
             <div class="">{{thisPrompt_max_context}}</div>
         </div>
         <div class="flex-container wide100p">
-            <div class="flex1">- Padding:</div>
+            <div class="flex1" data-i18n="- Padding:">- Padding:</div>
             <div class=""> {{thisPrompt_padding}}</div>
         </div>
         <div class="flex-container wide100p">
-            <div class="flex1">Actual Max Context Allowed:</div>
+            <div class="flex1" data-i18n="Actual Max Context Allowed:">Actual Max Context Allowed:</div>
             <div class="">{{thisPrompt_actual}}</div>
         </div>
     </div>

@@ -1,0 +1,98 @@
+{
+  "labels": [
+    {
+      "name": "✖️ Invalid",
+      "labeled": {
+        "issue": {
+          "action": "close",
+          "close_reason": "not_planned",
+          "body": "Hey @{{ issue.user.login }}, this issue has been marked as invalid.\nPlease double-check that you've followed the issue template, included all necessary details, and reviewed the docs & previous issues before submitting. If provided, follow the instructions given by maintainers.\n"
+        }
+      }
+    },
+    {
+      "name": "👩‍💻 Good First Issue",
+      "labeled": {
+        "issue": {
+          "body": "🏆 This issue has been marked as a good first issue for contributors to implement! This is a great way to support the project. While also improving your skills, you'll also be credited as a contributor once your PR is merged.\nIf you're new to SillyTavern [here is the official documentation](https://docs.sillytavern.app/). The official contribution guide can be found [here](https://github.com/SillyTavern/SillyTavern/blob/release/CONTRIBUTING.md). If you need any support, feel free to reach out via [Discord](https://discord.gg/sillytavern), or let us know in this issue or via [discussions](https://github.com/SillyTavern/SillyTavern/discussions).\n"
+        }
+      }
+    },
+    {
+      "name": "❌ wontfix",
+      "labeled": {
+        "issue": {
+          "action": "close",
+          "close_reason": "not_planned",
+          "body": "❌ This issue has been marked as 'wontfix', which usually means it is out-of-scope, not feasible at this time or will not be implemented for various reasons. If you have any questions about this, feel free to reach out.\n"
+        }
+      }
+    },
+    {
+      "name": "🛑 Out of Scope",
+      "labeled": {
+        "issue": {
+          "action": "close",
+          "close_reason": "not_planned",
+          "body": "🛑 This issue has been marked as 'out of scope', as this can't or won't be implemented. If you have any questions about this, feel free to reach out.\n"
+        }
+      }
+    },
+    {
+      "name": "✅ Done (staging)",
+      "labeled": {
+        "issue": {
+          "body": "✅ It looks like all or part of this issue has now been implemented as part of the `staging` branch. If you currently are on the `release` branch, you can switch to `staging` to test this right away.\nNote that `staging` is considered less stable than the official releases. To switch, follow existing instructions, or simply enter the following command: `git switch staging`\n"
+        }
+      }
+    },
+    {
+      "name": "✅ Done",
+      "labeled": {
+        "issue": {
+          "body": "✅ It looks like all or part of this issue has now been implemented as part of the latest release.\n"
+        }
+      }
+    },
+    {
+      "name": "⚠️ High Priority",
+      "labeled": {
+        "issue": {
+          "body": "🚨 This issue has been marked high priority, meaning it's important to the maintainers or community. While we can't promise immediate changes, it is on our radar and will be addressed whenever possible. Thanks for your patience!\n"
+        }
+      }
+    },
+    {
+      "name": "💀 Spam",
+      "labeled": {
+        "issue": {
+          "action": "close",
+          "close_reason": "not_planned",
+          "locking": "lock",
+          "lock_reason": "spam",
+          "body": "💀 This issue has been flagged as spam and is now locked. Please avoid posting spam - it disrupts the community and wastes everyone's time.\n"
+        }
+      }
+    },
+    {
+      "name": "🔌 Use Extension Route",
+      "labeled": {
+        "issue": {
+          "action": "close",
+          "close_reason": "not_planned",
+          "body": "🔌 Hey @{{ issue.user.login }}, thanks for the suggestion! This is a service that can be added through an extension, so it won't become a built-in source.\n\nA small extension can register it as a named provider. It then shows up by name in the list of Chat Completion sources, with its endpoint, model list and key handling already set up. Users only pick it and enter their key.\n\n- Guide: https://docs.sillytavern.app/for-contributors/provider-integrations/#option-1-build-a-provider-extension\n- Working example to start from: https://github.com/SillyTavern/Extension-ProviderExample\n\nThis needs SillyTavern 1.20.0 or newer. If something in the Custom connection doesn't work for this service, please open an issue for that part. Fixes that help every provider are welcome.\n"
+        }
+      }
+    },
+    {
+      "name": "🕸️ Duplicate",
+      "labeled": {
+        "issue": {
+          "action": "close",
+          "close_reason": "duplicate",
+          "body": "🕸️ This issue has been marked as a duplicate, so it's closed to keep everything in one place. The link to the existing one is in the comments above or in the sidebar. If yours is about something different, leave a comment and explain what's different.\n"
+        }
+      }
+    }
+  ]
+}

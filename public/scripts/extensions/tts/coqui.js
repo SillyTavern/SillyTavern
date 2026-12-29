@@ -7,6 +7,7 @@ TODO:
 import { doExtrasFetch, extension_settings, getApiUrl, modules } from '../../extensions.js';
 import { initVoiceMap } from './index.js';
 import { POPUP_TYPE, callGenericPopup } from '../../popup.js';
+import { t } from '../../i18n.js';
 
 export { CoquiTtsProvider };
 
@@ -256,13 +257,13 @@ class CoquiTtsProvider {
 
 
         if (!voiceName) {
-            toastr.error('Voice name empty, please enter one.', DEBUG_PREFIX + ' voice mapping voice name', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
+            toastr.error(t`Voice name empty, please enter one.`, DEBUG_PREFIX + ' voice mapping voice name', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
             this.updateCustomVoices(); // Overide any manual modification
             return;
         }
 
         if (model_origin == 'none') {
-            toastr.error('Origin not selected, please select one.', DEBUG_PREFIX + ' voice mapping origin', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
+            toastr.error(t`Origin not selected, please select one.`, DEBUG_PREFIX + ' voice mapping origin', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
             this.updateCustomVoices(); // Overide any manual modification
             return;
         }
@@ -271,7 +272,7 @@ class CoquiTtsProvider {
             const model_id = $('#coqui_local_model_name').val();
 
             if (model_name == 'none') {
-                toastr.error('Model not selected, please select one.', DEBUG_PREFIX + ' voice mapping model', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
+                toastr.error(t`Model not selected, please select one.`, DEBUG_PREFIX + ' voice mapping model', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
                 this.updateCustomVoices(); // Overide any manual modification
                 return;
             }
@@ -283,13 +284,13 @@ class CoquiTtsProvider {
         }
 
         if (model_language == 'none') {
-            toastr.error('Language not selected, please select one.', DEBUG_PREFIX + ' voice mapping language', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
+            toastr.error(t`Language not selected, please select one.`, DEBUG_PREFIX + ' voice mapping language', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
             this.updateCustomVoices(); // Overide any manual modification
             return;
         }
 
         if (model_name == 'none') {
-            toastr.error('Model not selected, please select one.', DEBUG_PREFIX + ' voice mapping model', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
+            toastr.error(t`Model not selected, please select one.`, DEBUG_PREFIX + ' voice mapping model', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
             this.updateCustomVoices(); // Overide any manual modification
             return;
         }
@@ -310,12 +311,12 @@ class CoquiTtsProvider {
             modelDict = coquiApiModelsFull;
 
         if (model_setting_language == null & 'languages' in modelDict[model_language][model_dataset][model_label]) {
-            toastr.error('Model language not selected, please select one.', DEBUG_PREFIX + ' voice mapping model language', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
+            toastr.error(t`Model language not selected, please select one.`, DEBUG_PREFIX + ' voice mapping model language', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
             return;
         }
 
         if (model_setting_speaker == null & 'speakers' in modelDict[model_language][model_dataset][model_label]) {
-            toastr.error('Model speaker not selected, please select one.', DEBUG_PREFIX + ' voice mapping model speaker', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
+            toastr.error(t`Model speaker not selected, please select one.`, DEBUG_PREFIX + ' voice mapping model speaker', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
             return;
         }
 
@@ -353,7 +354,7 @@ class CoquiTtsProvider {
         const voiceName = $('#coqui_voicename_select').val();
 
         if (voiceName === 'none') {
-            toastr.error('Voice not selected, please select one.', DEBUG_PREFIX + ' voice mapping voiceId', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
+            toastr.error(t`Voice not selected, please select one.`, DEBUG_PREFIX + ' voice mapping voiceId', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
             return;
         }
 
@@ -541,7 +542,7 @@ class CoquiTtsProvider {
                 //toastr.error("Click install button to reinstall the model "+$("#coqui_api_model_name").find(":selected").text(), DEBUG_PREFIX+" corrupted model install", { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
                 $('#coqui_api_model_install_status').text('Model found but incomplete try install again (maybe still downloading)'); // (remove and download again)
             } else {
-                toastr.info('Click download button to install the model ' + $('#coqui_api_model_name').find(':selected').text(), DEBUG_PREFIX + ' model not installed', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
+                toastr.info(t`Click download button to install the model ` + $('#coqui_api_model_name').find(':selected').text(), DEBUG_PREFIX + ' model not installed', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
                 $('#coqui_api_model_install_status').text('Model not found on extras server');
             }
 
@@ -564,7 +565,7 @@ class CoquiTtsProvider {
                     }
 
                     if (apiResultJSON.status == 'downloading') {
-                        toastr.error('Check extras console for progress', DEBUG_PREFIX + ' already downloading', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
+                        toastr.error(t`Check extras console for progress`, DEBUG_PREFIX + ' already downloading', { timeOut: 10000, extendedTimeOut: 20000, preventDuplicates: true });
                         $('#coqui_api_model_install_status').text('Already downloading a model, check extras console!');
                         $('#coqui_api_model_install_button').show();
                     }

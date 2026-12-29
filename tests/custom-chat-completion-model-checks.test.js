@@ -30,7 +30,7 @@ describe('Custom chat completion model checks', () => {
 
         const upstream = express();
         upstream.use(express.json());
-        upstream.post('/v1/chat/completions', (request, response) => response.json(request.body));
+        upstream.post(['/v1/chat/completions', '/v1/completions'], (request, response) => response.json(request.body));
         provider = await start(upstream);
         providerUrl = 'http://127.0.0.1:' + provider.address().port + '/v1';
 
@@ -93,11 +93,36 @@ describe('Custom chat completion model checks', () => {
         await expect(generate()).resolves.toMatchObject({ reasoning_effort: 'low', verbosity: 'high' });
     });
 
-    test('keeps explicit Custom body settings and leaves automatic values absent', async () => {
+    test('applies explicit Custom additions and exclusions after selected controls', async () => {
         process.env[configKey] = 'true';
-        const received = await generate({ custom_include_body: 'reasoning_effort: high', verbosity: 'auto' });
+        const received = await generate({ custom_include_body: 'reasoning_effort: high', custom_exclude_body: '- verbosity' });
         expect(received.reasoning_effort).toBe('high');
         expect(received).not.toHaveProperty('verbosity');
+    });
+
+    test('omits automatic values when enabled', async () => {
+        process.env[configKey] = 'true';
+        const received = await generate({ reasoning_effort: 'auto', verbosity: 'auto' });
+        expect(received).not.toHaveProperty('reasoning_effort');
+        expect(received).not.toHaveProperty('verbosity');
+    });
+
+    test('does not add controls to Custom text completions', async () => {
+        process.env[configKey] = 'true';
+        const received = await generate({ messages: 'Test prompt' });
+        expect(received.prompt).toBe('Test prompt');
+        expect(received).not.toHaveProperty('reasoning_effort');
+        expect(received).not.toHaveProperty('verbosity');
+    });
+
+    test.each([
+        ['gpt-5', 'min', 'minimal'],
+        ['gpt-5.3-chat-latest', 'low', 'medium'],
+        ['koboldcpp/local', 'xhigh', 'xhigh'],
+    ])('keeps the existing effort handling for %s', async (model, effort, expected) => {
+        process.env[configKey] = 'true';
+        const received = await generate({ model, reasoning_effort: effort });
+        expect(received.reasoning_effort).toBe(expected);
     });
 
     test('keeps the native OpenAI model checks with the flag enabled', async () => {

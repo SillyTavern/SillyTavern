@@ -1,3 +1,4 @@
+# Alpine 3.24 can't write files on hosts with a Linux kernel older than 6.9 (#6551)
 FROM node:lts-alpine3.23
 
 # Arguments

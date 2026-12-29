@@ -1,9 +1,10 @@
 import express from 'express';
 import fetch from 'node-fetch';
 import { readSecret, SECRET_KEYS } from './secrets.js';
+import { NANOGPT_HOST } from '../nanogpt-host.js';
 
 export const router = express.Router();
-const API_NANOGPT = 'https://nano-gpt.com/api';
+const API_NANOGPT = `${NANOGPT_HOST}/api`;
 
 /**
  * Parses a numeric API value, returning 0 for missing or invalid values.

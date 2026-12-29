@@ -264,8 +264,8 @@ router.post('/generate', async function (req, res) {
     };
 
     try {
-        const baseURL = (req.body.model.includes('kayra') || req.body.model.includes('erato')) ? TEXT_NOVELAI : API_NOVELAI;
-        const url = req.body.streaming ? `${baseURL}/ai/generate-stream` : `${baseURL}/ai/generate`;
+        // All text models are served by text.novelai.net; Clio left api.novelai.net on 2026-11-20
+        const url = req.body.streaming ? `${TEXT_NOVELAI}/ai/generate-stream` : `${TEXT_NOVELAI}/ai/generate`;
         const response = await fetch(url, { method: 'POST', ...args });
 
         if (req.body.streaming) {
@@ -455,13 +455,21 @@ router.post('/generate-voice', async (request, response) => {
     }
 
     try {
-        const url = `${API_NOVELAI}/ai/generate-voice?text=${encodeURIComponent(text)}&voice=-1&seed=${encodeURIComponent(voice)}&opus=false&version=v2`;
-        const result = await fetch(url, {
-            method: 'GET',
+        // text.novelai.net only accepts POST here. The old GET request on api.novelai.net was turned off.
+        const result = await fetch(`${TEXT_NOVELAI}/ai/generate-voice`, {
+            method: 'POST',
             headers: {
                 'Authorization': `Bearer ${token}`,
                 'Accept': 'audio/mpeg',
+                'Content-Type': 'application/json',
             },
+            body: JSON.stringify({
+                text: text,
+                voice: -1,
+                seed: voice,
+                opus: false,
+                version: 'v2',
+            }),
         });
 
         if (!result.ok) {

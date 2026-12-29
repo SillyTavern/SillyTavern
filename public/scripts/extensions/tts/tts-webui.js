@@ -313,7 +313,8 @@ class TtsWebuiProvider {
         this.settings.remove_milliseconds = Number($('#tts_webui_remove_milliseconds').val());
         this.settings.remove_milliseconds_start = Number($('#tts_webui_remove_milliseconds_start').val());
         this.settings.chunk_overlap_method = String($('#tts_webui_chunk_overlap_method').val());
-        this.settings.seed = parseInt($('#tts_webui_seed').val()) || -1;
+        const seed = parseInt($('#tts_webui_seed').val(), 10);
+        this.settings.seed = Number.isNaN(seed) ? -1 : seed;
 
         // Apply volume change immediately
         this.setVolume(this.settings.volume);

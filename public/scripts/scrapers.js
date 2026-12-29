@@ -5,6 +5,7 @@ import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { isValidUrl } from './utils.js';
+import { t } from './i18n.js';
 
 /**
  * @typedef {Object} Scraper
@@ -181,11 +182,11 @@ class WebScraper {
         const links = String(linksString).split('\n').map(l => l.trim()).filter(l => l).filter(l => isValidUrl(l));
 
         if (links.length === 0) {
-            toastr.error('Invalid URL');
+            toastr.error(t`Invalid URL`);
             return;
         }
 
-        const toast = toastr.info('Working, please wait...');
+        const toast = toastr.info(t`Working, please wait...`);
 
         const files = [];
 
@@ -292,11 +293,11 @@ class MediaWikiScraper {
         }
 
         if (!url) {
-            toastr.error('URL name is required');
+            toastr.error(t`URL name is required`);
             return;
         }
 
-        const toast = toastr.info('Working, please wait...');
+        const toast = toastr.info(t`Working, please wait...`);
 
         const result = await fetch('/api/plugins/fandom/scrape-mediawiki', {
             method: 'POST',
@@ -399,11 +400,11 @@ class FandomScraper {
         }
 
         if (!fandom) {
-            toastr.error('Fandom name is required');
+            toastr.error(t`Fandom name is required`);
             return;
         }
 
-        const toast = toastr.info('Working, please wait...');
+        const toast = toastr.info(t`Working, please wait...`);
 
         const result = await fetch('/api/plugins/fandom/scrape', {
             method: 'POST',
@@ -538,7 +539,7 @@ class YouTubeScraper {
             return;
         }
 
-        const toast = toastr.info('Working, please wait...');
+        const toast = toastr.info(t`Working, please wait...`);
         const { transcript, id } = await this.getScript(String(videoUrl), lang);
         toastr.clear(toast);
 

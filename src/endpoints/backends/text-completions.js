@@ -13,11 +13,49 @@ import {
     FEATHERLESS_KEYS,
     OPENAI_KEYS,
 } from '../../constants.js';
-import { forwardFetchResponse, trimV1, getConfigValue } from '../../util.js';
+import { forwardFetchResponse, trimV1, getConfigValue, isHttpsUrlOnDomain } from '../../util.js';
 import { setAdditionalHeaders } from '../../additional-headers.js';
 import { createHash } from 'node:crypto';
 
 export const router = express.Router();
+
+/**
+ * Hosted providers with one official API host. Requests for these types always use this URL.
+ * Keep in sync with the server constants in public/scripts/textgen-settings.js.
+ */
+const HOSTED_PROVIDER_SERVERS = Object.freeze({
+    [TEXTGEN_TYPES.TOGETHERAI]: 'https://api.together.xyz',
+    [TEXTGEN_TYPES.INFERMATICAI]: 'https://api.totalgpt.ai',
+    [TEXTGEN_TYPES.DREAMGEN]: 'https://dreamgen.com',
+    [TEXTGEN_TYPES.OPENROUTER]: 'https://openrouter.ai/api',
+    [TEXTGEN_TYPES.FEATHERLESS]: 'https://api.featherless.ai/v1',
+});
+
+/**
+ * Hosted providers that allow a custom base URL within their own domain.
+ */
+const HOSTED_PROVIDER_DOMAINS = Object.freeze({
+    [TEXTGEN_TYPES.MANCER]: ['mancer.tech'],
+});
+
+/**
+ * Resolves the API server URL to use for a text completion API type.
+ * Hosted providers always use their official host; self-hosted backends use the requested URL.
+ * @param {string} apiType Text completion API type
+ * @param {any} apiServer API server URL from the request
+ * @returns {string|null} API server URL to use, or null if the URL is not usable for this API type
+ */
+export function resolveApiServer(apiType, apiServer) {
+    if (Object.hasOwn(HOSTED_PROVIDER_SERVERS, apiType)) {
+        return HOSTED_PROVIDER_SERVERS[apiType];
+    }
+
+    if (Object.hasOwn(HOSTED_PROVIDER_DOMAINS, apiType)) {
+        return isHttpsUrlOnDomain(apiServer, HOSTED_PROVIDER_DOMAINS[apiType]) ? String(apiServer) : null;
+    }
+
+    return apiServer ? String(apiServer) : null;
+}
 
 /**
  * Special boy's steaming routine. Wrap this abomination into proper SSE stream.
@@ -99,6 +137,10 @@ async function abortKoboldCppRequest(request, url) {
 //************** Ooba/OpenAI text completions API
 router.post('/status', async function (request, response) {
     if (!request.body) return response.sendStatus(400);
+
+    const apiServer = resolveApiServer(request.body.api_type, request.body.api_server);
+    if (!apiServer) return response.sendStatus(400);
+    request.body.api_server = apiServer;
 
     try {
         if (request.body.api_server.indexOf('localhost') !== -1) {
@@ -232,10 +274,11 @@ router.post('/status', async function (request, response) {
 });
 
 router.post('/props', async function (request, response) {
-    if (!request.body.api_server) return response.sendStatus(400);
+    const apiServer = resolveApiServer(request.body.api_type, request.body.api_server);
+    if (!apiServer) return response.sendStatus(400);
 
     try {
-        const baseUrl = trimV1(request.body.api_server);
+        const baseUrl = trimV1(apiServer);
         const args = {
             headers: {},
         };
@@ -271,6 +314,10 @@ router.post('/props', async function (request, response) {
 
 router.post('/generate', async function (request, response) {
     if (!request.body) return response.sendStatus(400);
+
+    const apiServer = resolveApiServer(request.body.api_type, request.body.api_server);
+    if (!apiServer) return response.sendStatus(400);
+    request.body.api_server = apiServer;
 
     try {
         if (request.body.api_server.indexOf('localhost') !== -1) {
@@ -599,7 +646,10 @@ const tabby = express.Router();
 
 tabby.post('/download', async function (request, response) {
     try {
-        const baseUrl = String(request.body.api_server).replace(/\/$/, '');
+        const apiServer = resolveApiServer(request.body.api_type, request.body.api_server);
+        if (!apiServer) return response.sendStatus(400);
+
+        const baseUrl = apiServer.replace(/\/$/, '');
 
         const args = {
             method: 'POST',

@@ -76,9 +76,13 @@
                         </div>
                     </div>
                     <div class="chatMessageContainer">
-                        <div class="chatMessage" title="{{mes}}">
-                            {{mes}}
-                        </div>
+                        {{#if is_empty}}
+                            <div class="chatMessage empty_chat_preview" data-i18n="No messages, only chat details">No messages, only chat details</div>
+                        {{else}}
+                            <div class="chatMessage" title="{{mes}}">
+                                {{mes}}
+                            </div>
+                        {{/if}}
                         <div class="chatStats">
                             <div class="counterBlock">
                                 <i class="fa-solid fa-comment fa-xs"></i>

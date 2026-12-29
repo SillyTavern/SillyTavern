@@ -11,6 +11,7 @@ import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandE
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { renderTemplateAsync } from './templates.js';
 import { isTrueBoolean, resetScrollHeight } from './utils.js';
+import { t } from './i18n.js';
 
 export let system_prompts = [];
 
@@ -39,7 +40,7 @@ async function migrateSystemPromptFromInstructMode() {
         }
 
         saveSettingsDebounced();
-        toastr.info('System prompt settings have been moved from the Instruct Mode.', 'Migration notice', { timeOut: 5000 });
+        toastr.info(t`System prompt settings have been moved from the Instruct Mode.`, 'Migration notice', { timeOut: 5000 });
     }
 }
 
@@ -88,7 +89,7 @@ export async function checkForSystemPromptInInstructTemplate(name, template) {
             await presetManager.savePreset(migratedName, prompt);
             toastr.success(`System prompt "${migratedName}" has been saved.`);
         } else {
-            toastr.info('System prompt has been discarded.');
+            toastr.info(t`System prompt has been discarded.`);
         }
 
         delete template.system_prompt;

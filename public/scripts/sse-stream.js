@@ -14,7 +14,7 @@ class EventSourceStream {
         let streamBuffer = '';
         let lastEventId = '';
 
-        function processChunk(controller) {
+        function processChunk(controller, isFinal = false) {
             // Events are separated by two newlines
             const events = streamBuffer.split(/\r\n\r\n|\r\r|\n\n/g);
             if (events.length === 0) return;
@@ -22,6 +22,10 @@ class EventSourceStream {
             // The leftover text to remain in the buffer is whatever doesn't have two newlines after it. If the buffer ended
             // with two newlines, this will be an empty string.
             streamBuffer = events.pop();
+            if (isFinal && streamBuffer) {
+                events.push(streamBuffer);
+                streamBuffer = '';
+            }
 
             for (const eventChunk of events) {
                 let eventType = '';
@@ -56,11 +60,20 @@ class EventSourceStream {
                 // Skip the event if the data buffer is the empty string.
                 if (eventData === '') continue;
 
+                // Trim the *last* trailing newline only.
                 if (eventData[eventData.length - 1] === '\n') {
                     eventData = eventData.slice(0, -1);
                 }
 
-                // Trim the *last* trailing newline only.
+                // A proxy may strip the final blank line, but the stream can also end mid-JSON.
+                if (isFinal && eventData !== '[DONE]') {
+                    try {
+                        JSON.parse(eventData);
+                    } catch {
+                        continue;
+                    }
+                }
+
                 const event = new MessageEvent(eventType || 'message', { data: eventData, lastEventId });
                 controller.enqueue(event);
             }
@@ -70,6 +83,9 @@ class EventSourceStream {
             transform(chunk, controller) {
                 streamBuffer += chunk;
                 processChunk(controller);
+            },
+            flush(controller) {
+                processChunk(controller, true);
             },
         });
 
@@ -153,10 +169,11 @@ async function* parseStreamData(json) {
             const isNotPrimary = json.candidates?.[0]?.index > 0;
             const hasToolCalls = json?.candidates?.[0]?.content?.parts?.some(p => p?.functionCall);
             const hasInlineData = json?.candidates?.[0]?.content?.parts?.some(p => p?.inlineData);
+            const hasEmptyTextSignature = json?.candidates?.[0]?.content?.parts?.some(p => p?.thoughtSignature && p?.text === '');
             if (isNotPrimary || json.candidates.length === 0) {
                 return null;
             }
-            if (hasToolCalls || hasInlineData) {
+            if (hasToolCalls || hasInlineData || hasEmptyTextSignature) {
                 yield { data: json, chunk: '' };
                 return;
             }

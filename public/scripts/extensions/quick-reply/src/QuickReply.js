@@ -11,7 +11,7 @@ import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.j
 import { SlashCommandParserError } from '../../../slash-commands/SlashCommandParserError.js';
 import { SlashCommandScope } from '../../../slash-commands/SlashCommandScope.js';
 import { accountStorage } from '../../../util/AccountStorage.js';
-import { debounce, delay, getSortableDelay, showFontAwesomePicker } from '../../../utils.js';
+import { debounce, delay, escapeHtml, getSortableDelay, showFontAwesomePicker } from '../../../utils.js';
 import { log, quickReplyApi, warn } from '../index.js';
 import { QuickReplyContextLink } from './QuickReplyContextLink.js';
 import { QuickReplySet } from './QuickReplySet.js';
@@ -384,10 +384,9 @@ export class QuickReply {
     async showEditor() {
         const response = await fetch('/scripts/extensions/quick-reply/html/qrEditor.html', { cache: 'no-store' });
         if (response.ok) {
-            this.template = document.createRange().createContextualFragment(await response.text()).querySelector('#qr--modalEditor');
             /**@type {HTMLElement} */
             // @ts-ignore
-            const dom = this.template.cloneNode(true);
+            const dom = document.createRange().createContextualFragment(await response.text()).querySelector('#qr--modalEditor');
             this.editorDom = dom;
             this.editorPopup = new Popup(dom, POPUP_TYPE.TEXT, undefined, { okButton: 'OK', wide: true, large: true, rows: 1 });
             const popupResult = this.editorPopup.show();
@@ -1124,12 +1123,6 @@ export class QuickReply {
             const inputMirror = dom.querySelector('#qr--modal-send_textarea');
             // @ts-ignore
             inputMirror.value = inputOg.value;
-            const inputOgMo = new MutationObserver(muts => {
-                if (muts.find(it => [...it.removedNodes].includes(inputMirror) || [...it.removedNodes].find(n => n.contains(inputMirror)))) {
-                    inputOg.removeEventListener('input', inputOgListener);
-                }
-            });
-            inputOgMo.observe(document.body, { childList: true });
             const inputOgListener = () => {
                 // @ts-ignore
                 inputMirror.value = inputOg.value;
@@ -1199,6 +1192,24 @@ export class QuickReply {
             await popupResult;
 
             window.removeEventListener('resize', resizeListener);
+            inputOg.removeEventListener('input', inputOgListener);
+            ac?.dispose();
+            if (this.editorDom === dom) {
+                this.clone?.remove();
+                this.clone = null;
+                this.editorDom = null;
+                this.editorPopup = null;
+                this.editorMessage = null;
+                this.editorMessageLabel = null;
+                this.editorSyntax = null;
+                this.editorDebugState = null;
+                this.editorExecuteBtn = null;
+                this.editorExecuteBtnPause = null;
+                this.editorExecuteBtnStop = null;
+                this.editorExecuteProgress = null;
+                this.editorExecuteErrors = null;
+                this.editorExecuteResult = null;
+            }
         } else {
             warn('failed to fetch qrEditor template');
         }
@@ -1214,13 +1225,6 @@ export class QuickReply {
             }
             this.clone.style.position = 'fixed';
             this.clone.style.visibility = 'hidden';
-            const mo = new MutationObserver(muts => {
-                if (muts.find(it => [...it.removedNodes].includes(this.editorMessage) || [...it.removedNodes].find(n => n.contains(this.editorMessage)))) {
-                    this.clone?.remove();
-                    this.clone = null;
-                }
-            });
-            mo.observe(document.body, { childList: true });
         }
         document.body.append(this.clone);
         this.clone.style.width = `${inputRect.width}px`;
@@ -1733,13 +1737,13 @@ export class QuickReply {
             this.editorExecuteProgress.classList.remove('qr--paused');
             if (ex instanceof SlashCommandParserError) {
                 this.editorExecuteErrors.innerHTML = `
-                    <div>${ex.message}</div>
+                    <div>${escapeHtml(ex.message)}</div>
                     <div>Line: ${ex.line} Column: ${ex.column}</div>
-                    <pre style="text-align:left;">${ex.hint}</pre>
+                    <pre style="text-align:left;">${escapeHtml(ex.hint)}</pre>
                 `;
             } else {
                 this.editorExecuteErrors.innerHTML = `
-                    <div>${ex.message}</div>
+                    <div>${escapeHtml(ex.message)}</div>
                 `;
             }
         }

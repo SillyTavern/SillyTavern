@@ -1,0 +1,15 @@
+version: 2
+updates:
+  # Keeps the pinned action SHAs in .github/workflows current. npm dependencies are updated by hand.
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: staging
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - '*'
+    labels:
+      - '🤖 Auto'
+      - '🛠️ Build Changes / Workflows'
