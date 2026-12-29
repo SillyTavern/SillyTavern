@@ -1004,10 +1004,41 @@ describe('convertClaudeMessages', () => {
         ];
         const result = mod.convertClaudeMessages(messages, '', false, true, names);
         const assistantContent = result.messages.find(m => m.role === 'assistant')?.content;
+        expect(assistantContent).toHaveLength(1);
         const toolUse = assistantContent?.find(c => c.type === 'tool_use');
         expect(toolUse).toBeDefined();
         expect(toolUse.name).toBe('search');
         expect(toolUse.input).toEqual({ q: 'cats' });
+    });
+
+    for (const [label, content] of [
+        ['string', 'Checking the price.'],
+        ['parts', [{ type: 'text', text: 'Checking the price.' }]],
+    ]) {
+        test('keeps assistant text before tool use with ' + label + ' content', () => {
+            const messages = [
+                { role: 'user', content: 'Quote' },
+                { role: 'assistant', content, tool_calls: [
+                    { id: 'tc1', function: { name: 'quote', arguments: '{"symbol":"ABC"}' } },
+                ] },
+                { role: 'tool', content: '42', tool_call_id: 'tc1' },
+            ];
+            const result = mod.convertClaudeMessages(messages, '', false, true, names);
+            expect(result.messages[1].content).toEqual([
+                { type: 'text', text: 'Checking the price.' },
+                { type: 'tool_use', id: 'tc1', name: 'quote', input: { symbol: 'ABC' } },
+            ]);
+            expect(result.messages[2].content[0].tool_use_id).toBe('tc1');
+        });
+    }
+
+    test('keeps assistant text with an empty tool call list', () => {
+        const messages = [
+            { role: 'user', content: 'Quote' },
+            { role: 'assistant', content: 'No data.', tool_calls: [] },
+        ];
+        const result = mod.convertClaudeMessages(messages, '', false, true, names);
+        expect(result.messages[1].content).toEqual([{ type: 'text', text: 'No data.' }]);
     });
 
     test('converts tool messages to tool_result format', () => {
