@@ -12282,6 +12282,23 @@ jQuery(async function () {
         resetMovableStyles(drawerId);
     });
 
+    // The chat already accounts for the top bar, a growing input and any safe-area padding.
+    function updateZoomedAvatarBounds() {
+        const avatars = $('body > .zoomed_avatar');
+        if (!avatars.length) {
+            avatarObserver.disconnect();
+            return;
+        }
+
+        const { top, height } = chatElement[0].getBoundingClientRect();
+        avatars.css({
+            '--zoomedAvatarCenter': `${top + height / 2}px`,
+            '--zoomedAvatarSpace': `${height}px`,
+        });
+    }
+
+    const avatarObserver = new ResizeObserver(updateZoomedAvatarBounds);
+
     $(document).on('click', '.mes .avatar', function () {
         const messageElement = $(this).closest('.mes');
         const thumbURL = $(this).children('img').attr('src');
@@ -12317,6 +12334,8 @@ jQuery(async function () {
             newElement.find('.drag-grabber').attr('id', `zoomFor_${charname}header`);
 
             $('body').append(newElement);
+            updateZoomedAvatarBounds();
+            avatarObserver.observe(chatElement[0]);
             newElement.fadeIn(animation_duration);
             const zoomedAvatarImgElement = $(`.zoomed_avatar[forChar="${charname}"] img`);
             zoomedAvatarImgElement.on('load', function () {

@@ -184,33 +184,43 @@
     }
 
     body:not(.waifuMode) .zoomed_avatar {
-        min-width: 100px;
-        min-height: 100px;
+        /* Leave 5px above and below the image, and room for the close button on thin images. */
+        --zoomedAvatarHeight: min(90vh, var(--zoomedAvatarSpace) - 10px);
+        min-width: 2.5em;
+        min-height: 2.5em;
         position: absolute;
         padding: 0;
         filter: drop-shadow(2px 2px 2px #51515199);
         z-index: 30;
         overflow: hidden;
         right: 0;
-        max-height: min(90vh, calc(100vh - 2 * max(var(--topBarBlockSize), var(--bottomFormBlockSize) + var(--bottomFormOffset, 0px)) - 10px)) !important;
-        max-height: min(90dvh, calc(100dvh - 2 * max(var(--topBarBlockSize), var(--bottomFormBlockSize) + var(--bottomFormOffset, 0px)) - 10px)) !important;
-        max-width: 90vw;
-        max-width: 90dvw;
+        max-height: var(--zoomedAvatarHeight) !important;
+        max-width: min(90vw, 90vh);
+        max-width: min(90dvw, 90dvh);
         left: 50%;
-        top: 50%;
+        top: var(--zoomedAvatarCenter);
         transform: translateX(-50%) translateY(-50%);
         align-items: center;
         justify-content: center;
         height: fit-content;
-        /* As wide as the picture gets at that height, so that the rounded corners and the close button stay on it */
-        width: min(90vw, 90vh, calc((100vh - 2 * max(var(--topBarBlockSize), var(--bottomFormBlockSize) + var(--bottomFormOffset, 0px)) - 10px) * var(--zoomedAvatarRatio, 100)));
-        width: min(90dvw, 90dvh, calc((100dvh - 2 * max(var(--topBarBlockSize), var(--bottomFormBlockSize) + var(--bottomFormOffset, 0px)) - 10px) * var(--zoomedAvatarRatio, 100)));
+        width: calc(var(--zoomedAvatarHeight) * var(--zoomedAvatarRatio, 1));
+    }
+
+    @supports (height: 100dvh) {
+        body:not(.waifuMode) .zoomed_avatar {
+            --zoomedAvatarHeight: min(90dvh, var(--zoomedAvatarSpace) - 10px);
+        }
     }
 
     body:not(.waifuMode) .zoomed_avatar img {
         display: block;
-        max-height: min(90vh, calc(100vh - 2 * max(var(--topBarBlockSize), var(--bottomFormBlockSize) + var(--bottomFormOffset, 0px)) - 10px));
-        max-height: min(90dvh, calc(100dvh - 2 * max(var(--topBarBlockSize), var(--bottomFormBlockSize) + var(--bottomFormOffset, 0px)) - 10px));
+        max-height: var(--zoomedAvatarHeight);
+    }
+
+    @media (hover: none) {
+        body:not(.waifuMode) .zoomed_avatar .panelControlBar {
+            opacity: 1;
+        }
     }
 
     .zoomed_avatar .dragClose {
@@ -529,25 +539,6 @@
 /*portrait mode phones*/
 @media screen and (max-width: 450px) {
 
-    body:not(.waifuMode) .zoomed_avatar {
-        min-width: 100px;
-        min-height: 100px;
-        max-width: 90vw;
-        position: absolute;
-        padding: 0;
-        filter: drop-shadow(2px 2px 2px #51515199);
-        z-index: 30;
-        overflow: hidden;
-        display: none;
-        right: 0;
-        left: 50%;
-        top: 50%;
-        transform: translateX(-50%) translateY(-50%);
-        align-items: center;
-        justify-content: center;
-        height: fit-content;
-    }
-
     .drawer25pWidth {
         flex-basis: max(calc(100% / 2 - 10px), 180px);
     }
@@ -598,15 +589,10 @@
         padding-bottom: 0;
     }
 
-    body.PWA {
-        /* Space below the input bar. The zoomed avatar on mobile keeps clear of it too. */
-        --bottomFormOffset: max(env(safe-area-inset-bottom), 15px);
-    }
-
     body.PWA #sheld {
         padding-right: max(env(safe-area-inset-right), 2px);
         padding-left: max(env(safe-area-inset-left), 2px);
-        padding-bottom: var(--bottomFormOffset);
+        padding-bottom: max(env(safe-area-inset-bottom), 15px);
 
     }
 
