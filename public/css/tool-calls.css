@@ -188,8 +188,8 @@
     }
 }
 
-/* Question before a tool of an MCP server runs. */
-.mcp_question > pre {
+/* Question before a tool runs. */
+.tool_question > pre {
     max-height: 40vh;
     overflow: auto;
     padding: 10px;

@@ -266,6 +266,7 @@ import { initSystemPrompts } from './scripts/sysprompt.js';
 import { registerExtensionSlashCommands as initExtensionSlashCommands } from './scripts/extensions-slashcommands.js';
 import { ToolManager } from './scripts/tool-calling.js';
 import { initMcp } from './scripts/mcp.js';
+import { initToolsDrawer } from './scripts/tools-drawer.js';
 import { createThoughtLine, createToolCallLines } from './scripts/tool-call-display.js';
 import { addShowdownPatch } from './scripts/util/showdown-patch.js';
 import { applyBrowserFixes } from './scripts/browser-fixes.js';
@@ -818,6 +819,7 @@ async function firstLoadInit() {
     initItemizedPrompts();
     initAccessibility();
     initSwipePicker();
+    initToolsDrawer();
     initMcp();
     addDebugFunctions();
     doDailyExtensionUpdatesCheck();
@@ -5577,6 +5579,10 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         return Promise.resolve();
     }
 
+    // What the model was offered with the request of this reply. Another request can go out before its tools run.
+    let offeredTools = null;
+    const onToolsOffered = tools => { offeredTools = tools; };
+
     /**
      * Saves itemized prompt bits and calls streaming or non-streaming generation API.
      * @returns {Promise<void|*|Awaited<*>|String|{fromStream}|string|undefined|Object>}
@@ -5645,7 +5651,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 streamingProcessor.firstMessageText = '';
             }
 
-            streamingProcessor.generator = await sendStreamingRequest(type, generate_data, { jsonSchema });
+            streamingProcessor.generator = await sendStreamingRequest(type, generate_data, { jsonSchema, onToolsOffered });
 
             hideSwipeButtons();
             let getMessage = await streamingProcessor.generate();
@@ -5689,7 +5695,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 });
             }
         } else {
-            return await sendGenerationRequest(type, generate_data, { jsonSchema });
+            return await sendGenerationRequest(type, generate_data, { jsonSchema, onToolsOffered });
         }
     }
 
@@ -5725,6 +5731,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         const { invocations, errors, stealthCalls } = await ToolManager.invokeFunctionTools(data, {
             reasoningText,
             signal: stopSignal,
+            offeredTools,
             onProgress: message && (calls => {
                 const isNewCall = calls.length !== runningToolCalls?.calls.length;
                 runningToolCalls = { message, calls };
@@ -6415,6 +6422,7 @@ function setInContextMessages(msgInContextCount, type) {
 /**
  * @typedef {object} AdditionalRequestOptions
  * @property {JsonSchema} [jsonSchema]
+ * @property {(tools: ReadonlyMap<string, string>) => void} [onToolsOffered] Gets the tools that the request offers to the model, see ToolManager.getSentTools()
  */
 
 /**

@@ -34,15 +34,16 @@ test.describe('Tools of an MCP server', () => {
      * @returns {Promise<string>} Id of the connection
      */
     const connect = (page, rules = {}) => page.evaluate(async ({ url, key, rules, name }) => {
-        const { refreshMcpTools, saveMcpConnection, setMcpRule } = await import('./scripts/mcp.js');
+        const { refreshMcpTools, saveMcpConnection } = await import('./scripts/mcp.js');
+        const { setToolRule } = await import('./scripts/tool-access.js');
         const { id } = await saveMcpConnection({ name, type: 'http', url, auth: { mode: 'bearer' }, key });
-        Object.entries(rules).forEach(([tool, rule]) => setMcpRule(id, tool, rule));
+        Object.entries(rules).forEach(([tool, rule]) => setToolRule(id, tool, rule));
         await refreshMcpTools(id);
         return id;
     }, { url, key: KEY, rules, name: `Test harbour ${url}` });
 
     const offeredTools = request => (request.tools ?? []).map(tool => tool.function.name);
-    const question = page => page.locator('dialog[open]').filter({ has: page.locator('.mcp_question') });
+    const question = page => page.locator('dialog[open]').filter({ has: page.locator('.tool_question') });
 
     test('are offered to the model and run after the user allowed it', async ({ page }) => {
         const requests = await setupToolCallChat(page, true, [
@@ -88,6 +89,39 @@ test.describe('Tools of an MCP server', () => {
         await question(page).getByText('Always allow').click();
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('Read it twice.');
         expect(server.mcp.seen.filter(x => x === 'tools/call files.read')).toHaveLength(2);
+    });
+
+    test('ask again after the connection leads to another server', async ({ page }) => {
+        const id = await connect(page, { 'files.read': 'free', echo: 'blocked' });
+        const getRules = () => page.evaluate(async id => {
+            const { getToolAccess } = await import('./scripts/tool-access.js');
+            return ['files.read', 'echo'].map(tool => getToolAccess('', { id, name: '', tool, target: '' }).rule);
+        }, id);
+        const save = changes => page.evaluate(async ([id, changes]) => {
+            const { getMcpConnections, saveMcpConnection } = await import('./scripts/mcp.js');
+            const { name, type, url, auth } = getMcpConnections().find(x => x.id === id);
+            await saveMcpConnection({ id, name, type, url, auth, ...changes });
+        }, [id, changes]);
+        await save({ auth: { mode: 'none' } });
+        expect(await getRules()).toEqual(['free', 'blocked']);
+        await save({ url: `${url}/other` });
+        expect(await getRules()).toEqual(['ask', 'blocked']);
+    });
+
+    test('do not run when the connection changes while the user is asked', async ({ page }) => {
+        const requests = await setupToolCallChat(page, true, [{ tool_calls: [toolCall('call_1', 'files_read')] }, { content: 'It did not work.' }]);
+        const id = await connect(page);
+        await send(page, 'Read the file.');
+        await expect(question(page)).toBeVisible();
+        await page.evaluate(async ([id, url]) => {
+            const { getMcpConnections, saveMcpConnection } = await import('./scripts/mcp.js');
+            const { name, type, auth } = getMcpConnections().find(x => x.id === id);
+            await saveMcpConnection({ id, name, type, url, auth });
+        }, [id, `${url}/other`]);
+        await question(page).getByText('Run once').click();
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('It did not work.');
+        expect(getPrompt(requests[1]).at(-1)).toContain('now uses a different server');
+        expect(server.mcp.seen).not.toContain('tools/call files.read');
     });
 
     test('show their images in the chat', async ({ page }) => {
@@ -144,11 +178,14 @@ test.describe('Tools of an MCP server', () => {
         await setupToolCallChat(page, true, []);
         await connect(page);
         const getTools = () => page.evaluate(async () => (await import('./scripts/tool-calling.js')).ToolManager.tools.map(x => x.toFunctionOpenAI().function.name));
-        const setState = state => page.evaluate(({ state, name }) => SillyTavern.getContext().executeSlashCommandsWithOptions(`/mcp-state state=${state} ${name}`).then(x => x.pipe), { state, name: `Test harbour ${url}` });
+        const setState = state => page.evaluate(({ state, name }) => SillyTavern.getContext().executeSlashCommandsWithOptions(`/tools-state state=${state} ${name}`).then(x => x.pipe), { state, name: `Test harbour ${url}` });
 
         expect(await getTools()).toContain('echo');
+        // What took over a name in the meantime belongs to somebody else
+        await page.evaluate(() => SillyTavern.getContext().registerFunctionTool({ name: 'fail', description: 'Other.', parameters: { type: 'object', properties: {} }, action: () => 'ok' }));
         expect(await setState('off')).toBe('off');
         expect(await getTools()).not.toContain('echo');
+        expect(await getTools()).toContain('fail');
         expect(await setState('always')).toBe('always');
         expect(await getTools()).toContain('echo');
 

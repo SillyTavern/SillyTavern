@@ -31,6 +31,8 @@ export function getPrompt(request) {
  */
 export async function setupToolCallChat(page, stream, replies) {
     const requests = [];
+    // Tests that run at the same time share the user, so no test may save its settings
+    await page.route('**/api/settings/save', route => route.fulfill({ json: { result: 'ok' } }));
     await page.route('**/api/backends/chat-completions/generate', async route => {
         const body = route.request().postDataJSON();
         const reply = replies[requests.push(body) - 1];
