@@ -508,6 +508,21 @@ async function checkChatIntegrity(filePath, integritySlug, before) {
  * @property {string} [match_message] - The message that completed the match, if a matcher found one
  */
 
+// Cache only ordinary, matcher-less previews, not metadata, arbitrary caller overrides or damaged chats.
+/** @type {Map<string, {stats: import('node:fs').Stats, value: ChatInfo}>} */
+const chatPreviewCache = new Map();
+const MAX_CHAT_PREVIEWS = 512;
+const MAX_CHAT_PREVIEW_LENGTH = 16 * 1024;
+
+/**
+ * @param {import('node:fs').Stats} a
+ * @param {import('node:fs').Stats} b
+ */
+function sameChatPreviewStat(a, b) {
+    return a.dev === b.dev && a.ino === b.ino && a.size === b.size
+        && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+}
+
 /**
  * Reads the information from a chat file.
  * @param {string} pathToFile - Path to the chat file
@@ -538,6 +553,16 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
         throw error;
     }
 
+    const cacheable = stats.isFile() && !hasMatcher && !withMetadata
+        && Object.keys(additionalData ?? {}).every(key => key === 'group' || key === 'avatar');
+    if (cacheable) {
+        const cached = chatPreviewCache.get(pathToFile);
+        if (cached && sameChatPreviewStat(cached.stats, stats)) {
+            return { ...cached.value, ...additionalData };
+        }
+        chatPreviewCache.delete(pathToFile);
+    }
+
     const chatData = {
         match: false,
         file_id: parsedPath.name,
@@ -554,7 +579,9 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
         return chatData;
     }
 
-    return new Promise((res, rej) => {
+    let validPreview = false;
+    /** @type {ChatInfo} */
+    const result = await new Promise((res, rej) => {
         const fileStream = fs.createReadStream(pathToFile);
 
         // The file can still disappear between the stat above and the stream opening
@@ -617,6 +644,7 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
                     chatData.last_mes = jsonData.send_date || new Date(Math.round(stats.mtimeMs)).toISOString();
                     chatData.match = hasMatcher ? hasAnyMatch : true;
 
+                    validPreview = true;
                     res(chatData);
                 } else {
                     // The last line is unparseable or lacks known fields (e.g. a truncated write or an external edit).
@@ -636,6 +664,25 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
             }
         });
     });
+
+    if (cacheable && validPreview && typeof result.mes === 'string'
+        && result.mes.length <= MAX_CHAT_PREVIEW_LENGTH
+        && (typeof result.last_mes === 'string' || typeof result.last_mes === 'number')) {
+        // Never store caller-specific group/avatar data; return a new result on every hit.
+        const { match, file_id, file_name, file_size, chat_items, is_empty, mes, last_mes } = result;
+        const after = await fs.promises.stat(pathToFile).catch(() => null);
+        if (after && sameChatPreviewStat(stats, after)) {
+            if (chatPreviewCache.size >= MAX_CHAT_PREVIEWS) {
+                chatPreviewCache.delete(chatPreviewCache.keys().next().value);
+            }
+            chatPreviewCache.set(pathToFile, {
+                stats,
+                value: { match, file_id, file_name, file_size, chat_items, is_empty, mes, last_mes },
+            });
+        }
+    }
+
+    return result;
 }
 
 export const router = express.Router();
