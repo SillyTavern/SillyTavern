@@ -307,6 +307,29 @@ export async function addSkills(token, roots, isAllowed = false) {
 }
 
 /**
+ * Saves a skill that the user wrote. A new one is turned on.
+ * @param {{id?: string, name: string, description: string, instructions: string}} details The skill, with the id of the one to change
+ * @returns {Promise<Skill>} The skill
+ */
+export async function writeSkill(details) {
+    const { id } = await requestSkills('write', details);
+    if (loadedContents.has(id)) {
+        loadedContents.set(id, await requestSkills('load', { id }));
+    }
+    await refreshSkills();
+    const skill = getSkills().find(skill => skill.id === id);
+    details.id || setToolState(getSkillAccess(skill).entry, TOOL_STATE.ALWAYS);
+    return skill;
+}
+
+/**
+ * Whether the user can change a skill in SillyTavern. One from a website would lose the changes with the next update.
+ * @param {Skill} skill The skill
+ * @returns {boolean} Whether it is possible
+ */
+export const isSkillEditable = skill => skill.kind === 'own' && !skill.source?.url && !skill.error;
+
+/**
  * Gets the newest state of a skill from where it was installed.
  * @param {Skill} skill The skill
  * @returns {Promise<boolean>} Whether there was something new

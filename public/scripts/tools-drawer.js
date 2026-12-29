@@ -202,7 +202,7 @@ function createDetails(entry) {
         return createConnectionDetails(entry);
     }
     if (entry.skill) {
-        const { about, actions } = createSkillDetails(entry);
+        const { about, actions } = createSkillDetails(entry, showSkillForm, closeSkillForm);
         return [...about, ...entry.tools.map(tool => createToolRow(entry, tool)), actions];
     }
     const [tool] = entry.tools;
@@ -339,7 +339,7 @@ function draw() {
     const entries = getToolEntries().filter(entry => [entry.title, entry.skill?.description, entry.extension?.name, ...entry.tools.flatMap(tool => [tool.title, tool.tool])]
         .join(' ').toLowerCase().includes(search.toLowerCase()));
     const addButton = create('button', { type: 'button', class: 'menu_button', 'data-key': 'add', onclick: () => showForm() }, createIcon('fa-plus'), t`Add connection`);
-    const addSkillButton = create('button', { type: 'button', class: 'menu_button', 'data-key': 'add skill', onclick: showSkillForm }, createIcon('fa-plus'), t`Add skill`);
+    const addSkillButton = create('button', { type: 'button', class: 'menu_button', 'data-key': 'add skill', onclick: () => showSkillForm(createSkillForm(closeSkillForm)) }, createIcon('fa-plus'), t`Add skill`);
 
     elements.useTools.checked = oai_settings.function_calling;
     elements.list.classList.toggle('tools_disabled', !oai_settings.function_calling);
@@ -459,17 +459,25 @@ function createLoginFields(connection, headers) {
     ];
 }
 
-/** Shows the form to add skills. */
-function showSkillForm() {
-    const form = createSkillForm(added => {
-        form.remove();
-        added.length === 1 && openEntries.add(`skill:${added[0].id}`);
-        draw();
-        focusControl(added.length ? `toggle skill:${added[0].id}` : 'add skill');
-    });
+/**
+ * Closes a form for skills and shows its result.
+ * @param {import('./skills.js').Skill[]} changed Skills that were added or changed
+ */
+function closeSkillForm(changed) {
+    elements.form.replaceChildren();
+    changed.length === 1 && openEntries.add(`skill:${changed[0].id}`);
+    draw();
+    focusControl(changed.length ? `toggle skill:${changed[0].id}` : 'add skill');
+}
+
+/**
+ * Shows a form to add or change skills.
+ * @param {HTMLFormElement} form The form
+ */
+function showSkillForm(form) {
     elements.form.replaceChildren(form);
     form.scrollIntoView({ block: 'nearest' });
-    form.querySelector('[name="address"]').focus();
+    form.querySelector('input').focus();
 }
 
 /**
