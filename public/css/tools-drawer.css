@@ -64,6 +64,12 @@
     min-width: 0;
 }
 
+@media (max-width: 1000px) {
+    #tools_drawer:has(.tools_form) .tools_profile {
+        display: none;
+    }
+}
+
 .tools_profile_pick > span {
     white-space: nowrap;
 }
