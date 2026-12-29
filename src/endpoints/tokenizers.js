@@ -155,9 +155,9 @@ async function getPathToTokenizer(model, fallbackModel) {
  */
 class SentencePieceTokenizer {
     /**
-     * @type {import('@agnai/sentencepiece-js').SentencePieceProcessor} Sentencepiece tokenizer instance
+     * @type {Promise<SentencePieceProcessor|null>|undefined}
      */
-    #instance;
+    #instancePromise;
     /**
      * @type {string} Path to the tokenizer model
      */
@@ -181,18 +181,20 @@ class SentencePieceTokenizer {
      * Gets the Sentencepiece tokenizer instance.
      * @returns {Promise<import('@agnai/sentencepiece-js').SentencePieceProcessor|null>} Sentencepiece tokenizer instance
      */
-    async get() {
-        if (this.#instance) {
-            return this.#instance;
-        }
+    get() {
+        this.#instancePromise ??= this.#load();
+        return this.#instancePromise;
+    }
 
+    async #load() {
         try {
             const pathToModel = await getPathToTokenizer(this.#model, this.#fallbackModel);
-            this.#instance = new SentencePieceProcessor();
-            await this.#instance.load(pathToModel);
+            const instance = new SentencePieceProcessor();
+            await instance.load(pathToModel);
             console.info('Instantiated the tokenizer for', path.parse(pathToModel).name);
-            return this.#instance;
+            return instance;
         } catch (error) {
+            this.#instancePromise = undefined;
             console.error('Sentencepiece tokenizer failed to load: ' + this.#model, error);
             return null;
         }
@@ -204,9 +206,9 @@ class SentencePieceTokenizer {
  */
 class WebTokenizer {
     /**
-     * @type {Tokenizer} Web tokenizer instance
+     * @type {Promise<Tokenizer|null>|undefined}
      */
-    #instance;
+    #instancePromise;
     /**
      * @type {string} Path to the tokenizer model
      */
@@ -230,18 +232,20 @@ class WebTokenizer {
      * Gets the Web tokenizer instance.
      * @returns {Promise<Tokenizer|null>} Web tokenizer instance
      */
-    async get() {
-        if (this.#instance) {
-            return this.#instance;
-        }
+    get() {
+        this.#instancePromise ??= this.#load();
+        return this.#instancePromise;
+    }
 
+    async #load() {
         try {
             const pathToModel = await getPathToTokenizer(this.#model, this.#fallbackModel);
             const fileBuffer = await fs.promises.readFile(pathToModel);
-            this.#instance = await Tokenizer.fromJSON(fileBuffer);
+            const instance = await Tokenizer.fromJSON(fileBuffer);
             console.info('Instantiated the tokenizer for', path.parse(pathToModel).name);
-            return this.#instance;
+            return instance;
         } catch (error) {
+            this.#instancePromise = undefined;
             console.error('Web tokenizer failed to load: ' + this.#model, error);
             return null;
         }
@@ -359,13 +363,11 @@ export function getWebTokenizer(model) {
 
 /**
  * Counts the token ids for the given text using the Sentencepiece tokenizer.
- * @param {SentencePieceTokenizer} tokenizer Sentencepiece tokenizer
+ * @param {SentencePieceProcessor|null} instance Sentencepiece tokenizer instance
  * @param {string} text Text to tokenize
- * @returns { Promise<{ids: number[], count: number}> } Tokenization result
+ * @returns {{ids: number[], count: number}} Tokenization result
  */
-async function countSentencepieceTokens(tokenizer, text) {
-    const instance = await tokenizer?.get();
-
+function countSentencepieceTokens(instance, text) {
     // Fallback to strlen estimation
     if (!instance) {
         return {
@@ -391,9 +393,8 @@ async function countSentencepieceTokens(tokenizer, text) {
  */
 async function countSentencepieceArrayTokens(tokenizer, array) {
     const jsonBody = array.flatMap(x => Object.values(x)).join('\n\n');
-    const result = await countSentencepieceTokens(tokenizer, jsonBody);
-    const num_tokens = result.count;
-    return num_tokens;
+    const instance = await tokenizer.get();
+    return countSentencepieceTokens(instance, jsonBody).count;
 }
 
 async function getTiktokenChunks(tokenizer, ids) {
@@ -574,7 +575,7 @@ function createSentencepieceEncodingHandler(tokenizer) {
 
             const text = request.body.text || '';
             const instance = await tokenizer?.get();
-            const { ids, count } = await countSentencepieceTokens(tokenizer, text);
+            const { ids, count } = countSentencepieceTokens(instance, text);
             const chunks = instance?.encodePieces(text);
             return response.send({ ids, count, chunks });
         } catch (error) {
