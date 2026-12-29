@@ -6,6 +6,7 @@ import {
     characters,
     reloadMarkdownProcessor,
     reloadCurrentChat,
+    reloadCurrentChatUnsafe,
     getRequestHeaders,
     substituteParams,
     eventSource,
@@ -2814,7 +2815,8 @@ async function doRandomChat(_, tagName) {
     setActiveCharacter(characters[characterId]?.avatar);
     setActiveGroup(null);
     await delay(1);
-    await reloadCurrentChat();
+    // While a reload is running, reloadCurrentChat() does nothing, and that reload is not for the chat to open.
+    await reloadCurrentChatUnsafe();
     return characters[characterId]?.name;
 }
 

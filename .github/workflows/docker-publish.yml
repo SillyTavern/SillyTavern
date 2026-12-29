@@ -9,6 +9,8 @@ on:
   schedule:
     # Build the staging image everyday at 00:00 UTC
     - cron: "0 0 * * *"
+  # Build the staging image now
+  workflow_dispatch:
 
 # Read the code and push the image to the GitHub package registry; nothing else.
 permissions:
@@ -24,6 +26,8 @@ jobs:
   build:
     if: github.repository == 'SillyTavern/SillyTavern'
     runs-on: ubuntu-latest
+    # A hanging arm64 build otherwise runs for six hours, and the staging image misses that day
+    timeout-minutes: 60
 
     steps:
       # Workaround for GitHub repo names containing uppercase characters
@@ -41,7 +45,7 @@ jobs:
           ref: "release"
 
       - name: Checkout the staging branch
-        if: ${{ github.event_name == 'schedule' }}
+        if: ${{ github.event_name != 'release' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: "staging"
