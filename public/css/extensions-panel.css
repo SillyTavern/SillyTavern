@@ -35,6 +35,10 @@ label[for="extensions_autoconnect"] {
     padding: 0.05px;
 }
 
+.extension_search_hidden {
+    display: none !important;
+}
+
 .extensions_info {
     text-align: left;
 }
