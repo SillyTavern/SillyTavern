@@ -9,6 +9,7 @@ import { RateLimiterMemory, RateLimiterRes } from 'rate-limiter-flexible';
 import { getUserAvatar, toKey, getPasswordHash, getPasswordSalt, createBackupArchive, ensurePublicDirectoriesExist, toAvatarKey, getAccountVersion, endAllUserSessions } from '../users.js';
 import { SETTINGS_FILE } from '../constants.js';
 import { checkForNewContent, CONTENT_TYPES } from './content-manager.js';
+import { closeMemory } from './memory.js';
 import { color, Cache, getConfigValue } from '../util.js';
 import { getIpAddress, retryAfter } from '../express-common.js';
 
@@ -299,6 +300,7 @@ router.post('/reset-step2', async (request, response) => {
         }
 
         console.info('Resetting account data:', request.user.profile.handle);
+        await closeMemory(request.user.directories);
         await fsPromises.rm(request.user.directories.root, { recursive: true, force: true });
 
         await ensurePublicDirectoriesExist();

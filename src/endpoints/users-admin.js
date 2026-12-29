@@ -4,6 +4,7 @@ import storage from 'node-persist';
 import express from 'express';
 import lodash from 'lodash';
 import { checkForNewContent, CONTENT_TYPES } from './content-manager.js';
+import { closeMemory } from './memory.js';
 import {
     KEY_PREFIX,
     toKey,
@@ -244,8 +245,10 @@ router.post('/delete', requireAdminMiddleware, async (request, response) => {
 
         await storage.removeItem(toKey(request.body.handle));
 
+        const directories = getUserDirectories(request.body.handle);
+        await closeMemory(directories);
+
         if (request.body.purge) {
-            const directories = getUserDirectories(request.body.handle);
             console.info('Deleting data directories for', request.body.handle);
             await fsPromises.rm(directories.root, { recursive: true, force: true });
         }

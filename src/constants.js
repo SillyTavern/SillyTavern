@@ -42,6 +42,7 @@ export const USER_DIRECTORY_TEMPLATE = Object.freeze({
     comfyWorkflows: 'user/workflows',
     files: 'user/files',
     vectors: 'vectors',
+    memory: 'memory',
     backups: 'backups',
     sysprompt: 'sysprompt',
     reasoning: 'reasoning',
