@@ -1048,9 +1048,9 @@ export function setWorldInfoSettings(settings, data) {
  * @param {boolean} [loadIfNotSelected=false] - Indicates whether to load the file even if it's not currently selected
  */
 export function reloadEditor(file, loadIfNotSelected = false) {
-    const currentIndex = Number($('#world_editor_select').val());
+    const currentValue = $('#world_editor_select').val();
     const selectedIndex = world_names.indexOf(file);
-    if (selectedIndex !== -1 && (loadIfNotSelected || currentIndex === selectedIndex)) {
+    if (selectedIndex !== -1 && (loadIfNotSelected || currentValue === String(selectedIndex))) {
         $('#world_editor_select').val(selectedIndex).trigger('change');
     }
 }
