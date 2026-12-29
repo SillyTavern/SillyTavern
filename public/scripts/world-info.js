@@ -1048,9 +1048,9 @@ export function setWorldInfoSettings(settings, data) {
  * @param {boolean} [loadIfNotSelected=false] - Indicates whether to load the file even if it's not currently selected
  */
 export function reloadEditor(file, loadIfNotSelected = false) {
-    const currentIndex = Number($('#world_editor_select').val());
+    const currentValue = $('#world_editor_select').val();
     const selectedIndex = world_names.indexOf(file);
-    if (selectedIndex !== -1 && (loadIfNotSelected || currentIndex === selectedIndex)) {
+    if (selectedIndex !== -1 && (loadIfNotSelected || currentValue === String(selectedIndex))) {
         $('#world_editor_select').val(selectedIndex).trigger('change');
     }
 }
@@ -1483,7 +1483,19 @@ function registerWorldInfoSlashCommands() {
                 break;
             }
             default:
-                if (Array.isArray(entry[field])) {
+                // Inherited options start at null, so their current value cannot tell us the field type.
+                if (newWorldInfoEntryDefinition[field].type === 'boolean?') {
+                    if (value.trim().toLowerCase() === 'null') {
+                        entry[field] = null;
+                    } else if (isTrueBoolean(value)) {
+                        entry[field] = true;
+                    } else if (isFalseBoolean(value)) {
+                        entry[field] = false;
+                    } else {
+                        logSlashCommandWarn('setEntryFieldCallback: Expected a boolean or null', args, { value });
+                        return '';
+                    }
+                } else if (Array.isArray(entry[field])) {
                     entry[field] = parseStringArray(value).filter(arrayFilter);
                 } else if (typeof entry[field] === 'boolean') {
                     entry[field] = isTrueBoolean(value);
