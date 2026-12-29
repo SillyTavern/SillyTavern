@@ -65,7 +65,60 @@ function addSafariPatch() {
     }
 }
 
+// Some keyboards shrink only the visual viewport and then pan it to the caret.
+function keepChatInputVisible() {
+    const viewport = window.visualViewport;
+    const panel = document.getElementById('sheld');
+    const input = document.getElementById('send_textarea');
+    if (!viewport || !panel || !input) return;
+
+    const mobile = window.matchMedia('(max-width: 1000px) and (pointer: coarse)');
+    let frame = 0;
+    function restore() {
+        if (!panel.classList.contains('keyboard-overlay')) return;
+        panel.style.removeProperty('--keyboard-panel-height');
+        panel.classList.remove('keyboard-overlay');
+    }
+    function update() {
+        frame = 0;
+        if (!mobile.matches || Math.abs(viewport.scale - 1) > 0.02 || document.activeElement !== input
+            || document.body.matches('.movingUI, .waifuMode') || panel.matches('.resizing, [data-dragged="true"]')
+            || panel.style.height || panel.style.top) return restore();
+
+        const body = document.body.getBoundingClientRect();
+        const bottom = viewport.offsetTop + viewport.height;
+        // Ignore toolbar movement and browsers that already resized the layout.
+        if (body.height - viewport.height < 100 || body.bottom - bottom <= 2) return restore();
+        const available = Math.floor(bottom - panel.getBoundingClientRect().top);
+        if (available <= input.offsetHeight) return restore();
+        panel.style.setProperty('--keyboard-panel-height', available + 'px');
+        panel.classList.add('keyboard-overlay');
+    }
+    function schedule() {
+        if (!frame) frame = requestAnimationFrame(update);
+    }
+    function focus() {
+        if (!mobile.matches) return;
+        viewport.addEventListener('resize', schedule);
+        viewport.addEventListener('scroll', schedule);
+        schedule();
+    }
+    input.addEventListener('focus', focus);
+    if (document.activeElement === input) focus();
+    mobile.addEventListener('change', () => {
+        if (document.activeElement === input) mobile.matches ? focus() : restore();
+    });
+    input.addEventListener('blur', () => {
+        viewport.removeEventListener('resize', schedule);
+        viewport.removeEventListener('scroll', schedule);
+        cancelAnimationFrame(frame);
+        frame = 0;
+        restore();
+    });
+}
+
 function applyBrowserFixes() {
+    keepChatInputVisible();
     if (isFirefox()) {
         sanitizeInlineQuotationOnCopy();
     }
