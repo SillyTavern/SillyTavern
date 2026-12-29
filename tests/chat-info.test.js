@@ -51,6 +51,23 @@ describe('getChatInfo', () => {
         expect(info.chat_metadata).toEqual({ note: 'meta' });
     });
 
+    test('reuses an unchanged ordinary preview and refreshes it after a write', async () => {
+        fs.writeFileSync(chatFile, makeChatJsonl());
+        const readStream = jest.spyOn(fs, 'createReadStream');
+        const first = await chats.getChatInfo(chatFile, { avatar: 'char.png' });
+        const second = await chats.getChatInfo(chatFile, { group: 'group' });
+        expect(first).toMatchObject({ avatar: 'char.png', chat_items: 2, mes: 'Second message' });
+        expect(second).toMatchObject({ group: 'group', chat_items: 2, mes: 'Second message' });
+        expect(second).not.toHaveProperty('avatar');
+        expect(readStream).toHaveBeenCalledTimes(1);
+
+        const appended = JSON.stringify({ name: 'Char', mes: 'Third message' });
+        fs.appendFileSync(chatFile, `\n${appended}`);
+        const updated = await chats.getChatInfo(chatFile);
+        expect(updated).toMatchObject({ chat_items: 3, mes: 'Third message' });
+        expect(readStream).toHaveBeenCalledTimes(2);
+    });
+
     test('returns defaults for an empty chat file', async () => {
         fs.writeFileSync(chatFile, '');
         const info = await chats.getChatInfo(chatFile);
@@ -83,15 +100,21 @@ describe('getChatInfo', () => {
 
     test('resolves without match when the file is deleted between stat and read', async () => {
         // Simulate the race: stat succeeds, but the file is gone when the stream opens
-        jest.spyOn(fs.promises, 'stat').mockResolvedValue(/** @type {any} */({ size: 100, mtimeMs: 1_000_000 }));
-        const info = await chats.getChatInfo(path.join(tmpDir, 'ghost.jsonl'));
+        const ghostFile = path.join(tmpDir, 'ghost.jsonl');
+        fs.writeFileSync(ghostFile, makeChatJsonl());
+        const stats = fs.statSync(ghostFile);
+        fs.unlinkSync(ghostFile);
+        jest.spyOn(fs.promises, 'stat').mockResolvedValueOnce(stats);
+        const info = await chats.getChatInfo(ghostFile);
         expect(info).toEqual({ match: false });
     });
 
     test('resolves instead of hanging when the file is truncated between stat and read', async () => {
         // Simulate the race: stat reports content, but the file is empty when read
-        fs.writeFileSync(chatFile, '');
-        jest.spyOn(fs.promises, 'stat').mockResolvedValue(/** @type {any} */({ size: 100, mtimeMs: 1_000_000 }));
+        fs.writeFileSync(chatFile, makeChatJsonl());
+        const stats = fs.statSync(chatFile);
+        fs.truncateSync(chatFile, 0);
+        jest.spyOn(fs.promises, 'stat').mockResolvedValueOnce(stats);
         const info = await chats.getChatInfo(chatFile);
         expect(info.file_name).toBe('chat.jsonl');
         expect(info.chat_items).toBe(0);
