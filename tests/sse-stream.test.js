@@ -30,4 +30,11 @@ describe('EventSourceStream at stream close', () => {
     test('leaves blank-line-terminated non-JSON events unchanged', async () => {
         expect(await readEvents('data: plain text\n\n')).toEqual(['plain text']);
     });
+
+    test('replaces an event that was cut off with the reason', async () => {
+        const reason = 'event: connection_dropped\ndata: {"error":{"message":"dropped"}}\n\n';
+
+        expect(await readEvents(`data: {"text":"ok"}\n\ndata: {"te\n${reason}`)).toEqual(['{"text":"ok"}', '{"error":{"message":"dropped"}}']);
+        expect(await readEvents(`data: {"text":"ok"}\n\n\n${reason}`)).toEqual(['{"text":"ok"}', '{"error":{"message":"dropped"}}']);
+    });
 });

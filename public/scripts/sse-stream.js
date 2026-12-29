@@ -41,6 +41,8 @@ class EventSourceStream {
                         switch (field) {
                             case 'event':
                                 eventType = value;
+                                // The server sends this when a reply is cut off, maybe in the middle of an event.
+                                if (value === 'connection_dropped') eventData = '';
                                 break;
                             case 'data':
                                 eventData += value;

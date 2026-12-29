@@ -36,6 +36,7 @@ import {
     flattenSchema,
     isValidHostLabel,
 } from '../../util.js';
+import { generationErrorBody } from '../../generation-errors.js';
 import {
     convertClaudeMessages,
     convertGooglePrompt,
@@ -224,6 +225,21 @@ function setJsonObjectFormat(bodyParams, messages, jsonSchema) {
         content: `JSON schema for the response:\n${JSON.stringify(jsonSchema.value, null, 4)}`,
     };
     messages.push(message);
+}
+
+/**
+ * Use the same request details in the server log and the response.
+ * @param {express.Response} response Client response
+ * @param {string} provider Provider name
+ * @param {Error} error Generation error
+ */
+function sendGenerationError(response, provider, error) {
+    const body = generationErrorBody(error);
+    console.error(`Error communicating with ${provider} API:`, body.error.message);
+    if (!response.headersSent) {
+        return response.status(500).send(body);
+    }
+    response.end();
 }
 
 /**
@@ -445,10 +461,7 @@ async function sendClaudeRequest(request, response) {
             return response.send(reply);
         }
     } catch (error) {
-        console.error(color.red(`Error communicating with Claude: ${error}\n${divider}`));
-        if (!response.headersSent) {
-            return response.status(500).send({ error: true });
-        }
+        return sendGenerationError(response, 'Claude', error);
     }
 }
 
@@ -760,15 +773,7 @@ async function sendMakerSuiteRequest(request, response) {
         });
 
         if (stream) {
-            try {
-                // Pipe remote SSE stream to Express response
-                await forwardFetchResponse(generateResponse, response);
-            } catch (error) {
-                console.error('Error forwarding streaming response:', error);
-                if (!response.headersSent) {
-                    return response.status(500).send({ error: true });
-                }
-            }
+            await forwardFetchResponse(generateResponse, response);
         } else {
             if (!generateResponse.ok) {
                 const errorText = await generateResponse.text();
@@ -808,10 +813,7 @@ async function sendMakerSuiteRequest(request, response) {
             return response.send(reply);
         }
     } catch (error) {
-        console.error(`Error communicating with ${apiName} API:`, error);
-        if (!response.headersSent) {
-            return response.status(500).send({ error: true });
-        }
+        return sendGenerationError(response, apiName, error);
     }
 }
 
@@ -888,12 +890,7 @@ async function sendAI21Request(request, response) {
             return response.send(generateResponseJson);
         }
     } catch (error) {
-        console.error('Error communicating with AI21 API: ', error);
-        if (!response.headersSent) {
-            response.send({ error: true });
-        } else {
-            response.end();
-        }
+        return sendGenerationError(response, 'AI21', error);
     }
 }
 
@@ -979,12 +976,7 @@ async function sendMistralAIRequest(request, response) {
             return response.send(generateResponseJson);
         }
     } catch (error) {
-        console.error('Error communicating with MistralAI API: ', error);
-        if (!response.headersSent) {
-            response.send({ error: true });
-        } else {
-            response.end();
-        }
+        return sendGenerationError(response, 'MistralAI', error);
     }
 }
 
@@ -1080,12 +1072,7 @@ async function sendCohereRequest(request, response) {
             return response.send(generateResponseJson);
         }
     } catch (error) {
-        console.error('Error communicating with Cohere API: ', error);
-        if (!response.headersSent) {
-            response.send({ error: true });
-        } else {
-            response.end();
-        }
+        return sendGenerationError(response, 'Cohere', error);
     }
 }
 
@@ -1193,12 +1180,7 @@ async function sendDeepSeekRequest(request, response) {
             return response.send(generateResponseJson);
         }
     } catch (error) {
-        console.error('Error communicating with DeepSeek API: ', error);
-        if (!response.headersSent) {
-            response.send({ error: true });
-        } else {
-            response.end();
-        }
+        return sendGenerationError(response, 'DeepSeek', error);
     }
 }
 
@@ -1300,12 +1282,7 @@ async function sendXaiRequest(request, response) {
             return response.send(generateResponseJson);
         }
     } catch (error) {
-        console.error('Error communicating with xAI API: ', error);
-        if (!response.headersSent) {
-            response.send({ error: true });
-        } else {
-            response.end();
-        }
+        return sendGenerationError(response, 'xAI', error);
     }
 }
 
@@ -1406,12 +1383,7 @@ async function sendAimlapiRequest(request, response) {
             return response.send(generateResponseJson);
         }
     } catch (error) {
-        console.error('Error communicating with AI/ML API: ', error);
-        if (!response.headersSent) {
-            response.send({ error: true });
-        } else {
-            response.end();
-        }
+        return sendGenerationError(response, 'AI/ML', error);
     }
 }
 
@@ -1519,12 +1491,7 @@ async function sendElectronHubRequest(request, response) {
             return response.send(generateResponseJson);
         }
     } catch (error) {
-        console.error('Error communicating with Electron Hub: ', error);
-        if (!response.headersSent) {
-            response.send({ error: true });
-        } else {
-            response.end();
-        }
+        return sendGenerationError(response, 'Electron Hub', error);
     }
 }
 
@@ -1621,12 +1588,7 @@ async function sendChutesRequest(request, response) {
             return response.send(generateResponseJson);
         }
     } catch (error) {
-        console.error('Error communicating with Chutes: ', error);
-        if (!response.headersSent) {
-            response.send({ error: true });
-        } else {
-            response.end();
-        }
+        return sendGenerationError(response, 'Chutes', error);
     }
 }
 
@@ -1703,12 +1665,7 @@ async function sendMinimaxRequest(request, response) {
             return response.send(generateResponseJson);
         }
     } catch (error) {
-        console.error('Error communicating with MiniMax: ', error);
-        if (!response.headersSent) {
-            response.send({ error: true });
-        } else {
-            response.end();
-        }
+        return sendGenerationError(response, 'MiniMax', error);
     }
 }
 
@@ -2779,18 +2736,14 @@ router.post('/generate', async function (request, response) {
     } catch (error) {
         if (error instanceof CustomAuthError) return response.status(400).send({ error: { message: error.message, code: error.code } });
         // A managed Custom key must not reach the log or the client through an error either.
-        const errorMessage = redactCustomKey(customAuth, String(error.message ?? ''));
-        if (customAuth?.key) {
-            console.error('Generation failed', errorMessage, error.code ?? '');
-        } else {
-            console.error('Generation failed', error);
-        }
-        const message = error.code === 'ECONNREFUSED'
-            ? `Connection refused: ${errorMessage}`
-            : errorMessage || 'Unknown error occurred';
+        const errorMessage = redactCustomKey(customAuth, generationErrorBody(error).error.message);
+        console.error('Generation failed', errorMessage, error.code ?? '');
+        const message = error.code === 'ECONNREFUSED' ? `Connection refused: ${errorMessage}` : errorMessage;
 
         if (!response.headersSent) {
-            response.status(502).send({ error: customAuth?.key ? { message, code: error.code } : { message, ...error } });
+            // Keep the node-fetch diagnostics without copying arbitrary request fields.
+            const { code, type, errno, erroredSysCall } = error;
+            response.status(502).send({ error: customAuth?.key ? { message, code } : { message, code, type, errno, erroredSysCall } });
         } else {
             response.end();
         }

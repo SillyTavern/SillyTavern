@@ -21,6 +21,7 @@ import bytes from 'bytes';
 import sanitize from 'sanitize-filename';
 import { LOG_LEVELS, CHAT_COMPLETION_SOURCES, MEDIA_REQUEST_TYPE, IMPORT_IMAGE_EXTENSIONS } from './constants.js';
 import { serverDirectory } from './server-directory.js';
+import { endBrokenResponse } from './generation-errors.js';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { isFirefox } from './express-common.js';
 
@@ -827,9 +828,8 @@ export async function forwardFetchResponse(from, to, { transformErrorText } = {}
 
             console.warn(`Streaming request failed with status ${from.status} ${statusText}: ${detail}`);
             to.end(errorText, 'utf-8');
-        } catch {
-            console.warn(`Streaming request failed with status ${from.status} ${statusText}: Unknown error occurred`);
-            to.end();
+        } catch (error) {
+            endBrokenResponse(from, to, error, { transformErrorText });
         }
 
         return;
@@ -850,8 +850,7 @@ export async function forwardFetchResponse(from, to, { transformErrorText } = {}
         });
 
         from.body.on('error', function (error) {
-            console.warn('Streaming request failed:', error?.message);
-            to.end();
+            endBrokenResponse(from, to, error, { transformErrorText });
         });
     } else {
         to.end();
