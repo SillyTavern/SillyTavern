@@ -348,7 +348,6 @@ function draw() {
     const addSkillButton = create('button', { type: 'button', class: 'menu_button', 'data-key': 'add skill', onclick: () => showSkillForm(createSkillForm(closeSkillForm)) }, createIcon('fa-plus'), t`Add skill`);
 
     elements.useTools.checked = oai_settings.function_calling;
-    elements.list.classList.toggle('tools_disabled', !oai_settings.function_calling);
     elements.list.replaceChildren(...[
         createSection(t`Connections`, entries.filter(entry => entry.connection), t`MCP servers provide tools for the model.`, addButton),
         createSection(t`Skills`, entries.filter(entry => entry.skill), t`Skills are instructions that the model loads when needed.`, addSkillButton),
