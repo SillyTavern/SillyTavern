@@ -3802,6 +3802,8 @@ class StreamingProcessor {
             isContinue: isContinue,
             displayIncompleteSentences: !isFinal,
             stoppingStrings: this.stoppingStrings,
+            continuedText: this.continueMessage,
+            userTurnEnds: this.userTurnEnds,
         });
 
         const charsToBalance = ['*', '"', '```', '~~~'];
@@ -4032,6 +4034,7 @@ class StreamingProcessor {
         const isImpersonate = this.type == 'impersonate';
         const isContinue = this.type == 'continue';
         this.stoppingStrings = getStoppingStrings(isImpersonate, isContinue, main_api);
+        this.userTurnEnds = getInstructUserTurnEnds(isContinue);
 
         try {
             const sw = new Stopwatch(1000 / power_user.streaming_fps);
@@ -5781,6 +5784,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             isImpersonate: isImpersonate,
             isContinue: isContinue,
             displayIncompleteSentences: displayIncomplete,
+            continuedText: continue_mag,
         });
 
         if (isImpersonate) {
@@ -6688,6 +6692,28 @@ function extractMultiSwipes(data, type) {
 }
 
 /**
+ * Gets the sequences that end a continued user turn. Resolve macros once per stream.
+ * @param {boolean} isContinue Whether the generation is a continuation
+ * @returns {string[] | null} Turn endings, or null for other generations
+ */
+function getInstructUserTurnEnds(isContinue) {
+    if (!isContinue || !power_user.instruct.enabled || main_api === 'openai' || !chat.at(-1)?.is_user) {
+        return null;
+    }
+
+    // A model can start the next turn without the line break that "Wrap Sequences with Newline" adds
+    const customInstruct = { ...power_user.instruct, wrap: false };
+    const inputSuffix = power_user.instruct.input_suffix || '';
+    const sequences = [
+        ...getInstructStoppingSequences({ customInstruct, useStopStrings: false }),
+        // These end the text even if sequences are not used as stop strings
+        power_user.instruct.input_sequence,
+        (power_user.instruct.macro ? substituteParams(inputSuffix) : inputSuffix).trim(),
+    ];
+    return sequences.filter(x => x?.trim()).filter(onlyUnique);
+}
+
+/**
  * Formats a message according to user settings
  * @param {object} [options] - Additional options.
  * @param {string} [options.getMessage] The message to clean up
@@ -6698,10 +6724,12 @@ function extractMultiSwipes(data, type) {
  * @param {boolean} [options.includeUserPromptBias] Whether to permit prepending the user prompt bias at the beginning.
  * @param {boolean} [options.trimNames] Whether to allow trimming "{{char}}:" or "{{user}}:" from the beginning.
  * @param {boolean} [options.trimWrongNames] Whether to allow deleting responses prefixed by the incorrect name, depending on isImpersonate
+ * @param {string} [options.continuedText] Text at the start of getMessage that was in the message before it was continued
+ * @param {string[] | null} [options.userTurnEnds] Cached instruct sequences for a continued user turn
  *
  * @returns {string} The formatted message
  */
-export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayIncompleteSentences = false, stoppingStrings = null, includeUserPromptBias = true, trimNames = true, trimWrongNames = true } = {}) {
+export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayIncompleteSentences = false, stoppingStrings = null, includeUserPromptBias = true, trimNames = true, trimWrongNames = true, continuedText = '', userTurnEnds } = {}) {
     if (arguments.length > 0 && typeof arguments[0] !== 'object') {
         console.trace('cleanUpMessage called with positional arguments. Please use an object instead.');
         [getMessage, isImpersonate, isContinue, displayIncompleteSentences, stoppingStrings, includeUserPromptBias, trimNames, trimWrongNames] = arguments;
@@ -6728,9 +6756,26 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
         stoppingStrings = getStoppingStrings(isImpersonate, isContinue, main_api);
     }
 
+    if (userTurnEnds === undefined) {
+        userTurnEnds = getInstructUserTurnEnds(isContinue);
+    }
+    let userText = userTurnEnds && getMessage.startsWith(continuedText) ? continuedText : '';
+    if (userTurnEnds) {
+        let end = getMessage.length;
+        for (const sequence of userTurnEnds) {
+            const index = getMessage.indexOf(sequence, userText.length);
+            if (index >= 0 && index < end) {
+                end = index;
+            }
+        }
+        if (end < getMessage.length) {
+            getMessage = userText + getMessage.slice(userText.length, end).trimEnd();
+        }
+    }
+
     for (const stoppingString of stoppingStrings) {
         if (stoppingString.length) {
-            for (let j = stoppingString.length; j > 0; j--) {
+            for (let j = Math.min(stoppingString.length, getMessage.length - userText.length); j > 0; j--) {
                 if (getMessage.slice(-j) === stoppingString.slice(0, j)) {
                     getMessage = getMessage.slice(0, -j);
                     break;
@@ -6741,6 +6786,13 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
 
     // Regex uses vars, so add before formatting
     getMessage = getRegexedString(getMessage, isImpersonate ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT);
+
+    // Regex scripts see the full message. Only set aside the original text if they left it intact.
+    if (userText && getMessage.startsWith(userText)) {
+        getMessage = getMessage.slice(userText.length);
+    } else {
+        userText = '';
+    }
 
     if (power_user.collapse_newlines) {
         getMessage = collapseNewlines(getMessage);
@@ -6780,23 +6832,24 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
     if (getMessage.indexOf('<|endoftext|>') != -1) {
         getMessage = getMessage.substring(0, getMessage.indexOf('<|endoftext|>'));
     }
-    const isInstruct = power_user.instruct.enabled && main_api !== 'openai';
     const isNotEmpty = (str) => str && str.trim() !== '';
-    if (isInstruct && power_user.instruct.stop_sequence) {
+    // A continued user message was already cut, and sequences in the user's own text have to stay
+    const removeSequences = power_user.instruct.enabled && main_api !== 'openai' && !userTurnEnds;
+    if (removeSequences && power_user.instruct.stop_sequence) {
         if (getMessage.indexOf(power_user.instruct.stop_sequence) != -1) {
             getMessage = getMessage.substring(0, getMessage.indexOf(power_user.instruct.stop_sequence));
         }
     }
     // Hana: Only use the first sequence (should be <|model|>)
     // of the prompt before <|user|> (as KoboldAI Lite does it).
-    if (isInstruct && isNotEmpty(power_user.instruct.input_sequence)) {
+    if (removeSequences && isNotEmpty(power_user.instruct.input_sequence)) {
         if (getMessage.indexOf(power_user.instruct.input_sequence) != -1) {
             getMessage = getMessage.substring(0, getMessage.indexOf(power_user.instruct.input_sequence));
         }
     }
 
     // Remove instruct sequences leaking to the output
-    if (isInstruct && power_user.instruct.sequences_as_stop_strings) {
+    if (removeSequences && power_user.instruct.sequences_as_stop_strings) {
         const sequences = [
             { value: power_user.instruct.input_sequence, apply: isImpersonate && isNotEmpty(power_user.instruct.input_sequence) },
             { value: power_user.instruct.output_sequence, apply: !isImpersonate && isNotEmpty(power_user.instruct.output_sequence) },
@@ -6844,14 +6897,18 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
     }
 
     if (!displayIncompleteSentences && power_user.trim_sentences) {
-        getMessage = trimToEndSentence(getMessage);
+        const trimmedMessage = trimToEndSentence(userText + getMessage);
+        // The last full sentence can end inside the user's own text
+        if (trimmedMessage.length >= userText.length) {
+            getMessage = trimmedMessage.slice(userText.length);
+        }
     }
 
     if (power_user.trim_spaces && !PromptReasoning.getLatestPrefix()) {
-        getMessage = getMessage.trim();
+        getMessage = userText ? getMessage.trimEnd() : getMessage.trim();
     }
 
-    return getMessage;
+    return userText + getMessage;
 }
 
 /**
