@@ -36,6 +36,8 @@ const THUMBNAIL_COLUMNS_MIN = 2;
 const THUMBNAIL_COLUMNS_MAX = 8;
 const THUMBNAIL_COLUMNS_DEFAULT_DESKTOP = 5;
 const THUMBNAIL_COLUMNS_DEFAULT_MOBILE = 3;
+const THUMBNAIL_COLUMNS_MAX_MOBILE = 3;
+const thumbnailColumnsMediaQuery = window.matchMedia('screen and (max-width: 600px)');
 
 /**
  * Storage for frontend-generated background thumbnails.
@@ -196,17 +198,46 @@ function createThumbnailElement(imageData) {
 }
 
 /**
- * Applies the thumbnail column count to the CSS and updates button states.
- * @param {number} count - The number of columns to display.
+ * Gets the column count for the current viewport.
+ * A narrow-screen choice must not overwrite the wider-screen preference.
+ * @returns {number} Effective thumbnail column count.
  */
-function applyThumbnailColumns(count) {
-    const newCount = Math.max(THUMBNAIL_COLUMNS_MIN, Math.min(count, THUMBNAIL_COLUMNS_MAX));
-    background_settings.thumbnailColumns = newCount;
-    document.documentElement.style.setProperty('--bg-thumb-columns', newCount.toString());
+function getThumbnailColumns() {
+    if (thumbnailColumnsMediaQuery.matches) {
+        return background_settings.thumbnailColumnsMobile ?? Math.min(background_settings.thumbnailColumns, THUMBNAIL_COLUMNS_MAX_MOBILE);
+    }
+    return background_settings.thumbnailColumns;
+}
 
-    $('#bg_thumb_zoom_in').prop('disabled', newCount <= THUMBNAIL_COLUMNS_MIN);
-    $('#bg_thumb_zoom_out').prop('disabled', newCount >= THUMBNAIL_COLUMNS_MAX);
+/**
+ * Applies the effective column count to the CSS and updates button states.
+ */
+function applyThumbnailColumns() {
+    const count = getThumbnailColumns();
+    const max = thumbnailColumnsMediaQuery.matches ? THUMBNAIL_COLUMNS_MAX_MOBILE : THUMBNAIL_COLUMNS_MAX;
+    document.documentElement.style.setProperty('--bg-thumb-columns', count.toString());
 
+    $('#bg_thumb_zoom_in').prop('disabled', count <= THUMBNAIL_COLUMNS_MIN);
+    $('#bg_thumb_zoom_out').prop('disabled', count >= max);
+}
+
+/**
+ * Changes only the preference for the current viewport.
+ * @param {number} delta - Column count adjustment.
+ */
+function changeThumbnailColumns(delta) {
+    const isMobile = thumbnailColumnsMediaQuery.matches;
+    const max = isMobile ? THUMBNAIL_COLUMNS_MAX_MOBILE : THUMBNAIL_COLUMNS_MAX;
+    const count = getThumbnailColumns();
+    const newCount = Math.max(THUMBNAIL_COLUMNS_MIN, Math.min(count + delta, max));
+    if (newCount === count) return;
+
+    if (isMobile) {
+        background_settings.thumbnailColumnsMobile = newCount;
+    } else {
+        background_settings.thumbnailColumns = newCount;
+    }
+    applyThumbnailColumns();
     saveSettingsDebounced();
 }
 
@@ -231,10 +262,16 @@ export function loadBackgroundSettings(settings) {
         const isNarrowScreen = window.matchMedia('(max-width: 480px)').matches;
         columns = isNarrowScreen ? THUMBNAIL_COLUMNS_DEFAULT_MOBILE : THUMBNAIL_COLUMNS_DEFAULT_DESKTOP;
     }
-    background_settings.thumbnailColumns = columns;
+    background_settings.thumbnailColumns = Math.max(THUMBNAIL_COLUMNS_MIN, Math.min(columns, THUMBNAIL_COLUMNS_MAX));
+    // Existing settings inherit the capped wider-screen count until the first mobile zoom.
+    const mobileColumns = backgroundSettings.thumbnailColumnsMobile;
+    background_settings.thumbnailColumnsMobile = mobileColumns
+        ? Math.max(THUMBNAIL_COLUMNS_MIN, Math.min(mobileColumns, THUMBNAIL_COLUMNS_MAX_MOBILE))
+        : undefined;
     background_settings.sortOrder = backgroundSettings.sortOrder;
     background_settings.animation = backgroundSettings.animation;
-    applyThumbnailColumns(background_settings.thumbnailColumns);
+    applyThumbnailColumns();
+    saveSettingsDebounced();
 
     setBackground(backgroundSettings.name, backgroundSettings.url);
     setFittingClass(backgroundSettings.fitting);
@@ -1802,12 +1839,10 @@ export function initBackgrounds() {
             }
         });
 
-    $('#bg_thumb_zoom_in').on('click', () => {
-        applyThumbnailColumns(background_settings.thumbnailColumns - 1);
-    });
-    $('#bg_thumb_zoom_out').on('click', () => {
-        applyThumbnailColumns(background_settings.thumbnailColumns + 1);
-    });
+    thumbnailColumnsMediaQuery.addEventListener('change', applyThumbnailColumns);
+    applyThumbnailColumns();
+    $('#bg_thumb_zoom_in').on('click', () => changeThumbnailColumns(-1));
+    $('#bg_thumb_zoom_out').on('click', () => changeThumbnailColumns(1));
     $('#auto_background').on('click', autoBackgroundCommand);
     $('#bg_selection_mode_button').on('click', () => setBackgroundSelectionMode(!isBackgroundSelectionMode));
     $('#bg_group_add_to_folder_button').on('click', onAddSelectedToFolder);

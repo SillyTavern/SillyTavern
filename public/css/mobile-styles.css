@@ -556,7 +556,7 @@
 }
 
 @media screen and (max-width: 600px) {
-    /* A saved desktop column count overrides the mobile fallback. */
+    /* Match the narrow-screen maximum used by the thumbnail zoom controls. */
     #bg_menu_content,
     #bg_custom_content {
         grid-template-columns: repeat(min(var(--bg-thumb-columns, 3), 3), minmax(0, 1fr));
