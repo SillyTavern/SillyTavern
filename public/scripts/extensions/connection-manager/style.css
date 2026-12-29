@@ -992,7 +992,7 @@ body.reduced-motion .cpm-quick * {
     min-height: 30px;
     padding: 2px 12px 2px 8px;
     border: var(--cpm-line);
-    border-radius: 15px;
+    border-radius: 5px;
     background: var(--cpm-raised);
     color: var(--SmartThemeEmColor);
     font: inherit;
