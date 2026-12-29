@@ -8024,6 +8024,7 @@ export async function getChat() {
 
 /**
  * Starts a character or group chat load.
+ * Saves of the chat in memory are skipped until the load finishes. Use {@link watchChatLoads} to observe loads without starting one.
  * @returns {() => boolean} Tells whether another chat load has started, or the chat has been cleared for one, since.
  */
 export function startChatLoad() {

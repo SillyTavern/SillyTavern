@@ -399,6 +399,27 @@ describe('getChatData', () => {
         expect(() => chats.getChatData(file)).toThrow();
     });
 
+    test.each(['null', 'false', '0', '""', 'true', '[]'])('rejects %s on the first line even when a message follows', line => {
+        const file = path.join(tmpDir, 'chat.jsonl');
+        const message = makeChat(SLUG)[1];
+        fs.writeFileSync(file, line + '\n' + JSON.stringify(message));
+        expect(() => chats.getChatData(file)).toThrow();
+    });
+
+    test.each([false, 0, ''])('rejects a %p message instead of silently dropping it', value => {
+        const [header, message] = makeChat(SLUG);
+        const file = path.join(tmpDir, 'chat.jsonl');
+        fs.writeFileSync(file, toJsonl([header, value, message]));
+        expect(() => chats.getChatData(file)).toThrow();
+    });
+
+    test('keeps the first message of a legacy group chat without a header', () => {
+        const message = makeChat(SLUG)[1];
+        const file = path.join(tmpDir, 'chat.jsonl');
+        fs.writeFileSync(file, toJsonl([message]));
+        expect(chats.getChatData(file)).toEqual([message]);
+    });
+
     test('leaves out a null line, which a chat array with a gap leaves in the file', () => {
         const [header, message] = makeChat(SLUG);
         const file = path.join(tmpDir, 'chat.jsonl');
