@@ -561,6 +561,60 @@
     }
 }
 
+/* Keep the viewer open across rotations, even if the screen becomes wider than 1000px. */
+body:has(.avatar-viewer[open]) > .zoomed_avatar {
+    visibility: hidden;
+}
+
+.popup.avatar-viewer {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    min-height: 0;
+    padding: 0;
+}
+
+.popup.avatar-viewer[open]::backdrop {
+    background-color: var(--black90a);
+}
+
+.popup.avatar-viewer[open] .popup-body {
+    height: 100%;
+    max-height: 100%;
+    padding: 0;
+}
+
+.popup.avatar-viewer .popup-content {
+    display: flex;
+    overflow: auto;
+    margin: 0;
+    padding: 0;
+}
+
+.avatar-viewer .popup-content img {
+    flex: none;
+    margin: auto;
+    align-self: flex-start;
+    width: calc(min(96vw, 96vh * var(--zoomedAvatarRatio)) * var(--scale, 1));
+    width: calc(min(96dvw, 96dvh * var(--zoomedAvatarRatio)) * var(--scale, 1));
+}
+
+.avatar-viewer .popup-content img.zoomed {
+    --scale: 2;
+}
+
+.popup.avatar-viewer .popup-button-close {
+    top: max(6px, env(safe-area-inset-top));
+    right: max(6px, env(safe-area-inset-right));
+    width: 44px;
+    height: 44px;
+    padding: 12px;
+    border-radius: 50%;
+    background-color: var(--black70a);
+    color: white;
+}
+
 /*iOS specific*/
 @supports (-webkit-touch-callout: none) {
     body {
