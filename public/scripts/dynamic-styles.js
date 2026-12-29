@@ -107,9 +107,15 @@ function getDynamicFocusRules(styleSheet) {
      * @param {WrapperCond[]} wrappers - Wrapper conditions inherited from (at)import media
      */
     function processImportedStylesheet(sheet, wrappers = []) {
-        if (sheet && sheet.cssRules) {
-            processRules(sheet.cssRules, wrappers);
+        let rules;
+        try {
+            rules = sheet?.cssRules;
+        } catch (error) {
+            // Cross-origin imports can apply even when their rules are not readable.
+            if (error instanceof DOMException && error.name === 'SecurityError') return;
+            throw error;
         }
+        if (rules) processRules(rules, wrappers);
     }
 
     processRules(styleSheet.cssRules, []);

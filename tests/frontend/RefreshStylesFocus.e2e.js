@@ -57,6 +57,36 @@ test('replaces only the refreshed focus rules, including on repeated reloads', a
     }
 });
 
+test('an opaque import does not block reloading user styles or readable imports', async ({ page }) => {
+    const before = await snapshot(page);
+    await page.route('https://styles.invalid/remote.css', route => route.fulfill({
+        contentType: 'text/css', body: ':root { --remote-test: loaded; }',
+    }));
+    await page.route('**/css/local.css', route => route.fulfill({
+        contentType: 'text/css', body: '.local-test:hover { color: teal; }',
+    }));
+    await page.route('**/css/user.css?*', route => route.fulfill({
+        contentType: 'text/css',
+        body: `@import url("https://styles.invalid/remote.css");
+            @import url("local.css") screen;
+            .new-test:hover { color: green; }`,
+    }));
+
+    const button = page.locator('#refresh_styles');
+    await button.evaluate(button => button.click());
+    await expect(button).toBeEnabled();
+    await expect(page.locator('html')).toHaveCSS('--remote-test', 'loaded');
+    expect(await snapshot(page)).toEqual({
+        ...before,
+        count: before.count + 1,
+        markers: [
+            expect.stringMatching(/^@media screen \{\s+\.local-test:focus-visible \{ color: teal; \}\s+\}$/),
+            '.new-test:focus-visible { color: green; }',
+            '.inline-test:focus-visible { color: coral; }',
+        ],
+    });
+});
+
 test('a late stylesheet failure leaves generated focus rules unchanged', async ({ page }) => {
     const before = await snapshot(page);
     await page.route('**/css/user.css?*', route => route.fulfill({
