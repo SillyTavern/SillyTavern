@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { createMcpHttpServer } from '../util/mcp-server.js';
@@ -140,6 +141,107 @@ test.describe('Tools of an MCP server', () => {
         await expect(page.locator('.last_mes .mes_text').last()).toContainText('Here is the map.');
         expect(getPrompt(requests[1]).at(-2)).toContain('The harbour is north.');
         expect(requests[1].messages.at(-1)).toMatchObject({ role: 'user', content: [{ type: 'text' }, { type: 'image_url', image_url: { url: expect.stringMatching(/^data:image\/png;base64,/) } }] });
+    });
+
+    test('can return sounds, and files that are no text', async ({ page }) => {
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'files_read', { report: true })] },
+            { content: 'Here is the report.' },
+        ]);
+        await connect(page, { 'files.read': 'free' });
+        await send(page, 'Report, please.');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Here is the report.');
+
+        const sound = page.locator('.last_mes .tool_call_block audio');
+        await expect(sound).toHaveAttribute('src', /^\/?user\/images\/mcp\/.+\.wav$/);
+        await expect.poll(() => sound.evaluate(x => /** @type {HTMLAudioElement} */(x).duration)).toBeCloseTo(0.1);
+        const download = page.waitForEvent('download');
+        await page.locator('.last_mes .tool_call_file').click();
+        expect((await download).suggestedFilename()).toBe('tide report.pdf');
+        expect(fs.readFileSync(await (await download).path(), 'utf8')).toBe('%PDF');
+        expect(getPrompt(requests[1]).at(-1)).toContain('[A sound, shown to the user.]\n\n[The file "tide report.pdf" (application/pdf), which the user can download.');
+    });
+
+    test('can link to files that the model reads in parts after the user allowed it', async ({ page }) => {
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'files_read', { links: true })] },
+            { tool_calls: [toolCall('call_2', 'read_linked_file', { uri: 'harbour://logs/year' })] },
+            { tool_calls: [toolCall('call_3', 'read_linked_file', { uri: 'harbour://logs/year', start: 20000 })] },
+            { tool_calls: [toolCall('call_4', 'read_linked_file', { uri: 'harbour://secrets' })] },
+            { content: 'There was a storm.' },
+        ]);
+        await connect(page, { 'files.read': 'free' });
+        await page.evaluate(async () => (await import('./scripts/openai.js')).oai_settings.openai_max_context = 100000);
+        await send(page, 'How was the year?');
+        await expect(question(page)).toContainText('harbour://logs/year');
+        expect(server.mcp.seen).not.toContain('resources/read');
+        await question(page).getByText('Run once').click();
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('There was a storm.');
+
+        expect(offeredTools(requests[0])).not.toContain('read_linked_file');
+        expect(offeredTools(requests[1])).toContain('read_linked_file');
+        expect(getPrompt(requests[1]).at(-1)).toContain('[Linked file] year (text/plain): harbour://logs/year');
+        expect(getPrompt(requests[2]).at(-1)).toContain('Read on with start: 20000.');
+        expect(getPrompt(requests[3]).at(-1)).toContain('Storm in December.');
+        expect(getPrompt(requests[4]).at(-1)).toContain('No tool result links to "harbour://secrets"');
+        expect(server.mcp.seen.filter(x => x === 'resources/read')).toHaveLength(1);
+    });
+
+    test('can link to the same address as another server, which is another file', async ({ page }) => {
+        const read = (id, more = {}) => ({ tool_calls: [toolCall(id, 'read_linked_file', { uri: 'harbour://logs/year', ...more })] });
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'files_read', { links: true })] }, { content: 'Links.' },
+            read('call_2'), read('call_3', { tool: 'files_read' }), { content: 'Read it.' },
+        ]);
+        await connect(page, { 'files.read': 'free', '(linked files)': 'free' });
+        await page.evaluate(async () => (await import('./scripts/openai.js')).oai_settings.openai_max_context = 100000);
+        await send(page, 'How was the year?');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Links.');
+        const other = await page.evaluate(async url => {
+            const { saveMcpConnection } = await import('./scripts/mcp.js');
+            const { id, target } = await saveMcpConnection({ name: 'Other harbour', type: 'http', url, auth: { mode: 'auto' } });
+            const { chat } = await import('./script.js');
+            chat[0].extra = { ...chat[0].extra, tool_invocations: [{ id: 'old', name: 'other_logs', parameters: '{}', result: '', links: [{ connection: id, target, uri: 'harbour://logs/year', name: 'year' }] }] };
+            return id;
+        }, `${url}/other`);
+        await send(page, 'Open the file.');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Read it.');
+        expect(getPrompt(requests[3]).at(-1)).toContain('whose file you need: files_read, other_logs');
+        expect(getPrompt(requests[4]).at(-1)).toContain('calm');
+        expect(server.mcp.seen.filter(x => x === 'resources/read')).toHaveLength(1);
+        await page.evaluate(async id => (await import('./scripts/mcp.js')).deleteMcpConnection(id), other);
+    });
+
+    test('can link to files that are no text', async ({ page }) => {
+        const uris = ['harbour://rules.pdf', 'harbour://chart.png', 'harbour://crew'];
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_0', 'files_read', { links: true })] },
+            { tool_calls: uris.map((uri, index) => ({ ...toolCall(`call_${index + 1}`, 'read_linked_file', { uri }), index })) },
+            { content: 'Read them all.' },
+        ]);
+        await connect(page, { 'files.read': 'free', '(linked files)': 'free' });
+        await send(page, 'What is in the files?');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Read them all.');
+        const prompt = getPrompt(requests[2]).join('\n');
+        expect(prompt).toContain('The harbour closes at nine.');
+        expect(prompt).toContain('[An image, shown to the user.]');
+        expect(prompt).toContain('Ada, captain');
+        await expect(page.locator('.last_mes .tool_call_block img')).toHaveCount(1);
+        await expect(page.locator('.last_mes .tool_call_file')).toHaveCount(2);
+    });
+
+    test('have a permission for linked files that can turn them off', async ({ page }) => {
+        server.mcp.hasFiles = true;
+        const requests = await setupToolCallChat(page, true, [{ tool_calls: [toolCall('call_1', 'files_read', { links: true })] }, { content: 'Only links.' }]);
+        await connect(page, { 'files.read': 'free' });
+        await page.locator('#tools-settings-button .drawer-toggle').click();
+        const entry = page.locator('.tools_entry').filter({ hasText: `Test harbour ${url}` });
+        await entry.locator('.tools_toggle').click();
+        await entry.getByLabel('Permission for linked files').selectOption('Off');
+        await page.locator('#tools-settings-button .drawer-toggle').click();
+        await send(page, 'What is in the files?');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Only links.');
+        expect(offeredTools(requests[1])).not.toContain('read_linked_file');
     });
 
     test('give the model their structured results, but not twice', async ({ page }) => {

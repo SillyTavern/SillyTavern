@@ -100,7 +100,7 @@ router.post('/disconnect', handle(async ({ request, sessions }) => {
 
 router.post('/tools', handle(async ({ request, store, sessions }) => {
     checkAllowed(request, store.get(request.body.id));
-    return { tools: await sessions.listTools(request.body.id) };
+    return sessions.listTools(request.body.id);
 }));
 
 router.post('/icon', handle(async ({ request, sessions }) => ({ icon: await sessions.getIcon(request.body.id) })));

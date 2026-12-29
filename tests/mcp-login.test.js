@@ -129,7 +129,7 @@ describe('Signing in to an MCP server with the browser', () => {
         await signIn(id);
 
         login.accessTokens.clear();
-        const tools = await Promise.all([first, second].map(root => new McpSessions(root, new McpConnectionStore(/** @type {any} */ ({ root }))).listTools(id)));
+        const tools = await Promise.all([first, second].map(root => new McpSessions(root, new McpConnectionStore(/** @type {any} */ ({ root }))).listTools(id).then(x => x.tools)));
         expect(tools.map(x => x.length)).toEqual([6, 6]);
         expect(login.requests.filter(x => x.body.includes('refresh_token='))).toHaveLength(2);
     });
