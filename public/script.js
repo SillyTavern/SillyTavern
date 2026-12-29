@@ -253,6 +253,7 @@ import { appendFileContent, attachFiles, clearPendingFileAttachments, getPending
 import { getPresetManager, initPresetManager } from './scripts/preset-manager.js';
 import { evaluateMacros, getLastMessageId, initMacros } from './scripts/macros.js';
 import { currentUser, setUserControls } from './scripts/user.js';
+import { setPageVersion, checkServerVersion } from './scripts/util/server-version.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup, fixToastrForDialogs } from './scripts/popup.js';
 import { renderTemplate, renderTemplateAsync } from './scripts/templates.js';
 import { initScrapers } from './scripts/scrapers.js';
@@ -526,8 +527,9 @@ export const MAX_INJECTION_DEPTH = 10000;
 
 async function getClientVersion() {
     try {
-        const response = await fetch('/version');
+        const response = await fetch('/version', { cache: 'no-store' });
         const data = await response.json();
+        setPageVersion(response);
         CLIENT_VERSION = data.agent;
         displayVersion = `SillyTavern ${data.pkgVersion}`;
         currentVersion = data.pkgVersion;
@@ -711,6 +713,7 @@ export async function pingServer() {
             return false;
         }
 
+        checkServerVersion(result);
         return true;
     } catch (error) {
         console.error('Error pinging server', error);
