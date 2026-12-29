@@ -1407,6 +1407,18 @@ function registerWorldInfoSlashCommands() {
         let tagNames;
         let charNames;
         switch (field) {
+            case 'constant':
+            case 'vectorized': {
+                entry[field] = isTrueBoolean(value);
+                if (entry[field]) {
+                    // Match the editor's mutually exclusive activation modes.
+                    const other = field === 'constant' ? 'vectorized' : 'constant';
+                    entry[other] = false;
+                    setWIOriginalDataValue(data, entry.uid, originalWIDataKeyMap[other], false);
+                }
+                setWIOriginalDataValue(data, entry.uid, originalWIDataKeyMap[field], entry[field]);
+                break;
+            }
             case 'characterFilter': {
                 ensureCharacterFilterArray(entry);
                 try {
