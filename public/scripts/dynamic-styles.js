@@ -20,7 +20,7 @@ const observer = new MutationObserver(mutations => {
                 if (node.hasAttribute('data-refresh-staged')) return;
                 node.addEventListener('load', () => {
                     try {
-                        applyDynamicFocusStyles(node.sheet);
+                        applyDynamicFocusStyles(node);
                     } catch (e) {
                         console.warn('Failed to process new stylesheet:', e);
                     }
@@ -159,17 +159,17 @@ function getDynamicFocusRules(styleSheet) {
 }
 
 /**
- * @param {CSSStyleSheet} sheet Source stylesheet
+ * @param {HTMLLinkElement|HTMLStyleElement|SVGStyleElement} link Source element
  * @param {{fromExtension?: boolean}} [options] Target selection
  */
-function applyDynamicFocusStyles(sheet, { fromExtension = false } = {}) {
-    const link = sheet.ownerNode;
+function applyDynamicFocusStyles(link, { fromExtension = false } = {}) {
     const source = !fromExtension && link instanceof HTMLLinkElement && link.hasAttribute('data-refreshable')
         ? { link, start: dynamicStyleSheet?.cssRules.length ?? 0, owned: [] }
         : null;
     if (source) focusSources.push(source);
 
-    const rules = getDynamicFocusRules(sheet);
+    if (!link.sheet) return;
+    const rules = getDynamicFocusRules(link.sheet);
     if (!rules.length) return;
     const target = getDynamicStyleSheet({ fromExtension });
     for (const rule of rules) {
@@ -188,13 +188,25 @@ function applyDynamicFocusStyles(sheet, { fromExtension = false } = {}) {
  */
 export function replaceDynamicFocusStyles(pairs) {
     const replacements = new Map(pairs.map(({ link, next }) => [link, next]));
+    // Selectors may rely on @namespace declarations local to their source.
+    // Parse in an empty sheet first; any failure in the live swap still rolls back.
+    const probe = new CSSStyleSheet();
+    const canInsert = rule => {
+        try {
+            probe.insertRule(rule, probe.cssRules.length);
+            return true;
+        } catch (error) {
+            if (error instanceof DOMException && error.name === 'SyntaxError') return false;
+            throw error;
+        }
+    };
     const changes = focusSources.map(source => {
         const next = replacements.get(source.link);
         // Do not delete another owner's rules if the generated sheet was edited directly.
         if (next && source.owned.some((rule, i) => dynamicStyleSheet.cssRules[source.start + i] !== rule)) {
             throw new Error('Generated focus rules changed during reload');
         }
-        return { source, next, rules: next ? getDynamicFocusRules(next.sheet) : null };
+        return { source, next, rules: next ? getDynamicFocusRules(next.sheet).filter(canInsert) : null };
     });
 
     // Insert before each old range, keeping the originals until all inserts succeed.
@@ -264,11 +276,12 @@ export function initDynamicStyles() {
         subtree: true,
     });
 
-    // Process all stylesheets on initial load
-    Array.from(document.styleSheets).forEach(sheet => {
-        if (sheet.ownerNode instanceof HTMLLinkElement && sheet.ownerNode.hasAttribute('data-refresh-staged')) return;
+    // Reserve an empty range in cascade order even for refreshable links missing
+    // from document.styleSheets. A successful reload will fill it in place.
+    document.querySelectorAll('style, link[rel~="stylesheet" i]').forEach(link => {
+        if (link.hasAttribute('data-refresh-staged')) return;
         try {
-            applyDynamicFocusStyles(sheet, { fromExtension: sheet.href?.toLowerCase().includes('scripts/extensions') == true });
+            applyDynamicFocusStyles(link, { fromExtension: link.sheet?.href?.toLowerCase().includes('scripts/extensions') == true });
         } catch (e) {
             console.warn('Failed to process stylesheet on initial load:', e);
         }

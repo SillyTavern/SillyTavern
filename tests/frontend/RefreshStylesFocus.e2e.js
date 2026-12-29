@@ -16,6 +16,9 @@ test.beforeEach(async ({ page }) => {
     await page.route('**/css/user.css', route => route.fulfill({
         contentType: 'text/css', body: '.old-test:hover { color: blue; }',
     }));
+});
+
+async function openPage(page) {
     await testSetup.awaitST({ page });
     await page.waitForFunction(() => document.querySelector('dialog[open] .onboarding') || document.getElementById('dynamic-styles'));
     const welcome = page.locator('dialog[open]').filter({ has: page.locator('.onboarding') });
@@ -24,7 +27,7 @@ test.beforeEach(async ({ page }) => {
         await welcome.locator('.popup-button-ok').click();
     }
     await page.waitForFunction(() => window.SillyTavern?.getContext().eventSource.autoFireLastArgs.has('app_ready'));
-});
+}
 
 async function snapshot(page) {
     return page.evaluate(() => {
@@ -40,6 +43,7 @@ async function snapshot(page) {
 }
 
 test('replaces only the refreshed focus rules, including on repeated reloads', async ({ page }) => {
+    await openPage(page);
     const before = await snapshot(page);
     expect(before.markers).toEqual(['.old-test:focus-visible { color: blue; }', '.inline-test:focus-visible { color: coral; }']);
     expect(before.extensions).toContain('.extension-test:focus-visible { color: red; }');
@@ -58,6 +62,7 @@ test('replaces only the refreshed focus rules, including on repeated reloads', a
 });
 
 test('an opaque import does not block reloading user styles or readable imports', async ({ page }) => {
+    await openPage(page);
     const before = await snapshot(page);
     await page.route('https://styles.invalid/remote.css', route => route.fulfill({
         contentType: 'text/css', body: ':root { --remote-test: loaded; }',
@@ -87,7 +92,59 @@ test('an opaque import does not block reloading user styles or readable imports'
     });
 });
 
+test('a missing sheet recovers its original focus order exactly once', async ({ page }) => {
+    // Disabling a failed link leaves it out of document.styleSheets at startup.
+    await page.addInitScript(() => {
+        document.addEventListener('error', event => {
+            if (event.target instanceof HTMLLinkElement && event.target.href.endsWith('/css/user.css')) {
+                event.target.disabled = true;
+            }
+        }, true);
+    });
+    await page.route('**/css/user.css', route => route.fulfill({ status: 404 }), { times: 1 });
+    await openPage(page);
+    const link = page.locator('link[href="css/user.css"]');
+    await expect(link).toHaveJSProperty('sheet', null);
+    const before = await snapshot(page);
+    await link.evaluate(link => new Promise(resolve => {
+        link.addEventListener('load', resolve, { once: true });
+        link.disabled = false;
+    }));
+    await page.route('**/css/user.css?*', route => route.fulfill({
+        contentType: 'text/css', body: '.recovered-test:hover { color: teal; }',
+    }));
+    const button = page.locator('#refresh_styles');
+    for (let i = 0; i < 2; i++) {
+        await button.evaluate(button => button.click());
+        await expect(button).toBeEnabled();
+        expect(await snapshot(page)).toEqual({
+            ...before,
+            count: before.count + 1,
+            markers: ['.recovered-test:focus-visible { color: teal; }', '.inline-test:focus-visible { color: coral; }'],
+        });
+    }
+});
+
+test('a source namespace does not prevent reloading other focus rules', async ({ page }) => {
+    await openPage(page);
+    const before = await snapshot(page);
+    await page.route('**/css/user.css?*', route => route.fulfill({
+        contentType: 'text/css',
+        body: `@namespace svg url("http://www.w3.org/2000/svg");
+            svg|a:hover { fill: red; }
+            .new-test:hover { color: green; }`,
+    }));
+    const button = page.locator('#refresh_styles');
+    await button.evaluate(button => button.click());
+    await expect(button).toBeEnabled();
+    expect(await snapshot(page)).toEqual({
+        ...before,
+        markers: ['.new-test:focus-visible { color: green; }', '.inline-test:focus-visible { color: coral; }'],
+    });
+});
+
 test('a late stylesheet failure leaves generated focus rules unchanged', async ({ page }) => {
+    await openPage(page);
     const before = await snapshot(page);
     await page.route('**/css/user.css?*', route => route.fulfill({
         contentType: 'text/css', body: '.staged-test:hover { color: purple; }',
@@ -109,6 +166,7 @@ test('a late stylesheet failure leaves generated focus rules unchanged', async (
 });
 
 test('a source can lose all hover rules and gain them again in its old position', async ({ page }) => {
+    await openPage(page);
     const before = await snapshot(page);
     const button = page.locator('#refresh_styles');
     let body = '.old-test { color: blue; }';
