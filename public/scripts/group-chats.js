@@ -625,12 +625,13 @@ export function getGroupCharacterCardsLazy(groupId, characterId) {
         return values.filter(x => x.length).join('\n');
     }
 
+    const personalityOverride = String(chat_metadata.personality || '');
     const scenarioOverride = String(chat_metadata.scenario || '');
     const mesExamplesOverride = String(chat_metadata.mes_example || '');
 
     return createLazyFields({
         description: () => collectField('Description', c => c.description),
-        personality: () => collectField('Personality', c => c.personality),
+        personality: () => baseChatReplace(personalityOverride?.trim()) || collectField('Personality', c => c.personality),
         scenario: () => baseChatReplace(scenarioOverride?.trim()) || collectField('Scenario', c => c.scenario),
         mesExamples: () => baseChatReplace(mesExamplesOverride?.trim()) ||
             collectField('Example Messages', c => c.mes_example, x => !x.startsWith('<START>') ? `<START>\n${x}` : x),
