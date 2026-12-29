@@ -28,8 +28,11 @@ const OTHER_SLUG = 'f1c1d103-464a-418a-a643-f9dab81589b9';
  * @param {string|null} slug Integrity slug for the header, or null for none
  * @returns {object[]} Chat array
  */
-function makeChat(slug) {
+function makeChat(slug, saveSequence) {
     const metadata = slug ? { integrity: slug } : {};
+    if (saveSequence !== undefined) {
+        metadata.save_sequence = saveSequence;
+    }
     return [
         { user_name: 'User', character_name: 'Char', chat_metadata: metadata },
         { name: 'Char', is_user: false, mes: 'Hello' },
@@ -98,12 +101,132 @@ describe('trySaveChat integrity check', () => {
         }
     });
 
+    test('rejects a stale save whose sequence is older than the stored one', async () => {
+        const newer = makeChat(SLUG, 2000);
+        newer[1].mes = 'Newer';
+        fs.writeFileSync(chatFile, toJsonl(newer));
+        const stale = makeChat(SLUG, 1000);
+        stale[1].mes = 'Stale';
+        await expect(save(stale)).rejects.toThrow(/stale chat save/i);
+        expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newer));
+    });
+
+    test('accepts a save with a newer or equal sequence', async () => {
+        fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG, 2000)));
+        const equal = makeChat(SLUG, 2000);
+        equal[1].mes = 'Equal';
+        await save(equal);
+        expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(equal));
+        const newer = makeChat(SLUG, 3000);
+        newer[1].mes = 'Newer';
+        await save(newer);
+        expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newer));
+    });
+
+    test('accepts saves without a sequence on either side (legacy clients and files)', async () => {
+        fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG, 2000)));
+        const legacyClient = makeChat(SLUG);
+        legacyClient[1].mes = 'Legacy client';
+        await save(legacyClient);
+        expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(legacyClient));
+        const sequenced = makeChat(SLUG, 1000);
+        sequenced[1].mes = 'Sequenced over legacy file';
+        await save(sequenced);
+        expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(sequenced));
+    });
+
+    test('a forced save bypasses the stale sequence check', async () => {
+        fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG, 2000)));
+        const stale = makeChat(SLUG, 1000);
+        stale[1].mes = 'Forced';
+        await save(stale, { force: true });
+        expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(stale));
+    });
+
     test('overwrites when the integrity slug matches', async () => {
         fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG)));
         const newChat = makeChat(SLUG);
         newChat[1].mes = 'Updated';
         await save(newChat);
         expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newChat));
+    });
+
+    test('allows saving when only the file metadata change time has changed', async () => {
+        fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG)));
+        const newChat = makeChat(SLUG);
+        newChat[1].mes = 'Updated';
+        const statSync = fs.statSync;
+        let observations = 0;
+        const spy = jest.spyOn(fs, 'statSync').mockImplementation((file, options) => {
+            const stats = statSync(file, options);
+            // Reproduce the reported metadata-only change regardless of the filesystem's timestamp behavior.
+            if (file === chatFile && options?.bigint && ++observations === 2) {
+                stats.ctimeNs += 1000000000n;
+            }
+            return stats;
+        });
+        try {
+            await save(newChat);
+            expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newChat));
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    test('rejects a same-size in-place content change during the header read', async () => {
+        fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG)));
+        const olderTime = new Date(Date.now() - 60000);
+        fs.utimesSync(chatFile, olderTime, olderTime);
+        const newer = makeChat(SLUG);
+        newer[1].mes = 'World';
+        const openStream = fs.createReadStream;
+        const spy = jest.spyOn(fs, 'createReadStream').mockImplementationOnce((file, options) => {
+            const stream = openStream(file, options);
+            stream.once('open', () => fs.writeFileSync(chatFile, toJsonl(newer)));
+            return stream;
+        });
+        try {
+            await expect(save(makeChat(SLUG))).rejects.toThrow(/file changed during the integrity check/i);
+            expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newer));
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    test('rejects an overlapping save after another save replaces the chat with the same integrity slug', async () => {
+        fs.writeFileSync(chatFile, toJsonl(makeChat(SLUG)));
+        const stale = makeChat(SLUG);
+        stale[1].mes = 'Stale';
+        const newer = makeChat(SLUG);
+        newer[1].mes = 'Newer';
+
+        let releaseOpen;
+        const ready = new Promise(resolve => { releaseOpen = resolve; });
+        const openStream = fs.createReadStream;
+        const spy = jest.spyOn(fs, 'createReadStream').mockImplementationOnce((file, options) => {
+            // Delay the first read until the competing save finishes. No file handle is held open during replacement.
+            return openStream(file, {
+                ...options,
+                fs: {
+                    open: (...args) => { ready.then(() => fs.open(...args)); },
+                    read: fs.read,
+                    close: fs.close,
+                },
+            });
+        });
+        try {
+            const staleSave = save(stale);
+            const newerSave = save(newer).finally(releaseOpen);
+            const [staleResult, newerResult] = await Promise.allSettled([staleSave, newerSave]);
+            expect(newerResult.status).toBe('fulfilled');
+            expect(staleResult).toMatchObject({
+                status: 'rejected',
+                reason: expect.objectContaining({ message: expect.stringMatching(/file changed during the integrity check/i) }),
+            });
+            expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newer));
+        } finally {
+            spy.mockRestore();
+        }
     });
 
     test('refuses to overwrite when the integrity slug mismatches and keeps the original bytes', async () => {
@@ -207,13 +330,15 @@ describe('trySaveChat integrity check', () => {
         }
     });
 
-    test('allows a new chat over a missing file or a file with only a header', async () => {
+    test('allows a new chat over a missing file or a file without messages', async () => {
         const newChat = makeChat(SLUG);
         await save(newChat, { newChat: true });
         expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newChat));
-        fs.writeFileSync(chatFile, toJsonl([makeChat(SLUG)[0]]));
-        await save(newChat, { newChat: true });
-        expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newChat));
+        for (const lines of [[newChat[0]], [newChat[0], null]]) {
+            fs.writeFileSync(chatFile, toJsonl(lines));
+            await save(newChat, { newChat: true });
+            expect(fs.readFileSync(chatFile, 'utf8')).toBe(toJsonl(newChat));
+        }
     });
 });
 
@@ -272,6 +397,13 @@ describe('getChatData', () => {
         const file = path.join(tmpDir, 'chat.jsonl');
         fs.writeFileSync(file, lines.join('\n'));
         expect(() => chats.getChatData(file)).toThrow();
+    });
+
+    test('leaves out a null line, which a chat array with a gap leaves in the file', () => {
+        const [header, message] = makeChat(SLUG);
+        const file = path.join(tmpDir, 'chat.jsonl');
+        fs.writeFileSync(file, toJsonl([header, null, message]));
+        expect(chats.getChatData(file)).toEqual([header, message]);
     });
 
     test('reads the header of a file that starts with a byte order mark', () => {

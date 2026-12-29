@@ -1112,7 +1112,8 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
     const oldAvatarName = request.body.avatar_url;
     const newName = sanitizeFileName(request.body.new_name);
     const oldInternalName = getCharacterChatsFolder(oldAvatarName);
-    const newInternalName = getPngName(newName, request.user.directories);
+    // A deleted character can have left its chats. This one keeps its own, so it needs a folder of its own.
+    const newInternalName = getPngName(newName, request.user.directories, { needsNewChatsFolder: true });
     if (!oldInternalName || !newInternalName) {
         return response.sendStatus(400);
     }
@@ -1611,14 +1612,18 @@ router.post('/chats', validateAvatarUrlMiddleware, async function (request, resp
  * Gets the name for the uploaded PNG file.
  * @param {string} file File name
  * @param {import('../users.js').UserDirectoryList} directories User directories
+ * @param {object} [options] Options
+ * @param {boolean} [options.needsNewChatsFolder=false] Whether to skip names that already have a chats folder
  * @returns {string} - The name for the uploaded PNG file, or an empty string if the name is empty after sanitizing
  */
-function getPngName(file, directories) {
+function getPngName(file, directories, { needsNewChatsFolder = false } = {}) {
     file = sanitizeFileName(file);
     if (!file) {
         return '';
     }
-    return getUniqueName(file, (name) => fs.existsSync(path.join(directories.characters, `${name}.png`)),
+    const isTaken = (/** @type {string} */ name) => fs.existsSync(path.join(directories.characters, `${name}.png`))
+        || (needsNewChatsFolder && fs.existsSync(path.join(directories.chats, name)));
+    return getUniqueName(file, isTaken,
         { nameBuilder: (base, i) => i === 0 ? base : `${base}${i}`, startIndex: 0, maxTries: 10000 }) ?? file;
 }
 

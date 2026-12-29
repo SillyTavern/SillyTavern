@@ -331,6 +331,8 @@ async function preSetupTasks() {
     process.on('SIGTERM', exitProcess);
     process.on('uncaughtException', (err) => {
         console.error('Uncaught exception:', err);
+        // Preserve failure status through graceful cleanup for process supervisors.
+        process.exitCode = 1;
         exitProcess();
     });
 

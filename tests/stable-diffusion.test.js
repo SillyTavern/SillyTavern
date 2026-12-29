@@ -113,3 +113,90 @@ describe('ComfyUI generation', () => {
         expect(await response.text()).toContain('did not return any recognizable outputs');
     });
 });
+
+describe('Custom OpenAI-compatible image links', () => {
+    /** @type {import('node:http').Server} */
+    let server;
+    let baseUrl;
+    const ENDPOINT = 'http://images.example:9000/v1';
+    const image = Uint8Array.from([0x89, 0x50, 0x4e, 0x47]).buffer;
+
+    /**
+     * @param {number} status
+     * @param {string} [location]
+     */
+    const redirect = (status, location) => ({ ok: false, status, headers: new Map(location ? [['location', location]] : []) });
+    const imageAnswer = () => ({ ok: true, status: 200, headers: new Map(), arrayBuffer: async () => image });
+    const linkAnswer = (url) => ({ ok: true, status: 200, json: async () => ({ data: [{ url }] }) });
+
+    const generate = () => fetch(`${baseUrl}/custom-openai/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: ENDPOINT, prompt: 'cat' }),
+    });
+
+    beforeAll(async () => {
+        const { default: express } = await import('express');
+        const { router } = await import('../src/endpoints/stable-diffusion.js');
+        const app = express();
+        app.use(express.json());
+        app.use((request, _response, next) => {
+            request.user = /** @type {any} */ ({ directories: {} });
+            next();
+        });
+        app.use(router);
+        server = app.listen(0, '127.0.0.1');
+        await new Promise(resolve => server.once('listening', resolve));
+        baseUrl = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
+    });
+
+    afterAll(async () => {
+        await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    });
+
+    beforeEach(() => {
+        fetchMock.mockReset();
+        jest.spyOn(console, 'debug').mockImplementation(() => { });
+        jest.spyOn(console, 'error').mockImplementation(() => { });
+    });
+
+    test('loads a link to the endpoint without the strict agent', async () => {
+        fetchMock.mockResolvedValueOnce(linkAnswer('http://images.example:9000/out/1.png')).mockResolvedValueOnce(imageAnswer());
+
+        const response = await generate();
+
+        expect(response.status).toBe(200);
+        expect(fetchMock.mock.calls[1][1]).toEqual({ redirect: 'manual' });
+    });
+
+    test('checks a redirect from the endpoint to another host', async () => {
+        fetchMock
+            .mockResolvedValueOnce(linkAnswer('http://images.example:9000/out/1.png'))
+            .mockResolvedValueOnce(redirect(302, 'http://127.0.0.1:8080/secret'))
+            .mockResolvedValueOnce(imageAnswer());
+
+        const response = await generate();
+
+        expect(response.status).toBe(200);
+        expect(fetchMock.mock.calls[2][0]).toBe('http://127.0.0.1:8080/secret');
+        expect(fetchMock.mock.calls[2][1]).toEqual(expect.objectContaining({ redirect: 'manual', agent: expect.anything() }));
+    });
+
+    test('follows a relative redirect on the endpoint', async () => {
+        fetchMock
+            .mockResolvedValueOnce(linkAnswer('http://images.example:9000/out/1.png'))
+            .mockResolvedValueOnce(redirect(307, '/files/1.png'))
+            .mockResolvedValueOnce(imageAnswer());
+
+        expect((await generate()).status).toBe(200);
+        expect(fetchMock.mock.calls[2]).toEqual(['http://images.example:9000/files/1.png', { redirect: 'manual' }]);
+    });
+
+    test('stops after too many redirects', async () => {
+        fetchMock.mockResolvedValueOnce(linkAnswer('http://images.example:9000/a'));
+        fetchMock.mockResolvedValue(redirect(302, 'http://images.example:9000/a'));
+
+        expect((await generate()).status).toBe(500);
+        expect(fetchMock).toHaveBeenCalledTimes(7);
+    });
+});
