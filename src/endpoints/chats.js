@@ -778,14 +778,17 @@ export function getChatData(chatFilePath) {
         // Strip a UTF-8 BOM an external editor may have added, so that the header can be parsed.
         const lines = chatJSON.replace(/^\uFEFF/, '').split('\n').filter(line => line.trim());
         // A line that can't be parsed would be left out of the chat and lost at its next save, so the chat must not load.
-        // A null line holds no message. It is saved when the chat array has a gap.
-        chatData = lines.map(line => {
+        chatData = lines.map((line, index) => {
             const data = tryParse(line);
-            if (data === undefined) {
+            // A gap in the message array is saved as null. Skipping the first line would turn a message into the header.
+            if (index > 0 && data === null) {
+                return null;
+            }
+            if (!data || (index === 0 && !_.isPlainObject(data))) {
                 throw new Error(`A line of ${chatFilePath} could not be read`);
             }
             return data;
-        }).filter(x => x);
+        }).filter(x => x !== null);
     } else {
         console.warn(`File not found: ${chatFilePath}. The chat does not exist or is empty.`);
     }
