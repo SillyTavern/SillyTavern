@@ -3581,7 +3581,8 @@ export function getCharacterCardFieldsLazy({ chid = undefined } = {}) {
         personality: () => {
             if (groupCardsLazy) return groupCardsLazy.personality;
             if (!character) return '';
-            return baseChatReplace(character.personality?.trim());
+            const personalityText = chat_metadata.personality || character.personality || '';
+            return baseChatReplace(personalityText.trim());
         },
         scenario: () => {
             if (groupCardsLazy) return groupCardsLazy.scenario;
@@ -5291,8 +5292,9 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
         // Get instruct mode line
         if (isInstruct && !isContinue) {
-            const name = (quiet_prompt && !quietToLoud && !isImpersonate) ? (quietName ?? 'System') : (isImpersonate ? name1 : name2);
             const isQuiet = quiet_prompt && type == 'quiet';
+            const defaultName = quietToLoud ? name2 : 'System';
+            const name = (quiet_prompt && !isImpersonate) ? (quietName ?? defaultName) : (isImpersonate ? name1 : name2);
             lastMesString += formatInstructModePrompt(name, isImpersonate, promptBias, name1, name2, isQuiet, quietToLoud);
         }
 
@@ -7642,6 +7644,21 @@ export function saveChatDebounced() {
 }
 
 /**
+ * Issues the next save sequence for the current chat. Every save carries a
+ * sequence higher than the previous one, so the server can refuse a slow
+ * save that arrives after a newer save has already been written (#6572).
+ * The sequence is stored in the chat header metadata and remembered in
+ * chat_metadata, so it keeps increasing across saves and page reloads.
+ * @returns {number} The save sequence for the save being issued
+ */
+export function nextChatSaveSequence() {
+    const previous = Number(chat_metadata?.save_sequence) || 0;
+    const sequence = Math.max(Date.now(), previous + 1);
+    chat_metadata.save_sequence = sequence;
+    return sequence;
+}
+
+/**
  * Saves the chat to the server.
  * @param {object} [options] - Additional options.
  * @param {string} [options.chatName] The name of the chat file to save to
@@ -7674,6 +7691,7 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
     }
 
     const metadata = { ...chat_metadata, ...(withMetadata || {}) };
+    metadata.save_sequence = nextChatSaveSequence();
     const fileName = chatName ?? characters[this_chid]?.chat;
     const chatId = getCurrentChatId();
     const isLoadStarted = watchChatLoads();
@@ -7731,7 +7749,13 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
         }
 
         const errorData = await result.json();
-        const isIntegrityError = errorData?.error === 'integrity' && !force;
+        // A newer save was issued after this one, so this stale save being
+        // refused is expected and must not prompt or reload the page.
+        if (errorData?.error === 'stale_save' && Number(chat_metadata?.save_sequence) > metadata.save_sequence) {
+            console.warn('A stale chat save was refused by the server; a newer save supersedes it.');
+            return;
+        }
+        const isIntegrityError = (errorData?.error === 'integrity' || errorData?.error === 'stale_save') && !force;
         if (!isIntegrityError) {
             throw new Error(result.statusText);
         }
@@ -9440,6 +9464,7 @@ export async function setCharacterSettingsOverrides() {
         return;
     }
 
+    const personalityOverrideValue = chat_metadata.personality || '';
     const scenarioOverrideValue = chat_metadata.scenario || '';
     const exampleMessagesValue = chat_metadata.mes_example || '';
     const systemPromptValue = chat_metadata.system_prompt || '';
@@ -9449,12 +9474,17 @@ export async function setCharacterSettingsOverrides() {
     $template.find('[data-group="true"]').toggle(isGroup);
     $template.find('[data-character="true"]').toggle(!isGroup);
     const pendingChanges = {
+        personality: personalityOverrideValue,
         scenario: scenarioOverrideValue,
         examples: exampleMessagesValue,
         system_prompt: systemPromptValue,
     };
 
     // Keep edits local until the popup is closed/confirmed
+    const $personality = $template.find('.chat_personality');
+    $personality.val(personalityOverrideValue).on('input', function () {
+        pendingChanges.personality = String($(this).val());
+    });
     const $scenario = $template.find('.chat_scenario');
     $scenario.val(scenarioOverrideValue).on('input', function () {
         pendingChanges.scenario = String($(this).val());
@@ -9474,6 +9504,8 @@ export async function setCharacterSettingsOverrides() {
             return;
         }
 
+        $personality.val('');
+        pendingChanges.personality = '';
         $scenario.val('');
         pendingChanges.scenario = '';
         $examples.val('');
@@ -9489,6 +9521,7 @@ export async function setCharacterSettingsOverrides() {
         allowVerticalScrolling: true,
     });
 
+    chat_metadata.personality = pendingChanges.personality;
     chat_metadata.scenario = pendingChanges.scenario;
     chat_metadata.mes_example = pendingChanges.examples;
     chat_metadata.system_prompt = pendingChanges.system_prompt;

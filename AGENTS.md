@@ -186,3 +186,17 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md). Then:
 - [ ] It says honestly what was tested, and what was not.
 
 The person who opens the pull request is responsible for the code and has to be able to explain it. Suggest one when it makes sense, but open it only after they have seen the final change and said yes. Do not answer reviewers on their behalf without them reading it first.
+
+## Code Review Rules
+
+Review the proposed change against [CONTRIBUTING.md](CONTRIBUTING.md) and this guide. Help the contributor reach a reviewable, working contribution, rather than merely collecting defects.
+
+- Start with a material contribution-policy mismatch if there is one. Explain the appropriate route and link the relevant policy: a provider extension or Custom (OpenAI-compatible) for a new named external provider; prior issue discussion for new first-party integrations, macro-system changes, dependencies, frameworks or major rewrites. Existing-provider maintenance and ordinary bug fixes are welcome. Do not equate an unconfirmed maintainer discussion with proof that no discussion happened.
+- Check the target branch and scope. Normal changes target `staging`, not `vibely` or `release`; respect the exceptions in CONTRIBUTING.md. Apply the 200-line soft limit to maintained executable code only: tests, docs, translations and build files are excluded. For materially oversized or unrelated changes, identify concrete independently useful pieces and a reasonable order to split them. Do not flag a modest excess by itself.
+- Trace changed behavior through the applicable paths in [Where else does this happen?](#where-else-does-this-happen). Cite an actual missed sibling, caller or persisted-data path, not a generic checklist. Preserve extension contracts, old saved formats and unknown data fields. Distinguish guaranteed public APIs from other exports that we try to keep compatible.
+- A bug fix should include a practical regression test when one is feasible; a new user-facing behavior should have a credible way to exercise it. For changed documented behavior, point to the affected docs page or linked docs PR. Do not claim a test or a manual run passed unless there is evidence.
+- Flag material unrelated rewrites or gratuitous duplication when they make the change harder to maintain or review; name an existing helper or pattern that can be used instead. Do not flag harmless personal style, lint-only issues or code that existed before this PR.
+
+### Contributor-facing feedback
+
+Use clear English and a constructive, direct tone. For each consequential finding, say what fails or conflicts with policy, why it matters, and the smallest useful next step. Cite the changed line and the relevant policy or affected caller. Where the intended contribution needs a different route, explain how to preserve its purpose through that route rather than demanding arbitrary changes. Group findings that have the same root cause; prioritize issues that would otherwise waste contributor or maintainer time. If a necessary fact cannot be verified, ask for that specific evidence instead of asserting a failure. Do not paste the whole checklist, speculate about whether a contributor used AI, or promise acceptance/rejection on behalf of maintainers. If a finding would disclose a vulnerability, do not publish its details; point to [SECURITY.md](SECURITY.md) and private reporting instead.

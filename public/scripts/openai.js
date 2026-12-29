@@ -3176,6 +3176,63 @@ export async function createGenerationParameters(settings, model, type, messages
 }
 
 /**
+ * Gets the reason a provider gave for ending a reply.
+ * @param {object} data Response or stream event data
+ * @returns {string|undefined} Upper-case stop reason, if present
+ */
+function getReplyStopReason(data) {
+    const choice = data?.choices?.[0];
+    const reason = data?.candidates?.[0]?.finishReason
+        ?? (choice?.index > 0 ? undefined : choice?.finish_reason)
+        ?? data?.delta?.stop_reason
+        ?? data?.delta?.finish_reason;
+    return typeof reason === 'string' && reason ? reason.toUpperCase() : undefined;
+}
+
+/**
+ * Shows a warning if the provider ended the reply early.
+ * @param {string|undefined} reason Upper-case stop reason
+ * @param {string|undefined} blockedPrompt Reason the prompt was blocked, if it was
+ * @param {number|undefined} limit Requested response length in tokens
+ */
+function warnAboutEarlyStop(reason, blockedPrompt, limit) {
+    if (blockedPrompt) {
+        toastr.warning(t`The provider blocked the prompt (${blockedPrompt}).`);
+        return;
+    }
+
+    switch (reason) {
+        case 'MAX_TOKENS':
+        case 'MODEL_LENGTH':
+        case 'LENGTH':
+        case 'MODEL_CONTEXT_WINDOW_EXCEEDED':
+            // Auto-Continue already continues replies that hit the limit.
+            if (power_user.auto_continue.enabled && power_user.auto_continue.allow_chat_completions) {
+                break;
+            }
+            toastr.warning(limit
+                ? t`The reply reached Max Response Length (${limit} tokens, including reasoning). Continue the message or increase the limit.`
+                : t`The reply reached Max Response Length. Continue the message or increase the limit.`);
+            break;
+        case 'RECITATION':
+            toastr.warning(t`The provider stopped the reply as possible recitation of copyrighted text.`);
+            break;
+        case 'CONTENT_FILTER':
+        case 'SAFETY':
+        case 'PROHIBITED_CONTENT':
+        case 'BLOCKLIST':
+        case 'SPII':
+        case 'IMAGE_SAFETY':
+        case 'REFUSAL':
+            toastr.warning(t`The provider's content filter stopped the reply (${reason}).`);
+            break;
+        case 'OTHER':
+            toastr.warning(t`The provider stopped the reply for an unspecified reason.`);
+            break;
+    }
+}
+
+/**
  * Send a chat completion request to backend
  * @param {string} type Request type (impersonate, quiet, continue, etc)
  * @param {ChatCompletionMessage[]} messages Array of chat completion messages
@@ -3207,6 +3264,7 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
         tryParseStreamingError(response, await response.text());
         throw new Error(`Got response status ${response.status}`);
     }
+    const limit = generate_data.max_completion_tokens ?? generate_data.max_tokens;
     if (stream) {
         const eventStream = getEventSourceStream();
         response.body.pipeThrough(eventStream);
@@ -3216,13 +3274,18 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
             const swipes = [];
             const toolCalls = [];
             const state = { reasoning: '', images: [], signature: '', toolSignatures: {} };
+            // Usage-only events may follow the last candidate. Notify once on a clean end.
+            let reason;
+            let blockedPrompt;
             while (true) {
                 const { done, value } = await reader.read();
-                if (done) return;
+                if (done || value.data === '[DONE]') break;
                 const rawData = value.data;
-                if (rawData === '[DONE]') return;
                 tryParseStreamingError(response, rawData);
                 const parsed = JSON.parse(rawData);
+
+                reason = getReplyStopReason(parsed) ?? reason;
+                blockedPrompt ??= parsed?.promptFeedback?.blockReason;
 
                 if (canMultiSwipe && Array.isArray(parsed?.choices) && parsed?.choices?.[0]?.index > 0) {
                     const swipeIndex = parsed.choices[0].index - 1;
@@ -3235,6 +3298,9 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
                 ToolManager.parseToolCalls(toolCalls, parsed, state.toolSignatures);
 
                 yield { text, swipes: swipes, logprobs: parseChatCompletionLogprobs(parsed), toolCalls: toolCalls, state: state };
+            }
+            if (type !== 'quiet' && !signal.aborted) {
+                warnAboutEarlyStop(reason, blockedPrompt, limit);
             }
         };
     } else {
@@ -3250,6 +3316,7 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
         }
 
         if (type !== 'quiet') {
+            warnAboutEarlyStop(getReplyStopReason(data), data?.promptFeedback?.blockReason, limit);
             const logprobs = parseChatCompletionLogprobs(data);
             // Delay is required to allow the active message to be updated to
             // the one we are generating (happens right after sendOpenAIRequest)
