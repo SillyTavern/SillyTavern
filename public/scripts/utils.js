@@ -17,6 +17,7 @@ import { getTagsList } from './tags.js';
 import { groups, selected_group } from './group-chats.js';
 import { getCurrentLocale, t } from './i18n.js';
 import { importWorldInfo } from './world-info.js';
+import { isSegmenterSupported } from './util/stream-fadein.js';
 
 export const shiftUpByOne = (e, i, a) => a[i] = e + 1;
 export const shiftDownByOne = (e, i, a) => a[i] = e - 1;
@@ -1009,6 +1010,62 @@ export function countOccurrences(string, character) {
         }
     }
 
+    return count;
+}
+
+const wordBoundaries = new Set([
+    'address', 'article', 'aside', 'blockquote', 'br', 'caption', 'center', 'dd', 'details', 'dialog', 'div',
+    'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+    'header', 'hgroup', 'hr', 'legend', 'li', 'main', 'menu', 'nav', 'ol', 'p', 'pre', 'search', 'section',
+    'summary', 'table', 'td', 'th', 'tr', 'ul',
+]);
+
+/** @type {Intl.Segmenter} */
+let wordSegmenter;
+
+/**
+ * Counts words across inline markup without cloning the message or forcing layout.
+ * Block elements separate words. Collapsed details contribute only their summary.
+ * @param {Element} element Rendered message text.
+ * @returns {number} The number of words.
+ */
+export function countRenderedWords(element) {
+    let text = '';
+
+    /** @param {Node} node */
+    function collectText(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+            text += node.nodeValue;
+            return;
+        }
+        if (!(node instanceof Element) || node.localName === 'style' || node.localName === 'script') {
+            return;
+        }
+
+        const boundary = wordBoundaries.has(node.localName);
+        if (boundary) text += ' ';
+        if (node instanceof HTMLDetailsElement && !node.open) {
+            const summary = node.querySelector(':scope > summary');
+            if (summary) collectText(summary);
+        } else {
+            for (let child = node.firstChild; child; child = child.nextSibling) {
+                collectText(child);
+            }
+        }
+        if (boundary) text += ' ';
+    }
+
+    collectText(element);
+    if (!isSegmenterSupported()) {
+        return text.split(/\s+/).filter(Boolean).length;
+    }
+
+    wordSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'word' });
+    let count = 0;
+    for (const segment of wordSegmenter.segment(text)) {
+        // WebKit can return false for both numbers and words ending in digits.
+        if (segment.isWordLike || /\p{Decimal_Number}/u.test(segment.segment)) count++;
+    }
     return count;
 }
 
