@@ -348,6 +348,10 @@ export const power_user = {
         rules: {},
         /** @type {Record<string, string>} State of a connection for which the user allowed something */
         versions: {},
+        /** @type {import('./tool-access.js').ToolsProfile[]} */
+        profiles: [],
+        /** Id of the selected tools profile, empty for none */
+        selectedProfile: '',
     },
 };
 

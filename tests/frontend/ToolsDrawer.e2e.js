@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { createMcpHttpServer } from '../util/mcp-server.js';
-import { send, setupToolCallChat, toolCall, WEATHER_TOOL } from './tool-call-test-utils.js';
+import { getPrompt, send, setupToolCallChat, toolCall, WEATHER_TOOL } from './tool-call-test-utils.js';
 
 const KEY = 'synthetic-mcp-key';
 
@@ -120,6 +120,33 @@ test.describe('Tools drawer', () => {
         expect(requests.map(request => offeredTools(request).includes(WEATHER_TOOL))).toEqual([true, true, false]);
     });
 
+    test('lets the model look up tools that are on demand', async ({ page }) => {
+        const requests = await setupToolCallChat(page, true, [
+            { tool_calls: [toolCall('call_1', 'find_tools', { query: 'echo text' })] },
+            { tool_calls: [toolCall('call_2', 'echo', { text: 'Ahoy' })] },
+            { content: 'It said ahoy.' },
+            { content: 'Anything else?' },
+        ]);
+        await openDrawer(page);
+        await addConnection(page, KEY);
+        await entry(page, name).getByLabel('Permission for echo').selectOption('Always allow');
+        await page.getByLabel(`State of ${name}`).selectOption('On demand');
+        await expect(page.locator('.tools_totals')).toHaveText(/^2 tools sent with each request, .* 6 more on demand\.$/);
+        await expect(page.locator('.tools_name')).not.toContainText(['Find tools']);
+        await page.locator('#tools-settings-button .drawer-toggle').click();
+
+        await send(page, 'Say ahoy.');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('It said ahoy.');
+        await send(page, 'Thanks.');
+        await expect(page.locator('.last_mes .mes_text').last()).toContainText('Anything else?');
+        expect(getPrompt(requests[2])).toContain('result call_2: Ahoy');
+        expect(requests.map(offeredTools)).toEqual([
+            [WEATHER_TOOL, 'find_tools'],
+            ...Array(3).fill([WEATHER_TOOL, 'find_tools', 'echo']),
+        ].map(names => expect.arrayContaining(names)));
+        expect(requests.map(request => offeredTools(request).length)).toEqual([2, 3, 3, 3]);
+    });
+
     test('shows which extension a tool is from', async ({ page }) => {
         await setupToolCallChat(page, true, []);
         await page.route('**/scripts/extensions/third-party/dice-kit/index.js', route => route.fulfill({
@@ -146,7 +173,7 @@ test.describe('Tools drawer', () => {
         const toggle = entry(page, WEATHER_TOOL).getByRole('button').first();
         await toggle.hover();
         await page.mouse.down();
-        await page.evaluate(async () => (await import('./scripts/mcp.js')).mcpEvents.dispatchEvent(new Event('change')));
+        await page.evaluate(async () => (await import('./scripts/tool-access.js')).toolEvents.dispatchEvent(new Event('change')));
         await page.mouse.up();
         await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     });

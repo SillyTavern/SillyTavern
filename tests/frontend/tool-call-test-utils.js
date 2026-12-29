@@ -58,6 +58,9 @@ export async function setupToolCallChat(page, stream, replies) {
         const { changeMainAPI, newAssistantChat, setOnlineStatus } = await import('./script.js');
         const { oai_settings } = await import('./scripts/openai.js');
         const { ToolManager } = await import('./scripts/tool-calling.js');
+        // Another test may have left its choices in the settings of the shared user
+        const { power_user } = await import('./scripts/power-user.js');
+        power_user.tools = { states: {}, rules: {}, profiles: [], selectedProfile: '' };
         await newAssistantChat({ temporary: true });
         changeMainAPI('openai');
         Object.assign(oai_settings, {

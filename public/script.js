@@ -266,6 +266,7 @@ import { initSystemPrompts } from './scripts/sysprompt.js';
 import { registerExtensionSlashCommands as initExtensionSlashCommands } from './scripts/extensions-slashcommands.js';
 import { ToolManager } from './scripts/tool-calling.js';
 import { initMcp } from './scripts/mcp.js';
+import { initToolLookup } from './scripts/tool-lookup.js';
 import { initToolsDrawer } from './scripts/tools-drawer.js';
 import { createThoughtLine, createToolCallLines } from './scripts/tool-call-display.js';
 import { addShowdownPatch } from './scripts/util/showdown-patch.js';
@@ -819,6 +820,7 @@ async function firstLoadInit() {
     initItemizedPrompts();
     initAccessibility();
     initSwipePicker();
+    initToolLookup();
     initToolsDrawer();
     initMcp();
     addDebugFunctions();
