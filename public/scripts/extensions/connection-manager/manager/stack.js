@@ -75,7 +75,9 @@ export function renderStack(manager, profile) {
 
     return [
         create('div', { class: 'cpm-section-head' }, [
-            create('h4', { class: 'cpm-section-title', text: t`Stack` }),
+            create('small', { class: 'cpm-hint', text: stacked.length + forNow.length
+                ? t`Profiles higher in the list take priority.`
+                : t`Partial profiles override individual settings.` }),
             (operations.stack || (isSelected && operations.stackForNow)) && button({ key: 'stack', icon: 'fa-plus', text: t`Add to stack`, class: 'cpm-link-button', disabled: manager.busy, onClick: () => manager.addToStack(profile) }),
         ]),
         create('div', { class: 'cpm-card cpm-stack' }, [
@@ -85,9 +87,6 @@ export function renderStack(manager, profile) {
             renderRow(root, { iconName: PRESENTATION_ICONS[getPresentation(profile)], name: t`Own settings`, about: describeIssues(root) || summarizeValues(root.values) || t`None`, controls: [renderStatus(root)] }),
             connection && renderConnection(manager, profile, connection),
         ]),
-        create('p', { class: 'cpm-hint', text: stacked.length + forNow.length
-            ? t`Profiles higher in the list take priority.`
-            : t`Add a partial profile to override some settings, such as Temperature.` }),
         !connection && operations.setConnection && getPresentation(profile) === 'completion' && button({ key: 'share-connection', icon: 'fa-link', text: t`Use the connection of another profile`, class: 'cpm-link-button', disabled: manager.busy, onClick: () => manager.chooseConnection(profile) }),
     ].filter(Boolean);
 }

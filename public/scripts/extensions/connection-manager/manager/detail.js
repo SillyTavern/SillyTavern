@@ -96,8 +96,8 @@ function renderHeader(manager, profile) {
         create('div', { class: 'cpm-hero-top' }, [
             createProfileIcon(profile),
             create('div', { class: 'cpm-hero-text' }, [
-                create('span', { class: `cpm-chip ${isSelected ? 'cpm-chip-good' : ''}`, text: chip }),
                 create('h3', { class: 'cpm-name', text: profile.name }),
+                create('span', { class: `cpm-chip ${isSelected ? 'cpm-chip-good' : ''}`, text: chip }),
                 (profile.description || isWriter || isSelected) && create('p', { class: 'cpm-description', text: profile.description || getSubtitle(profile) }),
             ]),
             create('div', { class: 'cpm-hero-tools' }, [
@@ -126,7 +126,7 @@ function renderHeader(manager, profile) {
             isSelected && button({ key: 'reload', icon: 'fa-recycle', text: t`Reload`, title: t`Reload the profile and discard unsaved changes`, disabled: manager.busy, onClick: () => manager.restore() }),
             couldWriteOnce && !canWriteOnce && create('small', { class: 'cpm-hint', text: t`Only Chat Completion profiles can generate a single reply.` }),
             isPartlyUsed(operations, profile) && create('small', { class: 'cpm-hint', text: t`Stack, shared connection and generation settings of this profile are not loaded.` }),
-            isSelected && create('small', { class: 'cpm-hint', text: changes ? t`Changed since loading: ${changes}` : t`No changes since loading.` }),
+            isSelected && changes > 0 && create('small', { class: 'cpm-hint', text: t`Changed since loading: ${changes}` }),
         ]),
     ]);
 }

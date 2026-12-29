@@ -134,9 +134,8 @@
     display: flex;
     justify-content: space-between;
     padding: 10px 8px 4px;
-    font-size: calc(var(--mainFontSize) * 0.8);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-size: 0.9em;
+    font-weight: 600;
     color: var(--SmartThemeEmColor);
 }
 
@@ -162,7 +161,6 @@
 }
 
 .cpm-row[aria-current] {
-    border-color: color-mix(in srgb, var(--cpm-accent) 45%, transparent);
     background-color: var(--cpm-selected);
 }
 
@@ -247,11 +245,8 @@
     display: flex;
     flex-shrink: 0;
     flex-direction: column;
-    gap: 14px;
-    padding: 18px;
-    border: var(--cpm-line);
-    border-radius: 12px;
-    background: linear-gradient(110deg, var(--cpm-raised), var(--cpm-selected));
+    gap: 0.65em;
+    padding-block: 0.25em;
 }
 
 .cpm-hero-top {
@@ -261,21 +256,47 @@
 }
 
 .cpm-hero-top > .cpm-icon {
-    font-size: 1.5em;
+    font-size: 1.2em;
 }
 
 .cpm-hero-text {
+    display: flex;
     flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 0.65em;
     min-width: 0;
 }
 
+.cpm-hero-text .cpm-chip {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--SmartThemeEmColor);
+    font-size: 0.9em;
+}
+
+.cpm-hero-text .cpm-chip-good::before {
+    content: '';
+    display: inline-block;
+    width: 0.5em;
+    height: 0.5em;
+    margin-inline-end: 0.4em;
+    border-radius: 50%;
+    background: var(--active);
+}
+
 .cpm-name {
-    font-size: calc(var(--mainFontSize) * 1.6);
+    font-size: calc(var(--mainFontSize) * 1.3);
     line-height: 1.25;
     overflow-wrap: anywhere;
 }
 
 .cpm-description {
+    flex-basis: 100%;
+    color: var(--SmartThemeEmColor);
     overflow-wrap: anywhere;
 }
 
@@ -370,9 +391,7 @@
 
 .cpm-card {
     flex-shrink: 0;
-    border: var(--SmartThemeBorderColor) solid 1px;
-    border-radius: 10px;
-    background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 5%, transparent);
+    border-block-end: var(--cpm-line);
 }
 
 .cpm-entry {
@@ -380,7 +399,7 @@
     align-items: center;
     gap: 10px;
     min-height: 52px;
-    padding: 8px 12px;
+    padding: 8px 4px;
 }
 
 .cpm-card:not(.cpm-connection) > * + * {
@@ -554,7 +573,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 10px;
+    padding-block: 0.5em;
 }
 
 .cpm-connection small {
@@ -820,6 +839,28 @@ body.reduced-motion .cpm-quick * {
 
     .cpm-panes .menu_button {
         justify-content: center;
+        white-space: normal;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .cpm .menu_button {
+        min-height: 2.2em;
+        max-width: 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .cpm-hero-tools .menu_button {
+        min-width: 2.2em;
+    }
+
+    .cpm-section-head {
+        flex-wrap: wrap;
+    }
+
+    .cpm-section-head .cpm-hint {
+        flex: 1 1 9em;
     }
 
     .cpm-panes [aria-pressed="true"] {
@@ -864,6 +905,12 @@ body.reduced-motion .cpm-quick * {
 }
 
 @media (max-width: 450px) {
+    .cpm-tabs {
+        flex-wrap: wrap;
+        gap: 0 0.65em;
+    }
+
+    .cpm-panes .menu_button > i,
     .cpm-tab > i {
         display: none;
     }

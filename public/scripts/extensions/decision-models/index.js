@@ -31,7 +31,7 @@ function getSelectedDecisionProfile() {
 /** @returns {string} What is selected, in one line */
 function describeSelected() {
     const profile = getProfileById(getDecisionSettings().profileId);
-    if (!profile) return t`No decision model selected.`;
+    if (!profile) return '';
     if (getProfileKind(profile) !== PROFILE_KINDS.DECISION) {
         return t`Chat connection profile. Edit it in API Connections.`;
     }

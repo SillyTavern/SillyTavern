@@ -1,8 +1,31 @@
 .decision_models_editor {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.85em 0;
     text-align: start;
+}
+
+.decision_models_editor summary {
+    padding-block: 0.55em;
+    border-top: 1px solid var(--SmartThemeBorderColor);
+    cursor: pointer;
+}
+
+.decision_models_editor summary:is(:hover, :focus-visible) {
+    color: var(--SmartThemeQuoteColor);
+}
+
+.decision_models_editor small:empty {
+    display: none;
+}
+
+.decision_models_editor > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+
+.decision_models_editor > label:has([data-field="service"]) {
+    grid-column: 1;
 }
 
 .decision_models_editor h3 {
@@ -13,7 +36,7 @@
 .decision_models_editor_model {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 0.3em;
 }
 
 .decision_models_editor .text_pole {
@@ -21,7 +44,15 @@
 }
 
 .decision_models_editor [data-field="key"] {
-    display: flex;
+    grid-column: 2;
+    grid-row: 2;
+    align-self: end;
+}
+
+.decision_models_editor [data-field="key"] .menu_button {
+    margin: 0;
+    margin-inline-start: 0.5em;
+    min-height: 2em;
 }
 
 .decision_models_editor [data-field="limits"] {
@@ -39,8 +70,25 @@
     color: var(--warning, orange);
 }
 
+@media (max-width: 600px) {
+    .decision_models_editor [data-field="key"] .menu_button,
+    #decision_models_settings .menu_button,
+    .decision_models_editor .text_pole {
+        min-height: 2.4em;
+    }
+
+    #decision_models_profile {
+        min-width: 0;
+    }
+}
+
 #decision_models_settings small {
     display: block;
+}
+
+#decision_models_settings small:not(:empty) {
+    margin-block: 0.35em;
+    line-height: 1.4;
 }
 
 #decision_models_details {
