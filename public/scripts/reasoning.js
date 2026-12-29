@@ -16,6 +16,7 @@ import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandE
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { textgen_types, textgenerationwebui_settings } from './textgen-settings.js';
 import { applyStreamFadeIn } from './util/stream-fadein.js';
+import { morphMessageHtml } from './util/message-dom-morph.js';
 import { copyText, escapeRegex, isFalseBoolean, isTrueBoolean, setDatasetProperty, stringToRange, trimSpaces } from './utils.js';
 
 /**
@@ -588,7 +589,7 @@ export class ReasoningHandler {
         if (power_user.stream_fade_in) {
             applyStreamFadeIn(this.messageReasoningContentDom, displayReasoning);
         } else {
-            this.messageReasoningContentDom.innerHTML = displayReasoning;
+            morphMessageHtml(this.messageReasoningContentDom, displayReasoning);
         }
 
         // Update tooltip for hidden reasoning edit
