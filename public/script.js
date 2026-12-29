@@ -12774,6 +12774,45 @@ jQuery(async function () {
         resetMovableStyles(drawerId);
     });
 
+    // The chat already accounts for the top bar, a growing input and any safe-area padding.
+    function updateZoomedAvatarBounds() {
+        const avatars = $('body > .zoomed_avatar');
+        if (!avatars.length) {
+            avatarObserver.disconnect();
+            return;
+        }
+
+        const { top, height } = chatElement[0].getBoundingClientRect();
+        avatars.css({
+            '--zoomedAvatarCenter': `${top + height / 2}px`,
+            '--zoomedAvatarSpace': `${height}px`,
+        });
+    }
+
+    const avatarObserver = new ResizeObserver(updateZoomedAvatarBounds);
+
+    /** @param {HTMLImageElement} avatar */
+    function showAvatarViewer(avatar) {
+        const picture = new Image();
+        picture.src = avatar.src;
+        picture.alt = avatar.alt;
+        picture.style.setProperty('--zoomedAvatarRatio', getComputedStyle(avatar).getPropertyValue('--zoomedAvatarRatio'));
+        const viewer = new Popup(picture, POPUP_TYPE.DISPLAY, '', { transparent: true });
+        viewer.dlg.classList.add('avatar-viewer');
+        viewer.content.addEventListener('click', event => {
+            if (event.target !== picture) {
+                return viewer.completeCancelled();
+            }
+
+            // Keep the tapped point under the finger when doubling the image size.
+            const { offsetX, offsetY } = event;
+            if (picture.classList.toggle('zoomed')) {
+                viewer.content.scrollTo(2 * offsetX - event.clientX, 2 * offsetY - event.clientY);
+            }
+        });
+        viewer.show();
+    }
+
     $(document).on('click', '.mes .avatar', function () {
         const messageElement = $(this).closest('.mes');
         const thumbURL = $(this).children('img').attr('src');
@@ -12809,8 +12848,36 @@ jQuery(async function () {
             newElement.find('.drag-grabber').attr('id', `zoomFor_${charname}header`);
 
             $('body').append(newElement);
+            updateZoomedAvatarBounds();
+            avatarObserver.observe(chatElement[0]);
             newElement.fadeIn(animation_duration);
             const zoomedAvatarImgElement = $(`.zoomed_avatar[forChar="${charname}"] img`);
+            zoomedAvatarImgElement.on('load', function () {
+                newElement.css('--zoomedAvatarRatio', this.naturalWidth / this.naturalHeight);
+            });
+
+            // Magnification consumes clicks, so distinguish a short tap from a hold or drag.
+            let tapStart;
+            zoomedAvatarImgElement.on('touchstart', event => {
+                tapStart = event.touches.length === 1 ? event : null;
+            }).on('touchmove touchcancel', event => {
+                const start = tapStart?.touches[0];
+                const point = event.touches[0];
+                if (event.type === 'touchcancel' || !start || !point || Math.hypot(point.clientX - start.clientX, point.clientY - start.clientY) > 10) {
+                    tapStart = null;
+                }
+            }).on('touchend', function (event) {
+                const start = tapStart;
+                tapStart = null;
+                if (!start || event.touches.length || event.timeStamp - start.timeStamp >= 350 || !this.naturalHeight) {
+                    return;
+                }
+                if (window.matchMedia('(max-width: 1000px)').matches && !document.body.classList.contains('waifuMode')) {
+                    event.preventDefault();
+                    showAvatarViewer(this);
+                }
+            });
+
             if (messageElement.attr('is_user') == 'true' || (messageElement.attr('is_system') == 'true' && !isValidCharacter)) {
                 //handle user and system avatars
                 const isValidPersona = decodeURIComponent(targetAvatarImg) in power_user.personas;

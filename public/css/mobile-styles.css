@@ -184,26 +184,43 @@
     }
 
     body:not(.waifuMode) .zoomed_avatar {
-        min-width: 100px;
-        min-height: 100px;
+        /* Leave 5px above and below the image, and room for the close button on thin images. */
+        --zoomedAvatarHeight: min(90vh, var(--zoomedAvatarSpace) - 10px);
+        min-width: 2.5em;
+        min-height: 2.5em;
         position: absolute;
         padding: 0;
         filter: drop-shadow(2px 2px 2px #51515199);
         z-index: 30;
         overflow: hidden;
         right: 0;
-        width: fit-content;
-        max-height: calc(60vh - 60px);
-        max-height: calc(60dvh - 60px);
-        max-width: 90vw;
-        max-width: 90dvw;
+        max-height: var(--zoomedAvatarHeight) !important;
+        max-width: min(90vw, 90vh);
+        max-width: min(90dvw, 90dvh);
         left: 50%;
-        top: 50%;
+        top: var(--zoomedAvatarCenter);
         transform: translateX(-50%) translateY(-50%);
         align-items: center;
         justify-content: center;
         height: fit-content;
-        width: 100%;
+        width: calc(var(--zoomedAvatarHeight) * var(--zoomedAvatarRatio, 1));
+    }
+
+    @supports (height: 100dvh) {
+        body:not(.waifuMode) .zoomed_avatar {
+            --zoomedAvatarHeight: min(90dvh, var(--zoomedAvatarSpace) - 10px);
+        }
+    }
+
+    body:not(.waifuMode) .zoomed_avatar img {
+        display: block;
+        max-height: var(--zoomedAvatarHeight);
+    }
+
+    @media (hover: none) {
+        body:not(.waifuMode) .zoomed_avatar .panelControlBar {
+            opacity: 1;
+        }
     }
 
     .zoomed_avatar .dragClose {
@@ -517,45 +534,10 @@
         top: unset;
         bottom: unset;
     }
-
-    body:not(.waifuMode) .zoomed_avatar {
-        max-height: calc(60vh - 60px);
-        max-height: calc(60dvh - 60px);
-        max-width: 90vw;
-        max-width: 90dvw;
-        left: 50%;
-        top: 50%;
-        transform: translateX(-50%) translateY(-50%);
-        align-items: center;
-        justify-content: center;
-        height: fit-content;
-        width: 100%;
-    }
 }
 
 /*portrait mode phones*/
 @media screen and (max-width: 450px) {
-
-    body:not(.waifuMode) .zoomed_avatar {
-        min-width: 100px;
-        min-height: 100px;
-        max-height: 50vh;
-        max-width: 90vw;
-        position: absolute;
-        padding: 0;
-        filter: drop-shadow(2px 2px 2px #51515199);
-        z-index: 30;
-        overflow: hidden;
-        display: none;
-        right: 0;
-        left: 50%;
-        top: 50%;
-        transform: translateX(-50%) translateY(-50%);
-        align-items: center;
-        justify-content: center;
-        height: fit-content;
-        width: 100%;
-    }
 
     .drawer25pWidth {
         flex-basis: max(calc(100% / 2 - 10px), 180px);
@@ -577,6 +559,60 @@
         flex-wrap: wrap;
         height: unset;
     }
+}
+
+/* Keep the viewer open across rotations, even if the screen becomes wider than 1000px. */
+body:has(.avatar-viewer[open]) > .zoomed_avatar {
+    visibility: hidden;
+}
+
+.popup.avatar-viewer {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    min-height: 0;
+    padding: 0;
+}
+
+.popup.avatar-viewer[open]::backdrop {
+    background-color: var(--black90a);
+}
+
+.popup.avatar-viewer[open] .popup-body {
+    height: 100%;
+    max-height: 100%;
+    padding: 0;
+}
+
+.popup.avatar-viewer .popup-content {
+    display: flex;
+    overflow: auto;
+    margin: 0;
+    padding: 0;
+}
+
+.avatar-viewer .popup-content img {
+    flex: none;
+    margin: auto;
+    align-self: flex-start;
+    width: calc(min(96vw, 96vh * var(--zoomedAvatarRatio)) * var(--scale, 1));
+    width: calc(min(96dvw, 96dvh * var(--zoomedAvatarRatio)) * var(--scale, 1));
+}
+
+.avatar-viewer .popup-content img.zoomed {
+    --scale: 2;
+}
+
+.popup.avatar-viewer .popup-button-close {
+    top: max(6px, env(safe-area-inset-top));
+    right: max(6px, env(safe-area-inset-right));
+    width: 44px;
+    height: 44px;
+    padding: 12px;
+    border-radius: 50%;
+    background-color: var(--black70a);
+    color: white;
 }
 
 /*iOS specific*/
