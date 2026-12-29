@@ -160,6 +160,29 @@ const objectStore = localforage.createInstance({ name: 'SillyTavern_ChatCompleti
 let tokenCache = {};
 
 /**
+ * Whether the in-memory token cache has changed since the last IndexedDB write.
+ * Saves are skipped when clean so that saveChatConditional does not rewrite the
+ * entire cache on every chat save.
+ * @type {boolean}
+ */
+let tokenCacheDirty = false;
+
+/**
+ * Incremented on every cache mutation. Used to detect mutations that happen while
+ * an asynchronous save is in flight, so the dirty flag is not cleared too early.
+ * @type {number}
+ */
+let tokenCacheGeneration = 0;
+
+/**
+ * Marks the token cache as changed so the next saveTokenCache() persists it.
+ */
+function markTokenCacheDirty() {
+    tokenCacheDirty = true;
+    tokenCacheGeneration++;
+}
+
+/**
  * Guesstimates the token count for a string.
  * @param {string} str String to tokenize.
  * @returns {number} Token count.
@@ -173,16 +196,35 @@ async function loadTokenCache() {
     try {
         console.debug('Chat Completions: loading token cache');
         tokenCache = await objectStore.getItem('tokenCache') || {};
+        // Freshly loaded state matches storage, so nothing needs to be written back.
+        tokenCacheDirty = false;
     } catch (e) {
         console.log('Chat Completions: unable to load token cache, using default value', e);
         tokenCache = {};
+        // A failed load leaves us with a fresh object that is not known to match storage;
+        // keep it dirty so the next save rewrites it, as the previous always-write behavior did.
+        tokenCacheDirty = true;
+        tokenCacheGeneration++;
     }
 }
 
 export async function saveTokenCache() {
+    // Skip the IndexedDB write when nothing changed since the last save/load.
+    // This is called on every saveChatConditional, but token counts are stable
+    // between messages that reuse the same prompt strings.
+    if (!tokenCacheDirty) {
+        return;
+    }
     try {
         console.debug('Chat Completions: saving token cache');
-        await objectStore.setItem('tokenCache', tokenCache);
+        // Snapshot the dirty generation before the async write so that token counts
+        // computed while the write is in flight still leave the cache dirty afterwards.
+        const snapshot = tokenCache;
+        const generation = tokenCacheGeneration;
+        await objectStore.setItem('tokenCache', snapshot);
+        if (generation === tokenCacheGeneration) {
+            tokenCacheDirty = false;
+        }
     } catch (e) {
         console.log('Chat Completions: unable to save token cache', e);
     }
@@ -192,6 +234,8 @@ async function resetTokenCache() {
     try {
         console.debug('Chat Completions: resetting token cache');
         Object.keys(tokenCache).forEach(key => delete tokenCache[key]);
+        // Mark the in-memory change even if removal fails, so the next save retries it.
+        markTokenCacheDirty();
         await objectStore.removeItem('tokenCache');
         toastr.success(t`Token cache cleared. Please reload the chat to re-tokenize it.`);
     } catch (e) {
@@ -487,6 +531,7 @@ export async function getTokenCountAsync(str, padding = undefined) {
     }
 
     cacheObject[cacheKey] = result;
+    markTokenCacheDirty();
     return result;
 }
 
@@ -543,6 +588,7 @@ export function getTokenCount(str, padding = undefined) {
     }
 
     cacheObject[cacheKey] = result;
+    markTokenCacheDirty();
     return result;
 }
 
@@ -828,6 +874,7 @@ export function countTokensOpenAI(messages, full = false) {
                 success: function (data) {
                     token_count += Number(data.token_count);
                     cacheObject[cacheKey] = Number(data.token_count);
+                    markTokenCacheDirty();
                 },
             });
         }
@@ -879,6 +926,7 @@ export async function countTokensOpenAIAsync(messages, full = false) {
 
             token_count += Number(data.token_count);
             cacheObject[cacheKey] = Number(data.token_count);
+            markTokenCacheDirty();
         }
     }
 
@@ -906,6 +954,9 @@ function getTokenCacheObject() {
 
     if (typeof tokenCache[chatId] !== 'object') {
         tokenCache[chatId] = {};
+        // A new per-chat bucket is a change to the cache object; persist it on the next
+        // save so the stored shape matches the previous always-write behavior.
+        markTokenCacheDirty();
     }
 
     return tokenCache[String(chatId)];
