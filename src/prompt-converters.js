@@ -232,13 +232,17 @@ export function convertClaudeMessages(messages, prefillString, useSysPrompt, use
     // Now replace all further messages that have the role 'system' with the role 'user'. (or all if we're not using one)
     const parse = (str) => typeof str === 'string' ? JSON.parse(str) : str;
     messages.forEach((message) => {
-        if (message.role === 'assistant' && message.tool_calls) {
-            message.content = message.tool_calls.map((tc) => ({
+        if (message.role === 'assistant' && Array.isArray(message.tool_calls)) {
+            const parts = Array.isArray(message.content) ? message.content : [];
+            if (typeof message.content === 'string' && message.content) {
+                parts.push({ type: 'text', text: message.content });
+            }
+            message.content = parts.concat(message.tool_calls.map((tc) => ({
                 type: 'tool_use',
                 id: tc.id,
                 name: tc.function.name,
                 input: parse(tc.function.arguments),
-            }));
+            })));
         }
 
         if (message.role === 'tool') {
