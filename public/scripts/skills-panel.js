@@ -176,8 +176,8 @@ function createSkillEditor(close, skill = undefined, instructions = '') {
     const form = create('form', { class: 'tools_form', novalidate: true, onsubmit: onSubmit },
         create('h4', {}, skill ? t`Edit "${skill.name}"` : t`Create skill`),
         createField(t`Name`, createInput('name', skill?.name, { placeholder: 'campaign-journal', spellcheck: 'false' }), t`Lowercase letters, digits and hyphens.`),
-        createField(t`Description`, createText('description', 2, t`Writes a journal of the adventure. Use it when the user asks for a journal or a recap.`, skill?.description), t`What the skill does and when the model should use it.`),
-        createField(create('span', { class: 'skill_expand' }, t`Instructions`, expand), createText('instructions', 10, t`Write from the view of the user's character, in the past tense. Keep it under 200 words.`, instructions), t`Sent to the model when the skill is used. Macros are not supported.`),
+        createField(t`Description`, createText('description', 2, t`Summarize the adventure when asked for a recap.`, skill?.description), t`What the skill does and when the model should use it.`),
+        createField(create('span', { class: 'skill_expand' }, t`Instructions`, expand), createText('instructions', 7, t`Write in the past tense from the character’s perspective.`, instructions), t`Sent to the model with macros left as plain text.`),
         problem,
         create('div', { class: 'tools_actions' }, submit, createButton(t`Cancel`, () => close(skill ? [skill] : []), 'cancel')));
     return form;
