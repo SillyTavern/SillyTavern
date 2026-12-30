@@ -881,7 +881,7 @@
     "Advanced Definitions": "Definizioni avanzate",
     "Prompt Overrides": "Sostituzioni richieste",
     "(For Chat Completion and Instruct Mode)": "(Per il completamento della chat e la modalità istruzione)",
-    "Insert {{original}} into either box to include the respective default prompt from system settings.": "Inserisci {{originale}} in uno dei due riquadri per includere il prompt predefinito corrispondente dalle impostazioni di sistema.",
+    "Insert {{original}} into either box to include the respective default prompt from system settings.": "Inserisci {{original}} in uno dei due riquadri per includere il prompt predefinito corrispondente dalle impostazioni di sistema.",
     "Main Prompt": "Prompt Principale",
     "Any contents here will replace the default Main Prompt used for this character. (v2 spec: system_prompt)": "Ogni contenuto qui sostituirà il prompt principale predefinito utilizzato per questo personaggio. (spec v2: system_prompt)",
     "Any contents here will replace the default Jailbreak Prompt used for this character. (v2 spec: post_history_instructions)": "Ogni contenuto qui sostituirà il prompt di Jailbreak predefinito utilizzato per questo personaggio. (spec v2: post_history_instructions)",

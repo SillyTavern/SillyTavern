@@ -1227,7 +1227,7 @@
     "Save style": "Guardar estilo",
     "Delete style": "Eliminar estilo",
     "Common prompt prefix": "Prefijo de prompt común",
-    "sd_prompt_prefix_placeholder": "Utiliza {{prompt}} para especificar dónde se insertará el prompt generado",
+    "sd_prompt_prefix_placeholder": "Utiliza {prompt} para especificar dónde se insertará el prompt generado",
     "Negative common prompt prefix": "Prefijo de prompt común negativo",
     "Character-specific prompt prefix": "Prefijo de prompt específico del personaje",
     "Won't be used in groups.": "No se utilizará en grupos.",

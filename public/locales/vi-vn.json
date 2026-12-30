@@ -1216,7 +1216,7 @@
     "ext_sum_update_every_words_2": "từ",
     "ext_sum_both_sliders": "Nếu cả hai thanh trượt đều khác 0 thì cả hai sẽ kích hoạt cập nhật tóm tắt theo các khoảng thời gian tương ứng.",
     "ext_sum_injection_template": "Mẫu tiêm",
-    "ext_sum_memory_template_placeholder": "{{tóm tắt}} sẽ chuyển sang nội dung tóm tắt hiện tại.",
+    "ext_sum_memory_template_placeholder": "{{summary}} sẽ chuyển sang nội dung tóm tắt hiện tại.",
     "ext_sum_injection_position": "Vị trí tiêm",
     "How many messages before the current end of the chat.": "Có bao nhiêu tin nhắn trước khi kết thúc cuộc trò chuyện hiện tại.",
     "ext_regex_title": "Biểu thức chính quy",
