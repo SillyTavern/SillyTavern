@@ -8,15 +8,19 @@ test('keep the focused input and send button visible when the keyboard pans to t
     await page.waitForFunction(() => window.SillyTavern?.getContext().eventSource.autoFireLastArgs.has('app_ready'));
     const input = page.locator('#send_textarea');
     await input.fill('Unsent draft');
-    await page.locator('#send_but').evaluate(button => button.classList.remove('displayNone'));
-    // Count real activations without letting the app send the draft.
-    const send = page.locator('#send_but');
-    await send.evaluate(button => {
-        button.dataset.clicks = '0';
-        button.addEventListener('click', event => {
-            event.stopImmediatePropagation();
-            button.dataset.clicks = String(Number(button.dataset.clicks) + 1);
-        }, true);
+    // Count real activations without sending the draft or starting generation.
+    const actions = page.locator('#send_but, #mes_continue, #mes_impersonate');
+    await expect(actions).toHaveCount(3);
+    await actions.evaluateAll(buttons => {
+        for (const button of buttons) {
+            button.classList.remove('displayNone');
+            button.style.display = 'flex';
+            button.dataset.clicks = '0';
+            button.addEventListener('click', event => {
+                event.stopImmediatePropagation();
+                button.dataset.clicks = String(Number(button.dataset.clicks) + 1);
+            }, true);
+        }
     });
     const measure = (loss, offset, scale = 1) => page.evaluate(async ({ loss, offset, scale }) => {
         const vp = window.visualViewport;
@@ -45,15 +49,22 @@ test('keep the focused input and send button visible when the keyboard pans to t
         expect.soft(overlay.hit).toBe(true);
         expect.soft(overlay.bottom).toBeLessThanOrEqual(overlay.visible + 1);
         if (width === 390) {
-            const rect = await send.boundingBox();
-            const x = rect.x + rect.width / 2;
-            const y = rect.y + rect.height / 2;
-            await page.mouse.click(x, y);
-            await expect(send).toHaveAttribute('data-clicks', '1');
-            await expect(input).toBeFocused();
-            await page.touchscreen.tap(x, y);
-            await expect(send).toHaveAttribute('data-clicks', '2');
-            await expect(input).toBeFocused();
+            for (const action of await actions.all()) {
+                const rect = await action.boundingBox();
+                const x = rect.x + rect.width / 2;
+                const y = rect.y + rect.height / 2;
+                await page.mouse.click(x, y);
+                await expect(action).toHaveAttribute('data-clicks', '1');
+                await expect(input).toBeFocused();
+                await page.touchscreen.tap(x, y);
+                await expect(action).toHaveAttribute('data-clicks', '2');
+                await expect(input).toBeFocused();
+            }
+            await page.locator('#options_button').tap();
+            await expect(page.locator('#options')).toBeVisible();
+            await page.locator('#options_button').tap();
+            await expect(page.locator('#options')).toBeHidden();
+            await input.focus();
         }
         expect.soft((await measure(keyboard, 0, 1.4)).bottom).toBeCloseTo(base.bottom, 0);
         await measure(keyboard, 0);

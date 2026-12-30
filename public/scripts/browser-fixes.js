@@ -103,12 +103,20 @@ function keepChatInputVisible() {
         viewport.addEventListener('scroll', schedule);
         schedule();
     }
-    // Moving focus on press would restore the panel and move Send before mouseup.
-    document.getElementById('send_but')?.addEventListener('mousedown', event => {
-        if (event.button === 0 && document.activeElement === input && panel.classList.contains('keyboard-overlay')) {
-            event.preventDefault();
-        }
+    // Blur would move the pressed action before mouseup. The wand is added asynchronously.
+    const form = document.getElementById('send_form');
+    const menus = '#options_button, #extensionsMenuButton';
+    const actions = `${menus}, #send_but, #mes_continue, #mes_impersonate, #mes_stop, #stscript_pause, #stscript_continue, #stscript_stop, #file_form_reset`;
+    form?.addEventListener('mousedown', event => {
+        if (event.button !== 0 || document.activeElement !== input || !panel.classList.contains('keyboard-overlay')) return;
+        if (event.target instanceof Element && event.target.closest(actions)) event.preventDefault();
     });
+    // Give menu triggers their usual focus once the click target is fixed, before positioning the popup.
+    form?.addEventListener('click', event => {
+        if (document.activeElement !== input || !panel.classList.contains('keyboard-overlay')) return;
+        const trigger = event.target instanceof Element && event.target.closest(menus);
+        if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
+    }, true);
     input.addEventListener('focus', focus);
     if (document.activeElement === input) focus();
     mobile.addEventListener('change', () => {
