@@ -3056,13 +3056,17 @@ export function substituteParamsLegacy(content, _name1, _name2, _original, _grou
     };
 
     if (_replaceCharacterCard) {
-        const fields = getCharacterCardFields();
-        environment.charPrompt = fields.system || '';
-        environment.charInstruction = environment.charJailbreak = fields.jailbreak || '';
-        environment.description = fields.description || '';
-        environment.personality = fields.personality || '';
-        environment.scenario = fields.scenario || '';
-        environment.persona = fields.persona || '';
+        // Use the lazy fields so unused card fields (notably every alternate
+        // greeting) are not macro-expanded on each substitution. The env
+        // values are functions, which evaluateMacros only calls for macros
+        // that actually appear in the content.
+        const fields = getCharacterCardFieldsLazy();
+        environment.charPrompt = () => fields.system || '';
+        environment.charInstruction = environment.charJailbreak = () => fields.jailbreak || '';
+        environment.description = () => fields.description || '';
+        environment.personality = () => fields.personality || '';
+        environment.scenario = () => fields.scenario || '';
+        environment.persona = () => fields.persona || '';
         environment.mesExamples = () => {
             const isInstruct = power_user.instruct.enabled && main_api !== 'openai';
             const mesExamplesArray = parseMesExamples(fields.mesExamples, isInstruct);
@@ -3072,11 +3076,11 @@ export function substituteParamsLegacy(content, _name1, _name2, _original, _grou
             }
             return mesExamplesArray.join('');
         };
-        environment.mesExamplesRaw = fields.mesExamples || '';
-        environment.charVersion = fields.version || '';
-        environment.char_version = fields.version || '';
-        environment.charDepthPrompt = fields.charDepthPrompt || '';
-        environment.creatorNotes = fields.creatorNotes || '';
+        environment.mesExamplesRaw = () => fields.mesExamples || '';
+        environment.charVersion = () => fields.version || '';
+        environment.char_version = () => fields.version || '';
+        environment.charDepthPrompt = () => fields.charDepthPrompt || '';
+        environment.creatorNotes = () => fields.creatorNotes || '';
     }
 
     // Must be substituted last so that they're replaced inside {{description}}
@@ -4664,7 +4668,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         jailbreak,
         charDepthPrompt,
         creatorNotes,
-    } = getCharacterCardFields();
+    } = getCharacterCardFieldsLazy();
 
     // Depth prompt (character-specific A/N)
     removeDepthPrompts();
