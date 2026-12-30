@@ -3,7 +3,7 @@ import { testSetup } from './frontent-test-utils.js';
 
 const MARK = '<img src=x onerror="window.__hit=(window.__hit||0)+1">';
 
-async function open(page) {
+async function open(page, prepare) {
     await page.route('**/api/settings/get', async route => {
         const response = await route.fetch();
         const data = await response.json();
@@ -13,8 +13,14 @@ async function open(page) {
     });
     await testSetup.awaitST({ page });
     await page.evaluate(async () => {
-        const { getCharacters, selectCharacterById } = await import('/script.js');
+        const { getCharacters } = await import('/script.js');
         await getCharacters();
+    });
+    if (prepare) {
+        await prepare(page);
+    }
+    await page.evaluate(async () => {
+        const { selectCharacterById } = await import('/script.js');
         await selectCharacterById(0);
     });
 }
@@ -41,11 +47,15 @@ test.describe('Names and links from cards and personas in popups', () => {
     });
 
     test('lore import popup shows the book name as text', async ({ page }) => {
-        await open(page);
-        await page.evaluate(async (mark) => {
-            const { characters } = await import('/script.js');
-            characters[0].data.character_book = { name: 'Book ' + mark, entries: [{ keys: ['a'], content: 'b' }] };
-        }, MARK);
+        await open(page, async (page) => {
+            await page.evaluate(async (mark) => {
+                const { characters, unshallowCharacter } = await import('/script.js');
+                const { power_user } = await import('/scripts/power-user.js');
+                power_user.world_import_dialog = false;
+                await unshallowCharacter(0);
+                characters[0].data.character_book = { name: 'Book ' + mark, entries: [{ keys: ['a'], content: 'b' }] };
+            }, MARK);
+        });
         await pick(page, 'import_character_info');
         await expect(page.locator('.popup:visible h3')).toContainText('Book');
         await page.waitForTimeout(800);
