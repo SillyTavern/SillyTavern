@@ -46,8 +46,14 @@ const sha256 = str => crypto.createHash('sha256').update(str).digest('hex');
  */
 
 /**
+ * @typedef {object} DataMaidSwipeInfo - The swipe info object on a chat message.
+ * @property {DataMaidMessageExtra} [extra] - The extra data object for this swipe.
+ */
+
+/**
  * @typedef {object} DataMaidMessage - The chat message object.
  * @property {DataMaidMessageExtra} [extra] - The extra data object.
+ * @property {DataMaidSwipeInfo[]} [swipe_info] - The array of swipe info objects.
  * @property {DataMaidChatMetadata} [chat_metadata] - The chat metadata object.
  */
 
@@ -165,6 +171,45 @@ export class DataMaidService {
     }
 
     /**
+     * Collects the `extra` objects from a message and all of its swipes.
+     * @param {DataMaidMessage} message - The chat message object.
+     * @returns {DataMaidMessageExtra[]} Array of `extra` objects.
+     */
+    #getMessageExtras(message) {
+        /** @type {DataMaidMessageExtra[]} */
+        const extras = [];
+        if (message?.extra && typeof message.extra === 'object' && !Array.isArray(message.extra)) {
+            extras.push(message.extra);
+        }
+        if (Array.isArray(message?.swipe_info)) {
+            for (const swipeInfo of message.swipe_info) {
+                if (swipeInfo?.extra && typeof swipeInfo.extra === 'object' && !Array.isArray(swipeInfo.extra)) {
+                    extras.push(swipeInfo.extra);
+                }
+            }
+        }
+        return extras;
+    }
+
+    /**
+     * Checks whether a message `extra` object has any image or media references.
+     * @param {DataMaidMessageExtra} [extra] - The message extra object.
+     * @returns {boolean} True if the extra object contains image or media references.
+     */
+    #hasImageReference(extra) {
+        return !!extra?.image || !!extra?.video || Array.isArray(extra?.image_swipes) || Array.isArray(extra?.media);
+    }
+
+    /**
+     * Checks whether a message `extra` object has any file references.
+     * @param {DataMaidMessageExtra} [extra] - The message extra object.
+     * @returns {boolean} True if the extra object contains file references.
+     */
+    #hasFileReference(extra) {
+        return !!extra?.file?.url || (Array.isArray(extra?.files) && extra.files.length > 0);
+    }
+
+    /**
      * Collects loose user images from the provided directories.
      * Images are considered loose if they exist in the user images directory
      * but are not referenced in any chat messages.
@@ -174,24 +219,28 @@ export class DataMaidService {
         const result = [];
 
         try {
-            const messages = await this.#parseAllChats(x => !!x?.extra?.image || !!x?.extra?.video || Array.isArray(x?.extra?.image_swipes) || Array.isArray(x?.extra?.media));
+            const messages = await this.#parseAllChats(x => this.#hasImageReference(x?.extra) || (Array.isArray(x?.swipe_info) && x.swipe_info.some(s => this.#hasImageReference(s?.extra))));
             const knownImages = new Set();
             for (const message of messages) {
-                if (message?.extra?.image) {
-                    knownImages.add(message.extra.image);
-                }
-                if (message?.extra?.video) {
-                    knownImages.add(message.extra.video);
-                }
-                if (Array.isArray(message?.extra?.image_swipes)) {
-                    for (const swipe of message.extra.image_swipes) {
-                        knownImages.add(swipe);
+                for (const extra of this.#getMessageExtras(message)) {
+                    if (typeof extra.image === 'string' && extra.image) {
+                        knownImages.add(extra.image);
                     }
-                }
-                if (Array.isArray(message?.extra?.media)) {
-                    for (const media of message.extra.media) {
-                        if (media?.url) {
-                            knownImages.add(media.url);
+                    if (typeof extra.video === 'string' && extra.video) {
+                        knownImages.add(extra.video);
+                    }
+                    if (Array.isArray(extra.image_swipes)) {
+                        for (const swipe of extra.image_swipes) {
+                            if (typeof swipe === 'string' && swipe) {
+                                knownImages.add(swipe);
+                            }
+                        }
+                    }
+                    if (Array.isArray(extra.media)) {
+                        for (const media of extra.media) {
+                            if (typeof media?.url === 'string' && media.url) {
+                                knownImages.add(media.url);
+                            }
                         }
                     }
                 }
@@ -255,16 +304,18 @@ export class DataMaidService {
         const result = [];
 
         try {
-            const messages = await this.#parseAllChats(x => !!x?.extra?.file?.url || (Array.isArray(x?.extra?.files) && x.extra.files.length > 0));
+            const messages = await this.#parseAllChats(x => this.#hasFileReference(x?.extra) || (Array.isArray(x?.swipe_info) && x.swipe_info.some(s => this.#hasFileReference(s?.extra))));
             const knownFiles = new Set();
             for (const message of messages) {
-                if (message?.extra?.file?.url) {
-                    knownFiles.add(message.extra.file.url);
-                }
-                if (Array.isArray(message?.extra?.files)) {
-                    for (const file of message.extra.files) {
-                        if (file?.url) {
-                            knownFiles.add(file.url);
+                for (const extra of this.#getMessageExtras(message)) {
+                    if (typeof extra.file?.url === 'string' && extra.file.url) {
+                        knownFiles.add(extra.file.url);
+                    }
+                    if (Array.isArray(extra.files)) {
+                        for (const file of extra.files) {
+                            if (typeof file?.url === 'string' && file.url) {
+                                knownFiles.add(file.url);
+                            }
                         }
                     }
                 }
@@ -546,7 +597,11 @@ export class DataMaidService {
             for (const file of groupChats) {
                 if (file.isFile() && path.parse(file.name).ext === '.jsonl') {
                     const chatMessages = await this.#parseChatFile(path.join(this.directories.groupChats, file.name));
-                    allChats.push(...chatMessages.filter(filterFn));
+                    for (const message of chatMessages) {
+                        if (filterFn(message)) {
+                            allChats.push(message);
+                        }
+                    }
                 }
             }
 
@@ -557,7 +612,11 @@ export class DataMaidService {
                     for (const file of chatFiles) {
                         if (file.isFile() && path.parse(file.name).ext === '.jsonl') {
                             const chatMessages = await this.#parseChatFile(path.join(this.directories.chats, directory.name, file.name));
-                            allChats.push(...chatMessages.filter(filterFn));
+                            for (const message of chatMessages) {
+                                if (filterFn(message)) {
+                                    allChats.push(message);
+                                }
+                            }
                         }
                     }
                 }
