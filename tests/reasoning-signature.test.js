@@ -19,6 +19,7 @@ for (const [mod, exports] of [
     ['../public/scripts/slash-commands/SlashCommandEnumValue.js', { enumTypes: {}, SlashCommandEnumValue: {} }],
     ['../public/scripts/slash-commands/SlashCommandParser.js', { SlashCommandParser: {} }],
     ['../public/scripts/textgen-settings.js', { textgen_types: {}, textgenerationwebui_settings: {} }],
+    ['../public/scripts/util/message-dom-morph.js', stub(['morphMessageHtml', 'seedDetailsDefaultOpen'])],
     ['../public/scripts/util/stream-fadein.js', stub(['applyStreamFadeIn'])],
     ['../public/scripts/utils.js', stub(['copyText', 'escapeRegex', 'isFalseBoolean', 'isTrueBoolean', 'setDatasetProperty', 'stringToRange', 'trimSpaces'])],
 ]) {

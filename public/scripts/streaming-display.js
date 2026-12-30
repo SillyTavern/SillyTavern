@@ -21,6 +21,7 @@
 import { SVGInject } from '../lib.js';
 import { t } from './i18n.js';
 import { animation_duration, messageFormatting } from '/script.js';
+import { morphMessageHtml } from './util/message-dom-morph.js';
 
 /** CSS class prefix */
 const CSS_PREFIX = 'streaming-display';
@@ -262,7 +263,7 @@ export class StreamingDisplay {
         if (!this.#reasoningContent || !this.#reasoningSection || !text) return this;
 
         this.#reasoningSection.style.display = '';
-        this.#reasoningContent.innerHTML = messageFormatting(text, '', false, false, -1, {}, true);
+        morphMessageHtml(this.#reasoningContent, messageFormatting(text, '', false, false, -1, {}, true));
         this.#reasoningContent.scrollTop = this.#reasoningContent.scrollHeight;
         return this;
     }
@@ -278,7 +279,7 @@ export class StreamingDisplay {
 
         this.#hasContent = true;
         this.#textSection.style.display = '';
-        this.#textContent.innerHTML = messageFormatting(text, '', false, false, -1, {}, false);
+        morphMessageHtml(this.#textContent, messageFormatting(text, '', false, false, -1, {}, false));
         this.#textContent.scrollTop = this.#textContent.scrollHeight;
         return this;
     }

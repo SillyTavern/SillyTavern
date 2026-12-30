@@ -1,4 +1,4 @@
-import { morphdom } from '../../lib.js';
+import { morphMessageHtml } from './message-dom-morph.js';
 
 /**
  * Check if the current browser supports native segmentation function.
@@ -9,22 +9,21 @@ export function isSegmenterSupported() {
 }
 
 /**
- * Segment text in the given HTML content using Intl.Segmenter.
+ * Splits text nodes inside `htmlElement` into per-segment spans using
+ * `Intl.Segmenter` without reparsing `htmlElement.innerHTML`.
  * @param {HTMLElement} htmlElement Target HTML element
- * @param {string} htmlContent HTML content to segment
  * @param {'word'|'grapheme'|'sentence'} [granularity='word'] Text split granularity
  */
-export function segmentTextInElement(htmlElement, htmlContent, granularity = 'word') {
-    htmlElement.innerHTML = htmlContent;
-
+function segmentElementTextNodes(htmlElement, granularity = 'word') {
     if (!isSegmenterSupported()) {
         return;
     }
 
+    const doc = htmlElement.ownerDocument || document;
     // TODO: Support more locales, make granularity configurable.
     const segmenter = new Intl.Segmenter('en-US', { granularity });
     const textNodes = [];
-    const walker = document.createTreeWalker(htmlElement, NodeFilter.SHOW_TEXT);
+    const walker = doc.createTreeWalker(htmlElement, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
         const textNode = /** @type {Text} */ (walker.currentNode);
 
@@ -43,12 +42,12 @@ export function segmentTextInElement(htmlElement, htmlContent, granularity = 'wo
 
     // Split every text node into segments using spans
     for (const textNode of textNodes) {
-        const fragment = document.createDocumentFragment();
+        const fragment = doc.createDocumentFragment();
         const segments = segmenter.segment(textNode.data);
         for (const segment of segments) {
             // TODO: Apply a different class for different segment length/content?
             // For now, just use a single class for all segments.
-            const span = document.createElement('span');
+            const span = doc.createElement('span');
             span.innerText = segment.segment;
             span.className = 'text_segment';
             fragment.appendChild(span);
@@ -58,12 +57,23 @@ export function segmentTextInElement(htmlElement, htmlContent, granularity = 'wo
 }
 
 /**
+ * Segment text in the given HTML content using Intl.Segmenter.
+ * @param {HTMLElement} htmlElement Target HTML element
+ * @param {string} htmlContent HTML content to segment
+ * @param {'word'|'grapheme'|'sentence'} [granularity='word'] Text split granularity
+ */
+export function segmentTextInElement(htmlElement, htmlContent, granularity = 'word') {
+    htmlElement.innerHTML = htmlContent;
+    segmentElementTextNodes(htmlElement, granularity);
+}
+
+/**
  * Apply stream fade-in effect to the given message text element by morphing its content.
  * @param {HTMLElement} messageTextElement Message text element
  * @param {string} htmlContent New HTML content to apply
  */
 export function applyStreamFadeIn(messageTextElement, htmlContent) {
-    const targetElement = /** @type {HTMLElement} */ (messageTextElement.cloneNode());
-    segmentTextInElement(targetElement, htmlContent);
-    morphdom(messageTextElement, targetElement);
+    morphMessageHtml(messageTextElement, htmlContent, {
+        prepareTarget: (targetElement) => segmentElementTextNodes(targetElement),
+    });
 }
