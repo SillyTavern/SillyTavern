@@ -90,6 +90,31 @@ test('keep the focused input and send button visible when the keyboard pans to t
             await page.locator('#options_button').tap();
             await expect(page.locator('#options')).toBeHidden();
             await input.focus();
+            await measure(keyboard, keyboard - 64);
+
+            // An inert message action at the scroll limit must take focus without moving before release.
+            await page.evaluate(() => {
+                const chat = document.getElementById('chat');
+                const message = document.createElement('div');
+                message.style.cssText = 'flex: 0 0 100vh; display: flex; align-items: end';
+                const action = document.createElement('button');
+                action.type = 'button';
+                action.textContent = 'Test message action';
+                action.dataset.clicks = '0';
+                action.addEventListener('click', () => {
+                    action.dataset.clicks = String(Number(action.dataset.clicks) + 1);
+                });
+                message.append(action);
+                chat.append(message);
+                chat.scrollTop = chat.scrollHeight;
+            });
+            const action = page.getByRole('button', { name: 'Test message action' });
+            await action.click();
+            await expect(action).toHaveAttribute('data-clicks', '1');
+            await expect(action).toBeFocused();
+            await expect(page.locator('#sheld')).not.toHaveClass(/keyboard-overlay/);
+            await action.evaluate(button => button.parentElement.remove());
+            await input.focus();
         }
         expect.soft((await measure(keyboard, 0, 1.4)).bottom).toBeCloseTo(base.bottom, 0);
         await measure(keyboard, 0);

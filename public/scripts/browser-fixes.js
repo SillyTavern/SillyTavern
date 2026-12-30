@@ -103,6 +103,27 @@ function keepChatInputVisible() {
         viewport.addEventListener('scroll', schedule);
         schedule();
     }
+    // Let chat controls take focus, but don't resize the scrolling chat under the pointer.
+    // Touch taps also dispatch mousedown before the focus change.
+    const chat = document.getElementById('chat');
+    let chatPress = false;
+    chat?.addEventListener('mousedown', event => {
+        if (event.button !== 0 || document.activeElement !== input || !panel.classList.contains('keyboard-overlay')) return;
+        chatPress = true;
+        const controller = new AbortController();
+        const { signal } = controller;
+        function finish() {
+            controller.abort();
+            chatPress = false;
+            // Recheck focus after mouseup and click, including releases outside the chat.
+            if (document.activeElement !== input) schedule();
+        }
+        for (const type of ['mouseup', 'pointercancel', 'pointerdown', 'dragstart', 'keydown']) {
+            window.addEventListener(type, finish, { capture: true, signal });
+        }
+        window.addEventListener('blur', finish, { signal });
+        chat.addEventListener('scroll', finish, { signal });
+    }, true);
     // Blur would move the pressed action before mouseup. The wand is added asynchronously.
     const form = document.getElementById('send_form');
     const menus = '#options_button, #extensionsMenuButton';
@@ -134,7 +155,7 @@ function keepChatInputVisible() {
         viewport.removeEventListener('scroll', schedule);
         cancelAnimationFrame(frame);
         frame = 0;
-        restore();
+        if (!chatPress) restore();
     });
 }
 
