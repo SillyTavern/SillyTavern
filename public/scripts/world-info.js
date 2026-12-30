@@ -2599,7 +2599,8 @@ async function displayWorldEntries(name, data, navigation = navigation_option.no
             const stepVal = Number(stepInput.value);
             const isAscending = ascendingInput.checked;
             if (!isAscending && !isNaN(startVal) && !isNaN(stepVal) && startVal - (entryCount - 1) * stepVal < 0) {
-                setInfoBlock(warningEl, t`Some entries will be clamped to Order 0, causing collisions at the bottom. The last entry would reach ${startVal - (entryCount - 1) * stepVal} (${entryCount} entries, step ${stepVal}).`, 'warning');
+                // Before popup.show(), the warning belongs to the template document where jQuery cannot animate it.
+                setInfoBlock(warningEl, t`Some entries will be clamped to Order 0, causing collisions at the bottom. The last entry would reach ${startVal - (entryCount - 1) * stepVal} (${entryCount} entries, step ${stepVal}).`, 'warning', { animate: warningEl.isConnected });
             } else {
                 clearInfoBlock(warningEl);
             }
