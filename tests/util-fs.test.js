@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, test, expect, jest } from '@jest/globa
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { getImages, readFirstLine } from '../src/util';
+import { getImages, readFirstLine, removeOldBackups } from '../src/util';
 import { MEDIA_REQUEST_TYPE } from '../src/constants';
 
 describe('getImages', () => {
@@ -167,5 +167,92 @@ describe('readFirstLine', () => {
 
     test('rejects if the file can not be read', async () => {
         await expect(readFirstLine(path.join(tmpDir, 'missing.jsonl'))).rejects.toThrow('ENOENT');
+    });
+});
+
+describe('removeOldBackups', () => {
+    let tmpDir;
+
+    beforeEach(() => {
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-remove-backups-'));
+    });
+
+    afterEach(() => {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    test('exactPrefix only prunes timestamped backups matching the exact prefix', () => {
+        const files = [
+            'chat_ann_20250101-000000.jsonl',
+            'chat_ann_20250102-000000.jsonl',
+            'chat_ann_marie_20250101-000000.jsonl',
+            'chat_ann_20250101_20250101-000000.jsonl',
+            'settings_default-user_20250101-000000.json',
+        ];
+        for (const file of files) {
+            fs.writeFileSync(path.join(tmpDir, file), '{}');
+        }
+
+        removeOldBackups(tmpDir, 'chat_ann_', 1, { exactPrefix: true });
+
+        expect(fs.readdirSync(tmpDir).sort()).toEqual([
+            'chat_ann_20250101_20250101-000000.jsonl',
+            'chat_ann_20250102-000000.jsonl',
+            'chat_ann_marie_20250101-000000.jsonl',
+            'settings_default-user_20250101-000000.json',
+        ]);
+    });
+
+    test('default broad prefix mode caps all chat backups under the shared prefix', () => {
+        const files = [
+            'chat_ann_20250101-000000.jsonl',
+            'chat_ann_marie_20250102-000000.jsonl',
+            'chat_bob_20250103-000000.jsonl',
+            'settings_default-user_20250101-000000.json',
+        ];
+        for (const file of files) {
+            fs.writeFileSync(path.join(tmpDir, file), '{}');
+        }
+
+        removeOldBackups(tmpDir, 'chat_', 2);
+
+        expect(fs.readdirSync(tmpDir).sort()).toEqual([
+            'chat_ann_marie_20250102-000000.jsonl',
+            'chat_bob_20250103-000000.jsonl',
+            'settings_default-user_20250101-000000.json',
+        ]);
+    });
+
+    test('negative limit keeps all backups in exactPrefix mode', () => {
+        const files = [
+            'chat_ann_20250101-000000.jsonl',
+            'chat_ann_20250102-000000.jsonl',
+        ];
+        for (const file of files) {
+            fs.writeFileSync(path.join(tmpDir, file), '{}');
+        }
+
+        removeOldBackups(tmpDir, 'chat_ann_', -1, { exactPrefix: true });
+
+        expect(fs.readdirSync(tmpDir).sort()).toEqual(files);
+    });
+
+    test('zero limit in exactPrefix mode deletes matching .json and .jsonl backups while keeping decoys and longer keys', () => {
+        const files = [
+            'chat_ann_20250101-000000.json',
+            'chat_ann_20250102-000000.jsonl',
+            'chat_ann_20250102-000000.jsonl.tmp',
+            'chat_ann_marie_20250101-000000.jsonl',
+        ];
+        for (const file of files) {
+            fs.writeFileSync(path.join(tmpDir, file), '{}');
+        }
+
+        removeOldBackups(tmpDir, 'chat_ann_', 0, { exactPrefix: true });
+
+        expect(fs.readdirSync(tmpDir).sort()).toEqual([
+            'chat_ann_20250102-000000.jsonl.tmp',
+            'chat_ann_marie_20250101-000000.jsonl',
+        ]);
     });
 });

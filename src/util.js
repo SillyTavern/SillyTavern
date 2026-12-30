@@ -694,8 +694,10 @@ export function generateTimestamp() {
  * @param {string} directory The root directory to remove backups from.
  * @param {string} prefix File prefix to filter backups by.
  * @param {number?} limit Maximum number of backups to keep. If null, the limit is determined by the `backups.common.numberOfBackups` config value.
+ * @param {object} [options] Optional matching behavior.
+ * @param {boolean} [options.exactPrefix=false] If true, require the timestamp to immediately follow `prefix` instead of matching longer prefixes.
  */
-export function removeOldBackups(directory, prefix, limit = null) {
+export function removeOldBackups(directory, prefix, limit = null, { exactPrefix = false } = {}) {
     const MAX_BACKUPS = limit ?? Number(getConfigValue('backups.common.numberOfBackups', 50, 'number'));
 
     // A negative or non-numeric limit means "keep everything". Guard against it here
@@ -707,9 +709,10 @@ export function removeOldBackups(directory, prefix, limit = null) {
     // Backup file names embed a zero-padded YYYYMMDD-HHmmss timestamp, so sorting
     // by that suffix is equivalent to sorting by creation time. This avoids a
     // statSync call per file on every single backup write.
-    // The strict pattern guarantees this function can never delete a file that is not
-    // a timestamped backup of this exact prefix, even if callers pass a short prefix.
-    const backupPattern = new RegExp(`^${escapeRegExp(prefix)}.*\\d{8}-\\d{6}\\.(?:json|jsonl)$`);
+    // Only consider timestamped backup filenames. Per-key retention requires
+    // the timestamp immediately after the prefix; shared quotas allow subkeys.
+    const prefixTail = exactPrefix ? '' : '.*';
+    const backupPattern = new RegExp(`^${escapeRegExp(prefix)}${prefixTail}\\d{8}-\\d{6}\\.(?:json|jsonl)$`);
     const files = fs.readdirSync(directory).filter(f => backupPattern.test(f));
     if (files.length > MAX_BACKUPS) {
         files.sort((a, b) => getBackupTimestamp(b).localeCompare(getBackupTimestamp(a), 'en'));

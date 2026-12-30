@@ -69,7 +69,7 @@ function backupChat(directory, name, data, backupPrefix = CHAT_BACKUPS_PREFIX) {
         const backupFile = path.join(directory, `${backupPrefix}${name}_${generateTimestamp()}.jsonl`);
 
         tryWriteFileSync(backupFile, data);
-        removeOldBackups(directory, `${backupPrefix}${name}_`);
+        removeOldBackups(directory, `${backupPrefix}${name}_`, null, { exactPrefix: true });
         if (isNaN(maxTotalChatBackups) || maxTotalChatBackups < 0) {
             return;
         }
