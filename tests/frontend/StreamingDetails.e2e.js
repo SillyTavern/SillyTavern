@@ -105,7 +105,7 @@ test.describe('Collapsible <details> preservation during streaming updates', () 
 
     test('preserves <details> state through updateMessageBlock, ReasoningHandler, and StreamingDisplay', async ({ page }) => {
         const result = await page.evaluate(async () => {
-            const [{ updateMessageBlock }, { ReasoningHandler }, { StreamingDisplay }] = await Promise.all([
+            const [{ updateMessageBlock, updateMessageElement }, { ReasoningHandler }, { StreamingDisplay }] = await Promise.all([
                 import('/script.js'),
                 import('/scripts/reasoning.js'),
                 import('/scripts/streaming-display.js'),
@@ -122,21 +122,27 @@ test.describe('Collapsible <details> preservation during streaming updates', () 
                 mes: '<details><summary>Thoughts</summary><p>First line</p></details><p>Body 1</p>',
                 extra: { reasoning: '<details><summary>Step 1</summary><p>Plan A</p></details>' },
             });
-            chatEl.innerHTML = `
-                <div class="mes" mesid="0">
-                    <div class="mes_block">
-                        <div class="mes_edit_buttons"><div class="mes_edit_add_reasoning"></div></div>
-                        <details class="mes_reasoning_details" open>
-                            <summary class="mes_reasoning_summary"><span class="mes_reasoning_header_title"></span></summary>
-                            <div class="mes_reasoning"></div>
-                        </details>
-                        <div class="mes_text"></div>
-                    </div>
-                </div>
-            `;
+            chatEl.innerHTML = '';
+            const renderedMessage = updateMessageElement(context.chat[0], { messageId: 0 });
+            chatEl.appendChild(renderedMessage.get(0));
 
-            updateMessageBlock(0, context.chat[0]);
+            // Untouched <details> seeded by updateMessageElement should follow authored `open` changes.
             const details = chatEl.querySelector('.mes_text details');
+            context.chat[0].mes = '<details open><summary>Thoughts</summary><p>First line</p></details><p>Body 1</p>';
+            updateMessageBlock(0, context.chat[0]);
+            const afterAuthorOpen = {
+                sameNode: chatEl.querySelector('.mes_text details') === details,
+                open: chatEl.querySelector('.mes_text details').open,
+            };
+
+            context.chat[0].mes = '<details><summary>Thoughts</summary><p>First line</p></details><p>Body 1</p>';
+            updateMessageBlock(0, context.chat[0]);
+            const afterAuthorClose = {
+                sameNode: chatEl.querySelector('.mes_text details') === details,
+                open: chatEl.querySelector('.mes_text details').open,
+            };
+
+            // Once toggled by the user, subsequent updates preserve the live open state.
             details.querySelector('summary').click();
 
             context.chat[0].mes = '<details><summary>Thoughts</summary><p>First line, second line</p></details><p>Body 2</p>';
@@ -152,7 +158,10 @@ test.describe('Collapsible <details> preservation during streaming updates', () 
             reasoningHandler.updateReasoning(0, '<details><summary>Step 1</summary><p>Plan A</p></details>', { persist: true });
             reasoningHandler.updateDom(0);
             const reasoningInner = chatEl.querySelector('.mes_reasoning details');
-            reasoningInner.querySelector('summary').click();
+            // The delegated `.mes_reasoning_details` click handler calls preventDefault()
+            // outside `.mes_reasoning_header`/`.mes_reasoning_actions`, so set `.open`
+            // directly to isolate state preservation during ReasoningHandler.updateDom().
+            reasoningInner.open = true;
 
             reasoningHandler.updateReasoning(0, '<details><summary>Step 1</summary><p>Plan A + B</p></details>', { persist: true });
             reasoningHandler.updateDom(0);
@@ -179,9 +188,17 @@ test.describe('Collapsible <details> preservation during streaming updates', () 
                 display.hide({ instant: true });
             }
 
-            return { afterUpdateBlock, afterReasoning, afterDisplay };
+            return { afterAuthorOpen, afterAuthorClose, afterUpdateBlock, afterReasoning, afterDisplay };
         });
 
+        expect(result.afterAuthorOpen).toEqual({
+            sameNode: true,
+            open: true,
+        });
+        expect(result.afterAuthorClose).toEqual({
+            sameNode: true,
+            open: false,
+        });
         expect(result.afterUpdateBlock.sameNode).toBe(true);
         expect(result.afterUpdateBlock.open).toBe(true);
         expect(result.afterUpdateBlock.text).toContain('second line');

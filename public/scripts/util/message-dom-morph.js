@@ -109,6 +109,24 @@ function createDetachedTarget(containerElement, htmlContent) {
 }
 
 /**
+ * Records each `<details>` element's current `open` attribute inside a freshly
+ * rendered container as its template-authored default, so subsequent morphs can
+ * distinguish template updates from user toggles.
+ * @param {Element | null | undefined} containerElement
+ */
+export function seedDetailsDefaultOpen(containerElement) {
+    if (!containerElement || typeof containerElement.getElementsByTagName !== 'function') return;
+    if (containerElement.nodeName === 'DETAILS') {
+        lastTemplateDefaultOpen.set(containerElement, containerElement.hasAttribute('open'));
+    }
+    const detailsList = containerElement.getElementsByTagName('details');
+    for (let i = 0; i < detailsList.length; i++) {
+        const detailsEl = detailsList[i];
+        lastTemplateDefaultOpen.set(detailsEl, detailsEl.hasAttribute('open'));
+    }
+}
+
+/**
  * Incrementally morphs rendered message HTML into `containerElement` while
  * reusing live DOM nodes and preserving user-toggled `<details>` state.
  * @param {HTMLElement | null | undefined} containerElement
@@ -158,8 +176,8 @@ export function morphMessageHtml(containerElement, htmlContent, { prepareTarget 
             return true;
         },
         onNodeAdded(node) {
-            if (node.nodeType === 1 && node.nodeName === 'DETAILS') {
-                lastTemplateDefaultOpen.set(/** @type {Element} */ (node), /** @type {Element} */ (node).hasAttribute('open'));
+            if (node.nodeType === 1) {
+                seedDetailsDefaultOpen(/** @type {Element} */ (node));
             }
         },
     });

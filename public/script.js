@@ -280,7 +280,7 @@ import { getSystemMessageByType, initSystemMessages, SAFETY_CHAT, sendSystemMess
 import { event_types, eventSource } from './scripts/events.js';
 import { initAccessibility } from './scripts/a11y.js';
 import { applyStreamFadeIn } from './scripts/util/stream-fadein.js';
-import { morphMessageHtml } from './scripts/util/message-dom-morph.js';
+import { morphMessageHtml, seedDetailsDefaultOpen } from './scripts/util/message-dom-morph.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
 import { AudioPlayer } from './scripts/audio-player.js';
@@ -2833,7 +2833,8 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
     });
 
     appendMediaToMessage(mes, messageElement, adjustMediaScroll);
-    messageElement.find('.mes_text').html(messageHTML);
+    const messageTextElement = messageElement.find('.mes_text').html(messageHTML).get(0);
+    seedDetailsDefaultOpen(messageTextElement);
     renderSwipeToolCalls(mes, messageElement);
     addCopyToCodeBlocks(messageElement);
 
@@ -8780,6 +8781,7 @@ async function messageEditCancel(messageId = this_edit_mes_id) {
             {},
             false,
         ));
+    seedDetailsDefaultOpen(thisMesBlock.find('.mes_text').get(0));
     appendMediaToMessage(chat[messageId], thisMesDiv);
     addCopyToCodeBlocks(thisMesDiv);
 
@@ -8878,6 +8880,7 @@ async function messageEditDone(div) {
             false,
         ),
     );
+    seedDetailsDefaultOpen(mesBlock.find('.mes_text').get(0));
     mesBlock.find('.mes_bias').empty();
     mesBlock.find('.mes_bias').append(messageFormatting(bias, '', false, false, -1, {}, false));
     appendMediaToMessage(mes, div.closest('.mes'));
