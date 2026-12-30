@@ -1315,6 +1315,11 @@ function setReasoningEventHandlers() {
         }
 
         const textarea = messageBlock.find('.reasoning_edit_textarea');
+        // No editor is open: the edit was already taken, by an earlier click that is still saving.
+        // Without this the missing value was stored as the text 'undefined'.
+        if (!textarea.length) {
+            return;
+        }
         let newReasoning = String(textarea.val());
         newReasoning = substituteParams(newReasoning);
         textarea.remove();
