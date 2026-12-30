@@ -561,11 +561,52 @@ function counterWrapperOpenAI(text) {
 /**
  * Gets the token count for a string using the OpenAI tokenizer.
  * @param {string} text Text to tokenize.
+ * @param {{ onCacheMiss?: () => Promise<void> }} [options] Optional token prefetch.
  * @returns {Promise<number>} Token count.
  */
-function counterWrapperOpenAIAsync(text) {
+function counterWrapperOpenAIAsync(text, options) {
     const message = { content: text };
-    return countTokensOpenAIAsync(message, true);
+    return countTokensOpenAIAsync(message, true, options);
+}
+
+/**
+ * Count unpinned example blocks as plain text, separately from the named Chat Completion messages.
+ * @param {string[]} blocks Raw example blocks in prompt order.
+ * @returns {(index: number, budget: number) => Promise<number>} Counter scoped to this generation.
+ */
+export function createExampleBlockCounter(blocks) {
+    const textAt = index => blocks[index].replace(/\r/gm, '');
+    const cache = main_api === 'openai' ? getTokenCacheObject() : null;
+    const model = cache && getTokenizerModel();
+    let next = 0;
+
+    return (index, budget) => {
+        const text = textAt(index);
+        // Preserve the normal tokenizer and shadow prompt paths, including legacy settings without padding.
+        if (!cache || main_api !== 'openai' || power_user.token_padding === undefined || !text) {
+            return getTokenCountAsync(text);
+        }
+
+        return counterWrapperOpenAIAsync(text, {
+            onCacheMiss: async () => {
+                if (index < next || cache !== getTokenCacheObject() || model !== getTokenizerModel()) return;
+                const batch = [];
+                let characters = 0;
+                for (let i = index; i < blocks.length && batch.length < TOKEN_COUNT_BATCH_SIZE; i++) {
+                    const content = i === index ? text : textAt(i);
+                    characters += content.length;
+                    if (!content || characters > TOKEN_COUNT_BATCH_CHARACTERS) break;
+                    const message = { content };
+                    batch.push(message);
+                    // Limit lookahead only. Generate still checks the actual count after each block.
+                    budget -= textEncoder.encode(JSON.stringify(message)).byteLength;
+                    if (budget <= 0) break;
+                }
+                next = index + batch.length;
+                await prefetchOpenAITokenCounts(batch);
+            },
+        });
+    };
 }
 
 export function getTokenizerModel() {
@@ -982,7 +1023,7 @@ async function requestMessageCount(data, model, cache, key) {
  * Returns the token count for a message using the OpenAI tokenizer.
  * @param {object[]|object} messages
  * @param {boolean} full
- * @param {object} [options] Optional prefetch for a single history message.
+ * @param {object} [options] Optional prefetch for a single message.
  * @param {() => Promise<void>} [options.onCacheMiss] Populate the cache before falling back to a single request.
  * @returns {Promise<number>} Token count.
  */

@@ -1193,6 +1193,50 @@ async function populateChatHistory(messages, prompts, chatCompletion, type = nul
 }
 
 /**
+ * Prefetch named lines without inserting them or reserving any budget.
+ * @param {object[][]} dialogues Example dialogues in prompt order.
+ * @param {Message} header Shared example header.
+ * @param {ChatCompletion} chatCompletion Current budget.
+ * @returns {(index: number, offset: number) => Promise<void>} Cache miss handler.
+ */
+function createDialoguePrefetch(dialogues, header, chatCompletion) {
+    const chatId = getCurrentChatId();
+    const model = getTokenizerModel();
+    let nextDialogue = 0;
+    let nextLine = 0;
+    return async (index, offset) => {
+        // On a failed batch, let each line fall back once instead of retrying overlapping suffixes.
+        if (index < nextDialogue || (index === nextDialogue && offset < nextLine)) return;
+        if (chatId !== getCurrentChatId() || model !== getTokenizerModel()) return;
+        const batch = [];
+        let remaining = chatCompletion.tokenBudget;
+        let characters = 0;
+        for (let i = index; i < dialogues.length && batch.length < TOKEN_COUNT_BATCH_SIZE; i++) {
+            const start = i === index ? offset : 0;
+            const dialogue = dialogues[i];
+            const lines = [];
+            for (let j = start; j < dialogue.length && batch.length < TOKEN_COUNT_BATCH_SIZE; j++) {
+                const { content, name } = dialogue[j];
+                if (typeof content !== 'string' || !content || typeof name !== 'string') break;
+                characters += content.length;
+                if (characters > TOKEN_COUNT_BATCH_CHARACTERS) break;
+                const message = { role: 'system', content, name };
+                batch.push(message);
+                lines.push(message);
+                nextDialogue = i;
+                nextLine = j + 1;
+            }
+            // The caller counts the entire current dialogue, even if the group will not fit.
+            // Only cross a group boundary when we can account for all its lines and its header.
+            if (start || !lines.length || lines.length < dialogue.length) break;
+            remaining -= header.getTokens() + historyEncoder.encode(JSON.stringify(lines)).byteLength;
+            if (remaining < 0) break;
+        }
+        await prefetchOpenAITokenCounts(batch);
+    };
+}
+
+/**
  * This function populates the dialogue examples in the conversation.
  *
  * @param {import('./PromptManager').PromptCollection} prompts - Map object containing all prompts where the key is the prompt identifier and the value is the prompt object.
@@ -1207,7 +1251,9 @@ async function populateDialogueExamples(prompts, chatCompletion, messageExamples
     chatCompletion.add(new MessageCollection('dialogueExamples'), prompts.index('dialogueExamples'));
     if (Array.isArray(messageExamples) && messageExamples.length) {
         const newExampleChat = await Message.createAsync('system', substituteParams(oai_settings.new_example_chat_prompt), 'newChat');
-        for (const dialogue of [...messageExamples]) {
+        const dialogues = [...messageExamples];
+        const prefetch = createDialoguePrefetch(dialogues, newExampleChat, chatCompletion);
+        for (const [index, dialogue] of dialogues.entries()) {
             const dialogueIndex = messageExamples.indexOf(dialogue);
             const chatMessages = [];
 
@@ -1217,7 +1263,10 @@ async function populateDialogueExamples(prompts, chatCompletion, messageExamples
                 const content = prompt.content || '';
                 const identifier = `dialogueExamples ${dialogueIndex}-${promptIndex}`;
 
-                const chatMessage = await Message.createAsync(role, content, identifier, { name: prompt.name });
+                const chatMessage = await Message.createAsync(role, content, identifier, {
+                    name: prompt.name,
+                    onCacheMiss: () => prefetch(index, promptIndex),
+                });
                 chatMessages.push(chatMessage);
             }
 
@@ -3692,7 +3741,7 @@ class TokenHandler {
      * @param {object|any[]} messages Messages to count tokens for
      * @param {boolean} [full] Count full tokens
      * @param {string} [type] Identifier for the token count
-     * @param {{onCacheMiss?: () => Promise<void>}} [options] Optional history prefetch.
+     * @param {{onCacheMiss?: () => Promise<void>}} [options] Optional token prefetch.
      * @returns {Promise<number>} The token count
      */
     async countAsync(messages, full, type, options) {
@@ -3793,7 +3842,7 @@ class Message {
      * @param {string} identifier
      * @param {object} [options] Optional message properties.
      * @param {string} [options.name] Participant name included in the initial token count.
-     * @param {() => Promise<void>} [options.onCacheMiss] Optional history prefetch.
+     * @param {() => Promise<void>} [options.onCacheMiss] Optional token prefetch.
      * @returns {Promise<Message>} Message instance
      */
     static async createAsync(role, content, identifier, options = {}) {
@@ -3837,7 +3886,7 @@ class Message {
     /**
      * Add a name to the message.
      * @param {string} name Name to set for the message.
-     * @param {{onCacheMiss?: () => Promise<void>}} [options] Optional history prefetch.
+     * @param {{onCacheMiss?: () => Promise<void>}} [options] Optional token prefetch.
      * @returns {Promise<void>}
      */
     async setName(name, options) {
@@ -4172,6 +4221,7 @@ export class ChatCompletion {
 
         let lastMessage = null;
         let squashedMessages = [];
+        const merged = new Set();
 
         for (let message of this.messages.collection) {
             // Force exclude empty messages
@@ -4186,7 +4236,7 @@ export class ChatCompletion {
             if (shouldSquash(message)) {
                 if (lastMessage && shouldSquash(lastMessage)) {
                     lastMessage.content += '\n' + message.content;
-                    lastMessage.tokens = await tokenHandler.countAsync({ role: lastMessage.role, content: lastMessage.content });
+                    merged.add(lastMessage);
                 } else {
                     squashedMessages.push(message);
                     lastMessage = message;
@@ -4197,6 +4247,10 @@ export class ChatCompletion {
             }
         }
 
+        // Budgeting is complete. Only the final text of each segment needs a new count.
+        for (const message of merged) {
+            message.tokens = await tokenHandler.countAsync({ role: message.role, content: message.content });
+        }
         this.messages.collection = squashedMessages;
     }
 
