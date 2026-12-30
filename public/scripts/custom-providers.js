@@ -8,6 +8,7 @@
  * Profiles preserve resolved snapshots and opaque core-vault references, never key values.
  */
 import { eventSource, event_types } from './events.js';
+import { CHAT_COMPLETION_SOURCES } from './constants.js';
 import { CUSTOM_CONNECTION_FIELDS, CUSTOM_CREDENTIAL_KEYS, captureCustomFields, copy, normalizeAuth, normalizeCustomEndpoint, normalizeModels, object, text, validateCustomSnapshot } from './custom-connection.js';
 
 export { CUSTOM_CONNECTION_FIELDS, CUSTOM_CREDENTIAL_KEYS, captureCustomFields, normalizeCustomEndpoint, validateCustomSnapshot };
@@ -354,13 +355,13 @@ export function resolveLegacyCustomConnection(settings, profile, preset = {}, le
 /** Overlay an isolated request before generation parameter construction. */
 export function settingsForCustomRequest(settings, snapshot, overrides = {}) {
     const value = validateCustomSnapshot(snapshot);
-    if (overrides.chat_completion_source !== undefined && overrides.chat_completion_source !== 'custom') throw new Error('A Custom profile cannot override its source. Use the target profile instead.');
+    if (overrides.chat_completion_source !== undefined && overrides.chat_completion_source !== CHAT_COMPLETION_SOURCES.CUSTOM) throw new Error('A Custom profile cannot override its source. Use the target profile instead.');
     const fields = { ...value.settings };
     for (const field of CUSTOM_CONNECTION_FIELDS) if (overrides[field] !== undefined) fields[field] = text(overrides[field], field);
     if (overrides.model !== undefined) fields.custom_model = text(overrides.model, 'model');
     const credential = overrides.custom_auth?.credential ?? value.credential;
     if (fields.custom_url !== value.settings.custom_url && !overrides.custom_auth) throw new Error('An API root override requires an explicit credential binding.');
-    const result = { ...settings, ...fields, chat_completion_source: 'custom', custom_provider_state: { version: 1, active: { provider: value.provider, models: value.models, auth: overrides.custom_auth?.auth ?? value.auth, credential: copy(credential) }, manual: null, drafts: {} } };
+    const result = { ...settings, ...fields, chat_completion_source: CHAT_COMPLETION_SOURCES.CUSTOM, custom_provider_state: { version: 1, active: { provider: value.provider, models: value.models, auth: overrides.custom_auth?.auth ?? value.auth, credential: copy(credential) }, manual: null, drafts: {} } };
     getCustomAuth(result);
     return result;
 }

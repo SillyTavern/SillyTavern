@@ -19,7 +19,7 @@ import { performFuzzySearch } from '/scripts/power-user.js';
 import { StreamingDisplay } from '/scripts/streaming-display.js';
 import { ConnectionManagerRequestService } from '../shared.js';
 import { formatReasoning } from '/scripts/reasoning.js';
-import { beginCustomConnectionTransition, captureCurrentCustomConnection, commitCustomConnection, connectChatCompletion, oai_settings, restoreCustomConnection, refreshCustomConnection, settingsToUpdate } from '../../openai.js';
+import { beginCustomConnectionTransition, captureCurrentCustomConnection, chat_completion_sources, commitCustomConnection, connectChatCompletion, oai_settings, restoreCustomConnection, refreshCustomConnection, settingsToUpdate } from '../../openai.js';
 import { CUSTOM_CONNECTION_FIELDS, getCustomProvider, getProfileCustomConnection, resolveLegacyCustomConnection } from '../../custom-providers.js';
 import { getPresetManager } from '../../preset-manager.js';
 
@@ -210,7 +210,7 @@ async function readProfileFromCommands(mode, profile, cleanUp = false) {
     const commands = mode === 'cc' ? CC_COMMANDS : TC_COMMANDS;
     const opposingCommands = mode === 'cc' ? TC_COMMANDS : CC_COMMANDS;
     const excludeList = Array.isArray(profile.exclude) ? profile.exclude : [];
-    const custom = mode === 'cc' && oai_settings.chat_completion_source === 'custom';
+    const custom = mode === 'cc' && oai_settings.chat_completion_source === chat_completion_sources.CUSTOM;
     const atomic = Object.hasOwn(profile, 'custom-connection') || custom && !CUSTOM_CONNECTION_COMMANDS.some(command => excludeList.includes(command));
     for (const command of commands) {
         try {
@@ -429,7 +429,7 @@ async function applyConnectionProfile(profile, isCurrent, qualifyConnection) {
     const previousApi = await SlashCommandParser.commands.api.callback(getNamedArguments(), '');
     const preset = getPresetManager('openai')?.getCompletionPresetByName(profile.preset) ?? {};
     const changesLegacyRoot = profile['api-url'] !== undefined && profile['api-url'] !== oai_settings.custom_url || oai_settings.bind_preset_to_connection && CUSTOM_CONNECTION_FIELDS.some(field => field !== 'custom_model' && preset[field] !== undefined && preset[field] !== oai_settings[field]);
-    const legacy = snapshot === undefined && (profile.api === 'custom' || !profile.api && oai_settings.chat_completion_source === 'custom' && changesLegacyRoot) ? resolveLegacyCustomConnection(oai_settings, profile, preset) : undefined;
+    const legacy = snapshot === undefined && (profile.api === 'custom' || !profile.api && oai_settings.chat_completion_source === chat_completion_sources.CUSTOM && changesLegacyRoot) ? resolveLegacyCustomConnection(oai_settings, profile, preset) : undefined;
     const resolvedCustomConnection = snapshot ?? legacy;
     const compositional = snapshot === null;
     const transactional = snapshot !== undefined || legacy !== undefined;

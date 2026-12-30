@@ -1,21 +1,17 @@
 /**
  * Shape and validation of a Custom (OpenAI-compatible) connection, API version 1.
- * This module has no imports and touches no browser or Node API beyond URL and structuredClone,
- * because the server validates the same shapes with it (src/custom-auth.js). Keep it that way.
- * The registry and everything stateful lives in custom-providers.js.
+ * This module only imports the dependency-free constants module and touches no browser or Node API
+ * beyond URL and structuredClone, because the server validates the same shapes with it (src/custom-auth.js).
+ * Keep it that way. The registry and everything stateful lives in custom-providers.js.
  */
+import { CHAT_COMPLETION_SOURCES } from './constants.js';
 
 export const CUSTOM_CONNECTION_FIELDS = Object.freeze([
     'custom_url', 'custom_model', 'custom_include_headers', 'custom_include_body',
     'custom_exclude_body', 'custom_prompt_post_processing',
 ]);
 // Scalar Chat Completion vault categories. Account documents and unrelated credentials are excluded.
-export const CUSTOM_CREDENTIAL_KEYS = Object.freeze([
-    'openai', 'claude', 'openrouter', 'ai21', 'makersuite', 'vertexai', 'mistralai',
-    'custom', 'cohere', 'perplexity', 'groq', 'chutes', 'electronhub', 'nanogpt',
-    'deepseek', 'aimlapi', 'xai', 'fireworks', 'minimax', 'moonshot', 'cometapi',
-    'azure_openai', 'zai', 'siliconflow', 'pollinations', 'workers_ai',
-].map(name => `api_key_${name}`));
+export const CUSTOM_CREDENTIAL_KEYS = Object.freeze(Object.values(CHAT_COMPLETION_SOURCES).map(name => `api_key_${name}`));
 
 const postProcessing = ['', 'merge', 'merge_tools', 'semi', 'semi_tools', 'strict', 'strict_tools', 'single'];
 export const copy = value => structuredClone(value);
