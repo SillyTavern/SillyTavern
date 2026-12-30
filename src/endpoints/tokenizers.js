@@ -156,9 +156,9 @@ async function getPathToTokenizer(model, fallbackModel) {
  */
 class SentencePieceTokenizer {
     /**
-     * @type {import('@agnai/sentencepiece-js').SentencePieceProcessor} Sentencepiece tokenizer instance
+     * @type {Promise<SentencePieceProcessor|null>|undefined} Concurrent callers must wait for the same fully loaded tokenizer.
      */
-    #instance;
+    #ready;
     /**
      * @type {string} Path to the tokenizer model
      */
@@ -182,18 +182,20 @@ class SentencePieceTokenizer {
      * Gets the Sentencepiece tokenizer instance.
      * @returns {Promise<import('@agnai/sentencepiece-js').SentencePieceProcessor|null>} Sentencepiece tokenizer instance
      */
-    async get() {
-        if (this.#instance) {
-            return this.#instance;
-        }
+    get() {
+        this.#ready ??= this.#load();
+        return this.#ready;
+    }
 
+    async #load() {
         try {
             const pathToModel = await getPathToTokenizer(this.#model, this.#fallbackModel);
-            this.#instance = new SentencePieceProcessor();
-            await this.#instance.load(pathToModel);
+            const instance = new SentencePieceProcessor();
+            await instance.load(pathToModel);
             console.info('Instantiated the tokenizer for', path.parse(pathToModel).name);
-            return this.#instance;
+            return instance;
         } catch (error) {
+            this.#ready = undefined;
             console.error('Sentencepiece tokenizer failed to load: ' + this.#model, error);
             return null;
         }
@@ -205,9 +207,9 @@ class SentencePieceTokenizer {
  */
 class WebTokenizer {
     /**
-     * @type {Tokenizer} Web tokenizer instance
+     * @type {Promise<Tokenizer|null>|undefined} Concurrent callers must wait for the same fully loaded tokenizer.
      */
-    #instance;
+    #ready;
     /**
      * @type {string} Path to the tokenizer model
      */
@@ -231,18 +233,20 @@ class WebTokenizer {
      * Gets the Web tokenizer instance.
      * @returns {Promise<Tokenizer|null>} Web tokenizer instance
      */
-    async get() {
-        if (this.#instance) {
-            return this.#instance;
-        }
+    get() {
+        this.#ready ??= this.#load();
+        return this.#ready;
+    }
 
+    async #load() {
         try {
             const pathToModel = await getPathToTokenizer(this.#model, this.#fallbackModel);
             const fileBuffer = await fs.promises.readFile(pathToModel);
-            this.#instance = await Tokenizer.fromJSON(fileBuffer);
+            const instance = await Tokenizer.fromJSON(fileBuffer);
             console.info('Instantiated the tokenizer for', path.parse(pathToModel).name);
-            return this.#instance;
+            return instance;
         } catch (error) {
+            this.#ready = undefined;
             console.error('Web tokenizer failed to load: ' + this.#model, error);
             return null;
         }
@@ -360,13 +364,11 @@ export function getWebTokenizer(model) {
 
 /**
  * Counts the token ids for the given text using the Sentencepiece tokenizer.
- * @param {SentencePieceTokenizer} tokenizer Sentencepiece tokenizer
+ * @param {SentencePieceProcessor|null} instance Sentencepiece tokenizer instance
  * @param {string} text Text to tokenize
- * @returns { Promise<{ids: number[], count: number}> } Tokenization result
+ * @returns {{ids: number[], count: number}} Tokenization result
  */
-async function countSentencepieceTokens(tokenizer, text) {
-    const instance = await tokenizer?.get();
-
+function countSentencepieceTokens(instance, text) {
     // Fallback to strlen estimation
     if (!instance) {
         return {
@@ -382,19 +384,6 @@ async function countSentencepieceTokens(tokenizer, text) {
         ids,
         count: ids.length,
     };
-}
-
-/**
- * Counts the tokens in the given array of objects using the Sentencepiece tokenizer.
- * @param {SentencePieceTokenizer} tokenizer
- * @param {object[]} array Array of objects to tokenize
- * @returns {Promise<number>} Number of tokens
- */
-async function countSentencepieceArrayTokens(tokenizer, array) {
-    const jsonBody = array.flatMap(x => Object.values(x)).join('\n\n');
-    const result = await countSentencepieceTokens(tokenizer, jsonBody);
-    const num_tokens = result.count;
-    return num_tokens;
 }
 
 async function getTiktokenChunks(tokenizer, ids) {
@@ -575,7 +564,7 @@ function createSentencepieceEncodingHandler(tokenizer) {
 
             const text = request.body.text || '';
             const instance = await tokenizer?.get();
-            const { ids, count } = await countSentencepieceTokens(tokenizer, text);
+            const { ids, count } = countSentencepieceTokens(instance, text);
             const chunks = instance?.encodePieces(text);
             return response.send({ ids, count, chunks });
         } catch (error) {
@@ -918,7 +907,7 @@ router.post('/openai/decode', async function (req, res) {
  * Count one request, including any fixed overhead added by the tokenizer.
  * @param {string} queryModel Requested model name.
  * @param {object[]} messages Messages in this request.
- * @returns {Promise<number>} Token count.
+ * @returns {Promise<{token_count: number, estimated: boolean}>} Only exact counts may be cached.
  */
 async function countOpenAIMessages(queryModel, messages) {
     try {
@@ -927,13 +916,17 @@ async function countOpenAIMessages(queryModel, messages) {
         if (webTokenizers.includes(model)) {
             const instance = await getWebTokenizer(model).get();
             if (!instance) throw new Error(`Failed to load the ${model} tokenizer`);
-            return countWebTokenizerTokens(instance, messages);
+            return { token_count: countWebTokenizerTokens(instance, messages), estimated: false };
         }
 
         if (sentencepieceTokenizers.includes(model)) {
-            return await countSentencepieceArrayTokens(getSentencepiceTokenizer(model), messages);
+            const instance = await getSentencepiceTokenizer(model)?.get();
+            const text = messages.flatMap(x => Object.values(x)).join('\n\n');
+            const { count } = countSentencepieceTokens(instance, text);
+            return { token_count: count, estimated: !instance };
         }
 
+        let estimated = false;
         let num_tokens = 0;
         const tokensPerName = queryModel.includes('gpt-3.5-turbo-0301') ? -1 : 1;
         const tokensPerMessage = queryModel.includes('gpt-3.5-turbo-0301') ? 4 : 3;
@@ -951,6 +944,7 @@ async function countOpenAIMessages(queryModel, messages) {
                     }
                 }
             } catch {
+                estimated = true;
                 console.warn('Error tokenizing message:', msg);
             }
         }
@@ -962,10 +956,10 @@ async function countOpenAIMessages(queryModel, messages) {
             num_tokens += 9;
         }
 
-        return num_tokens;
+        return { token_count: num_tokens, estimated };
     } catch (error) {
         console.error('An error counting tokens, using fallback estimation method', error);
-        return guesstimate(JSON.stringify(messages));
+        return { token_count: guesstimate(JSON.stringify(messages)), estimated: true };
     }
 }
 
@@ -973,6 +967,7 @@ router.post('/openai/count', async function (req, res) {
     if (!req.body) return res.sendStatus(400);
 
     const queryModel = String(req.query.model || '');
+    const includeStatus = req.query.include_status === 'true';
     if (req.query.per_message === 'true') {
         if (!Array.isArray(req.body) || req.body.length > TOKEN_COUNT_BATCH_SIZE || req.body.some(m => !m || typeof m !== 'object' || Array.isArray(m))) {
             return res.sendStatus(400);
@@ -981,12 +976,16 @@ router.post('/openai/count', async function (req, res) {
         // Count each item as its own request. Encoding a joined prompt changes padding and token boundaries.
         const counts = [];
         for (const message of req.body) {
-            counts.push(await countOpenAIMessages(queryModel, [message]));
+            const result = await countOpenAIMessages(queryModel, [message]);
+            // Stop speculative work and let the client retry on demand.
+            if (result.estimated) return res.send({ estimated: true });
+            counts.push(result.token_count);
         }
-        return res.send({ token_counts: counts });
+        return res.send(includeStatus ? { token_counts: counts, estimated: false } : { token_counts: counts });
     }
 
-    return res.send({ token_count: await countOpenAIMessages(queryModel, req.body) });
+    const result = await countOpenAIMessages(queryModel, req.body);
+    return res.send(includeStatus ? result : { token_count: result.token_count });
 });
 
 router.post('/remote/kobold/count', async function (request, response) {
