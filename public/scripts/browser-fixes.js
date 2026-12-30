@@ -65,7 +65,102 @@ function addSafariPatch() {
     }
 }
 
+// Some keyboards shrink only the visual viewport and then pan it to the caret.
+function keepChatInputVisible() {
+    const viewport = window.visualViewport;
+    const panel = document.getElementById('sheld');
+    const input = document.getElementById('send_textarea');
+    if (!viewport || !panel || !input) return;
+
+    const mobile = window.matchMedia('(max-width: 1000px) and (pointer: coarse)');
+    let frame = 0;
+    function restore() {
+        if (!panel.classList.contains('keyboard-overlay')) return;
+        panel.style.removeProperty('--keyboard-panel-height');
+        panel.classList.remove('keyboard-overlay');
+    }
+    function update() {
+        frame = 0;
+        if (!mobile.matches || Math.abs(viewport.scale - 1) > 0.02 || document.activeElement !== input
+            || document.body.matches('.movingUI, .waifuMode') || panel.matches('.resizing, [data-dragged="true"]')
+            || panel.style.height || panel.style.top) return restore();
+
+        const body = document.body.getBoundingClientRect();
+        const bottom = viewport.offsetTop + viewport.height;
+        // Ignore toolbar movement and browsers that already resized the layout.
+        if (body.height - viewport.height < 100 || body.bottom - bottom <= 2) return restore();
+        const available = Math.floor(bottom - panel.getBoundingClientRect().top);
+        if (available <= input.offsetHeight) return restore();
+        panel.style.setProperty('--keyboard-panel-height', available + 'px');
+        panel.classList.add('keyboard-overlay');
+    }
+    function schedule() {
+        if (!frame) frame = requestAnimationFrame(update);
+    }
+    function focus() {
+        if (!mobile.matches) return;
+        viewport.addEventListener('resize', schedule);
+        viewport.addEventListener('scroll', schedule);
+        schedule();
+    }
+    // Let chat controls take focus, but don't resize the scrolling chat under the pointer.
+    // Touch taps also dispatch mousedown before the focus change.
+    const chat = document.getElementById('chat');
+    let chatPress = false;
+    chat?.addEventListener('mousedown', event => {
+        if (event.button !== 0 || document.activeElement !== input || !panel.classList.contains('keyboard-overlay')) return;
+        chatPress = true;
+        const controller = new AbortController();
+        const { signal } = controller;
+        function finish() {
+            controller.abort();
+            chatPress = false;
+            // Recheck focus after mouseup and click, including releases outside the chat.
+            if (document.activeElement !== input) schedule();
+        }
+        for (const type of ['mouseup', 'pointercancel', 'pointerdown', 'dragstart', 'keydown']) {
+            window.addEventListener(type, finish, { capture: true, signal });
+        }
+        window.addEventListener('blur', finish, { signal });
+        chat.addEventListener('scroll', finish, { signal });
+    }, true);
+    // Blur would move the pressed action before mouseup. The wand is added asynchronously.
+    const form = document.getElementById('send_form');
+    const menus = '#options_button, #extensionsMenuButton';
+    const actions = [
+        menus, '#send_but', '#mes_continue', '#mes_impersonate', '#mes_stop', '#file_form_reset',
+        '#rightSendForm > div.stscript_btn', '#leftSendForm > div.interactable[data-action-id]',
+        '#qr--bar .qr--buttons > div.qr--button.menu_button',
+    ].join(', ');
+    form?.addEventListener('mousedown', event => {
+        if (event.button !== 0 || document.activeElement !== input || !panel.classList.contains('keyboard-overlay')) return;
+        if (!(event.target instanceof Element)) return;
+        // Stop at nested controls rather than treating them as part of the surrounding action.
+        const control = event.target.closest(`${actions}, input, textarea, select, button, a[href], [contenteditable], [tabindex], [role]`);
+        if (control?.matches(actions)) event.preventDefault();
+    });
+    // Give menu triggers their usual focus once the click target is fixed, before positioning the popup.
+    form?.addEventListener('click', event => {
+        if (document.activeElement !== input || !panel.classList.contains('keyboard-overlay')) return;
+        const trigger = event.target instanceof Element && event.target.closest(menus);
+        if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
+    }, true);
+    input.addEventListener('focus', focus);
+    if (document.activeElement === input) focus();
+    mobile.addEventListener('change', () => {
+        if (document.activeElement === input) mobile.matches ? focus() : restore();
+    });
+    input.addEventListener('blur', () => {
+        viewport.removeEventListener('resize', schedule);
+        viewport.removeEventListener('scroll', schedule);
+        cancelAnimationFrame(frame);
+        frame = 0;
+        if (!chatPress) restore();
+    });
+}
+
 function applyBrowserFixes() {
+    keepChatInputVisible();
     if (isFirefox()) {
         sanitizeInlineQuotationOnCopy();
     }

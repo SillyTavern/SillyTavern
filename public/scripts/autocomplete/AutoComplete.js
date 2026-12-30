@@ -141,6 +141,21 @@ export class AutoComplete {
                 this.updatePositionDebounced();
             }
         }, options);
+        // A mobile keyboard can resize the chat panel without resizing the window.
+        const panel = textarea.id === 'send_textarea' && textarea.closest('#sheld');
+        if (panel) {
+            let lastHeight = panel.offsetHeight;
+            const observer = new ResizeObserver(() => {
+                const height = panel.offsetHeight;
+                if (height === lastHeight) return;
+                lastHeight = height;
+                if (!this.isActive || (!this.domWrap.isConnected && !this.detailsWrap.isConnected)) return;
+                cancelDebounce(this.updatePositionDebounced);
+                this.updatePosition();
+            });
+            observer.observe(panel);
+            options.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+        }
     }
 
     /** Release the listeners and UI owned by this autocomplete. */
