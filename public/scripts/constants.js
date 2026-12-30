@@ -27,6 +27,9 @@ export const IGNORE_SYMBOL = Symbol.for('ignore');
 /** Maximum number of independently counted messages per tokenizer request. */
 export const TOKEN_COUNT_BATCH_SIZE = 32;
 
+/** Maximum number of token count batches in flight for one chat. */
+export const TOKEN_COUNT_BATCH_CONCURRENCY = 4;
+
 /** Upper bound on text preloaded for one round of token counting. */
 export const TOKEN_COUNT_BATCH_CHARACTERS = 64 * 1024;
 

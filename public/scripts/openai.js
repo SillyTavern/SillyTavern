@@ -81,7 +81,7 @@ import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { t } from './i18n.js';
 import { ToolManager } from './tool-calling.js';
 import { accountStorage } from './util/AccountStorage.js';
-import { COMETAPI_IGNORE_PATTERNS, IGNORE_SYMBOL, MEDIA_DISPLAY, MEDIA_TYPE, TOKEN_COUNT_BATCH_CHARACTERS, TOKEN_COUNT_BATCH_SIZE } from './constants.js';
+import { COMETAPI_IGNORE_PATTERNS, IGNORE_SYMBOL, MEDIA_DISPLAY, MEDIA_TYPE, TOKEN_COUNT_BATCH_CHARACTERS, TOKEN_COUNT_BATCH_CONCURRENCY, TOKEN_COUNT_BATCH_SIZE } from './constants.js';
 import { syncNanoGptProvidersForModel, syncOpenRouterProvidersForModel, updateNanoGptProvidersWarning, updateOpenRouterProvidersWarning } from './textgen-models.js';
 
 export {
@@ -99,6 +99,7 @@ export {
 };
 
 let openai_messages_count = 0;
+let latestPromptRequest = 0;
 
 const default_main_prompt = 'Write {{char}}\'s next reply in a fictional chat between {{charIfNotGroup}} and {{user}}.';
 const default_nsfw_prompt = '';
@@ -884,32 +885,90 @@ function getHistoryMessageName(name) {
     }
 }
 
+const historyEncoder = new TextEncoder();
+
 /**
  * Only prefetch text. Expanding macros or loading attachments ahead of the budget check
  * could have side effects for history that will never be included in the prompt.
- * @param {{role: string, content: string, name?: string}[]} prompts Text candidates in consumption order.
+ * @param {{role: string, content: string, name?: string, media?: unknown[], invocations?: unknown[]}[]} prompts Text candidates in consumption order.
  * @param {number} start First candidate to consider.
  * @param {number} budget Tokens still available.
  * @param {boolean} history Include the optional chat participant name.
- * @returns {Promise<number>} Start of the next window.
+ * @param {number} [size] Remaining slots in this batch.
+ * @returns {{ messages: object[], next: number, cost: number }} Candidates and a conservative lookahead cost.
  */
-async function prefetchPromptTokens(prompts, start, budget, history) {
+function getPromptTokenBatch(prompts, start, budget, history, size = TOKEN_COUNT_BATCH_SIZE) {
     const messages = [];
     let chars = 0;
+    let plainText = true;
     let index = start;
     // This estimate only limits lookahead. The original per-message budget check is authoritative.
     const limit = Math.min(TOKEN_COUNT_BATCH_CHARACTERS, budget * BYTES_PER_TOKEN);
-    for (; index < prompts.length && index < start + TOKEN_COUNT_BATCH_SIZE; index++) {
-        const { role, content, name } = prompts[index];
+    for (; index < prompts.length && index < start + size; index++) {
+        const { role, content, name, media, invocations } = prompts[index];
         if (typeof content !== 'string' || !content) continue;
         if (chars + content.length > limit) break;
         chars += content.length;
         if (history && (TOKEN_COUNT_DYNAMIC_TEXT.test(content) || (name && typeof name !== 'string'))) continue;
+        if (media?.length || invocations) plainText = false;
         messages.push({ role: role || 'system', content, name: history ? getHistoryMessageName(name) : undefined });
     }
 
-    if (messages.length > 1) await prefetchOpenAITokenCounts(messages);
-    return Math.max(start + 1, index);
+    const next = Math.max(start + 1, index);
+    // Reserve one token per UTF-8 byte of the serialized messages for lookahead only.
+    // Keep the current batch but don't speculate past skipped text, macros or attachments.
+    const cost = history && plainText && messages.length === next - start
+        ? historyEncoder.encode(JSON.stringify(messages)).byteLength
+        : Infinity;
+    return { messages, next, cost };
+}
+
+/**
+ * Start only a bounded number of text batches. Consume them in history order,
+ * leaving all actual token accounting and insertion to populateChatHistory.
+ * @param {object[]} history Chat messages in consumption order.
+ * @param {ChatCompletion} chatCompletion Current prompt budget.
+ * @returns {(index: number) => Promise<{next: number, active: boolean}>} Progress of the sliding window.
+ */
+function createHistoryPrefetch(history, chatCompletion) {
+    const pending = [];
+    const chatId = getCurrentChatId();
+    const model = getTokenizerModel();
+    let start = 0;
+    return async (index) => {
+        // A chat switch must not redirect speculative work into the newly selected cache.
+        if (getCurrentChatId() !== chatId || getTokenizerModel() !== model) return { next: history.length, active: false };
+
+        // Keep preview and send batches aligned even when a cached prefix was skipped.
+        let size = TOKEN_COUNT_BATCH_SIZE;
+        if (index > start) {
+            size -= (index - start) % TOKEN_COUNT_BATCH_SIZE;
+            start = index;
+        }
+        let remaining = chatCompletion.tokenBudget;
+        for (const batch of pending) remaining -= batch.cost;
+        while (start < history.length && pending.length < TOKEN_COUNT_BATCH_CONCURRENCY) {
+            if (pending.length && remaining <= 0) break;
+            const { messages, next, cost } = getPromptTokenBatch(history, start, remaining, true, size);
+            if (pending.length && cost > remaining) break;
+            const ready = prefetchOpenAITokenCounts(messages).catch(error => {
+                console.warn('History token prefetch failed, counting messages individually.', error);
+                return false;
+            });
+            pending.push({ next, cost, ready });
+            start = next;
+            size = TOKEN_COUNT_BATCH_SIZE;
+            remaining -= cost;
+        }
+        const batch = pending.shift();
+        const active = await batch.ready;
+        // Stop advancing through warm batches. Pending requests still share the cache.
+        if (!active) {
+            pending.length = 0;
+            start = batch.next;
+        }
+        return { next: batch.next, active };
+    };
 }
 
 /**
@@ -984,17 +1043,22 @@ async function populateChatHistory(messages, prompts, chatCompletion, type = nul
 
     // Insert chat messages as long as there is budget available
     const chatPool = [...messages].reverse();
-    let nextBatch = 0;
-    for (let index = 0; index < chatPool.length; index++) {
-        if (index === nextBatch) {
-            nextBatch = await prefetchPromptTokens(chatPool, index, chatCompletion.tokenBudget, true);
-        }
+    const prefetchHistory = createHistoryPrefetch(chatPool, chatCompletion);
+    let windowState = { next: 0, active: false };
+    let index = 0;
+    // Let the normal cache lookup start the window. A warm history never needs
+    // candidate messages, serialized batch sizes or a second cache lookup.
+    const onCacheMiss = async () => {
+        if (index >= windowState.next) windowState = await prefetchHistory(index);
+    };
+    for (; index < chatPool.length; index++) {
+        if (windowState.active && index === windowState.next) windowState = await prefetchHistory(index);
         const chatPrompt = chatPool[index];
 
         // We do not want to mutate the prompt
         const prompt = new Prompt(chatPrompt);
         prompt.identifier = `chatHistory-${messages.length - index}`;
-        const chatMessage = await Message.fromPromptAsync(promptManager.preparePrompt(prompt), { name: getHistoryMessageName(prompt.name) });
+        const chatMessage = await Message.fromPromptAsync(promptManager.preparePrompt(prompt), { name: getHistoryMessageName(prompt.name), onCacheMiss });
 
         /**
          * Inline a media attachment into the chat message.
@@ -1251,7 +1315,9 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
         return prompt.identifier === 'main' || !promptManager.isPromptDisabledForActiveCharacter(prompt.identifier);
     });
     for (let index = 0; index < textPrompts.length;) {
-        index = await prefetchPromptTokens(textPrompts, index, chatCompletion.tokenBudget, false);
+        const batch = getPromptTokenBatch(textPrompts, index, chatCompletion.tokenBudget, false);
+        await prefetchOpenAITokenCounts(batch.messages);
+        index = batch.next;
     }
 
     // Character and world information
@@ -1584,7 +1650,7 @@ async function preparePromptsForChatCompletion({ scenario, charPersonality, name
  * @param {object[]} content.messages - An array of messages to be used as chat history.
  * @param {string[]} content.messageExamples - An array of messages to be used as dialogue examples.
  * @param dryRun - Whether this is a live call or not.
- * @returns {Promise<(any[]|boolean)[]>} An array where the first element is the prepared chat and the second element is a boolean flag.
+ * @returns {Promise<[any[] | null, Record<string, number> | false]>} Chat and its token breakdown.
  */
 export async function prepareOpenAIMessages({
     name2,
@@ -1607,6 +1673,8 @@ export async function prepareOpenAIMessages({
     // Without a character selected, there is no way to accurately calculate tokens
     if (!promptManager.activeCharacter && dryRun) return [null, false];
 
+    const request = ++latestPromptRequest;
+    let counts;
     const chatCompletion = new ChatCompletion();
     if (power_user.console_log_prompts) chatCompletion.enableLogging();
 
@@ -1649,8 +1717,14 @@ export async function prepareOpenAIMessages({
             chatCompletion.log('----------------------------------------------------');
         }
     } finally {
-        // Pass chat completion to prompt manager for inspection
-        promptManager.setChatCompletion(chatCompletion);
+        // A preview can finish after a send that shared its pending counts.
+        // Return its own breakdown without replacing the newer prompt in the UI.
+        if (dryRun && request !== latestPromptRequest) {
+            counts = promptManager.getTokenCountsForMessages(chatCompletion.getMessages());
+        } else {
+            promptManager.setChatCompletion(chatCompletion);
+            counts = { ...promptManager.tokenHandler.getCounts() };
+        }
 
         if (oai_settings.squash_system_messages && dryRun == false) {
             await chatCompletion.squashSystemMessages();
@@ -1665,9 +1739,11 @@ export async function prepareOpenAIMessages({
     const eventData = { chat, dryRun };
     await eventSource.emit(event_types.CHAT_COMPLETION_PROMPT_READY, eventData);
 
-    openai_messages_count = chat.filter(x => !x?.tool_calls && ['user', 'assistant', 'tool'].includes(x?.role)).length || 0;
+    if (!dryRun || request === latestPromptRequest) {
+        openai_messages_count = chat.filter(x => !x?.tool_calls && ['user', 'assistant', 'tool'].includes(x?.role)).length || 0;
+    }
 
-    return [chat, promptManager.tokenHandler.counts];
+    return [chat, counts];
 }
 
 /**
@@ -3579,7 +3655,7 @@ async function calculateLogitBias() {
 
 class TokenHandler {
     /**
-     * @param {(messages: object[] | object, full?: boolean) => Promise<number>} countTokenAsyncFn Function to count tokens
+     * @param {typeof countTokensOpenAIAsync} countTokenAsyncFn Function to count tokens
      */
     constructor(countTokenAsyncFn) {
         this.countTokenAsyncFn = countTokenAsyncFn;
@@ -3616,11 +3692,13 @@ class TokenHandler {
      * @param {object|any[]} messages Messages to count tokens for
      * @param {boolean} [full] Count full tokens
      * @param {string} [type] Identifier for the token count
+     * @param {{onCacheMiss?: () => Promise<void>}} [options] Optional history prefetch.
      * @returns {Promise<number>} The token count
      */
-    async countAsync(messages, full, type) {
-        const token_count = await this.countTokenAsyncFn(messages, full);
-        this.counts[type] += token_count;
+    async countAsync(messages, full, type, options) {
+        const token_count = await this.countTokenAsyncFn(messages, full, options);
+        // Individual messages are accounted for by their section after budget checks.
+        if (type !== undefined) this.counts[type] += token_count;
 
         return token_count;
     }
@@ -3715,15 +3793,16 @@ class Message {
      * @param {string} identifier
      * @param {object} [options] Optional message properties.
      * @param {string} [options.name] Participant name included in the initial token count.
+     * @param {() => Promise<void>} [options.onCacheMiss] Optional history prefetch.
      * @returns {Promise<Message>} Message instance
      */
-    static async createAsync(role, content, identifier, { name } = {}) {
+    static async createAsync(role, content, identifier, options = {}) {
         const message = new Message(role, content, identifier);
 
-        if (name !== undefined) {
-            await message.setName(name);
+        if (options.name !== undefined) {
+            await message.setName(options.name, options);
         } else if (typeof message.content === 'string' && message.content.length > 0) {
-            message.tokens = await tokenHandler.countAsync({ role: message.role, content: message.content });
+            message.tokens = await tokenHandler.countAsync({ role: message.role, content: message.content }, undefined, undefined, options);
         }
 
         return message;
@@ -3758,11 +3837,12 @@ class Message {
     /**
      * Add a name to the message.
      * @param {string} name Name to set for the message.
+     * @param {{onCacheMiss?: () => Promise<void>}} [options] Optional history prefetch.
      * @returns {Promise<void>}
      */
-    async setName(name) {
+    async setName(name, options) {
         this.name = name;
-        this.tokens = await tokenHandler.countAsync({ role: this.role, content: this.content, name: this.name });
+        this.tokens = await tokenHandler.countAsync({ role: this.role, content: this.content, name: this.name }, undefined, undefined, options);
     }
 
     /**
@@ -3953,10 +4033,11 @@ class Message {
      * @param {Object} prompt - The prompt object.
      * @param {object} [options] Optional message properties.
      * @param {string} [options.name] Participant name.
+     * @param {() => Promise<void>} [options.onCacheMiss] Optional history prefetch.
      * @returns {Promise<Message>} A new instance of Message.
      */
-    static fromPromptAsync(prompt, { name } = {}) {
-        return Message.createAsync(prompt.role, prompt.content, prompt.identifier, { name });
+    static fromPromptAsync(prompt, options = {}) {
+        return Message.createAsync(prompt.role, prompt.content, prompt.identifier, options);
     }
 
     /**
