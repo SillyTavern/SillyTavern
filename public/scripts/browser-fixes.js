@@ -106,10 +106,17 @@ function keepChatInputVisible() {
     // Blur would move the pressed action before mouseup. The wand is added asynchronously.
     const form = document.getElementById('send_form');
     const menus = '#options_button, #extensionsMenuButton';
-    const actions = `${menus}, #send_but, #mes_continue, #mes_impersonate, #mes_stop, #stscript_pause, #stscript_continue, #stscript_stop, #file_form_reset`;
+    const actions = [
+        menus, '#send_but', '#mes_continue', '#mes_impersonate', '#mes_stop', '#file_form_reset',
+        '#rightSendForm > div.stscript_btn', '#leftSendForm > div.interactable[data-action-id]',
+        '#qr--bar .qr--buttons > div.qr--button.menu_button',
+    ].join(', ');
     form?.addEventListener('mousedown', event => {
         if (event.button !== 0 || document.activeElement !== input || !panel.classList.contains('keyboard-overlay')) return;
-        if (event.target instanceof Element && event.target.closest(actions)) event.preventDefault();
+        if (!(event.target instanceof Element)) return;
+        // Stop at nested controls rather than treating them as part of the surrounding action.
+        const control = event.target.closest(`${actions}, input, textarea, select, button, a[href], [contenteditable], [tabindex], [role]`);
+        if (control?.matches(actions)) event.preventDefault();
     });
     // Give menu triggers their usual focus once the click target is fixed, before positioning the popup.
     form?.addEventListener('click', event => {

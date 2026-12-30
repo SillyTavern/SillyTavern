@@ -60,6 +60,31 @@ test('keep the focused input and send button visible when the keyboard pans to t
                 await expect(action).toHaveAttribute('data-clicks', '2');
                 await expect(input).toBeFocused();
             }
+            // Mount a docked reply after focus without registering or sending a real reply.
+            const mounted = await page.evaluateHandle(async () => {
+                const { QuickReply } = await import('/scripts/extensions/quick-reply/src/QuickReply.js');
+                const reply = new QuickReply();
+                reply.label = 'Test reply';
+                reply.message = 'Test reply';
+                const button = reply.render();
+                button.dataset.clicks = '0';
+                reply.onExecute = () => { button.dataset.clicks = String(Number(button.dataset.clicks) + 1); };
+                const group = document.createElement('div');
+                group.className = 'qr--buttons';
+                group.append(button);
+                const bar = document.getElementById('qr--bar') ?? document.createElement('div');
+                bar.prepend(group);
+                if (bar.isConnected) return group;
+                bar.id = 'qr--bar';
+                document.getElementById('send_form').prepend(bar);
+                return bar;
+            });
+            const reply = page.locator('#qr--bar .qr--button[data-clicks]');
+            await expect(reply).toHaveAttribute('tabindex', '0');
+            await reply.locator('.qr--button-label').tap();
+            await expect(reply).toHaveAttribute('data-clicks', '1');
+            await expect(input).toBeFocused();
+            await mounted.evaluate(element => element.remove());
             await page.locator('#options_button').tap();
             await expect(page.locator('#options')).toBeVisible();
             await page.locator('#options_button').tap();
