@@ -312,7 +312,12 @@ function prepareTtsText(message, byParagraph = false) {
     }
 
     if (extension_settings.tts.skip_tags) {
+        // Blocks first: from an opening tag to the next closing tag with the same name.
+        text = text.replace(/<([^\s<>/]+)(?=[\s>])(?:"[^"]*"|[^"<>])*"?>[\s\S]*?<\/\1\s*>/gi, '');
+        // Then blocks where the names differ, such as <thinking>...</think>.
         text = text.replace(/<.*?>[\s\S]*?<\/.*?>/g, '').trim();
+        // Then the tags that are left, so the text around an unclosed tag is kept.
+        text = text.replace(/<\/?\p{L}(?:"[^"]*"|[^"<>])*"?>/gu, '').trim();
     }
 
     if (!extension_settings.tts.pass_asterisks) {

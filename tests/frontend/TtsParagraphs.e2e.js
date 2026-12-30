@@ -28,3 +28,33 @@ for (const filter of ['skip_tags', 'apply_regex']) {
         expect((await firstParagraph).text()).toBe('TTS: Answer');
     });
 }
+
+for (const [description, mes, expected] of [
+    ['the text around a tag that is never closed', '<pic prompt="1girl, a > b"> She smiles. <i>Hidden</i> Bye.', 'She smiles. Bye.'],
+    ['nothing from a block with another block in it', '<div><b>Hidden</b> hidden</div> Answer', 'Answer'],
+    ['nothing from a block closed with a different name', '<thinking>Hidden</think> Answer', 'Answer'],
+    ['text that only looks like a tag', 'I <3 you -> really', 'I <3 you -> really'],
+]) {
+    test('TTS with skipped tags narrates ' + description, async ({ page }) => {
+        const narration = page.waitForEvent('console', message => message.text().startsWith('TTS: '));
+        await page.evaluate(mes => {
+            const { chat, extensionSettings } = SillyTavern.getContext();
+            Object.assign(extensionSettings.tts, {
+                enabled: true,
+                narrate_by_paragraphs: false,
+                skip_tags: true,
+                apply_regex: false,
+            });
+            const id = chat.push({ name: 'Test', mes }) - 1;
+            const message = document.createElement('div');
+            message.className = 'mes';
+            message.setAttribute('mesid', String(id));
+            const button = document.createElement('button');
+            button.className = 'mes_narrate';
+            message.append(button);
+            document.body.append(message);
+            button.click();
+        }, mes);
+        expect((await narration).text()).toBe('TTS: ' + expected);
+    });
+}
