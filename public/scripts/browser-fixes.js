@@ -103,6 +103,12 @@ function keepChatInputVisible() {
         viewport.addEventListener('scroll', schedule);
         schedule();
     }
+    // Moving focus on press would restore the panel and move Send before mouseup.
+    document.getElementById('send_but')?.addEventListener('mousedown', event => {
+        if (event.button === 0 && document.activeElement === input && panel.classList.contains('keyboard-overlay')) {
+            event.preventDefault();
+        }
+    });
     input.addEventListener('focus', focus);
     if (document.activeElement === input) focus();
     mobile.addEventListener('change', () => {

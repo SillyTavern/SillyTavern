@@ -9,6 +9,15 @@ test('keep the focused input and send button visible when the keyboard pans to t
     const input = page.locator('#send_textarea');
     await input.fill('Unsent draft');
     await page.locator('#send_but').evaluate(button => button.classList.remove('displayNone'));
+    // Count real activations without letting the app send the draft.
+    const send = page.locator('#send_but');
+    await send.evaluate(button => {
+        button.dataset.clicks = '0';
+        button.addEventListener('click', event => {
+            event.stopImmediatePropagation();
+            button.dataset.clicks = String(Number(button.dataset.clicks) + 1);
+        }, true);
+    });
     const measure = (loss, offset, scale = 1) => page.evaluate(async ({ loss, offset, scale }) => {
         const vp = window.visualViewport;
         Object.defineProperties(vp, {
@@ -35,6 +44,17 @@ test('keep the focused input and send button visible when the keyboard pans to t
         const overlay = await measure(keyboard, keyboard - 64);
         expect.soft(overlay.hit).toBe(true);
         expect.soft(overlay.bottom).toBeLessThanOrEqual(overlay.visible + 1);
+        if (width === 390) {
+            const rect = await send.boundingBox();
+            const x = rect.x + rect.width / 2;
+            const y = rect.y + rect.height / 2;
+            await page.mouse.click(x, y);
+            await expect(send).toHaveAttribute('data-clicks', '1');
+            await expect(input).toBeFocused();
+            await page.touchscreen.tap(x, y);
+            await expect(send).toHaveAttribute('data-clicks', '2');
+            await expect(input).toBeFocused();
+        }
         expect.soft((await measure(keyboard, 0, 1.4)).bottom).toBeCloseTo(base.bottom, 0);
         await measure(keyboard, 0);
         await input.blur();
