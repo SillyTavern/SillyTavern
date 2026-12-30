@@ -441,6 +441,45 @@ test.describe('Chat Completion history token counting', () => {
         });
     }
 
+    test('uses fallback tokenizer counts only for the current generation', async ({ page }) => {
+        const sizes = [];
+        let fallback = true;
+        await page.route('**/api/tokenizers/openai/count?*', async route => {
+            const body = route.request().postDataJSON();
+            if (!body[0]?.content?.startsWith('Fallback ')) return route.continue();
+            sizes.push(body.length);
+            const counts = body.map(() => fallback ? 12 : 30);
+            const result = body.length > 1 ? { token_counts: counts } : { token_count: counts[0] };
+            await route.fulfill({ json: { ...result, estimated: fallback, fallback } });
+        });
+
+        const count = (start = false) => page.evaluate(async start => {
+            const { countTokensOpenAIAsync, saveTokenCache } = await import('./scripts/tokenizers.js');
+            const { oai_settings } = await import('./scripts/openai.js');
+            const { eventSource, event_types } = await import('./script.js');
+            Object.assign(oai_settings, { chat_completion_source: 'openai', openai_model: 'qwen2' });
+            if (start) await eventSource.emit(event_types.GENERATION_STARTED, 'normal', {}, true);
+            const messages = ['A', 'B'].map(content => ({ role: 'user', content: 'Fallback ' + content }));
+            const single = { role: 'user', content: 'Fallback single' };
+            const result = await countTokensOpenAIAsync(messages, true);
+            const one = await countTokensOpenAIAsync(single, true);
+            await saveTokenCache();
+            return [result, one];
+        }, start);
+
+        expect(await count()).toEqual([24, 12]);
+        expect(await count()).toEqual([24, 12]);
+        expect(sizes).toEqual([2, 1]);
+        await testSetup.awaitST({ page });
+        expect(await count()).toEqual([24, 12]);
+        expect(sizes).toEqual([2, 1, 2, 1]);
+        fallback = false;
+        expect(await count(true)).toEqual([60, 30]);
+        await testSetup.awaitST({ page });
+        expect(await count()).toEqual([60, 30]);
+        expect(sizes).toEqual([2, 1, 2, 1, 2, 1]);
+    });
+
     test('uses unmarked counts from older servers without persisting them', async ({ page }) => {
         const requests = [];
         await page.route('**/api/tokenizers/openai/count?*', async route => {
@@ -466,7 +505,7 @@ test.describe('Chat Completion history token counting', () => {
             const { getStringHash } = await import('./scripts/utils.js');
             const store = localforage.createInstance({ name: 'SillyTavern_ChatCompletions' });
             const key = 'gemma-' + getStringHash(JSON.stringify(message));
-            await store.setItem('tokenCache', { undefined: { [key]: 100000 } });
+            await store.setItem('tokenCache', { undefined: { [key]: 100000, [key + '-v2']: 100000 } });
         }, message);
         await testSetup.awaitST({ page });
         const count = await page.evaluate(async message => {

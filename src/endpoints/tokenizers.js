@@ -206,6 +206,9 @@ class SentencePieceTokenizer {
  * Web tokenizer for tokenizing text.
  */
 class WebTokenizer {
+    /** The bundled substitute may produce different counts from the requested tokenizer. */
+    usingFallback = false;
+
     /**
      * @type {Promise<Tokenizer|null>|undefined} Concurrent callers must wait for the same fully loaded tokenizer.
      */
@@ -243,6 +246,7 @@ class WebTokenizer {
             const pathToModel = await getPathToTokenizer(this.#model, this.#fallbackModel);
             const fileBuffer = await fs.promises.readFile(pathToModel);
             const instance = await Tokenizer.fromJSON(fileBuffer);
+            this.usingFallback = pathToModel === this.#fallbackModel;
             console.info('Instantiated the tokenizer for', path.parse(pathToModel).name);
             return instance;
         } catch (error) {
@@ -907,16 +911,18 @@ router.post('/openai/decode', async function (req, res) {
  * Count one request, including any fixed overhead added by the tokenizer.
  * @param {string} queryModel Requested model name.
  * @param {object[]} messages Messages in this request.
- * @returns {Promise<{token_count: number, estimated: boolean}>} Only exact counts may be cached.
+ * @returns {Promise<{token_count: number, estimated: boolean, fallback?: boolean}>} Only exact counts may be persisted.
  */
 async function countOpenAIMessages(queryModel, messages) {
     try {
         const model = getTokenizerModel(queryModel);
 
         if (webTokenizers.includes(model)) {
-            const instance = await getWebTokenizer(model).get();
+            const tokenizer = getWebTokenizer(model);
+            const instance = await tokenizer.get();
             if (!instance) throw new Error(`Failed to load the ${model} tokenizer`);
-            return { token_count: countWebTokenizerTokens(instance, messages), estimated: false };
+            const token_count = countWebTokenizerTokens(instance, messages);
+            return tokenizer.usingFallback ? { token_count, estimated: true, fallback: true } : { token_count, estimated: false };
         }
 
         if (sentencepieceTokenizers.includes(model)) {
@@ -975,13 +981,16 @@ router.post('/openai/count', async function (req, res) {
 
         // Count each item as its own request. Encoding a joined prompt changes padding and token boundaries.
         const counts = [];
+        let fallback = false;
         for (const message of req.body) {
             const result = await countOpenAIMessages(queryModel, [message]);
-            // Stop speculative work and let the client retry on demand.
-            if (result.estimated) return res.send({ estimated: true });
+            // A substitute tokenizer still returns usable counts. Discard partial or failed encodings.
+            if (result.estimated && !result.fallback) return res.send({ estimated: true });
+            if (result.fallback) fallback = true;
             counts.push(result.token_count);
         }
-        return res.send(includeStatus ? { token_counts: counts, estimated: false } : { token_counts: counts });
+        if (!includeStatus) return res.send({ token_counts: counts });
+        return res.send(fallback ? { token_counts: counts, estimated: true, fallback } : { token_counts: counts, estimated: false });
     }
 
     const result = await countOpenAIMessages(queryModel, req.body);

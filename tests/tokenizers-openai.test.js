@@ -1,4 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from '@jest/globals';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SentencePieceProcessor } from '@agnai/sentencepiece-js';
 import { Tokenizer } from '@agnai/web-tokenizers';
@@ -6,17 +9,23 @@ import { TOKEN_COUNT_BATCH_SIZE } from '../public/scripts/constants.js';
 import { setConfigFilePath } from '../src/util.js';
 
 const originalCwd = process.cwd();
+const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'st-tokenizers-'));
 let count;
 
 beforeAll(async () => {
     process.chdir(fileURLToPath(new URL('../', import.meta.url)));
     setConfigFilePath('default/config.yaml');
+    global.DATA_ROOT = dataRoot;
+    process.env.SILLYTAVERN_ENABLEDOWNLOADABLETOKENIZERS = 'false';
     const { router } = await import('../src/endpoints/tokenizers.js');
     count = router.stack.find(layer => layer.route?.path === '/openai/count').route.stack.at(-1).handle;
 });
 
 afterEach(() => jest.restoreAllMocks());
-afterAll(() => process.chdir(originalCwd));
+afterAll(() => {
+    process.chdir(originalCwd);
+    fs.rmSync(dataRoot, { recursive: true, force: true });
+});
 
 async function request(model, body, perMessage = false, includeStatus = false) {
     const query = { model };
@@ -88,6 +97,16 @@ describe('Chat Completion token counts', () => {
         expect(first).toEqual({ token_count: expect.any(Number) });
         expect(second).toEqual(first);
         expect(load).toHaveBeenCalledTimes(2);
+    });
+
+    test('marks a substitute tokenizer without changing legacy counts', async () => {
+        const local = await request('llama3', messages);
+        const batch = await request('llama3', messages, true);
+        expect(await request('qwen2', messages)).toEqual(local);
+        expect(await request('qwen2', messages, true)).toEqual(batch);
+        expect(await request('qwen2', messages, false, true)).toEqual({ ...local, estimated: true, fallback: true });
+        expect(await request('qwen2', messages, true, true)).toEqual({ ...batch, estimated: true, fallback: true });
+        expect(await request('llama3', messages, true, true)).toEqual({ ...batch, estimated: false });
     });
 
     test('discards prefetch results if a later message cannot be encoded', async () => {

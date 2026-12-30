@@ -853,7 +853,7 @@ export function countTokensOpenAI(messages, full = false) {
         }
 
         const cacheKey = getOpenAITokenCacheKey(model, message);
-        const cachedCount = cacheObject[cacheKey];
+        const cachedCount = getCachedOpenAITokenCount(cacheObject, cacheKey);
 
         if (typeof cachedCount === 'number') {
             token_count += cachedCount;
@@ -881,6 +881,23 @@ export function countTokensOpenAI(messages, full = false) {
 export const TOKEN_COUNT_DYNAMIC_TEXT = /{{|<(?:user|bot|char|charifnotgroup|group)>/i;
 
 let supportsPerMessageCount = true;
+
+// A substitute tokenizer can be used for this generation, but may change after a server restart.
+/** @type {WeakMap<object, Map<string, number>>} */
+let fallbackCounts = new WeakMap();
+
+function getCachedOpenAITokenCount(cache, key) {
+    return cache[key] ?? fallbackCounts.get(cache)?.get(key);
+}
+
+function storeOpenAITokenCount(cache, key, count, status, generation) {
+    if (status.estimated === false && !status.fallback) {
+        cache[key] = count;
+    } else if (status.estimated === true && status.fallback === true && generation === fallbackCounts) {
+        if (!generation.has(cache)) generation.set(cache, new Map());
+        generation.get(cache).set(key, count);
+    }
+}
 
 // Keep in-flight work out of the serializable cache. Each chat owns a separate cache object.
 /** @type {WeakMap<object, { batches: Map<string, Promise<void>>, singles: Map<string, Promise<number>> }>} */
@@ -913,7 +930,7 @@ async function prefetchTokenBatch(messages, model, cache) {
     let characters = 0;
     for (const message of messages) {
         const key = getOpenAITokenCacheKey(model, message);
-        if (typeof cache[key] === 'number' || missing.has(key) || singles.has(key)) continue;
+        if (typeof getCachedOpenAITokenCount(cache, key) === 'number' || missing.has(key) || singles.has(key)) continue;
         if (batches.has(key)) {
             requests.add(batches.get(key));
             continue;
@@ -948,7 +965,8 @@ async function prefetchTokenBatch(messages, model, cache) {
 
 async function requestTokenBatch(missing, model, cache) {
     try {
-        const { token_count, token_counts, estimated } = await jQuery.ajax({
+        const generation = fallbackCounts;
+        const data = await jQuery.ajax({
             type: 'POST',
             url: getOpenAITokenCountUrl(model) + '&per_message=true',
             data: JSON.stringify([...missing.values()]),
@@ -956,12 +974,13 @@ async function requestTokenBatch(missing, model, cache) {
             contentType: 'application/json',
         });
 
+        const { token_count, token_counts, estimated, fallback } = data;
         // Older servers may return a single total or unmarked estimates. Neither can populate the cache.
         if (estimated === undefined && (typeof token_count === 'number' || Array.isArray(token_counts))) {
             supportsPerMessageCount = false;
             return;
         }
-        if (estimated !== false) return;
+        if (estimated !== false && !fallback) return;
         if (!Array.isArray(token_counts) || token_counts.length !== missing.size || !token_counts.every(isValidTokenCount)) {
             console.warn('Invalid per-message token counts, counting messages individually.');
             return;
@@ -969,7 +988,7 @@ async function requestTokenBatch(missing, model, cache) {
 
         let index = 0;
         for (const key of missing.keys()) {
-            cache[key] = token_counts[index++];
+            storeOpenAITokenCount(cache, key, token_counts[index++], data, generation);
         }
     } catch (error) {
         console.warn('Token prefetch failed, counting messages individually.', error);
@@ -980,23 +999,24 @@ function isValidTokenCount(count) {
     return Number.isSafeInteger(count) && count >= 0;
 }
 
-function readOpenAITokenCount(data, cache, key) {
-    if (data.estimated === false && isValidTokenCount(data.token_count)) {
-        cache[key] = data.token_count;
+function readOpenAITokenCount(data, cache, key, generation = fallbackCounts) {
+    if (isValidTokenCount(data.token_count)) {
+        storeOpenAITokenCount(cache, key, data.token_count, data, generation);
     }
     return Number(data.token_count);
 }
 
 function getOpenAITokenCacheKey(model, message) {
     // Older entries cannot distinguish estimates from exact counts.
-    return `${model}-${getStringHash(JSON.stringify(message))}-v2`;
+    return `${model}-${getStringHash(JSON.stringify(message))}-v3`;
 }
 
 async function countUncachedMessage(data, model, cache, key) {
     const { batches, singles } = getPendingTokenCounts(cache);
     while (batches.has(key)) {
         await batches.get(key);
-        if (typeof cache[key] === 'number') return cache[key];
+        const cached = getCachedOpenAITokenCount(cache, key);
+        if (typeof cached === 'number') return cached;
     }
 
     // A failed batch leaves the key uncached. Only the first waiter should retry.
@@ -1008,6 +1028,7 @@ async function countUncachedMessage(data, model, cache, key) {
 }
 
 async function requestMessageCount(data, model, cache, key) {
+    const generation = fallbackCounts;
     const response = await jQuery.ajax({
         type: 'POST',
         url: getOpenAITokenCountUrl(model),
@@ -1016,7 +1037,7 @@ async function requestMessageCount(data, model, cache, key) {
         contentType: 'application/json',
     });
 
-    return readOpenAITokenCount(response, cache, key);
+    return readOpenAITokenCount(response, cache, key, generation);
 }
 
 /**
@@ -1042,8 +1063,9 @@ export async function countTokensOpenAIAsync(messages, full = false, { onCacheMi
     for (let index = 0; index < messages.length; index++) {
         const message = messages[index];
         const cacheKey = getOpenAITokenCacheKey(model, message);
-        if (typeof cacheObject[cacheKey] === 'number') {
-            token_count += cacheObject[cacheKey];
+        const cached = getCachedOpenAITokenCount(cacheObject, cacheKey);
+        if (typeof cached === 'number') {
+            token_count += cached;
             continue;
         }
 
@@ -1056,7 +1078,7 @@ export async function countTokensOpenAIAsync(messages, full = false, { onCacheMi
             await prefetchTokenBatch(messages.slice(index, nextBatch), model, cacheObject);
         }
 
-        const cachedCount = cacheObject[cacheKey];
+        const cachedCount = getCachedOpenAITokenCount(cacheObject, cacheKey);
         token_count += typeof cachedCount === 'number' ? cachedCount : await countUncachedMessage(data, model, cacheObject, cacheKey);
     }
 
@@ -1398,6 +1420,9 @@ export async function initTokenizers() {
         textgen_types.VLLM,
         textgen_types.APHRODITE,
     );
+    eventSource.on(event_types.GENERATION_STARTED, () => {
+        fallbackCounts = new WeakMap();
+    });
     eventSource.on(event_types.ONLINE_STATUS_CHANGED, async () => {
         // Clear tokenizer warning when (re)connecting to an LLM backend that supports tokenization
         if (main_api === 'textgenerationwebui' && TEXTGEN_TOKENIZERS.includes(textgen_settings.type)) {
