@@ -1549,8 +1549,8 @@ export function parseReasoningInSwipes(swipes, swipeInfoArray, duration) {
     for (let index = 0; index < swipes.length; index++) {
         const parsedReasoning = parseReasoningFromString(swipes[index]);
         if (parsedReasoning) {
-            swipes[index] = getRegexedString(parsedReasoning.content, regex_placement.REASONING);
-            swipeInfoArray[index].extra.reasoning = parsedReasoning.reasoning;
+            swipes[index] = parsedReasoning.content;
+            swipeInfoArray[index].extra.reasoning = getRegexedString(parsedReasoning.reasoning, regex_placement.REASONING);
             swipeInfoArray[index].extra.reasoning_duration = duration;
             swipeInfoArray[index].extra.reasoning_type = ReasoningType.Parsed;
         }
