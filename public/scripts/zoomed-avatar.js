@@ -10,8 +10,9 @@ const HANDLES = ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'];
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
 /**
- * Lets the zoomed avatar popup be dragged, resized from its edges, and zoomed with
- * the wheel or a pinch. The aspect ratio is kept, so the image is never cropped or stretched.
+ * Lets the zoomed avatar popup be dragged, resized, and zoomed with the wheel or a pinch.
+ * Edges change only the width or the height. Corners, wheel and pinch keep the current shape.
+ * The image is never cropped, and a double-click restores its original proportions.
  * @param {JQuery} $popup The .zoomed_avatar element, already attached to the document.
  */
 export function makeZoomedAvatarInteractive($popup) {
@@ -44,29 +45,30 @@ export function makeZoomedAvatarInteractive($popup) {
     function detach() {
         const { left, top, width } = popup.getBoundingClientRect();
         popup.classList.add('zoomed_avatar_adjusted');
+        img.style.setProperty('object-fit', 'fill', 'important'); // beats the stylesheet's contain !important
         popup.style.setProperty('max-width', 'none', 'important');
         popup.style.setProperty('max-height', 'none', 'important');
         Object.assign(popup.style, { transform: 'none', margin: '0', right: 'auto', bottom: 'auto' });
         apply({ left, top, width, height: width / ratio() });
     }
 
-    /** Width limited to sensible sizes, expressed for the image's aspect ratio. */
-    function limitWidth(width) {
-        const r = ratio();
-        const min = Math.max(MIN_SIDE, MIN_SIDE * r);
-        const max = Math.min(window.innerWidth * MAX_VIEWPORTS, window.innerHeight * MAX_VIEWPORTS * r);
+    /** Width limited to sensible sizes for the given width / height shape. */
+    function limitWidth(width, shape) {
+        const min = Math.max(MIN_SIDE, MIN_SIDE * shape);
+        const max = Math.min(window.innerWidth * MAX_VIEWPORTS, window.innerHeight * MAX_VIEWPORTS * shape);
         return clamp(width, min, Math.max(min, max));
     }
 
     /** Scales the popup so that the point under (fromX, fromY) ends up under (toX, toY). */
     function zoom(rect, factor, fromX, fromY, toX = fromX, toY = fromY) {
-        const width = limitWidth(rect.width * factor);
+        const shape = rect.width / rect.height;
+        const width = limitWidth(rect.width * factor, shape);
         const scale = width / rect.width;
         apply({
             left: toX - (fromX - rect.left) * scale,
             top: toY - (fromY - rect.top) * scale,
             width,
-            height: width / ratio(),
+            height: width / shape,
         });
     }
 
@@ -110,11 +112,22 @@ export function makeZoomedAvatarInteractive($popup) {
             return;
         }
 
-        // Turn the pointer movement into a width change, following whichever axis moved more
-        const byX = direction.includes('e') ? dx : direction.includes('w') ? -dx : 0;
-        const byY = (direction.includes('s') ? dy : direction.includes('n') ? -dy : 0) * ratio();
-        const width = limitWidth(rect.width + (Math.abs(byX) > Math.abs(byY) ? byX : byY));
-        const height = width / ratio();
+        // Positive when the dragged side moves outwards
+        const growX = direction.includes('e') ? dx : direction.includes('w') ? -dx : 0;
+        const growY = direction.includes('s') ? dy : direction.includes('n') ? -dy : 0;
+        let { width, height } = rect;
+
+        if (direction.length === 2) {
+            // Corner: keep the shape, following whichever axis moved more
+            const shape = rect.width / rect.height;
+            width = limitWidth(rect.width + (Math.abs(growX) > Math.abs(growY * shape) ? growX : growY * shape), shape);
+            height = width / shape;
+        } else if (growX) {
+            width = clamp(rect.width + growX, MIN_SIDE, window.innerWidth * MAX_VIEWPORTS);
+        } else {
+            height = clamp(rect.height + growY, MIN_SIDE, window.innerHeight * MAX_VIEWPORTS);
+        }
+
         apply({
             left: direction.includes('w') ? rect.right - width : rect.left,
             top: direction.includes('n') ? rect.bottom - height : rect.top,
@@ -148,9 +161,24 @@ export function makeZoomedAvatarInteractive($popup) {
         save();
     }, { passive: false });
 
+    // Double-click undoes any stretching
+    popup.addEventListener('dblclick', (e) => {
+        if (/** @type {HTMLElement} */ (e.target).closest('.dragClose')) return;
+        if (!popup.classList.contains('zoomed_avatar_adjusted')) return;
+        const { left, top, width } = popup.getBoundingClientRect();
+        apply({ left, top, width, height: width / ratio() });
+        save();
+    });
+
     // Restore the geometry saved by Moving UI
     if (shouldPersist() && power_user.movingUIState[popup.id]?.width) {
-        const restore = () => detach();
+        const restore = () => {
+            const state = power_user.movingUIState[popup.id];
+            detach();
+            const rect = popup.getBoundingClientRect();
+            const read = (key) => Number.isFinite(parseFloat(state[key])) ? parseFloat(state[key]) : rect[key];
+            apply({ left: read('left'), top: read('top'), width: read('width'), height: read('height') });
+        };
         img.complete ? restore() : img.addEventListener('load', restore, { once: true });
     }
 }
