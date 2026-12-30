@@ -2717,6 +2717,8 @@ async function resetMovablePanels(type) {
     if (zoomedAvatars.length > 0) {
         zoomedAvatars.forEach((avatar) => {
             avatar.classList.add('resizing');
+            avatar.classList.remove('zoomed_avatar_adjusted');
+            ['max-width', 'max-height', 'transform'].forEach((style) => avatar.style.removeProperty(style));
             panelStyles.forEach((style) => {
                 avatar.style[style] = '';
             });
