@@ -2811,6 +2811,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
         messageElement.find('.mes_bias').html(bias);
     }
 
+    messageElement.find('.mes_reasoning').empty();
     updateReasoningUI(messageElement);
 
     if (power_user.timestamp_model_icon && mes.extra?.api) {

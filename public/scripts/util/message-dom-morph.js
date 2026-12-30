@@ -94,6 +94,31 @@ function isSameLogicalDetails(fromEl, toEl) {
 }
 
 /**
+ * Captures the effective media resource signature for `<video>`/`<audio>` elements.
+ * Per HTML5 resource selection, a `src` attribute overrides child `<source>` elements;
+ * mutating `<source>` children on a reused media node does not re-run resource selection
+ * unless `.load()` is called after the DOM update.
+ * @param {Element} mediaEl
+ * @returns {string}
+ */
+function getMediaSourceSignature(mediaEl) {
+    if (mediaEl.hasAttribute('src')) {
+        return JSON.stringify({ src: mediaEl.getAttribute('src') ?? '' });
+    }
+    const sources = [];
+    for (let child = mediaEl.firstElementChild; child; child = child.nextElementSibling) {
+        if (child.nodeName === 'SOURCE') {
+            sources.push([
+                child.getAttribute('src') ?? '',
+                child.getAttribute('type') ?? '',
+                child.getAttribute('media') ?? '',
+            ]);
+        }
+    }
+    return JSON.stringify(sources);
+}
+
+/**
  * Parses HTML in an inert `<template>` document when available so unattached
  * media nodes do not start network loads before morphdom attaches them.
  * @param {HTMLElement} containerElement
@@ -149,6 +174,8 @@ export function morphMessageHtml(containerElement, htmlContent, { prepareTarget 
     }
 
     const detailsKeys = buildDetailsNodeKeys(containerElement, targetElement);
+    /** @type {Set<HTMLMediaElement>} */
+    const mediaToReload = new Set();
     morphdom(containerElement, targetElement, {
         childrenOnly: true,
         getNodeKey(node) {
@@ -172,6 +199,10 @@ export function morphMessageHtml(containerElement, htmlContent, { prepareTarget 
                     }
                 }
                 lastTemplateDefaultOpen.set(fromEl, nextDefaultOpen);
+            } else if ((fromEl.nodeName === 'VIDEO' || fromEl.nodeName === 'AUDIO') && fromEl.nodeName === toEl.nodeName) {
+                if (getMediaSourceSignature(fromEl) !== getMediaSourceSignature(toEl)) {
+                    mediaToReload.add(/** @type {HTMLMediaElement} */ (fromEl));
+                }
             }
             return true;
         },
@@ -181,4 +212,10 @@ export function morphMessageHtml(containerElement, htmlContent, { prepareTarget 
             }
         },
     });
+
+    for (const mediaEl of mediaToReload) {
+        if (containerElement.contains(mediaEl) && typeof mediaEl.load === 'function') {
+            mediaEl.load();
+        }
+    }
 }

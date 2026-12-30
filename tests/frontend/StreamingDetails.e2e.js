@@ -171,6 +171,28 @@ test.describe('Collapsible <details> preservation during streaming updates', () 
                 text: chatEl.querySelector('.mes_reasoning details').textContent,
             };
 
+            // Switching to a saved swipe on the same .mes element must reset inner reasoning <details> state.
+            context.chat[0].swipe_id = 1;
+            context.chat[0].mes = '<details><summary>Thoughts</summary><p>Swipe 2 body</p></details>';
+            context.chat[0].extra.reasoning = '<details><summary>Step 1</summary><p>Swipe 2 plan</p></details>';
+            updateMessageElement(context.chat[0], { messageId: 0, messageElement: renderedMessage });
+            const swipedReasoningDetails = chatEl.querySelector('.mes_reasoning details');
+            const afterSavedSwipe = {
+                newNode: swipedReasoningDetails !== reasoningInner,
+                open: swipedReasoningDetails.open,
+                text: swipedReasoningDetails.textContent,
+            };
+
+            // After switching swipes, in-swipe reasoning updates should still preserve user-toggled state.
+            swipedReasoningDetails.open = true;
+            reasoningHandler.updateReasoning(0, '<details><summary>Step 1</summary><p>Swipe 2 plan revised</p></details>', { persist: true });
+            reasoningHandler.updateDom(0);
+            const afterSwipedReasoningUpdate = {
+                sameNode: chatEl.querySelector('.mes_reasoning details') === swipedReasoningDetails,
+                open: chatEl.querySelector('.mes_reasoning details').open,
+                text: chatEl.querySelector('.mes_reasoning details').textContent,
+            };
+
             const display = new StreamingDisplay();
             display.show({ label: 'Streaming' });
             let afterDisplay;
@@ -188,7 +210,7 @@ test.describe('Collapsible <details> preservation during streaming updates', () 
                 display.hide({ instant: true });
             }
 
-            return { afterAuthorOpen, afterAuthorClose, afterUpdateBlock, afterReasoning, afterDisplay };
+            return { afterAuthorOpen, afterAuthorClose, afterUpdateBlock, afterReasoning, afterSavedSwipe, afterSwipedReasoningUpdate, afterDisplay };
         });
 
         expect(result.afterAuthorOpen).toEqual({
@@ -205,9 +227,109 @@ test.describe('Collapsible <details> preservation during streaming updates', () 
         expect(result.afterReasoning.sameNode).toBe(true);
         expect(result.afterReasoning.open).toBe(true);
         expect(result.afterReasoning.text).toContain('Plan A + B');
+        expect(result.afterSavedSwipe.newNode).toBe(true);
+        expect(result.afterSavedSwipe.open).toBe(false);
+        expect(result.afterSavedSwipe.text).toContain('Swipe 2 plan');
+        expect(result.afterSwipedReasoningUpdate.sameNode).toBe(true);
+        expect(result.afterSwipedReasoningUpdate.open).toBe(true);
+        expect(result.afterSwipedReasoningUpdate.text).toContain('Swipe 2 plan revised');
         expect(result.afterDisplay).toEqual({
             sameNode: true,
             open: true,
         });
+    });
+
+    test('reloads morphed inline media only when its effective source changes', async ({ page }) => {
+        const result = await page.evaluate(async () => {
+            const { updateMessageBlock, updateMessageElement } = await import('/script.js');
+            const context = window.SillyTavern.getContext();
+            const chatEl = document.getElementById('chat');
+            if (!chatEl) throw new Error('Missing #chat container');
+
+            context.chat.length = 0;
+            context.chat.push({
+                name: 'Bot',
+                is_user: false,
+                is_system: false,
+                mes: '<video controls><source src="/media-a.mp4" type="video/mp4"></video>'
+                    + '<audio controls><source src="/media-a.mp3" type="audio/mpeg"></audio><p>v1</p>',
+                extra: {},
+            });
+            chatEl.innerHTML = '';
+            const renderedMessage = updateMessageElement(context.chat[0], { messageId: 0 });
+            chatEl.appendChild(renderedMessage.get(0));
+
+            const video = chatEl.querySelector('.mes_text video');
+            const audio = chatEl.querySelector('.mes_text audio');
+            const videoLoads = [];
+            const audioLoads = [];
+            video.load = () => {
+                videoLoads.push({
+                    ownSrc: video.getAttribute('src'),
+                    sourceSrc: video.querySelector('source')?.getAttribute('src') ?? null,
+                });
+            };
+            audio.load = () => {
+                audioLoads.push({
+                    ownSrc: audio.getAttribute('src'),
+                    sourceSrc: audio.querySelector('source')?.getAttribute('src') ?? null,
+                });
+            };
+
+            // Updating surrounding text with identical <source> elements must not reload media.
+            context.chat[0].mes = '<video controls><source src="/media-a.mp4" type="video/mp4"></video>'
+                + '<audio controls><source src="/media-a.mp3" type="audio/mpeg"></audio><p>v2</p>';
+            updateMessageBlock(0, context.chat[0]);
+            const afterSameSource = {
+                sameVideo: chatEl.querySelector('.mes_text video') === video,
+                sameAudio: chatEl.querySelector('.mes_text audio') === audio,
+                videoLoadCount: videoLoads.length,
+                audioLoadCount: audioLoads.length,
+            };
+
+            // Changing <source> URLs must call .load() after the child <source> attributes are updated.
+            context.chat[0].mes = '<video controls><source src="/media-b.mp4" type="video/mp4"></video>'
+                + '<audio controls><source src="/media-b.mp3" type="audio/mpeg"></audio><p>v3</p>';
+            updateMessageBlock(0, context.chat[0]);
+            const afterChangedSource = {
+                sameVideo: chatEl.querySelector('.mes_text video') === video,
+                sameAudio: chatEl.querySelector('.mes_text audio') === audio,
+                videoLoads: videoLoads.slice(),
+                audioLoads: audioLoads.slice(),
+            };
+
+            // Switching from an own `src` attribute to a child `<source>` must also reload once updated.
+            context.chat[0].mes = '<video controls src="/media-c.mp4"></video><p>v4</p>';
+            updateMessageBlock(0, context.chat[0]);
+            const afterOwnSrc = videoLoads.slice();
+
+            context.chat[0].mes = '<video controls><source src="/media-d.mp4" type="video/mp4"></video><p>v5</p>';
+            updateMessageBlock(0, context.chat[0]);
+            const afterFallbackToSource = videoLoads.slice();
+
+            return { afterSameSource, afterChangedSource, afterOwnSrc, afterFallbackToSource };
+        });
+
+        expect(result.afterSameSource).toEqual({
+            sameVideo: true,
+            sameAudio: true,
+            videoLoadCount: 0,
+            audioLoadCount: 0,
+        });
+        expect(result.afterChangedSource).toEqual({
+            sameVideo: true,
+            sameAudio: true,
+            videoLoads: [{ ownSrc: null, sourceSrc: '/media-b.mp4' }],
+            audioLoads: [{ ownSrc: null, sourceSrc: '/media-b.mp3' }],
+        });
+        expect(result.afterOwnSrc).toEqual([
+            { ownSrc: null, sourceSrc: '/media-b.mp4' },
+            { ownSrc: '/media-c.mp4', sourceSrc: null },
+        ]);
+        expect(result.afterFallbackToSource).toEqual([
+            { ownSrc: null, sourceSrc: '/media-b.mp4' },
+            { ownSrc: '/media-c.mp4', sourceSrc: null },
+            { ownSrc: null, sourceSrc: '/media-d.mp4' },
+        ]);
     });
 });
