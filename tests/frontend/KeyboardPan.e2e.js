@@ -60,6 +60,24 @@ test('keep the focused input and send button visible when the keyboard pans to t
                 await expect(action).toHaveAttribute('data-clicks', '2');
                 await expect(input).toBeFocused();
             }
+            // Open the list before the visual viewport moves, without another input event.
+            await measure(0, 0);
+            await input.fill('/se');
+            const list = page.locator('body > .autoComplete-wrap:not(.isFloating) .autoComplete');
+            await expect(list).toBeVisible();
+            const anchorGap = () => list.evaluate(element => {
+                const field = document.getElementById('send_textarea');
+                return Math.abs(element.getBoundingClientRect().bottom - field.getBoundingClientRect().top);
+            });
+            await measure(keyboard, keyboard - 64);
+            expect(await anchorGap()).toBeLessThan(1);
+            await measure(0, 0);
+            expect(await anchorGap()).toBeLessThan(1);
+            await input.press('Escape');
+            await expect(list).toBeHidden();
+            await input.fill('Unsent draft');
+            await measure(keyboard, keyboard - 64);
+
             // Mount a docked reply after focus without registering or sending a real reply.
             const mounted = await page.evaluateHandle(async () => {
                 const { QuickReply } = await import('/scripts/extensions/quick-reply/src/QuickReply.js');
