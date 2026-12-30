@@ -5252,7 +5252,7 @@ a:hover {
 
 .mes_img {
     max-width: 100%;
-    max-height: 40vh;
+    max-height: var(--chat-image-max-height, 40vh);
     image-rendering: -webkit-optimize-contrast;
     cursor: pointer;
 }
