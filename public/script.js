@@ -492,6 +492,7 @@ export const DEFAULT_SAVE_EDIT_TIMEOUT = debounce_timeout.relaxed;
 /** @type {debounce_timeout} The debounce timeout used for printing. debounce_timeout.quick: 100 ms */
 export const DEFAULT_PRINT_TIMEOUT = debounce_timeout.quick;
 
+let reloadingAfterChatLoadError = false;
 let settingsSaveQueued = false;
 let activeSettingsSaves = 0;
 const queueSettingsSave = debounce((loopCounter) => {
@@ -8111,6 +8112,8 @@ export async function reloadAfterChatLoadError(error) {
     } catch (reloadError) {
         console.error('Error before reloading the page:', reloadError);
     }
+    // Staying at a settings warning would leave the failed chat inert.
+    reloadingAfterChatLoadError = true;
     window.location.reload();
     return new Promise(() => { });
 }
@@ -13187,7 +13190,8 @@ jQuery(async function () {
     await firstLoadInit();
 
     window.addEventListener('beforeunload', (e) => {
-        if (isChatSaving || this_edit_mes_id >= 0 || settingsSaveQueued || activeSettingsSaves > 0) {
+        const settingsPending = settingsSaveQueued || activeSettingsSaves > 0;
+        if (isChatSaving || this_edit_mes_id >= 0 || (settingsPending && !reloadingAfterChatLoadError)) {
             e.preventDefault();
             e.returnValue = true;
         }

@@ -3,6 +3,35 @@ import { testSetup } from './frontent-test-utils.js';
 
 test.beforeEach(testSetup.awaitST);
 
+test('a slow settings save does not prompt during a forced chat recovery reload', async ({ page }) => {
+    const dialogs = [];
+    page.on('dialog', async dialog => {
+        dialogs.push(dialog.type());
+        await dialog.accept();
+    });
+    // Stop at the next document and hold the recovery save past the reload deadline.
+    await page.route(page.url(), route => route.fulfill({ contentType: 'text/html', body: '<p>Reloaded</p>' }));
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/settings/save', async route => {
+        await pending;
+        await route.abort();
+    });
+    try {
+        await page.evaluate(async () => {
+            const { reloadAfterChatLoadError } = await import('/script.js');
+            void reloadAfterChatLoadError(new Error('Test chat load failure'));
+        });
+        const request = page.waitForRequest('**/api/settings/save');
+        await page.locator('.popup:popover-open .popup-button-ok, dialog[open] .popup-button-ok').click();
+        await request;
+        await expect(page.getByText('Reloaded', { exact: true })).toBeVisible();
+        expect(dialogs).toEqual([]);
+    } finally {
+        release();
+    }
+});
+
 test('a prompt toggle guards unload before and during the settings save', async ({ page }) => {
     await page.evaluate(async () => {
         (await import('/script.js')).changeMainAPI('openai');
