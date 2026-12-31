@@ -294,6 +294,55 @@ function isTtsProcessing() {
  * @typedef {ChatMessage & { id?: number, manual?: boolean, paragraphText?: string, segmentText?: string, segmentType?: string }} TtsMessage
  */
 
+/** An opening or closing tag. A quoted attribute value may contain < and >. */
+const TAG_REGEX = /<(\/?)([^\s<>/=]+)(?=[\s/>=])(?:=\s*(?:"[^"]*"|'[^']*')(?=[\s/>])|=(?!\s*(?:"[^"]*"|'[^']*')[\s/>])|[^<>=])*>/g;
+
+/**
+ * Remove each block from its opening tag to its closing tag. Tags without a partner are kept.
+ * @param {string} text Text to filter.
+ * @param {boolean} byName Pair only tags with the same name, and skip over blocks nested inside.
+ * @returns {string} Filtered text.
+ */
+function removeTagBlocks(text, byName) {
+    const tags = Array.from(text.matchAll(TAG_REGEX), match => ({
+        name: byName ? match[2].toLowerCase() : '',
+        closing: match[1] === '/',
+        start: match.index,
+        end: match.index + match[0].length,
+    }));
+    const closedNames = new Set(tags.filter(tag => tag.closing).map(tag => tag.name));
+    let result = '';
+    let position = 0;
+    tags.forEach((tag, index) => {
+        if (tag.closing || tag.start < position || !closedNames.has(tag.name)) {
+            return;
+        }
+        let depth = 0;
+        let end = 0;
+        for (let i = index; i < tags.length; i++) {
+            if (tags[i].name !== tag.name) {
+                continue;
+            }
+            depth += tags[i].closing ? -1 : 1;
+            if (!tags[i].closing) {
+                continue;
+            }
+            // The first closing tag ends the block, unless a later one balances it.
+            if (!end || depth === 0) {
+                end = tags[i].end;
+            }
+            if (depth === 0 || !byName) {
+                break;
+            }
+        }
+        if (end) {
+            result += text.slice(position, tag.start);
+            position = end;
+        }
+    });
+    return result + text.slice(position);
+}
+
 /**
  * Apply filters that can match across paragraph boundaries.
  * @param {TtsMessage} message Message to narrate.
@@ -312,12 +361,12 @@ function prepareTtsText(message, byParagraph = false) {
     }
 
     if (extension_settings.tts.skip_tags) {
-        // Blocks first: from an opening tag to the next closing tag with the same name.
-        text = text.replace(/<([^\s<>/]+)(?=[\s>])(?:"[^"]*"|[^"<>])*"?>[\s\S]*?<\/\1\s*>/gi, '');
+        // Blocks first: from an opening tag to its closing tag with the same name.
+        text = removeTagBlocks(text, true);
         // Then blocks where the names differ, such as <thinking>...</think>.
-        text = text.replace(/<.*?>[\s\S]*?<\/.*?>/g, '').trim();
+        text = removeTagBlocks(text, false);
         // Then the tags that are left, so the text around an unclosed tag is kept.
-        text = text.replace(/<\/?\p{L}(?:"[^"]*"|[^"<>])*"?>/gu, '').trim();
+        text = text.replace(TAG_REGEX, tag => /^<\/?\p{L}/u.test(tag) ? '' : tag).trim();
     }
 
     if (!extension_settings.tts.pass_asterisks) {

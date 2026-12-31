@@ -32,6 +32,9 @@ for (const filter of ['skip_tags', 'apply_regex']) {
 for (const [description, mes, expected] of [
     ['the text around a tag that is never closed', '<pic prompt="1girl, a > b"> She smiles. <i>Hidden</i> Bye.', 'She smiles. Bye.'],
     ['nothing from a block with another block in it', '<div><b>Hidden</b> hidden</div> Answer', 'Answer'],
+    ['nothing from a block nested in one with the same name', '<div><div><b>Hidden</b></div>Hidden</div> Answer', 'Answer'],
+    ['nothing from a block with a tag in a quoted attribute', '<div title=\'<i>\'>Hidden</div> Answer <i>Hidden</i>', 'Answer'],
+    ['nothing from a block that mentions its own tag', '<think>I should use <think> here</think> Answer', 'Answer'],
     ['nothing from a block closed with a different name', '<thinking>Hidden</think> Answer', 'Answer'],
     ['text that only looks like a tag', 'I <3 you -> really', 'I <3 you -> really'],
 ]) {
