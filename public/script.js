@@ -492,7 +492,18 @@ export const DEFAULT_SAVE_EDIT_TIMEOUT = debounce_timeout.relaxed;
 /** @type {debounce_timeout} The debounce timeout used for printing. debounce_timeout.quick: 100 ms */
 export const DEFAULT_PRINT_TIMEOUT = debounce_timeout.quick;
 
-export const saveSettingsDebounced = debounce((loopCounter = 0) => saveSettings(loopCounter), DEFAULT_SAVE_EDIT_TIMEOUT);
+let settingsSaveQueued = false;
+let activeSettingsSaves = 0;
+const queueSettingsSave = debounce((loopCounter) => {
+    settingsSaveQueued = false;
+    return saveSettings(loopCounter);
+}, DEFAULT_SAVE_EDIT_TIMEOUT);
+
+/** @param {number} [loopCounter] Number of temporary response length deferrals. */
+export function saveSettingsDebounced(loopCounter = 0) {
+    settingsSaveQueued = true;
+    queueSettingsSave(loopCounter);
+}
 export const saveCharacterDebounced = debounce(() => $('#create_button').trigger('click'), DEFAULT_SAVE_EDIT_TIMEOUT);
 
 /**
@@ -8489,7 +8500,11 @@ export async function getSettings(initLoaderHandle = null) {
 
 //MARK: saveSettings()
 export async function saveSettings(loopCounter = 0) {
-    if (deferSettingsSaveForCustomConnection()) return;
+    if (deferSettingsSaveForCustomConnection()) {
+        // The connection transition requeues this save when it releases.
+        settingsSaveQueued = true;
+        return;
+    }
     if (!settingsReady) {
         console.debug('Settings not ready, scheduling another save');
         saveSettingsDebounced();
@@ -8534,6 +8549,8 @@ export async function saveSettings(loopCounter = 0) {
         selected_proxy: selected_proxy,
     };
 
+    // Direct saves can overlap a debounced write. Each owns its own completion.
+    activeSettingsSaves++;
     try {
         const saveSettingsRequest = await compressRequest({
             method: 'POST',
@@ -8552,6 +8569,8 @@ export async function saveSettings(loopCounter = 0) {
     } catch (error) {
         console.error('Error saving settings:', error);
         toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Settings could not be saved`);
+    } finally {
+        activeSettingsSaves--;
     }
 }
 
@@ -13035,10 +13054,12 @@ jQuery(async function () {
         $('#char-management-dropdown').prop('selectedIndex', 0);
     });
 
-    $(window).on('beforeunload', () => {
+    // The user can still choose to stay during beforeunload. Stop playback
+    // and streaming only when leaving, including entry into the back/forward cache.
+    $(window).on('pagehide', () => {
         cancelTtsPlay();
         if (streamingProcessor) {
-            console.log('Page reloaded. Aborting streaming...');
+            console.log('Leaving page. Aborting streaming...');
             streamingProcessor.onStopStreaming();
         }
     });
@@ -13166,7 +13187,7 @@ jQuery(async function () {
     await firstLoadInit();
 
     window.addEventListener('beforeunload', (e) => {
-        if (isChatSaving || this_edit_mes_id >= 0) {
+        if (isChatSaving || this_edit_mes_id >= 0 || settingsSaveQueued || activeSettingsSaves > 0) {
             e.preventDefault();
             e.returnValue = true;
         }
