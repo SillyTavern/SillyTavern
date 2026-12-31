@@ -36,6 +36,8 @@ for (const [description, mes, expected] of [
     ['nothing from a block with a tag in a quoted attribute', '<div title=\'<i>\'>Hidden</div> Answer <i>Hidden</i>', 'Answer'],
     ['nothing from a block that mentions its own tag', '<think>I should use <think> here</think> Answer', 'Answer'],
     ['nothing from a block closed with a different name', '<thinking>Hidden</think> Answer', 'Answer'],
+    ['nothing from a block with a self-closing tag of the same name', '<div><div><b>Hidden</b></div>Hidden<div/></div> Answer', 'Answer'],
+    ['words on both sides of a line break tag', 'Hello<br>world', 'Hello world'],
     ['text that only looks like a tag', 'I <3 you -> really', 'I <3 you -> really'],
 ]) {
     test('TTS with skipped tags narrates ' + description, async ({ page }) => {

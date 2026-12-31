@@ -304,12 +304,13 @@ const TAG_REGEX = /<(\/?)([^\s<>/=]+)(?=[\s/>=])(?:=\s*(?:"[^"]*"|'[^']*')(?=[\s
  * @returns {string} Filtered text.
  */
 function removeTagBlocks(text, byName) {
+    // A self-closing tag, such as <pic/>, does not start a named block.
     const tags = Array.from(text.matchAll(TAG_REGEX), match => ({
         name: byName ? match[2].toLowerCase() : '',
         closing: match[1] === '/',
         start: match.index,
         end: match.index + match[0].length,
-    }));
+    })).filter(tag => !byName || text[tag.end - 2] !== '/');
     const closedNames = new Set(tags.filter(tag => tag.closing).map(tag => tag.name));
     let result = '';
     let position = 0;
@@ -365,7 +366,8 @@ function prepareTtsText(message, byParagraph = false) {
         text = removeTagBlocks(text, true);
         // Then blocks where the names differ, such as <thinking>...</think>.
         text = removeTagBlocks(text, false);
-        // Then the tags that are left, so the text around an unclosed tag is kept.
+        // Then the tags that are left, so the text around an unclosed tag is kept. A line break stays a line break.
+        text = text.replace(/<br(?=[\s/>])[^<>]*>/gi, '\n');
         text = text.replace(TAG_REGEX, tag => /^<\/?\p{L}/u.test(tag) ? '' : tag).trim();
     }
 
