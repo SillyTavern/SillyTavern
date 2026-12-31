@@ -31,6 +31,8 @@ const memoryCacheCapacity = getConfigValue('performance.memoryCacheCapacity', '1
 const memoryCache = new MemoryLimitedMap(memoryCacheCapacity);
 // Some Android devices require tighter memory management
 const isAndroid = process.platform === 'android';
+// How many characters are read before other requests get a turn
+const CHARACTER_BATCH_SIZE = 256;
 // Use shallow character data for the character list
 const useShallowCharacters = !!getConfigValue('performance.lazyLoadCharacters', false, 'boolean');
 const useDiskCache = !!getConfigValue('performance.useDiskCache', true, 'boolean');
@@ -1538,8 +1540,14 @@ router.post('/all', async function (request, response) {
     try {
         const files = fs.readdirSync(request.user.directories.characters);
         const pngFiles = files.filter(file => file.endsWith('.png'));
-        const processingPromises = pngFiles.map(file => processCharacter(file, request.user.directories, { shallow: useShallowCharacters }));
-        const data = (await Promise.all(processingPromises)).filter(c => c.name);
+        const characters = [];
+        for (const batch of _.chunk(pngFiles, CHARACTER_BATCH_SIZE)) {
+            const processingPromises = batch.map(file => processCharacter(file, request.user.directories, { shallow: useShallowCharacters }));
+            characters.push(...await Promise.all(processingPromises));
+            // Awaiting cached characters alone does not let the server handle other requests
+            await new Promise(resolve => setImmediate(resolve));
+        }
+        const data = characters.filter(c => c.name);
         return response.send(data);
     } catch (err) {
         console.error(err);
