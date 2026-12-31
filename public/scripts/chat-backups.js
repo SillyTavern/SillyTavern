@@ -151,21 +151,35 @@ class BackupsBrowser {
             return;
         }
 
-        this.#backupsListElement.innerHTML = '';
+        this.#backupsListElement.textContent = t`Loading…`;
 
-        const response = await fetch('/api/backups/chat/get', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            signal,
-        });
+        /** @type {import('../../src/endpoints/chats.js').ChatInfo[]} */
+        let backupsList;
+        try {
+            const response = await fetch('/api/backups/chat/get', {
+                method: 'POST',
+                headers: getRequestHeaders(),
+                signal,
+            });
 
-        if (!response.ok) {
-            console.error('Failed to load chat backups list:', response.statusText);
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status} ${response.statusText}`);
+            }
+
+            backupsList = await response.json();
+        } catch (error) {
+            if (!signal.aborted) {
+                console.error('Failed to load chat backups list:', error);
+                this.#backupsListElement.textContent = t`Could not load backups.`;
+            }
             return;
         }
 
-        /** @type {import('../../src/endpoints/chats.js').ChatInfo[]} */
-        const backupsList = await response.json();
+        if (signal.aborted) {
+            return;
+        }
+
+        this.#backupsListElement.textContent = backupsList.length ? '' : t`No backups found.`;
 
         for (const backup of backupsList.sort((a, b) => sortMoments(timestampToMoment(a.last_mes), timestampToMoment(b.last_mes)))) {
             const listItem = document.createElement('div');
