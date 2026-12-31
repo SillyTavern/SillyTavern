@@ -863,8 +863,55 @@ export function initRossMods() {
 
     const cssAutofit = CSS.supports('field-sizing', 'content');
 
-    if (cssAutofit) {
+    const mobile = isMobile();
+    if (cssAutofit || mobile) {
         let lastHeight = chatBlock.offsetHeight;
+        let lastViewportHeight = window.innerHeight;
+        let fullViewport = null;
+
+        function isChatEditor(element) {
+            return element instanceof HTMLTextAreaElement && element.matches('#curEditTextarea, .reasoning_edit_textarea');
+        }
+
+        function isChatInput(element) {
+            return element === sendTextArea || isChatEditor(element);
+        }
+
+        function releaseImageHeight() {
+            chatBlock.style.removeProperty('--chat-image-max-height');
+            fullViewport = null;
+        }
+
+        // Blur can precede the closing animation. Browser toolbars may also change
+        // the final height, so don't wait for the exact original size.
+        const releaseAfterBlur = debounce(() => {
+            if (fullViewport && !isChatInput(document.activeElement)) {
+                releaseImageHeight();
+            }
+        });
+
+        if (mobile) {
+            // Freeze the limit before the keyboard shrinks the viewport. By the time
+            // ResizeObserver runs, a long chat may already have lost its scroll position.
+            document.addEventListener('focusin', ({ target }) => {
+                if (fullViewport || !isChatInput(target)) {
+                    return;
+                }
+
+                fullViewport = { width: window.innerWidth, height: window.innerHeight };
+                const image = chatBlock.querySelector('.mes_img');
+                if (image) {
+                    chatBlock.style.setProperty('--chat-image-max-height', getComputedStyle(image).maxHeight);
+                }
+            });
+
+            document.addEventListener('focusout', ({ target }) => {
+                if (isChatInput(target)) {
+                    releaseAfterBlur();
+                }
+            });
+        }
+
         const chatBlockResizeObserver = new ResizeObserver((entries) => {
             for (const entry of entries) {
                 if (entry.target !== chatBlock) {
@@ -875,11 +922,34 @@ export function initRossMods() {
                 const newHeight = chatBlock.offsetHeight;
                 const deltaHeight = newHeight - lastHeight;
                 const isScrollAtBottom = Math.abs(chatBlock.scrollHeight - chatBlock.scrollTop - newHeight) <= threshold;
+                const keyboardResize = fullViewport && window.innerWidth === fullViewport.width &&
+                    window.innerHeight !== lastViewportHeight && window.innerHeight <= fullViewport.height;
 
-                if (!isScrollAtBottom && Math.abs(deltaHeight) > threshold) {
+                if (keyboardResize) {
+                    const editor = document.activeElement;
+                    if (isChatEditor(editor)) {
+                        // Both editors open with the caret at the end. The textarea can
+                        // shrink internally and still span both edges of the chat.
+                        const atEnd = editor.selectionStart === editor.value.length;
+                        if (atEnd) {
+                            editor.scrollTop = editor.scrollHeight;
+                        }
+                        const alignEnd = atEnd && editor.offsetHeight > chatBlock.clientHeight;
+                        editor.scrollIntoView({ block: alignEnd ? 'end' : 'nearest' });
+                    } else if (chatBlock.scrollHeight - chatBlock.scrollTop - lastHeight <= threshold) {
+                        chatBlock.scrollTop = chatBlock.scrollHeight;
+                    }
+                } else if (cssAutofit && !isScrollAtBottom && Math.abs(deltaHeight) > threshold) {
                     chatBlock.scrollTop -= deltaHeight;
                 }
+
+                if (fullViewport && (window.innerWidth !== fullViewport.width || window.innerHeight > fullViewport.height)) {
+                    releaseImageHeight();
+                } else if (keyboardResize && !isChatInput(document.activeElement)) {
+                    releaseAfterBlur();
+                }
                 lastHeight = newHeight;
+                lastViewportHeight = window.innerHeight;
             }
         });
 
