@@ -233,7 +233,7 @@ import {
     getInstructStoppingSequences,
 } from './scripts/instruct-mode.js';
 import { initLocales, t } from './scripts/i18n.js';
-import { createExampleBlockCounter, getFriendlyTokenizerName, getTokenCount, getTokenCountAsync, initTokenizers, saveTokenCache } from './scripts/tokenizers.js';
+import { getFriendlyTokenizerName, getTokenCount, getTokenCountAsync, initTokenizers, saveTokenCache } from './scripts/tokenizers.js';
 import {
     user_avatar,
     getUserAvatars,
@@ -5183,10 +5183,9 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     // Estimate how many unpinned example messages fit in the context
     tokenCount = await getMessagesTokenCount();
     let count_exm_add = 0;
-    if (!power_user.pin_examples && mesExamplesArray.length) {
-        const countBlock = createExampleBlockCounter(mesExamplesArray);
-        for (const [index, example] of mesExamplesArray.entries()) {
-            tokenCount += await countBlock(index, this_max_context - tokenCount);
+    if (!power_user.pin_examples) {
+        for (let example of mesExamplesArray) {
+            tokenCount += await getTokenCountAsync(example.replace(/\r/gm, ''));
             examplesString += example;
             if (tokenCount < this_max_context) {
                 count_exm_add++;

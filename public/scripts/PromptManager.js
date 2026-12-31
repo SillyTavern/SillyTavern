@@ -1575,25 +1575,17 @@ class PromptManager {
     }
 
     /**
-     * Calculate a prompt's breakdown independently of the displayed prompt.
-     * @param {import('./openai.js').MessageCollection} messages Prompt sections.
-     * @returns {Record<string, number>} Tokens per section.
-     */
-    getTokenCountsForMessages(messages) {
-        const counts = Object.fromEntries(Object.keys(this.tokenHandler.getCounts()).map(key => [key, 0]));
-        messages.getCollection().forEach(message => {
-            counts[message.identifier] = message.getTokens();
-        });
-        return counts;
-    }
-
-    /**
      * Populates the token handler
      *
      * @param {import('./openai.js').MessageCollection} messages
      */
     populateTokenCounts(messages) {
-        Object.assign(this.tokenHandler.getCounts(), this.getTokenCountsForMessages(messages));
+        this.tokenHandler.resetCounts();
+        const counts = this.tokenHandler.getCounts();
+        messages.getCollection().forEach(message => {
+            counts[message.identifier] = message.getTokens();
+        });
+
         this.tokenUsage = this.tokenHandler.getTotal();
 
         this.log('Updated token usage with ' + this.tokenUsage);
