@@ -71,6 +71,49 @@ test('the keyboard keeps a message editor in view', async ({ page }) => {
     await expect(editor).toBeInViewport();
 });
 
+test('switching to the reasoning editor keeps the image height until blur', async ({ page }) => {
+    const image = page.locator('#chat .mes_img').first();
+    const height = (await image.boundingBox()).height;
+    await resize(page, 500);
+    await page.clock.install();
+    await page.getByText('Reading here', { exact: true }).evaluate(message => {
+        const editor = document.createElement('textarea');
+        editor.className = 'reasoning_edit_textarea';
+        message.replaceWith(editor);
+        editor.focus();
+    });
+    await page.clock.fastForward(500);
+    expect((await image.boundingBox()).height).toBe(height);
+
+    await page.locator('.reasoning_edit_textarea').blur();
+    await page.clock.fastForward(500);
+    await expect(image).toHaveCSS('max-height', '200px');
+});
+
+test('the end of a long message stays visible above a multi-line draft', async ({ page }) => {
+    await page.locator('#send_textarea').fill('Draft\n'.repeat(24));
+    await page.getByText('Reading here', { exact: true }).evaluate(message => {
+        const chat = document.getElementById('chat');
+        const editor = document.createElement('textarea');
+        editor.id = 'curEditTextarea';
+        editor.className = 'edit_textarea';
+        editor.value = 'Long message\n'.repeat(48);
+        // The message, not its textarea, is a flex item in the chat.
+        message.className = 'mes_text';
+        message.replaceChildren(editor);
+        editor.focus();
+        editor.setSelectionRange(editor.value.length, editor.value.length);
+        chat.scrollTop += editor.getBoundingClientRect().top - chat.getBoundingClientRect().top + 40;
+    });
+    await resize(page, 500);
+    const editor = page.locator('#curEditTextarea');
+    const chat = await page.locator('#chat').boundingBox();
+    const box = await editor.boundingBox();
+    expect(box.height).toBeGreaterThan(chat.height);
+    expect(box.y + box.height).toBeLessThanOrEqual(chat.y + chat.height + 1);
+    expect(await editor.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
+});
+
 test('turning the device releases the portrait image limit', async ({ page }) => {
     await resize(page, 500);
     await page.setViewportSize({ width: 800, height: 375 });

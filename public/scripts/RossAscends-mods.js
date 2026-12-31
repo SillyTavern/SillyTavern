@@ -869,8 +869,12 @@ export function initRossMods() {
         let lastViewportHeight = window.innerHeight;
         let fullViewport = null;
 
+        function isChatEditor(element) {
+            return element instanceof HTMLTextAreaElement && element.matches('#curEditTextarea, .reasoning_edit_textarea');
+        }
+
         function isChatInput(element) {
-            return element === sendTextArea || element?.id === 'curEditTextarea';
+            return element === sendTextArea || isChatEditor(element);
         }
 
         function releaseImageHeight() {
@@ -922,8 +926,16 @@ export function initRossMods() {
                     window.innerHeight !== lastViewportHeight && window.innerHeight <= fullViewport.height;
 
                 if (keyboardResize) {
-                    if (document.activeElement?.id === 'curEditTextarea') {
-                        document.activeElement.scrollIntoView({ block: 'nearest' });
+                    const editor = document.activeElement;
+                    if (isChatEditor(editor)) {
+                        // Both editors open with the caret at the end. The textarea can
+                        // shrink internally and still span both edges of the chat.
+                        const atEnd = editor.selectionStart === editor.value.length;
+                        if (atEnd) {
+                            editor.scrollTop = editor.scrollHeight;
+                        }
+                        const alignEnd = atEnd && editor.offsetHeight > chatBlock.clientHeight;
+                        editor.scrollIntoView({ block: alignEnd ? 'end' : 'nearest' });
                     } else if (chatBlock.scrollHeight - chatBlock.scrollTop - lastHeight <= threshold) {
                         chatBlock.scrollTop = chatBlock.scrollHeight;
                     }
