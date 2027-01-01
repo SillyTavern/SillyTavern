@@ -1,4 +1,5 @@
-import { beforeAll, afterAll, describe, test, expect } from '@jest/globals';
+import { beforeAll, afterAll, describe, test, expect, jest } from '@jest/globals';
+import { setImmediate } from 'node:timers/promises';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -55,6 +56,38 @@ describe('getBackupKey', () => {
 });
 
 describe('chat backups', () => {
+    test('lists only backups in directory order with at most four simultaneous reads', async () => {
+        const { router } = await import('../src/endpoints/backups.js');
+        const backups = path.join(workDir, 'listing');
+        fs.mkdirSync(backups);
+        const files = Array.from({ length: 11 }, (_, i) => 'chat_' + i + '.jsonl');
+        for (const name of [...files, 'other.jsonl', 'chat_ignore.json']) {
+            fs.writeFileSync(path.join(backups, name), makeChat(name).map(row => JSON.stringify(row)).join('\n'));
+        }
+        const ordered = fs.readdirSync(backups).filter(name => files.includes(name));
+        const expected = await Promise.all(ordered.map(name => chats.getChatInfo(path.join(backups, name))));
+        const stat = fs.promises.stat;
+        let active = 0;
+        let peak = 0;
+        const spy = jest.spyOn(fs.promises, 'stat').mockImplementation(async file => {
+            peak = Math.max(peak, ++active);
+            await setImmediate();
+            active--;
+            return stat(file);
+        });
+        try {
+            const request = { method: 'POST', url: '/chat/get', user: { directories: { backups } } };
+            const result = await new Promise((resolve, reject) => {
+                Reflect.apply(router, null, [request, { json: resolve, sendStatus: reject }, reject]);
+            });
+            expect(result).toEqual(expected);
+            expect(peak).toBeGreaterThan(1);
+            expect(peak).toBeLessThanOrEqual(4);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
     test('chats with equal-length CJK names get independent backups and quotas', async () => {
         const backupsDir = path.join(workDir, 'backups');
         const chatsDir = path.join(workDir, 'chats');
