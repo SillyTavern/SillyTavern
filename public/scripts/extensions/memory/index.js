@@ -732,6 +732,11 @@ async function summarizeChatMain(context, force, skipWIAN) {
             const rawSummary = await generateRaw(params);
             summary = removeReasoningFromString(rawSummary);
             index = lastUsedIndex;
+        } catch (error) {
+            if (force && typeof error?.error?.message === 'string') {
+                toastr.error(error.error.message, t`Failed to summarize chat`);
+            }
+            throw error;
         } finally {
             inApiCall = false;
             if (lock) {
