@@ -35,6 +35,61 @@ test.describe('Swiping an assistant reply with a tool call', () => {
     }
 });
 
+test.describe('Repeated provider tool call ids', () => {
+    test.beforeEach(testSetup.goST);
+
+    for (const stream of [false, true]) {
+        test(`remaps repeats to unique ids and keeps call/result pairing (streaming: ${stream})`, async ({ page }) => {
+            const duplicate = { ...call, id: 'call_0' };
+            const requests = await setupToolCallChat(page, stream, [
+                { content: '', tool_calls: [duplicate] },
+                { content: 'Original greeting' },
+                { content: '', tool_calls: [duplicate] },
+                { content: 'It is sunny.' },
+                { content: 'Bring sunglasses.' },
+            ]);
+
+            await page.locator('#send_textarea').fill('What is the weather?');
+            await page.locator('#send_but').click();
+            const original = page.locator('.mes').filter({ hasText: 'Original greeting' });
+            await original.locator('.swipe_right').click();
+            await expect(page.locator('.mes_text').last()).toHaveText('It is sunny.');
+            expect(requests, 'tool call, first reply, swiped tool call, second reply').toHaveLength(4);
+
+            expect.soft(getToolResultIds(requests[1]), 'the first round keeps the provider id').toEqual(['call_0']);
+
+            const promptCalls = requests[3].messages.flatMap(message => (message.tool_calls ?? []).map(toolCall => toolCall.id));
+            const promptResults = getToolResultIds(requests[3]);
+            expect(new Set(promptCalls).size, 'replayed tool call ids are unique').toBe(promptCalls.length);
+            expect(new Set(promptResults).size, 'replayed tool result ids are unique').toBe(promptResults.length);
+            for (const id of promptResults) {
+                expect(promptCalls, `result ${id} pairs with its call`).toContain(id);
+            }
+            expect(promptResults, 'the first round kept the provider id').toContain('call_0');
+            expect(promptResults.filter(id => id !== 'call_0'), 'the repeated provider id was remapped').toHaveLength(1);
+
+            const stored = await page.evaluate(() => SillyTavern.getContext().chat.at(-1).swipe_info
+                .map(info => info.extra?.swipe_tool_calls ?? [])
+                .flat()
+                .flatMap(round => round.tool_invocations.map(invocation => invocation.id)));
+            expect(stored, 'the swiped round stored exactly one invocation').toHaveLength(1);
+            expect(stored[0], 'the stored swiped id is not the reused provider id').not.toBe('call_0');
+
+            await page.locator('#send_textarea').fill('What should I bring?');
+            await page.waitForFunction(() => SillyTavern.getContext().swipe.isAllowed());
+            await page.locator('#send_but').click();
+            await expect(page.locator('.mes_text').last()).toHaveText('Bring sunglasses.');
+            const finalCalls = requests[4].messages.flatMap(message => (message.tool_calls ?? []).map(toolCall => toolCall.id));
+            const finalResults = getToolResultIds(requests[4]);
+            expect(new Set(finalCalls).size, 'the later prompt keeps tool call ids unique').toBe(finalCalls.length);
+            expect(new Set(finalResults).size, 'the later prompt keeps tool result ids unique').toBe(finalResults.length);
+            for (const id of finalResults) {
+                expect(finalCalls, `result ${id} pairs with its call`).toContain(id);
+            }
+        });
+    }
+});
+
 test.describe('Stopping a reply while a tool runs', () => {
     test.beforeEach(testSetup.goST);
 
