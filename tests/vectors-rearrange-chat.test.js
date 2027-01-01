@@ -21,9 +21,30 @@ const extensionSettings = {
 const chain = jest.fn(function () { return this; });
 const jqueryElement = { append: chain, find: chain, hide: chain, on: chain, prop: chain, show: chain, toggle: chain, toggleClass: chain, trigger: chain, val: chain };
 
-global.$ = jest.fn(() => jqueryElement);
+let toggleRetrieval;
+let output;
+let currentChat;
+let currentId;
+const events = new Map();
+const checkbox = {
+    checked: false,
+    prop: () => checkbox.checked,
+    on: (_, handler) => {
+        toggleRetrieval = checked => {
+            checkbox.checked = checked;
+            handler.call(checkbox);
+        };
+    },
+};
+const view = { prop: chain, text: text => { output = text; } };
+global.$ = jest.fn(selector => {
+    if (selector === '#vectors_show_retrieval' || selector === checkbox) return checkbox;
+    if (selector === '#vectors_last_retrieval') return view;
+    return jqueryElement;
+});
 global.toastr = { error: jest.fn(), info: jest.fn(), success: jest.fn(), warning: jest.fn() };
-global.fetch = jest.fn();
+const fetchMock = jest.fn();
+global.fetch = fetchMock;
 
 const simpleHash = (str) => {
     let hash = 0;
@@ -34,11 +55,14 @@ const simpleHash = (str) => {
 };
 
 jest.unstable_mockModule('../public/script.js', () => ({
-    eventSource: { on: jest.fn(), emit: jest.fn() },
-    event_types: {},
+    eventSource: { on: (event, handler) => {
+        if (!events.has(event)) events.set(event, []);
+        events.get(event).push(handler);
+    }, emit: jest.fn() },
+    event_types: { CHAT_CHANGED: 'chat', MESSAGE_EDITED: 'edit', MESSAGE_DELETED: 'delete', MESSAGE_SWIPED: 'swipe' },
     extension_prompt_types: { IN_PROMPT: 0, IN_CHAT: 1, BEFORE_PROMPT: 2 },
     extension_prompt_roles: { SYSTEM: 0, USER: 1, ASSISTANT: 2 },
-    getCurrentChatId: jest.fn(() => 'test-chat-id'),
+    getCurrentChatId: jest.fn(() => currentId),
     getRequestHeaders: jest.fn(() => ({ 'Content-Type': 'application/json' })),
     is_send_press: false,
     saveSettingsDebounced: jest.fn(),
@@ -50,7 +74,7 @@ jest.unstable_mockModule('../public/script.js', () => ({
 jest.unstable_mockModule('../public/scripts/extensions.js', () => ({
     ModuleWorkerWrapper: class { constructor(fn) { this.update = fn; } },
     extension_settings: extensionSettings,
-    getContext: jest.fn(() => ({ chat: [] })),
+    getContext: jest.fn(() => ({ chat: currentChat })),
     modules: [],
     renderExtensionTemplateAsync: jest.fn(async () => ''),
     doExtrasFetch: jest.fn(),
@@ -65,7 +89,7 @@ jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
 }));
 jest.unstable_mockModule('../public/scripts/chats.js', () => ({ getDataBankAttachments: jest.fn(() => []), getDataBankAttachmentsForSource: jest.fn(() => []), getFileAttachment: jest.fn(async () => '') }));
 jest.unstable_mockModule('../public/scripts/utils.js', () => ({
-    debounce: jest.fn((fn) => fn),
+    debounce: jest.fn(() => jest.fn()),
     getStringHash: jest.fn(simpleHash),
     waitUntilCondition: jest.fn(),
     onlyUnique: (value, index, array) => array.indexOf(value) === index,
@@ -121,8 +145,11 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+    currentId = 'test-chat-id';
+    currentChat = makeChat().map(message => ({ ...message, extra: {} }));
+    toggleRetrieval(false);
     setExtensionPrompt.mockClear();
-    global.fetch.mockReset();
+    fetchMock.mockReset();
     global.toastr.error.mockClear();
 });
 
@@ -152,5 +179,112 @@ describe('vectors rearrangeChat with Retain# (settings.protect)', () => {
         expect(finalPromptCall[0]).toBe('3_vectors');
         expect(finalPromptCall[1]).toBe('Past events:\nUser: Old memory A\n\nUser: Old memory C');
         expect(chat.map(m => m.mes)).toEqual(['Old memory B', 'Recent 1', 'Recent 2', 'Recent 3']);
+    });
+});
+
+async function retrieve() {
+    const chat = currentChat.map(message => ({ ...message }));
+    await global.vectors_rearrangeChat(chat, 4096, () => {}, 'normal');
+    return chat;
+}
+
+function delayQuery() {
+    let resume;
+    const started = new Promise(resolve => {
+        fetchMock.mockImplementationOnce(() => new Promise(finish => {
+            resume = () => finish({ ok: true, json: async () => ({ hashes: [simpleHash('Old memory B')] }) });
+            resolve();
+        }));
+    });
+    const pending = retrieve();
+    return { started, finish: () => { resume(); return pending; } };
+}
+
+describe('Last chat retrieval', () => {
+    test('preserves the request, prompt and chat and shows only ranked references', async () => {
+        mockQueryHashes(['Recent 1', 'Old memory C', 'Old memory A', 'Old memory B']);
+        const control = await retrieve();
+        const prompts = setExtensionPrompt.mock.calls.slice();
+        expect(output).toBe('');
+        setExtensionPrompt.mockClear();
+        toggleRetrieval(true);
+        expect(await retrieve()).toEqual(control);
+        expect(setExtensionPrompt.mock.calls).toEqual(prompts);
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        expect(fetchMock.mock.calls[1]).toEqual(fetchMock.mock.calls[0]);
+        expect(global.toastr.error).not.toHaveBeenCalled();
+        expect(output.split('\n')).toEqual([
+            'Retain 3 · Insert 2 · Matches 4',
+            'Score threshold 0.25',
+            'Rank 1 · Message #3 · In recent context',
+            'Rank 2 · Message #2 · Inserted',
+            'Rank 3 · Message #0 · Inserted',
+            'Rank 4 · Message #1 · Over insertion limit',
+        ]);
+        toggleRetrieval(false);
+        expect(output).toBe('');
+    });
+
+    test('distinguishes repeated hits from duplicate messages and checks Retain first', async () => {
+        toggleRetrieval(true);
+        currentChat[1].mes = currentChat[3].mes = currentChat[0].mes;
+        mockQueryHashes(['Old memory A', 'Old memory A', 'missing']);
+        await retrieve();
+        expect(output).toContain('Message #0 · Inserted');
+        expect(output).toContain('Message #1 · Duplicate message');
+        expect(output).toContain('Message #3 · In recent context');
+        expect(output).toContain('Rank 2 · Duplicate match');
+        expect(output).toContain('Rank 3 · No matching message');
+        mockQueryHashes([]);
+        await retrieve();
+        expect(output).toContain('Matches 0');
+        expect(output).not.toContain('Message #');
+    });
+
+    test('a late response cannot replace a newer result', async () => {
+        toggleRetrieval(true);
+        const slow = delayQuery();
+        await slow.started;
+        mockQueryHashes(['Old memory A']);
+        await retrieve();
+        const latest = output;
+        expect(latest).toContain('Message #0 · Inserted');
+        await slow.finish();
+        expect(output).toBe(latest);
+    });
+
+    for (const event of ['chat', 'edit', 'swipe', 'delete']) {
+        test(`${event} clears the result and invalidates pending requests`, async () => {
+            toggleRetrieval(true);
+            mockQueryHashes(['Old memory C']);
+            await retrieve();
+            expect(output).toContain('Message #2 · Inserted');
+            const slow = delayQuery();
+            await slow.started;
+            for (const handler of events.get(event)) handler();
+            expect(output).toBe('No chat retrieval yet');
+            await slow.finish();
+            expect(output).toBe('No chat retrieval yet');
+        });
+    }
+
+    test('checks chat identity even before the change event', async () => {
+        toggleRetrieval(true);
+        const slow = delayQuery();
+        await slow.started;
+        currentId = 'another-chat';
+        await slow.finish();
+        expect(output).toBe('No chat retrieval yet');
+    });
+
+    test('toggling the view off and on discards in-flight results', async () => {
+        toggleRetrieval(true);
+        const slow = delayQuery();
+        await slow.started;
+        toggleRetrieval(false);
+        toggleRetrieval(true);
+        await slow.finish();
+        expect(output).toBe('No chat retrieval yet');
+        expect(global.toastr.error).not.toHaveBeenCalled();
     });
 });

@@ -50,6 +50,73 @@ import { t } from '../../i18n.js';
 
 const MODULE_NAME = 'vectors';
 
+let showRetrieval = false;
+let retrievalRevision = 0;
+
+function clearRetrieval() {
+    retrievalRevision++;
+    $('#vectors_last_retrieval').prop('hidden', !showRetrieval).text(showRetrieval ? t`No chat retrieval yet` : '');
+}
+
+function startRetrieval() {
+    const revision = ++retrievalRevision;
+    const chatId = getCurrentChatId();
+    const hashes = new Map();
+    const candidates = new Map();
+    const indices = new Map();
+    const source = getContext().chat;
+    source.forEach((message, index) => {
+        indices.set(message, index);
+        if (message.extra) {
+            indices.set(message.extra, indices.has(message.extra) ? undefined : index);
+        }
+    });
+
+    function record(message, hash, reason) {
+        if (!candidates.has(hash)) {
+            candidates.set(hash, []);
+        }
+        let id = indices.get(message) ?? indices.get(message.extra);
+        if (id === undefined && message.original_mes !== undefined && source[message.index]?.mes === message.original_mes) {
+            id = message.index;
+        }
+        candidates.get(hash).push({ message, id, reason });
+    }
+
+    function render(results, selected, protect, insert) {
+        if (revision !== retrievalRevision || chatId !== getCurrentChatId()) {
+            return;
+        }
+        const lines = [
+            t`Retain ${protect} · Insert ${insert} · Matches ${results.hashes.length}`,
+            t`Score threshold ${trace.threshold}`,
+        ];
+        const seen = new Set();
+        const inserted = new Set(selected);
+        for (const [index, hash] of results.hashes.entries()) {
+            const rank = index + 1;
+            if (seen.has(hash)) {
+                lines.push(t`Rank ${rank} · Duplicate match`);
+                continue;
+            }
+            seen.add(hash);
+            if (!candidates.has(hash)) {
+                lines.push(t`Rank ${rank} · No matching message`);
+                continue;
+            }
+            for (const { message, id, reason } of candidates.get(hash)) {
+                const reference = id === undefined ? t`Rank ${rank}` : t`Rank ${rank} · Message #${id}`;
+                const decision = reason ?? (inserted.has(message) ? t`Inserted` : t`Over insertion limit`);
+                lines.push(`${reference} · ${decision}`);
+            }
+        }
+        $('#vectors_last_retrieval').text(lines.join('\n'));
+    }
+
+    const trace = { hashes, record, render, threshold: settings.score_threshold };
+    return trace;
+}
+
 export const EXTENSION_PROMPT_TAG = '3_vectors';
 export const EXTENSION_PROMPT_TAG_DB = '4_vectors_data_bank';
 
@@ -829,6 +896,8 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
             return;
         }
 
+        const trace = showRetrieval && settings.enabled_chats ? startRetrieval() : null;
+
         // Clear the extension prompt
         setExtensionPrompt(EXTENSION_PROMPT_TAG, '', settings.position, settings.depth, settings.include_wi);
         setExtensionPrompt(EXTENSION_PROMPT_TAG_DB, '', settings.file_position_db, settings.file_depth_db, settings.include_wi, settings.file_depth_role_db);
@@ -857,7 +926,7 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
             return;
         }
 
-        const queryText = await getQueryText(chat, 'chat');
+        const queryText = await getQueryText(chat, 'chat', trace);
 
         if (queryText.length === 0) {
             console.debug('Vectors: No text to query');
@@ -866,21 +935,34 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
 
         // Get the most relevant messages, excluding the last few
         const protectCount = Math.max(0, settings.protect);
-        const queryResults = await queryCollection(chatId, queryText, settings.insert + protectCount);
+        const queryResults = await queryCollection(chatId, queryText, settings.insert + protectCount, trace);
         const queryHashes = queryResults.hashes.filter(onlyUnique);
         const queriedMessages = [];
         const insertedHashes = new Set();
         const retainMessages = protectCount > 0 ? chat.slice(-protectCount) : [];
 
         for (const message of chat) {
-            if (retainMessages.includes(message) || !message.mes) {
+            if (retainMessages.includes(message)) {
+                if (trace && message.mes) {
+                    const hash = trace.hashes.get(message);
+                    trace.record(message, queryHashes.includes(hash) ? hash : calculateHash(message.mes), t`In recent context`);
+                }
+                continue;
+            }
+            if (!message.mes) {
                 continue;
             }
             const hash = getStringHash(substituteParams(message.mes));
-            if (queryHashes.includes(hash) && !insertedHashes.has(hash)) {
-                queriedMessages.push(message);
-                insertedHashes.add(hash);
+            if (!queryHashes.includes(hash)) {
+                continue;
             }
+            if (insertedHashes.has(hash)) {
+                trace?.record(message, hash, t`Duplicate message`);
+                continue;
+            }
+            trace?.record(message, hash, null);
+            queriedMessages.push(message);
+            insertedHashes.add(hash);
         }
 
         // Rearrange queried messages to match query order
@@ -900,6 +982,7 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
         }
 
         if (queriedMessages.length === 0) {
+            trace?.render(queryResults, queriedMessages, protectCount, settings.insert);
             console.debug('Vectors: No relevant messages found');
             return;
         }
@@ -907,6 +990,7 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
         // Format queried messages into a single string
         const insertedText = getPromptText(queriedMessages);
         setExtensionPrompt(EXTENSION_PROMPT_TAG, insertedText, settings.position, settings.depth, settings.include_wi);
+        trace?.render(queryResults, queriedMessages, protectCount, settings.insert);
     } catch (error) {
         toastr.error(t`Generation interceptor aborted. Check browser console for more details.`, 'Vector Storage');
         console.error('Vectors: Failed to rearrange chat', error);
@@ -953,14 +1037,19 @@ const onChatEvent = debounce(async () => await moduleWorker.update(), debounce_t
  * @param {'file'|'chat'|'world-info'} initiator Initiator of the query
  * @returns {Promise<string>} Text to query
  */
-async function getQueryText(chat, initiator) {
+async function getQueryText(chat, initiator, trace = null) {
     const getTextWithoutAttachments = (x) => {
         const fileLength = x?.extra?.fileLength || 0;
         return String(x?.mes || '').substring(fileLength).trim();
     };
 
     let hashedMessages = chat
-        .map(x => ({ text: substituteParams(getTextWithoutAttachments(x)), hash: getStringHash(substituteParams(getTextWithoutAttachments(x))), index: chat.indexOf(x) }))
+        .map(x => {
+            const text = substituteParams(getTextWithoutAttachments(x));
+            const hash = getStringHash(substituteParams(getTextWithoutAttachments(x)));
+            trace?.hashes.set(x, hash);
+            return { text, hash, index: chat.indexOf(x) };
+        })
         .filter(x => x.text)
         .reverse()
         .slice(0, settings.query);
@@ -1204,8 +1293,11 @@ async function deleteVectorItems(collectionId, hashes) {
  * @param {number} topK - The number of results to return
  * @returns {Promise<{ hashes: number[], metadata: object[]}>} - Hashes of the results
  */
-async function queryCollection(collectionId, searchText, topK) {
+async function queryCollection(collectionId, searchText, topK, trace = null) {
     const args = await getAdditionalArgs([searchText]);
+    if (trace) {
+        trace.threshold = settings.score_threshold;
+    }
     const response = await fetch('/api/vector/query', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -1797,7 +1889,22 @@ export async function init() {
     settings.source = settings.source !== 'local' ? settings.source : 'transformers';
     const template = await renderExtensionTemplateAsync(MODULE_NAME, 'settings');
     $('#vectors_container').append(template);
+    $('#vectors_show_retrieval').on('change', function () {
+        showRetrieval = $(this).prop('checked');
+        clearRetrieval();
+    });
+    for (const event of [
+        event_types.CHAT_CHANGED, event_types.CHAT_LOADED, event_types.MESSAGE_EDITED, event_types.MESSAGE_UPDATED,
+        event_types.MESSAGE_DELETED, event_types.MESSAGE_SWIPED, event_types.MESSAGE_SWIPE_DELETED,
+    ]) {
+        eventSource.on(event, () => {
+            if (showRetrieval) {
+                clearRetrieval();
+            }
+        });
+    }
     $('#vectors_enabled_chats').prop('checked', settings.enabled_chats).on('input', () => {
+        clearRetrieval();
         settings.enabled_chats = $('#vectors_enabled_chats').prop('checked');
         Object.assign(extension_settings.vectors, settings);
         saveSettingsDebounced();
