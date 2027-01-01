@@ -28,3 +28,32 @@ for (const filter of ['skip_tags', 'apply_regex']) {
         expect((await firstParagraph).text()).toBe('TTS: Answer');
     });
 }
+
+test('Preview narration text shows filtered paragraphs without starting playback', async ({ page }) => {
+    await page.evaluate(() => {
+        const { chat, extensionSettings, addOneMessage } = SillyTavern.getContext();
+        Object.assign(extensionSettings.tts, { enabled: true, narrate_by_paragraphs: true, skip_tags: true });
+        document.body.classList.add('tts', 'expandMessageActions');
+        const message = { name: 'Test', mes: '<thinking>\nHidden\n</thinking>\nAnswer\nNext', is_user: false, is_system: false, extra: {} };
+        chat.push(message);
+        addOneMessage(message);
+    });
+    const state = () => page.evaluate(() => ({
+        message: SillyTavern.getContext().chat.at(-1),
+        audio: document.querySelector('#tts_audio').getAttribute('src'),
+    }));
+    const before = await state();
+    const preview = page.locator('#chat .mes').last().getByTitle('Preview narration text');
+    await expect(preview).toBeVisible();
+    await preview.click();
+    const dialog = page.locator('dialog[open]');
+    await expect(dialog.locator('li')).toHaveText(['Answer', 'Next']);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    expect(await state()).toEqual(before);
+    await page.evaluate(() => {
+        Object.assign(SillyTavern.getContext().extensionSettings.tts, { apply_regex: true, regex_pattern: '/.+/gs' });
+    });
+    await preview.click();
+    await expect(dialog).toContainText('No text to narrate.');
+});
