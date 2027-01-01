@@ -13,7 +13,7 @@ export { MODULE_NAME };
 
 const MODULE_NAME = 'caption';
 
-const PROMPT_DEFAULT = 'What\'s in this image?';
+const PROMPT_DEFAULT = 'Describe this image in detail for use as roleplay scene context. Include: the setting and environment, any people present with their appearance, clothing, poses, and expressions, objects and props visible, lighting and atmosphere, and the overall mood or action taking place. Focus on concrete, observable details rather than speculation about backstory or intent.';
 const TEMPLATE_DEFAULT = '[{{user}} sends {{char}} a picture that contains: {{caption}}]';
 
 /**
