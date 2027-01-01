@@ -97,6 +97,7 @@ const sources = {
     zai: 'zai',
     openrouter: 'openrouter',
     workersai: 'workersai',
+    orvado: 'orvado',
     custom: 'custom',
 };
 const comfyTypes = {
@@ -1784,6 +1785,7 @@ async function loadSamplers() {
             samplers = ['N/A'];
             break;
         case sources.minimax:
+        case sources.orvado:
         case sources.custom:
             samplers = ['N/A'];
             break;
@@ -2042,6 +2044,9 @@ async function loadModels() {
             break;
         case sources.minimax:
             models = await loadMinimaxModels();
+            break;
+        case sources.orvado:
+            models = await loadOrvadoModels();
             break;
         case sources.custom:
             models = await loadCustomOpenAiModels();
@@ -2466,6 +2471,23 @@ async function loadAimlapiModels() {
     return (json.data || []);
 }
 
+async function loadOrvadoModels() {
+    $('#sd_orvado_key').toggleClass('success', !!secret_state[SECRET_KEYS.ORVADO]);
+
+    const result = await fetch('/api/sd/orvado/models', {
+        method: 'POST',
+        headers: getRequestHeaders({ omitContentType: true }),
+    });
+
+    if (!result.ok) {
+        return [];
+    }
+
+    const json = await result.json();
+
+    return (json.data || []);
+}
+
 async function loadCustomOpenAiModels() {
     $('#sd_custom_key').toggleClass('success', !!secret_state[SECRET_KEYS.CUSTOM_OPENAI_SD]);
 
@@ -2719,6 +2741,7 @@ async function loadSchedulers() {
         case sources.workersai:
             schedulers = ['N/A'];
             break;
+        case sources.orvado:
         case sources.custom:
             schedulers = ['N/A'];
             break;
@@ -2845,6 +2868,7 @@ async function loadVaes() {
         case sources.workersai:
             vaes = ['N/A'];
             break;
+        case sources.orvado:
         case sources.custom:
             vaes = ['N/A'];
             break;
@@ -3502,6 +3526,9 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
                 break;
             case sources.workersai:
                 result = await generateWorkersAIImage(prefixedPrompt, negativePrompt, signal);
+                break;
+            case sources.orvado:
+                result = await generateOrvadoImage(prefixedPrompt, signal);
                 break;
             case sources.custom:
                 result = await generateCustomImage(prefixedPrompt, signal);
@@ -4301,6 +4328,40 @@ async function generateAimlapiImage(prompt, signal) {
         body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error(await res.text());
+
+    const { format, data } = await res.json();
+    return { format, data };
+}
+
+/**
+ * Generates an image using the Orvado API.
+ * @param {string} prompt The image prompt.
+ * @param {AbortSignal} signal An AbortSignal to cancel the request.
+ * @returns {Promise<{format: string, data: string}>} The generated image format and base64 data.
+ */
+async function generateOrvadoImage(prompt, signal) {
+    const model = extension_settings.sd.model;
+    /** @type {Record<string, any>} */
+    const body = {
+        prompt,
+        model,
+        size: `${extension_settings.sd.width}x${extension_settings.sd.height}`,
+    };
+
+    if (model?.includes('gpt-image')) {
+        body.quality = extension_settings.sd.openai_quality_gpt;
+    }
+
+    const res = await fetch('/api/sd/orvado/generate', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        signal,
+        body: JSON.stringify(body),
+    });
+
+    if (!res.ok) {
+        throw new Error(await res.text());
+    }
 
     const { format, data } = await res.json();
     return { format, data };
@@ -5297,6 +5358,8 @@ function isValidState() {
             return secret_state[SECRET_KEYS.OPENROUTER];
         case sources.workersai:
             return !!oai_settings.workers_ai_account_id && secret_state[SECRET_KEYS.WORKERS_AI];
+        case sources.orvado:
+            return secret_state[SECRET_KEYS.ORVADO];
         case sources.custom:
             return !!extension_settings.sd.custom_url;
         default:
@@ -6127,6 +6190,7 @@ export async function init() {
                 [sources.comfy]: SECRET_KEYS.COMFY_RUNPOD,
                 [sources.pollinations]: SECRET_KEYS.POLLINATIONS,
                 [sources.workersai]: SECRET_KEYS.WORKERS_AI,
+                [sources.orvado]: SECRET_KEYS.ORVADO,
                 [sources.custom]: SECRET_KEYS.CUSTOM_OPENAI_SD,
             };
             const shouldReloadOptions = Object.entries(keySourceMap).some(([k, v]) => k === extension_settings.sd.source && v === key);

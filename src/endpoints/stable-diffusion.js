@@ -2445,6 +2445,115 @@ minimax.post('/generate', async (request, response) => {
     }
 });
 
+const ORVADO_API_URL = 'https://orvado.dev/v1';
+
+const orvado = express.Router();
+
+orvado.post('/models', async (_request, response) => {
+    try {
+        const modelsResponse = await fetch(`${ORVADO_API_URL}/pricing`, {
+            method: 'GET',
+        });
+
+        if (!modelsResponse.ok) {
+            console.warn('Orvado returned an error while listing models.');
+            return response.sendStatus(500);
+        }
+
+        /** @type {any} */
+        const data = await modelsResponse.json().catch(() => null);
+        if (!Array.isArray(data?.data)) {
+            console.warn('Orvado returned invalid model data.');
+            return response.sendStatus(500);
+        }
+
+        const models = data.data
+            .filter(model => model?.id && (
+                model.modality === 'image' ||
+                (Array.isArray(model.endpoints) && model.endpoints.includes('/v1/images/generations'))
+            ))
+            .map(model => ({ value: model.id, text: model.id }));
+
+        return response.send({ data: models });
+    } catch (error) {
+        console.error(error);
+        return response.sendStatus(500);
+    }
+});
+
+orvado.post('/generate', async (request, response) => {
+    try {
+        const key = readSecret(request.user.directories, SECRET_KEYS.ORVADO);
+
+        if (!key) {
+            console.warn('Orvado key not found.');
+            return response.sendStatus(400);
+        }
+
+        const { prompt, model, size, quality } = request.body || {};
+
+        if (typeof prompt !== 'string' || !prompt.trim() || typeof model !== 'string' || !model.trim()) {
+            console.warn('Orvado image request missing required prompt or model.');
+            return response.sendStatus(400);
+        }
+
+        /** @type {Record<string, any>} */
+        const body = {
+            prompt,
+            model,
+            n: 1,
+            response_format: 'b64_json',
+        };
+
+        if (typeof size === 'string' && size.trim()) {
+            body.size = size.trim();
+        }
+
+        if (typeof quality === 'string' && quality.trim()) {
+            body.quality = quality.trim();
+        }
+
+        console.debug('Orvado image request:', body);
+
+        const generateResponse = await fetch(`${ORVADO_API_URL}/images/generations`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${key}`,
+            },
+            body: JSON.stringify(body),
+        });
+
+        if (!generateResponse.ok) {
+            const text = await generateResponse.text();
+            console.warn('Orvado returned an error.', text);
+            return response.status(500).send(text);
+        }
+
+        /** @type {any} */
+        const data = await generateResponse.json().catch(() => null);
+        const image = data?.data?.[0];
+
+        if (!image || (!image.b64_json && !image.url)) {
+            console.warn('Orvado did not return a supported image payload.');
+            return response.sendStatus(500);
+        }
+
+        let buffer;
+        if (image.b64_json) {
+            const rawBase64 = String(image.b64_json).replace(/^data:[^;]+;base64,/, '');
+            buffer = Buffer.from(rawBase64, 'base64');
+        } else {
+            buffer = await downloadCustomImage(image.url, ORVADO_API_URL);
+        }
+
+        return response.send({ format: detectImageFormat(buffer), data: buffer.toString('base64') });
+    } catch (error) {
+        console.error(error);
+        return response.sendStatus(500);
+    }
+});
+
 router.use('/comfy', comfy);
 router.use('/comfyrunpod', comfyRunPod);
 router.use('/together', together);
@@ -2464,3 +2573,4 @@ router.use('/custom-openai', customOpenai);
 router.use('/zai', zai);
 router.use('/workersai', workersai);
 router.use('/minimax', minimax);
+router.use('/orvado', orvado);
