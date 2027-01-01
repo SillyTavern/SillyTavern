@@ -10,6 +10,10 @@ export class GoogleNativeTtsProvider {
     voices = [];
     separator = ' . ';
     audioElement = document.createElement('audio');
+    useVoicePicker = true;
+    libraryError = false;
+    voicesCacheKey = null;
+    previewUrls = new Map();
 
     defaultSettings = {
         voiceMap: {},
@@ -79,6 +83,7 @@ export class GoogleNativeTtsProvider {
     }
 
     async onRefreshClick() {
+        this.voices = [];
         await this.checkReady();
     }
 
@@ -100,11 +105,20 @@ export class GoogleNativeTtsProvider {
     }
 
     async fetchTtsVoiceObjects() {
+        const api = this.settings.apiType;
+        const reverseProxy = this.reverseProxy;
+        const cacheKey = `${api}|${reverseProxy}`;
+
+        // The voice library is large, and this runs on every chat change
+        if (this.voices.length > 0 && this.voicesCacheKey === cacheKey) {
+            return this.voices;
+        }
+
         try {
             const response = await fetch('/api/google/list-native-voices', {
                 method: 'POST',
                 headers: getRequestHeaders(),
-                body: JSON.stringify({}),
+                body: JSON.stringify({ api, reverse_proxy: reverseProxy }),
             });
 
             if (!response.ok) {
@@ -130,6 +144,9 @@ export class GoogleNativeTtsProvider {
             }
 
             this.voices = responseJson.voices;
+            this.libraryError = !!responseJson.library_error;
+            // Only a library result is kept, so that a newly saved key or a recovered service is picked up
+            this.voicesCacheKey = this.voices.some(voice => voice.type) ? cacheKey : null;
             console.info(`Google TTS: Loaded ${this.voices.length} voices`);
 
             return this.voices;
@@ -144,25 +161,39 @@ export class GoogleNativeTtsProvider {
         this.audioElement.currentTime = 0;
 
         try {
-            const voice = await this.getVoice(id);
-            const text = getPreviewString(voice.lang || 'en-US');
-
-            const response = await this.fetchNativeTtsGeneration(text, id);
-
-            if (!response.ok) {
-                // Error is handled inside the fetch function, but we still need to stop here
-                return;
-            }
-
-            const audioBlob = await response.blob();
-            const url = URL.createObjectURL(audioBlob);
-            this.audioElement.src = url;
-            this.audioElement.play();
-            this.audioElement.onended = () => URL.revokeObjectURL(url);
+            this.audioElement.src = await this.getPreviewUrl(id);
+            await this.audioElement.play();
         } catch (error) {
             console.error('TTS Preview Error:', error);
             toastr.error(`Could not generate preview: ${error.message}`);
         }
+    }
+
+    /**
+     * Gets a playable sample of a voice. Samples are kept, because every generation is billed.
+     * @param {string} id Voice name or ID
+     * @returns {Promise<string>} Object URL of the audio
+     */
+    async getPreviewUrl(id) {
+        const voice = await this.getVoice(id);
+        const cacheKey = `${this.settings.model}|${this.reverseProxy}|${voice.voice_id}`;
+
+        if (!this.previewUrls.has(cacheKey)) {
+            const text = getPreviewString(voice.lang || 'en-US');
+            // The promise is stored, so that a second click does not start a second billed request
+            const url = this.fetchNativeTtsGeneration(text, voice.voice_id)
+                .then(async response => URL.createObjectURL(await response.blob()));
+            url.catch(() => this.previewUrls.delete(cacheKey));
+            this.previewUrls.set(cacheKey, url);
+        }
+
+        return this.previewUrls.get(cacheKey);
+    }
+
+    dispose() {
+        this.audioElement.pause();
+        this.previewUrls.forEach(url => url.then(URL.revokeObjectURL, () => { }));
+        this.previewUrls.clear();
     }
 
     get reverseProxy() {

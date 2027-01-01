@@ -39,7 +39,8 @@ import { ElectronHubTtsProvider } from './electronhub.js';
 import { ChutesTtsProvider } from './chutes.js';
 import { VolcengineTtsProvider } from './volcengine.js';
 import { VoxSherpaTtsProvider } from './voxsherpa.js';
-import { applyLocale, t } from '/scripts/i18n.js';
+import { applyLocale, t, translate } from '/scripts/i18n.js';
+import { showVoicePicker } from './voice-picker.js';
 
 const UPDATE_INTERVAL = 1000;
 const wrapper = new ModuleWorkerWrapper(moduleWorker);
@@ -450,7 +451,46 @@ globalThis.tts_preview = function (id) {
     }
 };
 
+async function openVoicePicker(provider) {
+    let voices;
+    try {
+        voices = await provider.fetchTtsVoiceObjects();
+    } catch (error) {
+        console.error('TTS: Could not load voices', error);
+        toastr.error(t`Could not load voices list. Check your API key.`);
+        return;
+    }
+
+    // The voice map is empty until it is built for the current chat
+    await initVoiceMap();
+
+    await showVoicePicker({
+        voices,
+        enabled: !!extension_settings.tts.enabled,
+        libraryError: provider.libraryError,
+        targets: voiceMapEntries.map(entry => ({ name: entry.name, voiceName: entry.voiceId })),
+        getPreviewUrl: voiceId => provider.getPreviewUrl(voiceId),
+        onAssign: (name, voiceName) => {
+            // Looked up again, because the voice map is rebuilt when the chat changes
+            const entry = voiceMapEntries.find(x => x.name === name);
+            if (!entry) {
+                toastr.warning(t`${name} is not in the current voice map.`);
+                return;
+            }
+            if (!entry.selectElement.find('option').toArray().some(option => option.value === voiceName)) {
+                entry.selectElement.append(new Option(voiceName, voiceName));
+            }
+            entry.selectElement.val(voiceName).trigger('change');
+        },
+    });
+}
+
 async function onTtsVoicesClick() {
+    if (ttsProvider?.useVoicePicker) {
+        await openVoicePicker(ttsProvider);
+        return;
+    }
+
     let popupText = '';
 
     try {
@@ -1003,6 +1043,7 @@ function onEnableClick() {
     updateUiAudioPlayState();
     saveSettingsDebounced();
     $('body').toggleClass('tts', extension_settings.tts.enabled);
+    initVoiceMap();
 }
 
 
@@ -1121,6 +1162,9 @@ async function loadTtsProvider(provider) {
     ttsProvider = new ttsProviders[provider];
     // Drop a message from an earlier load, e.g. while the provider's extension was not registered yet
     setTtsStatus('', true);
+    // A provider with a voice picker assigns voices there, others only list them
+    const voicesLabel = ttsProvider.useVoicePicker ? 'Assign voices' : 'Available voices';
+    $('#tts_voices').attr('data-i18n', `[value]${voicesLabel}`).val(translate(voicesLabel));
 
     // Init provider settings
     $('#tts_provider_settings').append(ttsProvider.settingsHtml);

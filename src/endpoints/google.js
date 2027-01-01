@@ -314,43 +314,113 @@ router.post('/generate-voice', async (request, response) => {
     }
 });
 
-router.post('/list-native-voices', async (_, response) => {
+// Hardcoded Gemini native TTS voices from official documentation
+// Source: https://ai.google.dev/gemini-api/docs/speech-generation#voices
+const GEMINI_BUILTIN_VOICES = Object.freeze([
+    ['Zephyr', 'Bright'], ['Puck', 'Upbeat'], ['Charon', 'Informative'], ['Kore', 'Firm'], ['Fenrir', 'Excitable'],
+    ['Leda', 'Youthful'], ['Orus', 'Firm'], ['Aoede', 'Breezy'], ['Callirhoe', 'Easy-going'], ['Autonoe', 'Bright'],
+    ['Enceladus', 'Breathy'], ['Iapetus', 'Clear'], ['Umbriel', 'Easy-going'], ['Algieba', 'Smooth'], ['Despina', 'Smooth'],
+    ['Erinome', 'Clear'], ['Algenib', 'Gravelly'], ['Rasalgethi', 'Informative'], ['Laomedeia', 'Upbeat'], ['Achernar', 'Soft'],
+    ['Alnilam', 'Firm'], ['Schedar', 'Even'], ['Gacrux', 'Mature'], ['Pulcherrima', 'Forward'], ['Achird', 'Friendly'],
+    ['Zubenelgenubi', 'Casual'], ['Vindemiatrix', 'Gentle'], ['Sadachbia', 'Lively'], ['Sadaltager', 'Knowledgeable'], ['Sulafat', 'Warm'],
+].map(([name, description]) => Object.freeze({ name, voice_id: name, lang: 'en-US', description })));
+
+const GEMINI_VOICE_PAGE_SIZE = 1000;
+const GEMINI_VOICE_MAX_PAGES = 20;
+const GEMINI_VOICE_TIMEOUT = 10000;
+
+/**
+ * Reads every page of the Gemini voice library.
+ * @param {string} apiKey Gemini API key
+ * @returns {Promise<any[]>} Voice resources as returned by the API
+ */
+async function fetchGeminiVoiceLibrary(apiKey) {
+    const voices = [];
+    let pageToken = '';
+
+    for (let page = 0; page < GEMINI_VOICE_MAX_PAGES; page++) {
+        const url = new URL(`${API_MAKERSUITE}/v1beta/voices`);
+        url.searchParams.set('page_size', String(GEMINI_VOICE_PAGE_SIZE));
+        if (pageToken) {
+            url.searchParams.set('page_token', pageToken);
+        }
+
+        const result = await fetch(url.toString(), {
+            headers: { 'x-goog-api-key': apiKey },
+            signal: AbortSignal.timeout(GEMINI_VOICE_TIMEOUT),
+        });
+
+        if (!result.ok) {
+            throw new Error(`${result.status} ${result.statusText}: ${await result.text()}`);
+        }
+
+        /** @type {any} */
+        const data = await result.json();
+        voices.push(...(data.voices ?? []));
+        pageToken = data.next_page_token;
+
+        if (!pageToken) {
+            break;
+        }
+    }
+
+    return voices;
+}
+
+/**
+ * Adds library voices to the built-in ones. Built-in names stay the same, because saved voice maps use them.
+ * @param {any[]} library Voice resources as returned by the API
+ * @returns {object[]} Voices in the shape used by the TTS extension
+ */
+function mergeGeminiVoices(library) {
+    const voices = GEMINI_BUILTIN_VOICES.map(voice => ({ ...voice }));
+    const builtins = new Map(voices.map(voice => [voice.voice_id.toLowerCase(), voice]));
+    // The library spells this voice differently than the saved name
+    builtins.set('callirrhoe', builtins.get('callirhoe'));
+    const names = new Set(voices.map(voice => voice.name));
+
+    for (const voice of library) {
+        if (!voice?.id) {
+            continue;
+        }
+
+        const { type, gender, pitch, accent, persona, context } = voice;
+        const metadata = { type, gender, pitch, accent, persona, context };
+        const isPrebuilt = type === 'prebuilt';
+        const builtin = isPrebuilt ? builtins.get(voice.id.toLowerCase()) : undefined;
+
+        if (builtin) {
+            Object.assign(builtin, metadata, { lang: voice.language_code || builtin.lang });
+            continue;
+        }
+
+        let name = voice.display_name || voice.id;
+        // Custom voice names are chosen by the user and may repeat, so they always carry the ID
+        if (!isPrebuilt || names.has(name)) {
+            name = `${name} (${voice.id})`;
+        }
+        names.add(name);
+        voices.push({ name, voice_id: voice.id, lang: voice.language_code ?? '', description: voice.description ?? '', ...metadata });
+    }
+
+    return voices;
+}
+
+router.post('/list-native-voices', async (request, response) => {
     try {
-        // Hardcoded Gemini native TTS voices from official documentation
-        // Source: https://ai.google.dev/gemini-api/docs/speech-generation#voices
-        const voices = [
-            { name: 'Zephyr', voice_id: 'Zephyr', lang: 'en-US', description: 'Bright' },
-            { name: 'Puck', voice_id: 'Puck', lang: 'en-US', description: 'Upbeat' },
-            { name: 'Charon', voice_id: 'Charon', lang: 'en-US', description: 'Informative' },
-            { name: 'Kore', voice_id: 'Kore', lang: 'en-US', description: 'Firm' },
-            { name: 'Fenrir', voice_id: 'Fenrir', lang: 'en-US', description: 'Excitable' },
-            { name: 'Leda', voice_id: 'Leda', lang: 'en-US', description: 'Youthful' },
-            { name: 'Orus', voice_id: 'Orus', lang: 'en-US', description: 'Firm' },
-            { name: 'Aoede', voice_id: 'Aoede', lang: 'en-US', description: 'Breezy' },
-            { name: 'Callirhoe', voice_id: 'Callirhoe', lang: 'en-US', description: 'Easy-going' },
-            { name: 'Autonoe', voice_id: 'Autonoe', lang: 'en-US', description: 'Bright' },
-            { name: 'Enceladus', voice_id: 'Enceladus', lang: 'en-US', description: 'Breathy' },
-            { name: 'Iapetus', voice_id: 'Iapetus', lang: 'en-US', description: 'Clear' },
-            { name: 'Umbriel', voice_id: 'Umbriel', lang: 'en-US', description: 'Easy-going' },
-            { name: 'Algieba', voice_id: 'Algieba', lang: 'en-US', description: 'Smooth' },
-            { name: 'Despina', voice_id: 'Despina', lang: 'en-US', description: 'Smooth' },
-            { name: 'Erinome', voice_id: 'Erinome', lang: 'en-US', description: 'Clear' },
-            { name: 'Algenib', voice_id: 'Algenib', lang: 'en-US', description: 'Gravelly' },
-            { name: 'Rasalgethi', voice_id: 'Rasalgethi', lang: 'en-US', description: 'Informative' },
-            { name: 'Laomedeia', voice_id: 'Laomedeia', lang: 'en-US', description: 'Upbeat' },
-            { name: 'Achernar', voice_id: 'Achernar', lang: 'en-US', description: 'Soft' },
-            { name: 'Alnilam', voice_id: 'Alnilam', lang: 'en-US', description: 'Firm' },
-            { name: 'Schedar', voice_id: 'Schedar', lang: 'en-US', description: 'Even' },
-            { name: 'Gacrux', voice_id: 'Gacrux', lang: 'en-US', description: 'Mature' },
-            { name: 'Pulcherrima', voice_id: 'Pulcherrima', lang: 'en-US', description: 'Forward' },
-            { name: 'Achird', voice_id: 'Achird', lang: 'en-US', description: 'Friendly' },
-            { name: 'Zubenelgenubi', voice_id: 'Zubenelgenubi', lang: 'en-US', description: 'Casual' },
-            { name: 'Vindemiatrix', voice_id: 'Vindemiatrix', lang: 'en-US', description: 'Gentle' },
-            { name: 'Sadachbia', voice_id: 'Sadachbia', lang: 'en-US', description: 'Lively' },
-            { name: 'Sadaltager', voice_id: 'Sadaltager', lang: 'en-US', description: 'Knowledgeable' },
-            { name: 'Sulafat', voice_id: 'Sulafat', lang: 'en-US', description: 'Warm' },
-        ];
-        return response.json({ voices });
+        const { api, reverse_proxy: reverseProxy } = request.body ?? {};
+        const apiKey = isGeminiDeveloperTts(api, reverseProxy) ? readSecret(request.user.directories, SECRET_KEYS.MAKERSUITE) : '';
+
+        if (!apiKey) {
+            return response.json({ voices: GEMINI_BUILTIN_VOICES });
+        }
+
+        try {
+            return response.json({ voices: mergeGeminiVoices(await fetchGeminiVoiceLibrary(apiKey)) });
+        } catch (error) {
+            console.error('Failed to load the Gemini voice library:', error);
+            return response.json({ voices: GEMINI_BUILTIN_VOICES, library_error: true });
+        }
     } catch (error) {
         console.error('Failed to return Google TTS voices:', error);
         response.sendStatus(500);
@@ -365,6 +435,9 @@ router.post('/generate-native-tts', async (request, response) => {
 
         console.debug(`${apiName} TTS request`, { model, text, voice });
 
+        // Voice library and custom voice IDs are not accepted as prebuilt voice names
+        const isLibraryVoice = isGeminiDeveloperTts(api, reverseProxy) && !GEMINI_BUILTIN_VOICES.some(x => x.voice_id === voice);
+
         const requestBody = {
             contents: [{
                 role: 'user',
@@ -373,11 +446,7 @@ router.post('/generate-native-tts', async (request, response) => {
             generationConfig: {
                 responseModalities: ['AUDIO'],
                 speechConfig: {
-                    voiceConfig: {
-                        prebuiltVoiceConfig: {
-                            voiceName: voice,
-                        },
-                    },
+                    voiceConfig: isLibraryVoice ? { voice } : { prebuiltVoiceConfig: { voiceName: voice } },
                 },
             },
             // Use Google's defaults for direct speech requests; leave custom routes unchanged.

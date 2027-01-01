@@ -128,3 +128,40 @@
 #at-status_info {
     color: lightgreen;
 }
+
+.tts_voice_picker {
+    text-align: left;
+    gap: 5px;
+}
+
+.tts_voice_picker [hidden] {
+    display: none !important;
+}
+
+.tts_voice_picker_filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+.tts_voice_picker_filters select {
+    flex: 1 1 10em;
+    width: auto;
+    margin: 0;
+}
+
+.tts_voice_picker_row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 0;
+    border-top: 1px solid var(--SmartThemeBorderColor);
+}
+
+.tts_voice_picker_info {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
