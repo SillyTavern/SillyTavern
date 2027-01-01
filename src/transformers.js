@@ -121,13 +121,37 @@ async function migrateCacheToDataDir() {
  * @returns {Promise<import('sillytavern-transformers').Pipeline>} The transformers.js pipeline
  */
 export async function getPipeline(task, forceModel = '') {
-    await migrateCacheToDataDir();
+    return withPipeline(task, pipe => pipe, forceModel);
+}
 
-    // Resolve the requested model first: an omitted, null, or blank forceModel means the
-    // configured model, not whatever model a previous call happened to force.
+const pending = new Map();
+
+export async function withPipeline(task, run, forceModel = '') {
     const requestedModel = typeof forceModel === 'string' ? forceModel.trim() : '';
     const model = requestedModel || getModelForTask(task);
+    let group = pending.get(task);
+    if (group?.model !== model) {
+        const idle = Promise.all(group?.users ?? []);
+        const ready = idle.then(() => loadPipeline(task, model));
+        group = { model, ready, users: new Set() };
+        pending.set(task, group);
+    }
 
+    const result = group.ready.then(run);
+    const done = result.then(() => {}, () => {});
+    group.users.add(done);
+    try {
+        return await result;
+    } finally {
+        group.users.delete(done);
+        if (!group.users.size && pending.get(task) === group) {
+            pending.delete(task);
+        }
+    }
+}
+
+async function loadPipeline(task, model) {
+    await migrateCacheToDataDir();
     if (tasks[task].pipeline && tasks[task].currentModel === model) {
         return tasks[task].pipeline;
     }
@@ -148,7 +172,6 @@ export async function getPipeline(task, forceModel = '') {
     const instance = await pipeline(task, model, { cache_dir: cacheDir, quantized: tasks[task].quantized ?? true, local_files_only: localOnly });
     tasks[task].pipeline = instance;
     tasks[task].currentModel = model;
-    // @ts-ignore
     return instance;
 }
 

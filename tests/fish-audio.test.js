@@ -5,7 +5,7 @@ const fetchMock = jest.fn();
 const readSecretMock = jest.fn();
 
 jest.unstable_mockModule('node-fetch', () => ({ default: fetchMock }));
-jest.unstable_mockModule('../src/transformers.js', () => ({ getPipeline: jest.fn() }));
+jest.unstable_mockModule('../src/transformers.js', () => ({ withPipeline: jest.fn() }));
 jest.unstable_mockModule('../src/endpoints/secrets.js', () => ({
     readSecret: readSecretMock,
     SECRET_KEYS: { FISH_AUDIO: 'api_key_fish_audio' },
