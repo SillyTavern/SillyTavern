@@ -58,6 +58,7 @@
                 <option value="novel">NovelAI Diffusion</option>
                 <option value="openai">OpenAI</option>
                 <option value="openrouter">OpenRouter</option>
+                <option value="orvado">Orvado</option>
                 <option value="pollinations">Pollinations</option>
                 <option value="vlad">SD.Next (vladmandic)</option>
                 <option value="stability">Stability AI</option>
@@ -187,10 +188,23 @@
                     </div>
                 </div>
             </div>
+            <div data-sd-source="orvado">
+                <div class="flex-container flexnowrap alignItemsBaseline marginBot5">
+                    <a href="https://orvado.dev" target="_blank" rel="noopener noreferrer">
+                        <strong data-i18n="API Key">API Key</strong>
+                        <i class="fa-solid fa-share-from-square"></i>
+                    </a>
+                    <span class="expander"></span>
+                    <div id="sd_orvado_key" class="menu_button menu_button_icon manage-api-keys" data-key="api_key_orvado">
+                        <i class="fa-fw fa-solid fa-key"></i>
+                        <span data-i18n="Click to set">Click to set</span>
+                    </div>
+                </div>
+            </div>
             <div data-sd-source="zai">
                 <b>Will use Common API. Coding API is not supported!</b>
             </div>
-            <div data-sd-source="openai,aimlapi,zai">
+            <div data-sd-source="openai,aimlapi,zai,orvado">
                 <div class="flex-container">
                     <div data-sd-model="dall-e-3" class="flex1">
                         <label for="sd_openai_style" data-i18n="Image Style">Image Style</label>

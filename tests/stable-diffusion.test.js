@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 const fetchMock = jest.fn();
+const readSecretMock = jest.fn();
 jest.unstable_mockModule('node-fetch', () => ({ default: fetchMock }));
 jest.unstable_mockModule('../src/endpoints/secrets.js', () => ({
-    readSecret: jest.fn(),
-    SECRET_KEYS: {},
+    readSecret: readSecretMock,
+    SECRET_KEYS: {
+        ORVADO: 'api_key_orvado',
+    },
 }));
 
 jest.unstable_mockModule('../src/nanogpt-host.js', () => ({ NANOGPT_HOST: 'https://nano-gpt.com' }));
@@ -198,5 +201,192 @@ describe('Custom OpenAI-compatible image links', () => {
 
         expect((await generate()).status).toBe(500);
         expect(fetchMock).toHaveBeenCalledTimes(7);
+    });
+});
+
+describe('Orvado image generation', () => {
+    /** @type {import('node:http').Server} */
+    let server;
+    let baseUrl;
+    const pngBytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const jpgBytes = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]);
+
+    beforeAll(async () => {
+        const { default: express } = await import('express');
+        const { router } = await import('../src/endpoints/stable-diffusion.js');
+        const app = express();
+        app.use(express.json());
+        app.use((request, _response, next) => {
+            request.user = /** @type {any} */ ({ directories: {} });
+            next();
+        });
+        app.use(router);
+        server = app.listen(0, '127.0.0.1');
+        await new Promise(resolve => server.once('listening', resolve));
+        baseUrl = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
+    });
+
+    afterAll(async () => {
+        await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    });
+
+    beforeEach(() => {
+        fetchMock.mockReset();
+        readSecretMock.mockReset();
+        jest.spyOn(console, 'debug').mockImplementation(() => { });
+        jest.spyOn(console, 'warn').mockImplementation(() => { });
+        jest.spyOn(console, 'error').mockImplementation(() => { });
+    });
+
+    test('lists only image models from the Orvado catalog', async () => {
+        fetchMock.mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({
+                data: [
+                    { id: 'gpt-image-2.6-sunburst', modality: 'image', endpoints: ['/v1/images/generations'] },
+                    { id: 'nano-banana-3', modality: 'image', endpoints: ['/v1/images/generations'] },
+                    { id: 'claude-sonnet-5-5', modality: 'text', endpoints: ['/v1/chat/completions'] },
+                    { id: 'kling-4.0', modality: 'video', endpoints: ['/v1/videos/generations'] },
+                ],
+            }),
+        });
+
+        const response = await fetch(`${baseUrl}/orvado/models`, { method: 'POST' });
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+            data: [
+                { value: 'gpt-image-2.6-sunburst', text: 'gpt-image-2.6-sunburst' },
+                { value: 'nano-banana-3', text: 'nano-banana-3' },
+            ],
+        });
+        expect(fetchMock).toHaveBeenCalledWith('https://orvado.dev/v1/pricing', { method: 'GET' });
+    });
+
+    test('returns 400 when API key is missing', async () => {
+        readSecretMock.mockReturnValue('');
+
+        const response = await fetch(`${baseUrl}/orvado/generate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: 'a mountain lake', model: 'nano-banana-3' }),
+        });
+
+        expect(response.status).toBe(400);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    test('returns 400 when prompt or model is missing', async () => {
+        readSecretMock.mockReturnValue('test-key');
+
+        const response = await fetch(`${baseUrl}/orvado/generate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: '   ', model: 'nano-banana-3' }),
+        });
+
+        expect(response.status).toBe(400);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    test('generates an image from inline b64_json and passes quality when provided', async () => {
+        readSecretMock.mockReturnValue('test-key');
+        fetchMock.mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({
+                data: [{ b64_json: Buffer.from(pngBytes).toString('base64') }],
+            }),
+        });
+
+        const response = await fetch(`${baseUrl}/orvado/generate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                prompt: 'a sunlit forest',
+                model: 'gpt-image-2.6-sunburst',
+                size: '1024x1024',
+                quality: 'high',
+            }),
+        });
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+            format: 'png',
+            data: Buffer.from(pngBytes).toString('base64'),
+        });
+        expect(fetchMock).toHaveBeenCalledWith(
+            'https://orvado.dev/v1/images/generations',
+            expect.objectContaining({
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer test-key',
+                },
+                body: JSON.stringify({
+                    prompt: 'a sunlit forest',
+                    model: 'gpt-image-2.6-sunburst',
+                    n: 1,
+                    response_format: 'b64_json',
+                    size: '1024x1024',
+                    quality: 'high',
+                }),
+            }),
+        );
+    });
+
+    test('downloads URL fallback safely and detects JPEG format', async () => {
+        readSecretMock.mockReturnValue('test-key');
+        fetchMock
+            .mockResolvedValueOnce({
+                ok: true,
+                json: async () => ({
+                    data: [{ url: 'https://cdn.example.com/generated.jpg' }],
+                }),
+            })
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                headers: new Map(),
+                arrayBuffer: async () => jpgBytes.buffer,
+            });
+
+        const response = await fetch(`${baseUrl}/orvado/generate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                prompt: 'a desert skyline',
+                model: 'nano-banana-3',
+                size: '1024x1024',
+            }),
+        });
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+            format: 'jpg',
+            data: Buffer.from(jpgBytes).toString('base64'),
+        });
+        expect(fetchMock.mock.calls[1][0]).toBe('https://cdn.example.com/generated.jpg');
+        expect(fetchMock.mock.calls[1][1]).toEqual(expect.objectContaining({ redirect: 'manual', agent: expect.anything() }));
+    });
+
+    test('returns 500 without forwarding upstream 401 status', async () => {
+        readSecretMock.mockReturnValue('bad-key');
+        fetchMock.mockResolvedValueOnce({
+            ok: false,
+            status: 401,
+            text: async () => 'Invalid API key',
+        });
+
+        const response = await fetch(`${baseUrl}/orvado/generate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                prompt: 'a lighthouse',
+                model: 'nano-banana-3',
+            }),
+        });
+
+        expect(response.status).toBe(500);
+        expect(await response.text()).toBe('Invalid API key');
     });
 });
