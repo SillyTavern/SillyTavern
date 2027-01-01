@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, jest, test } from '@jest/globals';
 import { Readable } from 'node:stream';
-import { setConfigFilePath } from '../src/util.js';
+import { useDefaultConfig } from './util/default-config.js';
 
-setConfigFilePath(new URL('../default/config.yaml', import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1'));
+useDefaultConfig();
 
 const upstream = jest.fn();
 jest.unstable_mockModule('node-fetch', () => ({ default: upstream }));

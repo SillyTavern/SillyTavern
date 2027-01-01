@@ -6,8 +6,8 @@ import path from 'node:path';
 let root, current, snapshot, restore;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.resolve('../default/config.yaml'));
+    const { useDefaultConfig } = await import('./util/default-config.js');
+    useDefaultConfig();
     const { router } = await import('../src/endpoints/settings.js');
     restore = router.stack.find(layer => layer.route?.path === '/restore-snapshot').route.stack.at(-1).handle;
 });
