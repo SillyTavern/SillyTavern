@@ -4,13 +4,13 @@
     --big-avatar-border-factor: 5;
 }
 
-body.tts .mes[is_system="true"] .mes_narrate {
+body.tts .mes[is_system="true"] :is(.mes_narrate, .mes_narrate_preview) {
     display: none;
 }
 
 body.sd .sd_message_gen,
 body.translate .mes_translate,
-body.tts .mes_narrate {
+body.tts :is(.mes_narrate, .mes_narrate_preview) {
     display: inline-block;
 }
 

@@ -353,21 +353,59 @@ function processAndQueueTtsMessage(message, messageId = null, { manual = false }
         return;
     }
 
-    const lines = prepareTtsText(clone, true).split('\n');
-
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-
-        if (line.length === 0) {
-            continue;
-        }
-
-        ttsJobQueue.push(
-            Object.assign({}, clone, {
-                paragraphText: line,
-            }),
-        );
+    for (const paragraphText of getTtsParagraphs(clone)) {
+        ttsJobQueue.push({ ...clone, paragraphText });
     }
+}
+
+function getTtsParagraphs(message) {
+    return prepareTtsText(message, true).split('\n').filter(Boolean);
+}
+
+function getTtsInput(message, paragraphText = undefined) {
+    let text = paragraphText ?? prepareTtsText(message);
+
+    if (extension_settings.tts.narrate_quoted_only) {
+        const partJoiner = (ttsProvider?.separator || ' ... ');
+        text = joinQuotedBlocks(text, { separator: partJoiner, includeQuotes: true });
+    }
+
+    return text.replace(/!\[.*?]\([^)]*\)/g, '');
+}
+
+function normalizeTtsText(text) {
+    return text.replace(/\s+/g, ' ').trim();
+}
+
+function stripTtsName(text, char) {
+    if (char && !power_user.allow_name2_display) {
+        const escapedChar = escapeRegex(char);
+        text = text.replace(new RegExp(`^${escapedChar}:`, 'gm'), '');
+    }
+    return text;
+}
+
+function onPreviewNarration() {
+    const context = getContext();
+    const id = Number($(this).closest('.mes').attr('mesid'));
+    const message = context.chat[id];
+    if (!message || message.is_system || (context.isGenerating() && id === context.chat.length - 1)) {
+        return;
+    }
+
+    const parts = extension_settings.tts.narrate_by_paragraphs
+        ? getTtsParagraphs(message).map(line => getTtsInput(message, line))
+        : [getTtsInput(message)];
+    const content = $('<div>').append($('<h3>').text(t`Preview narration text`));
+    const list = $('<ol>').addClass('justifyLeft');
+    for (const part of parts) {
+        const text = stripTtsName(normalizeTtsText(part), message.name).trim();
+        if (text) {
+            list.append($('<li>').text(text));
+        }
+    }
+    content.append(list.children().length ? list : $('<p>').text(t`No text to narrate.`));
+    return callGenericPopup(content, POPUP_TYPE.TEXT, '', { allowVerticalScrolling: true });
 }
 
 function debugTtsPlayback() {
@@ -750,31 +788,16 @@ async function processTtsQueue() {
         return;
     }
 
-    let text = currentTtsJob.paragraphText ?? prepareTtsText(currentTtsJob);
-
-    if (extension_settings.tts.narrate_quoted_only) {
-        const partJoiner = (ttsProvider?.separator || ' ... ');
-        text = joinQuotedBlocks(text, { separator: partJoiner, includeQuotes: true });
-    }
-
-    // Remove embedded images
-    text = text.replace(/!\[.*?]\([^)]*\)/g, '');
+    let text = getTtsInput(currentTtsJob, currentTtsJob.paragraphText);
 
     if (typeof ttsProvider?.processText === 'function') {
         text = await ttsProvider.processText(text);
     }
 
-    // Collapse newlines and spaces into single space
-    text = text.replace(/\s+/g, ' ').trim();
-
+    text = normalizeTtsText(text);
     console.log(`TTS: ${text}`);
     const char = currentTtsJob.name;
-
-    // Remove character name from start of the line if power user setting is disabled
-    if (char && !power_user.allow_name2_display) {
-        const escapedChar = escapeRegex(char);
-        text = text.replace(new RegExp(`^${escapedChar}:`, 'gm'), '');
-    }
+    text = stripTtsName(text, char);
 
     try {
         if (!text) {
@@ -1658,6 +1681,7 @@ export async function init() {
         }
         $('#tts_provider').on('change', onTtsProviderChange);
         $(document).on('click', '.mes_narrate', onNarrateOneMessage);
+        $(document).on('click', '.mes_narrate_preview', onPreviewNarration);
     }
     await addExtensionControls(); // No init dependencies
     loadSettings(); // Depends on Extension Controls and loadTtsProvider

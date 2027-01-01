@@ -642,7 +642,7 @@ input[type='checkbox']:focus-visible {
 .mes_translate,
 .sd_message_gen,
 .mes_ghost,
-.mes_narrate {
+:is(.mes_narrate, .mes_narrate_preview) {
     display: none;
 }
 
