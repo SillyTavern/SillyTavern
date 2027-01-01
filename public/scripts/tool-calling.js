@@ -804,13 +804,33 @@ export class ToolManager {
             resolve(new Error('The user stopped this tool before it was done. It may still have taken effect.'));
         }, { once: true }));
 
+        const usedCallIds = new Set();
+        for (const message of chat) {
+            for (const invocation of (message?.extra?.tool_invocations ?? [])) {
+                if (invocation?.id) usedCallIds.add(invocation.id);
+            }
+            for (const call of (message?.extra?.swipe_tool_calls ?? [])) {
+                for (const invocation of (call?.tool_invocations ?? [])) {
+                    if (invocation?.id) usedCallIds.add(invocation.id);
+                }
+            }
+        }
+        const freshCallId = (original) => {
+            if (original && !usedCallIds.has(original)) return original;
+            let attempt = 0;
+            let candidate = `call_${Date.now().toString(36)}`;
+            while (usedCallIds.has(candidate)) candidate = `call_${Date.now().toString(36)}_${++attempt}`;
+            return candidate;
+        };
+
         for (const toolCall of toolCalls) {
             if (!toolCall || !toolCall.function || typeof toolCall.function !== 'object') {
                 continue;
             }
 
             console.log('[ToolManager] Function tool call:', toolCall);
-            const id = toolCall.id;
+            const id = freshCallId(toolCall.id);
+            usedCallIds.add(id);
             const parameters = toolCall.function.arguments;
             const name = toolCall.function.name;
             const displayName = ToolManager.getDisplayName(name);
