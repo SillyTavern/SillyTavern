@@ -27,6 +27,7 @@ module.exports = {
         'node_modules/**/*',
     ],
     globals: {
+        globalThis: 'readonly',
         SillyTavern: 'readonly',
     },
     rules: {
