@@ -218,6 +218,21 @@ test.describe('Opening a chat', () => {
         }
     });
 
+    test('of the assistant works when it has to be created while the card of a group member is open', async ({ page }) => {
+        const group = await openGroup(page);
+        const cleanup = await prepareFirstAssistantSend(page);
+        try {
+            await openMemberCard(page, second);
+            await page.evaluate(async () => (await import('./scripts/welcome-screen.js')).openPermanentAssistantChat());
+
+            expect(await getOpenCard(page)).toBe(await getAssistant(page));
+            expect(await getSavedMessages(page, second)).toEqual([]);
+        } finally {
+            await cleanup();
+            await post(page, '/api/groups/delete', { id: group.id });
+        }
+    });
+
     test('from the start page stops when another character is opened', async ({ page }) => {
         await select(page, second);
         await select(page, first);
@@ -458,6 +473,24 @@ async function getChatFiles(page, { avatar }) {
 async function getSavedMessages(page, character) {
     const file_name = await getChatName(page, character);
     return JSON.parse(await post(page, '/api/chats/get', { avatar_url: character.avatar, file_name })).slice(1).map(x => x.mes);
+}
+
+/** Opens the card of a group member, as the button in the member list does. The group stays open. */
+async function openMemberCard(page, { avatar }) {
+    await page.evaluate(async avatar => {
+        const { setCharacterId, select_selected_character } = await import('./script.js');
+        const index = SillyTavern.getContext().characters.findIndex(x => x.avatar === avatar);
+        setCharacterId(index);
+        select_selected_character(index);
+    }, avatar);
+}
+
+async function getOpenCard(page) {
+    return await page.evaluate(() => SillyTavern.getContext().characters[SillyTavern.getContext().characterId]?.avatar);
+}
+
+async function getAssistant(page) {
+    return await page.evaluate(async () => (await import('./scripts/welcome-screen.js')).getPermanentAssistantAvatar());
 }
 
 /** Hide an existing assistant on this page only. The refresh after creation will find it again. */

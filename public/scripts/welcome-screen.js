@@ -22,6 +22,7 @@ import {
     selectCharacterById,
     setActiveCharacter,
     setActiveGroup,
+    setCharacterId,
     system_avatar,
     system_message_types,
     this_chid,
@@ -839,6 +840,11 @@ export async function openPermanentAssistantChat({ tryCreate = true, created = f
             console.log(`Character not found for avatar ID: ${avatar}. Creating new assistant.`);
             const isLoadStarted = watchChatLoads();
             await createPermanentAssistant();
+            // With the card of a group member open, the refresh would open that member's chat.
+            if (selected_group && !isLoadStarted()) {
+                setCharacterId(undefined);
+            }
+            await getCharacters();
             if (isLoadStarted()) {
                 return;
             }
@@ -894,8 +900,6 @@ async function createPermanentAssistant() {
     if (!fetchResult.ok) {
         throw new Error(t`Creation request did not succeed.`);
     }
-
-    await getCharacters();
 }
 
 export async function openPermanentAssistantCard() {
