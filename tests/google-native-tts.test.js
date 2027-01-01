@@ -16,6 +16,7 @@ jest.unstable_mockModule('../src/endpoints/secrets.js', () => ({
 const { router } = await import('../src/endpoints/google.js');
 const { resolveGoogleTtsModel } = await import('../public/scripts/extensions/tts/google-native-models.js');
 const { handle } = router.stack.find(layer => layer.route?.path === '/generate-native-tts').route.stack[0];
+const { handle: listVoices } = router.stack.find(layer => layer.route?.path === '/list-native-voices').route.stack[0];
 
 const text = 'Good morning!';
 const voice = 'Kore';
@@ -106,5 +107,61 @@ describe('native Google speech model migration', () => {
 
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(fetchMock.mock.calls[0][0]).toBe(`https://us-central1-aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent`);
+    });
+});
+
+describe('native Google voice library', () => {
+    async function list(body) {
+        const response = { json: jest.fn(), sendStatus: jest.fn() };
+        await listVoices({ body, user: { directories: {} } }, response);
+        return response.json.mock.calls[0][0];
+    }
+
+    test('adds every library page without renaming built-in voices', async () => {
+        const pages = [
+            {
+                next_page_token: 'next',
+                voices: [
+                    { id: 'voice_1', type: 'prompted', display_name: 'Kore' },
+                    { id: 'Callirrhoe', type: 'prebuilt', display_name: 'Callirrhoe', gender: 'female' },
+                ],
+            },
+            { voices: [{ id: 'library-voice', type: 'prebuilt', display_name: 'Marie', language_code: 'fr-FR' }] },
+        ];
+        pages.forEach(page => fetchMock.mockResolvedValueOnce({ ok: true, json: async () => page }));
+
+        const { voices } = await list({ api: 'makersuite' });
+
+        expect(fetchMock.mock.calls[1][0]).toContain('page_token=next');
+        expect(voices).toHaveLength(32);
+        expect(voices.find(x => x.voice_id === 'Callirhoe')).toMatchObject({ name: 'Callirhoe', gender: 'female' });
+        expect(voices.slice(30)).toMatchObject([
+            { name: 'Kore (voice_1)', voice_id: 'voice_1' },
+            { name: 'Marie', voice_id: 'library-voice', lang: 'fr-FR' },
+        ]);
+    });
+
+    test('returns built-in voices when the library fails', async () => {
+        fetchMock.mockResolvedValue({ ok: false, status: 403, statusText: 'Forbidden', text: async () => '' });
+
+        const result = await list({ api: 'makersuite' });
+
+        expect(result.voices).toHaveLength(30);
+        expect(result.library_error).toBe(true);
+    });
+
+    test('does not ask a proxy for the library', async () => {
+        const result = await list({ api: 'makersuite', reverse_proxy: 'https://proxy.example' });
+
+        expect(result.voices).toHaveLength(30);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    test('sends a library voice by ID', async () => {
+        mockAudio('audio/wav', wav);
+
+        await generate({ api: 'makersuite', voice: 'voice_1' });
+
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body).generationConfig.speechConfig.voiceConfig).toEqual({ voice: 'voice_1' });
     });
 });
