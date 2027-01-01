@@ -1169,6 +1169,16 @@ export function splitRecursive(input, length, delimiters = ['\n\n', '\n', ' ', '
         return [input];
     }
 
+    // No delimiters left to try: hard-split into fixed-size chunks. Without this,
+    // a length of 1 recurses forever on single characters.
+    if (delimiters.length === 0) {
+        const chunks = [];
+        for (let i = 0; i < input.length; i += length) {
+            chunks.push(input.slice(i, i + length));
+        }
+        return chunks;
+    }
+
     const delim = delimiters[0] ?? '';
     const parts = input.split(delim);
 

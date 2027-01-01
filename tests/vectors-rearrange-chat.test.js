@@ -153,4 +153,56 @@ describe('vectors rearrangeChat with Retain# (settings.protect)', () => {
         expect(finalPromptCall[1]).toBe('Past events:\nUser: Old memory A\n\nUser: Old memory C');
         expect(chat.map(m => m.mes)).toEqual(['Old memory B', 'Recent 1', 'Recent 2', 'Recent 3']);
     });
+
+    test('sends a long query text as an array of chunks', async () => {
+        const { splitRecursive } = await import('../public/scripts/utils.js');
+        splitRecursive.mockImplementation((input, length) => {
+            const chunks = [];
+            for (let i = 0; i < input.length; i += length) {
+                chunks.push(input.slice(i, i + length));
+            }
+            return chunks;
+        });
+
+        try {
+            const chat = makeChat();
+            chat[chat.length - 1].mes = 'A'.repeat(1000);
+            mockQueryHashes(['Recent 3']);
+
+            await global.vectors_rearrangeChat(chat, 4096, () => {}, 'normal');
+
+            expect(global.toastr.error).not.toHaveBeenCalled();
+            const body = JSON.parse(global.fetch.mock.calls[0][1].body);
+            expect(Array.isArray(body.searchText)).toBe(true);
+            expect(body.searchText).toHaveLength(3);
+            expect(body.searchText.every(chunk => chunk.length <= 400)).toBe(true);
+            expect(body.searchText.join('')).toBe('A'.repeat(1000));
+        } finally {
+            splitRecursive.mockImplementation((str) => [str]);
+        }
+    });
+
+    test('sends a short query text as a single string', async () => {
+        const { splitRecursive } = await import('../public/scripts/utils.js');
+        splitRecursive.mockImplementation((input, length) => {
+            const chunks = [];
+            for (let i = 0; i < input.length; i += length) {
+                chunks.push(input.slice(i, i + length));
+            }
+            return chunks;
+        });
+
+        try {
+            const chat = makeChat();
+            mockQueryHashes(['Recent 3']);
+
+            await global.vectors_rearrangeChat(chat, 4096, () => {}, 'normal');
+
+            expect(global.toastr.error).not.toHaveBeenCalled();
+            const body = JSON.parse(global.fetch.mock.calls[0][1].body);
+            expect(body.searchText).toBe('Recent 3');
+        } finally {
+            splitRecursive.mockImplementation((str) => [str]);
+        }
+    });
 });

@@ -335,6 +335,16 @@ function splitByChunks(items) {
 }
 
 /**
+ * Splits the query text into chunks before embedding it, so a long message
+ * (e.g. after repeated Continue) stays within the embedding model input limits.
+ * @param {string} queryText Text to query
+ * @returns {string[]} Array of query text chunks
+ */
+function splitQueryText(queryText) {
+    return splitRecursive(queryText, settings.message_chunk_size, getChunkDelimiters());
+}
+
+/**
  * Summarizes messages using the Extras API method.
  * @param {HashedMessage} element hashed message
  * @returns {Promise<boolean>} Sucess
@@ -1205,14 +1215,15 @@ async function deleteVectorItems(collectionId, hashes) {
  * @returns {Promise<{ hashes: number[], metadata: object[]}>} - Hashes of the results
  */
 async function queryCollection(collectionId, searchText, topK) {
-    const args = await getAdditionalArgs([searchText]);
+    const searchTexts = splitQueryText(searchText);
+    const args = await getAdditionalArgs(searchTexts);
     const response = await fetch('/api/vector/query', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({
             ...getVectorsRequestBody(args),
             collectionId: collectionId,
-            searchText: searchText,
+            searchText: searchTexts.length === 1 ? searchTexts[0] : searchTexts,
             topK: topK,
             source: settings.source,
             threshold: settings.score_threshold,
@@ -1235,14 +1246,15 @@ async function queryCollection(collectionId, searchText, topK) {
  * @returns {Promise<Record<string, { hashes: number[], metadata: object[] }>>} - Results mapped to collection IDs
  */
 async function queryMultipleCollections(collectionIds, searchText, topK, threshold) {
-    const args = await getAdditionalArgs([searchText]);
+    const searchTexts = splitQueryText(searchText);
+    const args = await getAdditionalArgs(searchTexts);
     const response = await fetch('/api/vector/query-multi', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({
             ...getVectorsRequestBody(args),
             collectionIds: collectionIds,
-            searchText: searchText,
+            searchText: searchTexts.length === 1 ? searchTexts[0] : searchTexts,
             topK: topK,
             source: settings.source,
             threshold: threshold ?? settings.score_threshold,

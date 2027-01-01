@@ -151,10 +151,10 @@ async function getBatchVector(source, sourceSettings, texts, isQuery, directorie
                 results.push(...await getOllamaBatchVector(batch, sourceSettings.apiUrl, sourceSettings.model, sourceSettings.keep, directories));
                 break;
             case 'webllm':
-                results.push(...texts.map(x => sourceSettings.embeddings[x]));
+                results.push(...batch.map(x => sourceSettings.embeddings[x]));
                 break;
             case 'koboldcpp':
-                results.push(...texts.map(x => sourceSettings.embeddings[x]));
+                results.push(...batch.map(x => sourceSettings.embeddings[x]));
                 break;
             case 'chutes':
                 results.push(...await getOpenAIBatchVector(batch, source, directories, sourceSettings.model));
@@ -414,21 +414,68 @@ async function deleteVectorItems(directories, collectionId, source, sourceSettin
 }
 
 /**
+ * Gets the query vector for each query text. The client splits a long query
+ * into chunks, so each chunk is embedded separately instead of as one input.
+ * @param {string} source - The source of the vector
+ * @param {Object} sourceSettings - Settings for the source, if it needs any
+ * @param {string|string[]} searchText - The text or query text chunks to embed
+ * @param {import('../users.js').UserDirectoryList} directories - The directories object for the user
+ * @returns {Promise<number[][]>} - The query vectors
+ */
+async function getQueryVectors(source, sourceSettings, searchText, directories) {
+    const searchTexts = Array.isArray(searchText) ? searchText.map(x => String(x)) : [String(searchText)];
+    if (searchTexts.length === 1) {
+        return [await getVector(source, sourceSettings, searchTexts[0], true, directories)];
+    }
+    return getBatchVector(source, sourceSettings, searchTexts, true, directories);
+}
+
+/**
+ * Queries the index with each query vector and returns the top K items by best
+ * similarity score. An item matched by several query chunks is returned once.
+ * @param {import('vectra').LocalIndex} store - Collection index
+ * @param {number[][]} vectors - The query vectors
+ * @param {number} topK - The number of results to return
+ * @returns {Promise<object[]>} - The top K query results
+ */
+async function queryVectors(store, vectors, topK) {
+    if (vectors.length === 1) {
+        return store.queryItems(vectors[0], topK);
+    }
+
+    const bestByHash = new Map();
+    for (const vector of vectors) {
+        const results = await store.queryItems(vector, topK);
+        for (const result of results) {
+            const hash = Number(result.item.metadata.hash);
+            const existing = bestByHash.get(hash);
+            if (!existing || existing.score < result.score) {
+                bestByHash.set(hash, result);
+            }
+        }
+    }
+
+    return [...bestByHash.values()]
+        .sort((a, b) => b.score - a.score)
+        .slice(0, topK);
+}
+
+/**
  * Gets the hashes of the items in the vector collection that match the search text
  * @param {import('../users.js').UserDirectoryList} directories - User directories
  * @param {string} collectionId - The collection ID
  * @param {string} source - The source of the vector
  * @param {Object} sourceSettings - Settings for the source, if it needs any
- * @param {string} searchText - The text to search for
+ * @param {string|string[]} searchText - The text or query text chunks to search for
  * @param {number} topK - The number of results to return
  * @param {number} threshold - The threshold for the search
  * @returns {Promise<{hashes: number[], metadata: object[]}>} - The metadata of the items that match the search text
  */
 async function queryCollection(directories, collectionId, source, sourceSettings, searchText, topK, threshold) {
     const store = getIndex(directories, collectionId, source, sourceSettings);
-    const vector = await getVector(source, sourceSettings, searchText, true, directories);
+    const vectors = await getQueryVectors(source, sourceSettings, searchText, directories);
     return withIndex(store, async () => {
-        const result = await store.queryItems(vector, topK);
+        const result = await queryVectors(store, vectors, topK);
         const metadata = result.filter(x => x.score >= threshold).map(x => x.item.metadata);
         const hashes = result.map(x => Number(x.item.metadata.hash));
         return { metadata, hashes };
@@ -441,19 +488,19 @@ async function queryCollection(directories, collectionId, source, sourceSettings
  * @param {string[]} collectionIds - The collection IDs to query
  * @param {string} source - The source of the vector
  * @param {Object} sourceSettings - Settings for the source, if it needs any
- * @param {string} searchText - The text to search for
+ * @param {string|string[]} searchText - The text or query text chunks to search for
  * @param {number} topK - The number of results to return
  * @param {number} threshold - The threshold for the search
  *
  * @returns {Promise<Record<string, { hashes: number[], metadata: object[] }>>} - The top K results from each collection
  */
 async function multiQueryCollection(directories, collectionIds, source, sourceSettings, searchText, topK, threshold) {
-    const vector = await getVector(source, sourceSettings, searchText, true, directories);
+    const vectors = await getQueryVectors(source, sourceSettings, searchText, directories);
     const results = [];
 
     for (const collectionId of collectionIds) {
         const store = getIndex(directories, collectionId, source, sourceSettings);
-        const result = await withIndex(store, () => store.queryItems(vector, topK));
+        const result = await withIndex(store, () => queryVectors(store, vectors, topK));
         results.push(...result.map(result => ({ collectionId, result })));
     }
 
@@ -519,16 +566,30 @@ async function regenerateCorruptedIndexErrorHandler(req, res, error) {
     return res.sendStatus(500);
 }
 
+/**
+ * Normalizes the searchText request field to a list of non-empty query texts.
+ * @param {unknown} searchText Search text or array of query text chunks
+ * @returns {string[]} Non-empty query texts
+ */
+function getSearchTexts(searchText) {
+    if (searchText === undefined || searchText === null) {
+        return [];
+    }
+    const texts = Array.isArray(searchText) ? searchText : [searchText];
+    return texts.map(x => String(x)).filter(x => x.length > 0);
+}
+
 export const router = express.Router();
 
 router.post('/query', async (req, res) => {
     try {
-        if (!req.body.collectionId || !req.body.searchText) {
+        const searchTexts = getSearchTexts(req.body.searchText);
+        if (!req.body.collectionId || searchTexts.length === 0) {
             return res.sendStatus(400);
         }
 
         const collectionId = String(req.body.collectionId);
-        const searchText = String(req.body.searchText);
+        const searchText = searchTexts.length === 1 ? searchTexts[0] : searchTexts;
         const topK = Number(req.body.topK) || 10;
         const threshold = Number(req.body.threshold) || 0.0;
         const source = String(req.body.source) || 'transformers';
@@ -543,12 +604,13 @@ router.post('/query', async (req, res) => {
 
 router.post('/query-multi', async (req, res) => {
     try {
-        if (!Array.isArray(req.body.collectionIds) || !req.body.searchText) {
+        const searchTexts = getSearchTexts(req.body.searchText);
+        if (!Array.isArray(req.body.collectionIds) || searchTexts.length === 0) {
             return res.sendStatus(400);
         }
 
         const collectionIds = req.body.collectionIds.map(x => String(x));
-        const searchText = String(req.body.searchText);
+        const searchText = searchTexts.length === 1 ? searchTexts[0] : searchTexts;
         const topK = Number(req.body.topK) || 10;
         const threshold = Number(req.body.threshold) || 0.0;
         const source = String(req.body.source) || 'transformers';
