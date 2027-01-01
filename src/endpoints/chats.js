@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import process from 'node:process';
+import { Transform } from 'node:stream';
 
 import express from 'express';
 import sanitize from 'sanitize-filename';
@@ -494,6 +495,39 @@ async function checkChatIntegrity(filePath, integritySlug, before) {
     return { valid: chatIntegrity === integritySlug, saveSequence };
 }
 
+function compactPreviewLines(onSkipped) {
+    const lf = 10;
+    const cr = 13;
+    return new Transform({
+        transform(chunk, encoding, callback) {
+            const first = chunk.indexOf(lf);
+            const last = chunk.lastIndexOf(lf);
+            if (first < 0 || first === last) {
+                return callback(null, chunk);
+            }
+
+            const penultimate = chunk.lastIndexOf(lf, last - 1);
+            const middle = chunk.subarray(first + 1, penultimate + 1);
+            if (!middle.length || middle.includes('\u2028') || middle.includes('\u2029')) {
+                return callback(null, chunk);
+            }
+            for (let i = middle.indexOf(cr); i !== -1; i = middle.indexOf(cr, i + 1)) {
+                if (middle[i + 1] !== lf) {
+                    return callback(null, chunk);
+                }
+            }
+
+            let count = 0;
+            for (let i = middle.indexOf(lf); i !== -1; i = middle.indexOf(lf, i + 1)) {
+                count++;
+            }
+            onSkipped(count);
+            this.push(chunk.subarray(0, first + 1));
+            callback(null, chunk.subarray(penultimate + 1));
+        },
+    });
+}
+
 /**
  * @typedef {Object} ChatInfo
  * @property {string} [file_id] - The name of the chat file (without extension)
@@ -518,7 +552,7 @@ async function checkChatIntegrity(filePath, integritySlug, before) {
  *
  * @typedef {(textArray: string[]) => boolean} ChatMatchFunction
  */
-export async function getChatInfo(pathToFile, additionalData = {}, withMetadata = false, matcher = null) {
+export async function getChatInfo(pathToFile, additionalData = {}, withMetadata = false, matcher = null, previewChunkSize = 0) {
     const parsedPath = path.parse(pathToFile);
     const hasMatcher = (typeof matcher === 'function');
 
@@ -555,10 +589,18 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
     }
 
     return new Promise((res, rej) => {
-        const fileStream = fs.createReadStream(pathToFile);
+        const compact = previewChunkSize > 0 && !hasMatcher && !withMetadata && stats.size >= 64 * 1024;
+        const fileStream = fs.createReadStream(pathToFile, compact ? { highWaterMark: Math.min(stats.size, previewChunkSize) } : undefined);
+        let itemCounter = 0;
+        const input = compact
+            ? fileStream.pipe(compactPreviewLines(count => { itemCounter += count; }))
+            : fileStream;
 
         // The file can still disappear between the stat above and the stream opening
         fileStream.on('error', (error) => {
+            if (input !== fileStream) {
+                input.destroy();
+            }
             if (error.code === 'ENOENT') {
                 res(chatVanished());
                 return;
@@ -567,7 +609,7 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
         });
 
         const rl = readline.createInterface({
-            input: fileStream,
+            input,
             crlfDelay: Infinity,
         });
 
@@ -581,7 +623,6 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
         });
 
         let lastLine;
-        let itemCounter = 0;
         let hasAnyMatch = false;
         let matchBuffer = [];
         rl.on('line', (line) => {

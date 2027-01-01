@@ -2,6 +2,7 @@ import { beforeAll, beforeEach, afterEach, describe, test, expect, jest } from '
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
 
 // chats.js reads these config values at module load. Environment variables take
 // precedence over config.yaml, so the module imports without a config file.
@@ -60,12 +61,46 @@ describe('getChatInfo', () => {
         expect(info.match).toBe(false);
     });
 
+    test('a large preview sends less than a quarter of the file to readline and preserves every preview field', async () => {
+        const [header, message, last] = makeChatJsonl().split('\n');
+        const row = JSON.stringify({ ...JSON.parse(message), mes: '白昕🌙'.repeat(100) });
+        const data = header + '\n' + (row + '\n').repeat(3000) + last + '\n';
+        fs.writeFileSync(chatFile, data);
+        const expected = await chats.getChatInfo(chatFile, {}, true);
+        delete expected.chat_metadata;
+        const create = readline.createInterface;
+        let bytes = 0;
+        jest.spyOn(readline, 'createInterface').mockImplementation(options => {
+            const reader = create(options);
+            options.input.on('data', chunk => { bytes += chunk.length; });
+            return reader;
+        });
+        expect(await chats.getChatInfo(chatFile, {}, false, null, 256 * 1024)).toEqual(expected);
+        expect(bytes).toBeGreaterThan(0);
+        expect(bytes).toBeLessThan(Buffer.byteLength(data) / 4);
+    });
+
     test('tells a chat that only has its header from one with an empty message', async () => {
         const [header, message] = makeChatJsonl().split('\n');
         fs.writeFileSync(chatFile, header);
         expect(await chats.getChatInfo(chatFile)).toMatchObject({ is_empty: true, chat_items: 0, mes: '[The chat is empty]', match: true });
         fs.writeFileSync(chatFile, `${header}\n${JSON.stringify({ ...JSON.parse(message), mes: '' })}`);
         expect(await chats.getChatInfo(chatFile)).toMatchObject({ is_empty: false, chat_items: 1, mes: '[The message is empty]' });
+    });
+
+    test('compact previews preserve split characters, alternate line endings and damaged tails', async () => {
+        const [header, message, last] = makeChatJsonl().split('\n');
+        const large = JSON.stringify({ name: '白昕', mes: '🌙'.repeat(20000) });
+        const body = [header, ...Array(800).fill(message)];
+        for (const separator of ['\n', '\r\n', '\r', '\u2028', '\u2029']) {
+            const prefix = body.join(separator) + separator;
+            for (const tail of [last, large + separator, '{"name":', separator, last + separator + separator]) {
+                fs.writeFileSync(chatFile, prefix + tail);
+                const expected = await chats.getChatInfo(chatFile, {}, true);
+                delete expected.chat_metadata;
+                expect(await chats.getChatInfo(chatFile, {}, false, null, 4093)).toEqual(expected);
+            }
+        }
     });
 
     test('applies the matcher against message content', async () => {

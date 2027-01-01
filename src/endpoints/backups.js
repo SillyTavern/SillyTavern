@@ -8,24 +8,29 @@ export const router = express.Router();
 
 router.post('/chat/get', async (request, response) => {
     try {
-        const backupModels = [];
         const backupFiles = await fsPromises
             .readdir(request.user.directories.backups, { withFileTypes: true })
             .then(d => d.filter(d => d.isFile() && path.extname(d.name) === '.jsonl' && d.name.startsWith(CHAT_BACKUPS_PREFIX)).map(d => d.name));
 
-        for (const name of backupFiles) {
-            const filePath = path.join(request.user.directories.backups, name);
-            const info = await getChatInfo(filePath);
-            if (!info || !info.file_name) {
-                continue;
+        const backupModels = new Array(backupFiles.length);
+        let next = 0;
+        async function readPreviews() {
+            while (next < backupFiles.length && !response.destroyed && !response.headersSent) {
+                const index = next++;
+                const filePath = path.join(request.user.directories.backups, backupFiles[index]);
+                backupModels[index] = await getChatInfo(filePath, {}, false, null, 256 * 1024);
             }
-            backupModels.push(info);
         }
 
-        return response.json(backupModels);
+        await Promise.all(Array.from({ length: Math.min(4, backupFiles.length) }, readPreviews));
+        if (!response.destroyed) {
+            return response.json(backupModels.filter(info => info?.file_name));
+        }
     } catch (error) {
         console.error(error);
-        return response.sendStatus(500);
+        if (!response.destroyed) {
+            return response.sendStatus(500);
+        }
     }
 });
 
