@@ -5,9 +5,9 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
-import { setConfigFilePath } from '../src/util.js';
+import { useDefaultConfig } from './util/default-config.js';
 
-setConfigFilePath(new URL('../default/config.yaml', import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1'));
+useDefaultConfig();
 jest.unstable_mockModule('../src/users.js', () => ({ getCookieSecret: () => 'synthetic-cookie' }));
 const { SecretManager, getHostSecretKey, HOST_SECRET_PREFIX } = await import('../src/endpoints/secrets.js');
 const { router, parseProviderRequest, ProviderRequestError } = await import('../src/endpoints/provider-request.js');
