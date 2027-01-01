@@ -14,6 +14,7 @@ import {
     saveItemizedPrompts,
     setActiveGroup,
     getCurrentChatDetails,
+    watchChatLoads,
 } from '../script.js';
 import { humanizedDateTime } from './RossAscends-mods.js';
 import {
@@ -105,10 +106,15 @@ async function getBookmarkName({ isReplace = false, forceName = null } = {}) {
         cleanName = cleanName.replace(new RegExp(`^${bookmarkNameToken}\\d+ - `), '');
         return `${cleanName} - ${bookmarkNameToken}${i}`;
     }
+    const isLoadStarted = watchChatLoads();
     const existingChats = await getExistingChatNames();
     const suggestedName = getUniqueName(mainChatName, (x) => existingChats.includes(x), { nameBuilder: buildCheckpointName, startIndex: 1 });
 
     const body = await renderTemplateAsync('createCheckpoint', { isReplace: isReplace, suggestedName: suggestedName });
+    // Another chat may have been opened in the meantime
+    if (isLoadStarted()) {
+        return null;
+    }
     let name = forceName ?? await Popup.show.input('Create Checkpoint', body, suggestedName);
     // Special handling for confirmed empty input (=> auto-generate name)
     if (name === '') {
@@ -224,7 +230,12 @@ export async function createBranch(mesId, { swipeId = null } = {}) {
         cleanName = cleanName.replace(/^Branch #\d+ - /, '');
         return `${cleanName} - Branch #${i}`;
     }
+    const isLoadStarted = watchChatLoads();
     const existingChats = await getExistingChatNames();
+    // Another chat may have been opened in the meantime
+    if (isLoadStarted()) {
+        return;
+    }
     const name = getUniqueName(mainChatName, (x) => existingChats.includes(x), { nameBuilder: buildBranchName, startIndex: 1 });
     if (!name) {
         console.error('Could not generate a unique branch name.');
@@ -285,20 +296,25 @@ export async function createNewBookmark(mesId, { forceName = null } = {}) {
 
     const isReplace = lastMes.extra.bookmark_link;
 
+    const isLoadStarted = watchChatLoads();
     let name = await getBookmarkName({ isReplace: isReplace, forceName: forceName });
-    if (!name) {
+    if (!name || isLoadStarted()) {
         return null;
     }
 
     const mainChat = selected_group ? groups?.find(x => x.id == selected_group)?.chat_id : characters[this_chid].chat;
     // Mint a fresh integrity slug so the checkpoint is distinguishable from its parent (#5942)
     const newMetadata = { main_chat: mainChat, integrity: uuidv4() };
-    await saveItemizedPrompts(name);
+    // Not awaited, so that no other chat can be opened before the save below starts
+    saveItemizedPrompts(name);
 
     if (selected_group) {
         await saveGroupBookmarkChat(selected_group, name, newMetadata, mesId);
     } else {
         await saveChat({ chatName: name, withMetadata: newMetadata, mesId });
+    }
+    if (isLoadStarted()) {
+        return name;
     }
 
     lastMes.extra.bookmark_link = name;
@@ -325,9 +341,10 @@ export function updateBookmarkDisplay(mes, newBookmarkLink = null) {
 
 async function backToMainChat() {
     const mainChatName = getMainChatName();
+    const isLoadStarted = watchChatLoads();
     const allChats = await getExistingChatNames();
 
-    if (allChats.includes(mainChatName)) {
+    if (allChats.includes(mainChatName) && !isLoadStarted()) {
         if (selected_group) {
             await openGroupChat(selected_group, mainChatName);
         } else {
@@ -466,12 +483,16 @@ export async function branchChat(mesId, { swipeId = null } = {}) {
         return null;
     }
 
+    const isLoadStarted = watchChatLoads();
     const fileName = await createBranch(mesId, { swipeId });
     if (!fileName) {
         return null;
     }
 
     await saveItemizedPrompts(fileName);
+    if (isLoadStarted()) {
+        return fileName;
+    }
 
     if (selected_group) {
         await openGroupChat(selected_group, fileName);
@@ -597,8 +618,12 @@ function registerBookmarksSlashCommands() {
                 return '';
             }
 
+            const isLoadStarted = watchChatLoads();
             if (!await checkpointChatExists(checkPointName)) {
                 toastr.warning(t`The checkpoint chat linked to the selected message no longer exists.`, t`Open Checkpoint`);
+                return '';
+            }
+            if (isLoadStarted()) {
                 return '';
             }
 
@@ -718,8 +743,12 @@ export function initBookmarks() {
             return;
         }
 
+        const isLoadStarted = watchChatLoads();
         if ($(this).hasClass('mes_bookmark') && !await checkpointChatExists(fileName)) {
             toastr.warning(t`The checkpoint chat no longer exists. Shift+click the flag to create a new checkpoint.`, t`Open Checkpoint`);
+            return;
+        }
+        if (isLoadStarted()) {
             return;
         }
 

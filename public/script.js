@@ -622,7 +622,6 @@ export const ANIMATION_DURATION_DEFAULT = 125;
 export let animation_duration = ANIMATION_DURATION_DEFAULT;
 export let animation_easing = 'ease-in-out';
 let popup_type = '';
-let chat_file_for_del = '';
 export let online_status = 'no_connection';
 
 export let is_send_press = false; //Send generation
@@ -1379,6 +1378,7 @@ export async function getCharacters() {
 }
 
 async function delChat(chatfile) {
+    const isSelectionChanged = watchSelection();
     const response = await fetch('/api/chats/delete', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -1390,7 +1390,7 @@ async function delChat(chatfile) {
     if (response.ok === true) {
         // choose another chat if current was deleted
         const name = chatfile.replace('.jsonl', '');
-        if (name === characters[this_chid].chat) {
+        if (!isSelectionChanged() && name === characters[this_chid].chat) {
             chat_metadata = {};
             await replaceCurrentChat();
         }
@@ -1827,6 +1827,11 @@ export async function sendTextareaMessage({ forceChId } = {}) {
 
     if (textareaText && !selected_group && this_chid === undefined && name2 !== neutralCharacterName) {
         await newAssistantChat({ temporary: false });
+        // Another character may have been opened in the meantime, and the message is not for that one
+        if (characters[this_chid]?.avatar !== getPermanentAssistantAvatar()) {
+            showSwipeButtons();
+            return;
+        }
     }
 
     // Generation trusts this ID, so only a member of the open group may get through.
@@ -8165,7 +8170,7 @@ function getFirstMessage() {
 }
 
 export async function openCharacterChat(file_name) {
-    if (selected_group || this_chid === undefined) {
+    if (!file_name || selected_group || this_chid === undefined) {
         return;
     }
     const isOpenOutdated = startChatOpen();
@@ -9032,6 +9037,7 @@ export async function displayPastChats(hightlightNames = []) {
 }
 
 async function displayChats(searchQuery, currentChat, displayName, avatarImg, selected_group, highlightNames) {
+    const isSelectionChanged = watchSelection();
     try {
         const response = await fetch('/api/chats/search', {
             method: 'POST',
@@ -9048,6 +9054,10 @@ async function displayChats(searchQuery, currentChat, displayName, avatarImg, se
         }
 
         const filteredData = await response.json();
+        // The list may already show the chats of another character
+        if (isSelectionChanged()) {
+            return;
+        }
         $('#select_chat_div').empty();
 
         filteredData.sort((a, b) => sortMoments(timestampToMoment(a.last_mes), timestampToMoment(b.last_mes)));
@@ -10358,16 +10368,11 @@ export async function createOrEditCharacter(e) {
                 $('#add_avatar_button').val('').clone(true),
             );
 
-            let oldSelectedChar = null;
-            if (this_chid !== undefined) {
-                oldSelectedChar = characters[this_chid].avatar;
-            }
-
             console.log(`new avatar id: ${avatarId}`);
             createTagMapFromList('#tagList', avatarId);
             await getCharacters();
 
-            select_rm_info('char_create', avatarId, oldSelectedChar);
+            select_rm_info('char_create', avatarId);
 
             crop_data = undefined;
         } catch (error) {
@@ -11104,6 +11109,12 @@ async function importCharacter(file, { preserveFileName = '', importTags = false
         if (data.file_name !== undefined) {
             let avatarFileName = `${data.file_name}.png`;
 
+            // The new card comes with a new chat name. Write the old one back before the characters are refreshed.
+            if (exists) {
+                const characterId = characters.findIndex(x => x.avatar === preserveFileName);
+                await updateRemoteChatName(characterId, characters[characterId]?.chat).catch(error => console.error('The chat name could not be saved', error));
+            }
+
             // Refresh existing thumbnail
             if (exists && this_chid !== undefined) {
                 await fetch(getThumbnailUrl('avatar', avatarFileName), { cache: 'reload' });
@@ -11165,7 +11176,7 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
     }
     await clearChat({ beforeLoad: true });
 
-    chat_file_for_del = getCurrentChatDetails()?.sessionName;
+    const chat_file_for_del = getCurrentChatDetails()?.sessionName;
 
     // Make it easier to find in backups
     if (deleteCurrentChat) {
@@ -11189,7 +11200,7 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
             return;
         }
         await createOrEditCharacter(new CustomEvent('newChat'));
-        if (deleteCurrentChat) await delChat(chat_file_for_del + '.jsonl');
+        if (deleteCurrentChat && !isOpenOutdated()) await delChat(chat_file_for_del + '.jsonl');
     }
 }
 
@@ -12147,10 +12158,11 @@ jQuery(async function () {
                 await openPermanentAssistantCard();
             }
             if ((selected_group && !is_group_generating) || (this_chid !== undefined && !is_send_press) || fromSlashCommand) {
+                const isSelectionChanged = watchSelection();
                 await displayPastChats();
                 //this is just to avoid the shadow for past chat view when using /delchat
                 //however, the dialog popup still gets one..
-                if (!fromSlashCommand) {
+                if (!fromSlashCommand && !isSelectionChanged()) {
                     console.log('displaying shadow');
                     $('#shadow_select_chat_popup').css('display', 'block');
                     $('#shadow_select_chat_popup').css('opacity', 0.0);
@@ -12939,10 +12951,12 @@ jQuery(async function () {
 
                 const POPUP_RESULT_URL = POPUP_RESULT.CUSTOM1, POPUP_RESULT_FILE = POPUP_RESULT.CUSTOM2;
 
-                // Remember the chat currently selected, so we can reload it after the replacement
-                const currentChatFile = characters[this_chid].chat;
+                // Remember the character currently selected, so we can reload its chat after the replacement
+                const { avatar } = characters[this_chid];
                 async function postReplace() {
-                    await openCharacterChat(currentChatFile);
+                    if (characters[this_chid]?.avatar === avatar) {
+                        await openCharacterChat(characters[this_chid].chat);
+                    }
                 }
 
                 async function uploadReplacementCard(e) {

@@ -24,6 +24,7 @@ import {
     ANIMATION_DURATION_DEFAULT,
     setActiveGroup,
     setActiveCharacter,
+    startChatOpen,
     entitiesFilter,
     doNewChat,
     online_status,
@@ -2811,6 +2812,7 @@ async function doRandomChat(_, tagName) {
         toastr.error(t`No characters found`);
         return;
     }
+    startChatOpen();
     setCharacterId(characterId);
     setActiveCharacter(characters[characterId]?.avatar);
     setActiveGroup(null);
