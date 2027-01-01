@@ -485,12 +485,17 @@ async function forceSummarizeChat(quiet) {
     const context = getContext();
     const skipWIAN = extension_settings.memory.SkipWIAN;
 
-    const toast = quiet ? jQuery() : toastr.info(t`Summarizing chat...`, 'Please wait', { timeOut: 0, extendedTimeOut: 0 });
-    const value = extension_settings.memory.source === summary_sources.main
-        ? await summarizeChatMain(context, true, skipWIAN)
-        : await summarizeChatWebLLM(context, true);
-
-    toastr.clear(toast);
+    const toast = quiet ? null : toastr.info(t`Summarizing chat...`, 'Please wait', { timeOut: 0, extendedTimeOut: 0 });
+    let value;
+    try {
+        value = extension_settings.memory.source === summary_sources.main
+            ? await summarizeChatMain(context, true, skipWIAN)
+            : await summarizeChatWebLLM(context, true);
+    } finally {
+        if (toast) {
+            toastr.clear(toast);
+        }
+    }
 
     if (!value) {
         toastr.warning(t`Failed to summarize chat`);
@@ -1044,7 +1049,7 @@ function setupListeners() {
     $('#memory_prompt_words').off('input').on('input', onMemoryPromptWordsInput);
     $('#memory_prompt_interval').off('input').on('input', onMemoryPromptIntervalInput);
     $('#memory_prompt').off('input').on('input', onMemoryPromptInput);
-    $('#memory_force_summarize').off('click').on('click', () => forceSummarizeChat(false));
+    $('#memory_force_summarize').off('click').on('click', () => forceSummarizeChat(false).catch(console.error));
     $('#memory_template').off('input').on('input', onMemoryTemplateInput);
     $('#memory_depth').off('input').on('input', onMemoryDepthInput);
     $('#memory_role').off('input').on('input', onMemoryRoleInput);
