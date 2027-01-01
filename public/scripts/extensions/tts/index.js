@@ -39,7 +39,7 @@ import { ElectronHubTtsProvider } from './electronhub.js';
 import { ChutesTtsProvider } from './chutes.js';
 import { VolcengineTtsProvider } from './volcengine.js';
 import { VoxSherpaTtsProvider } from './voxsherpa.js';
-import { applyLocale, t } from '/scripts/i18n.js';
+import { applyLocale, t, translate } from '/scripts/i18n.js';
 import { showVoicePicker } from './voice-picker.js';
 
 const UPDATE_INTERVAL = 1000;
@@ -1162,6 +1162,9 @@ async function loadTtsProvider(provider) {
     ttsProvider = new ttsProviders[provider];
     // Drop a message from an earlier load, e.g. while the provider's extension was not registered yet
     setTtsStatus('', true);
+    // A provider with a voice picker assigns voices there, others only list them
+    const voicesLabel = ttsProvider.useVoicePicker ? 'Assign voices' : 'Available voices';
+    $('#tts_voices').attr('data-i18n', `[value]${voicesLabel}`).val(translate(voicesLabel));
 
     // Init provider settings
     $('#tts_provider_settings').append(ttsProvider.settingsHtml);
