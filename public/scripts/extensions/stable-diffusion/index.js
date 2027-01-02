@@ -1,3 +1,4 @@
+import { acquireGenerationGroup, bindGenerationGroup, getGenerationGroup } from '../../util/generation-groups.js';
 import { Popper } from '../../../lib.js';
 import {
     animation_duration,
@@ -235,6 +236,7 @@ const placeholderVae = 'Automatic';
 
 const defaultSettings = {
     source: sources.extras,
+    generation_groups: {},
 
     // CFG Scale
     scale_min: 1,
@@ -522,6 +524,7 @@ async function loadSettings() {
     }
 
     $('#sd_source').val(extension_settings.sd.source);
+    bindGenerationGroup($('#sd_generation_group'), extension_settings.sd, extension_settings.sd.source, saveSettingsDebounced);
     $('#sd_scale').val(extension_settings.sd.scale).trigger('input');
     $('#sd_steps').val(extension_settings.sd.steps).trigger('input');
     $('#sd_prompt_prefix').val(extension_settings.sd.prompt_prefix).trigger('input');
@@ -1159,6 +1162,7 @@ function onSwapDimensionsClick() {
 
 async function onSourceChange() {
     extension_settings.sd.source = $('#sd_source').find(':selected').val();
+    bindGenerationGroup($('#sd_generation_group'), extension_settings.sd, extension_settings.sd.source, saveSettingsDebounced);
     extension_settings.sd.model = null;
     extension_settings.sd.sampler = null;
     extension_settings.sd.scheduler = null;
@@ -3416,9 +3420,18 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
 
     let result = { format: '', data: '' };
     const currentChatId = getCurrentChatId();
+    const source = extension_settings.sd.source;
+    const group = getGenerationGroup(extension_settings.sd, source);
+    let release;
 
     try {
-        switch (extension_settings.sd.source) {
+        if (group) {
+            release = await acquireGenerationGroup(group, signal);
+            if (signal?.aborted || source !== extension_settings.sd.source || currentChatId !== getCurrentChatId()) {
+                return;
+            }
+        }
+        switch (source) {
             case sources.extras:
                 result = await generateExtrasImage(prefixedPrompt, negativePrompt, signal);
                 break;
@@ -3522,6 +3535,8 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
         console.error('Image generation request error: ', err);
         toastr.error(t`Image generation failed. Please try again.` + '\n\n' + String(err), 'Image Generation');
         return;
+    } finally {
+        release?.();
     }
 
     if (currentChatId !== getCurrentChatId()) {
@@ -5663,9 +5678,21 @@ export async function init() {
         name: 'imagine',
         returns: 'URL of the generated image, or an empty string if the generation failed',
         callback: async (args, trigger) => {
-            const currentSettings = applyCommandArguments(args);
+            const { _abortController: controller } = args;
+            const source = extension_settings.sd.source;
+            const chatId = getCurrentChatId();
+            const group = getGenerationGroup(extension_settings.sd, source);
+            let releaseSettings;
+            let currentSettings = {};
 
             try {
+                if (group) {
+                    releaseSettings = await acquireGenerationGroup('sd-command-settings', controller);
+                    if (controller?.signal.aborted || source !== extension_settings.sd.source || chatId !== getCurrentChatId()) {
+                        return '';
+                    }
+                }
+                currentSettings = applyCommandArguments(args);
                 const url = await generatePicture(initiators.command, args, String(trigger));
 
                 // Save override width/height into a message result
@@ -5684,13 +5711,16 @@ export async function init() {
 
                 return url;
             } catch (error) {
-                console.error('Failed to generate image:', error);
+                if (!controller?.signal.aborted) {
+                    console.error('Failed to generate image:', error);
+                }
                 return '';
             } finally {
                 if (Object.keys(currentSettings).length) {
                     Object.assign(extension_settings.sd, currentSettings);
                     saveSettingsDebounced();
                 }
+                releaseSettings?.();
             }
         },
         aliases: ['sd', 'img', 'image'],

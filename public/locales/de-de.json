@@ -213,6 +213,8 @@
     "Character Names Behavior": "Charakternamen Verhalten",
     "Helps the model to associate messages with characters.": "Hilft dem Modell, Nachrichten mit Zeichen zu verknüpfen.",
     "None": "Keins",
+    "Generation group": "Generierungsgruppe",
+    "TTS and image providers in the same group run one at a time.": "Sprach- und Bildgenerierung in derselben Gruppe laufen nacheinander.",
     "character_names_default": "Außer für Gruppen und frühere Personas. Andernfalls stellen Sie sicher, dass Sie in der Eingabeaufforderung Namen angeben.",
     "Don't add character names.": "Fügen Sie keine Charakternamen hinzu.",
     "Completion": "Vervollständigungsobjekt",
