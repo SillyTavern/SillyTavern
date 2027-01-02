@@ -70,7 +70,7 @@ test.describe('Image generation', () => {
             });
             await page.route('**/api/sd/comfy/generate', route => route.fulfill({ status: 503, body: 'Busy' }));
             const outgoing = page.waitForRequest('**/api/sd/comfy/generate');
-            await page.evaluate(action => {
+            await page.evaluate(entry => {
                 const ctx = window.SillyTavern.getContext();
                 Object.assign(ctx.extensionSettings.sd, {
                     source: 'comfy', comfy_type: 'standard', comfy_url: 'http://localhost:8188', comfy_workflow: 'A.json',
@@ -89,7 +89,7 @@ test.describe('Image generation', () => {
                     paintbrush: () => element.find('.sd_message_gen').trigger('click'),
                     swipe: () => ctx.eventSource.emit(ctx.eventTypes.IMAGE_SWIPED, { element, message, direction: 'right' }),
                 };
-                start[action]();
+                start[entry]();
             }, action);
             expect(await requested.promise).toBe('A.json');
             const saved = await page.evaluate(() => {
