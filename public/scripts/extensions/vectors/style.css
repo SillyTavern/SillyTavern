@@ -1,3 +1,20 @@
+#vectors_last_retrieval {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    max-height: 16rem;
+    overflow-y: auto;
+    font-size: smaller;
+    padding: 0.5em;
+    line-height: 1.5;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 5px;
+    font-variant-numeric: tabular-nums;
+}
+
+#vectors_last_retrieval::first-line {
+    font-weight: bold;
+}
+
 .mes.vectorized .name_text::after {
     content: '🟢';
     margin-left: 5px;
