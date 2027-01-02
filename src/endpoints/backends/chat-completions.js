@@ -2778,7 +2778,10 @@ router.post('/generate', async function (request, response) {
         }
     } catch (error) {
         if (error instanceof CustomAuthError) return response.status(400).send({ error: { message: error.message, code: error.code } });
-        // A managed Custom key must not reach the log or the client through an error either.
+        if (customAuth?.key && error.type === 'no-redirect' && !response.headersSent) {
+            const message = 'The Custom endpoint redirected the request. SillyTavern blocked the redirect to protect your key. Use the final API base URL from your provider, select the key again and update your connection profile.';
+            return response.status(502).send({ error: { message, code: 'CUSTOM_REDIRECT' } });
+        }
         const errorMessage = redactCustomKey(customAuth, String(error.message ?? ''));
         if (customAuth?.key) {
             console.error('Generation failed', errorMessage, error.code ?? '');

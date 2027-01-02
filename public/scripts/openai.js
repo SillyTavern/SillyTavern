@@ -1660,12 +1660,9 @@ export function tryParseStreamingError(response, decoded, { quiet = false } = {}
         checkQuotaError(data, { quiet });
         checkModerationError(data, { quiet });
 
-        // these do not throw correctly (equiv to Error("[object Object]"))
-        // if trying to fix "[object Object]" displayed to users, start here
-
         if (data.error) {
             !quiet && toastr.error(getChatCompletionErrorMessage(data, response), 'Chat Completion API');
-            throw new Error(data);
+            return data.error.code;
         }
 
         if (data.message) {
@@ -3261,8 +3258,10 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
     });
 
     if (!response.ok) {
-        tryParseStreamingError(response, await response.text());
-        throw new Error(`Got response status ${response.status}`);
+        const code = tryParseStreamingError(response, await response.text());
+        const error = new Error(`Got response status ${response.status}`);
+        if (code === 'CUSTOM_REDIRECT') throw Object.assign(error, { code });
+        throw error;
     }
     const limit = generate_data.max_completion_tokens ?? generate_data.max_tokens;
     if (stream) {
@@ -6414,7 +6413,9 @@ async function testApiConnection() {
         console.log(reply);
         toastr.success(t`API connection successful!`);
     } catch (err) {
-        toastr.error(t`Could not get a reply from API. Check your connection settings / API key and try again.`);
+        if (err?.code !== 'CUSTOM_REDIRECT') {
+            toastr.error(t`Could not get a reply from API. Check your connection settings / API key and try again.`);
+        }
     }
 }
 
