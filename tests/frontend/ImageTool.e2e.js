@@ -58,4 +58,51 @@ test.describe('Image generation', () => {
         expect(payloads).toEqual([[22, 896, 960, 24], [11, 640, 768, 12]]);
         expect(settings).toEqual([77, 512, 512, 20]);
     });
+
+    for (const action of ['command', 'paintbrush', 'swipe']) {
+        test(`image ${action} uses available selections and keeps its own workflow placeholders`, async ({ page }) => {
+            const requested = Promise.withResolvers();
+            const resume = Promise.withResolvers();
+            await page.route('**/api/sd/comfy/workflow', async route => {
+                requested.resolve(route.request().postDataJSON().file_name);
+                await resume.promise;
+                await route.fulfill({ json: JSON.stringify({ model: '%model%', sampler: '%sampler%', checkpoint: '%old_checkpoint%', extra: '%later%' }) });
+            });
+            await page.route('**/api/sd/comfy/generate', route => route.fulfill({ status: 503, body: 'Busy' }));
+            const outgoing = page.waitForRequest('**/api/sd/comfy/generate');
+            await page.evaluate(action => {
+                const ctx = window.SillyTavern.getContext();
+                Object.assign(ctx.extensionSettings.sd, {
+                    source: 'comfy', comfy_type: 'standard', comfy_url: 'http://localhost:8188', comfy_workflow: 'A.json',
+                    model: 'removed', sampler: 'missing', refine_mode: false, free_extend: false,
+                    comfy_placeholders: [{ find: 'old_checkpoint', replace: 'original' }],
+                });
+                $('#sd_model').empty().append(new Option('Current', 'current'));
+                $('#sd_sampler').empty().append(new Option('Euler', 'euler'));
+                const element = $('#chat .mes').last();
+                const message = ctx.chat[Number(element.attr('mesid'))];
+                message.extra = { media: [{ title: 'mountain', type: 'image', url: '/fixture.png' }], media_index: 0 };
+                ctx.powerUserSettings.image_overswipe = 'generate';
+                ctx.accountStorage.setItem('imageSwipeNoticeShown', 'true');
+                const start = {
+                    command: () => ctx.executeSlashCommandsWithOptions('/imagine quiet=true mountain'),
+                    paintbrush: () => element.find('.sd_message_gen').trigger('click'),
+                    swipe: () => ctx.eventSource.emit(ctx.eventTypes.IMAGE_SWIPED, { element, message, direction: 'right' }),
+                };
+                start[action]();
+            }, action);
+            expect(await requested.promise).toBe('A.json');
+            const saved = await page.evaluate(() => {
+                const sd = window.SillyTavern.getContext().extensionSettings.sd;
+                sd.comfy_workflow = 'B.json';
+                Object.assign(sd.comfy_placeholders[0], { find: 'new_checkpoint', replace: 'edited' });
+                sd.comfy_placeholders.push({ find: 'later', replace: 'added' });
+                return [sd.model, sd.sampler];
+            });
+            resume.resolve(undefined);
+            const { prompt } = JSON.parse((await outgoing).postDataJSON().prompt);
+            expect(saved).toEqual(['removed', 'missing']);
+            expect(prompt).toEqual({ model: 'current', sampler: 'euler', checkpoint: 'original', extra: '%later%' });
+        });
+    }
 });

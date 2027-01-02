@@ -3059,6 +3059,16 @@ function ensureSelectionExists(sd, setting, selector) {
     }
 }
 
+function getImageRequestSettings(overrides = {}) {
+    const sd = { ...extension_settings.sd, ...overrides };
+    ensureSelectionExists(sd, 'sampler', '#sd_sampler');
+    ensureSelectionExists(sd, 'model', '#sd_model');
+    if (Array.isArray(sd.comfy_placeholders)) {
+        sd.comfy_placeholders = sd.comfy_placeholders.map(placeholder => ({ ...placeholder }));
+    }
+    return sd;
+}
+
 /**
  * Generates an image based on the given trigger word.
  * @param {string} initiator The initiator of the image generation
@@ -3080,9 +3090,7 @@ async function generatePicture(initiator, args, trigger, message, callback, over
         return;
     }
 
-    const sd = { ...extension_settings.sd, ...overrides };
-    ensureSelectionExists(sd, 'sampler', '#sd_sampler');
-    ensureSelectionExists(sd, 'model', '#sd_model');
+    const sd = getImageRequestSettings(overrides);
 
     trigger = trigger.trim();
     const generationType = getGenerationType(sd, trigger);
@@ -5427,10 +5435,8 @@ async function writePromptFields(characterId) {
 async function generateMediaSwipe(mediaAttachment, message, onStart, onComplete, abortController = new AbortController()) {
     const stopListener = () => abortController.abort('Aborted by user');
     const generationType = mediaAttachment.generation_type ?? message?.extra?.generationType ?? generationMode.FREE;
-    const sd = {
-        ...extension_settings.sd,
-        seed: extension_settings.sd.seed >= 0 ? Math.round(Math.random() * (Math.pow(2, 32) - 1)) : -1,
-    };
+    const sd = getImageRequestSettings();
+    sd.seed = sd.seed >= 0 ? Math.round(Math.random() * (Math.pow(2, 32) - 1)) : -1;
 
     /** @type {MediaAttachment} */
     const result = {
