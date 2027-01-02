@@ -241,6 +241,32 @@ describe('Last chat retrieval', () => {
         expect(output).not.toContain('Message #');
     });
 
+    test('uses full chat IDs for repeated legacy messages after a hidden message', async () => {
+        toggleRetrieval(true);
+        currentChat[0].is_system = true;
+        currentChat[1].mes = currentChat[2].mes = 'Repeated';
+        delete currentChat[1].extra;
+        delete currentChat[2].extra;
+        const chat = currentChat.slice(1).map((message, index) => ({ ...message, original_mes: message.mes, index }));
+        mockQueryHashes(['Repeated']);
+        await global.vectors_rearrangeChat(chat, 4096, () => {}, 'normal');
+        expect(output.split('\n').slice(2)).toEqual([
+            'Rank 1 · Message #1 · Inserted',
+            'Rank 1 · Message #2 · Duplicate message',
+        ]);
+    });
+
+    test('matches protected messages by saved text before reasoning was prefixed', async () => {
+        toggleRetrieval(true);
+        const chat = currentChat.map((message, index) => ({ ...message, original_mes: message.mes, index }));
+        chat[3].mes = '<think>Private reasoning</think>\nRecent 1';
+        mockQueryHashes(['Recent 1']);
+        await global.vectors_rearrangeChat(chat, 4096, () => {}, 'normal');
+        expect(output.split('\n').slice(2)).toEqual(['Rank 1 · Message #3 · In recent context']);
+        expect(chat).toHaveLength(currentChat.length);
+        expect(chat[3].mes).toContain('Private reasoning');
+    });
+
     test('a late response cannot replace a newer result', async () => {
         toggleRetrieval(true);
         const slow = delayQuery();

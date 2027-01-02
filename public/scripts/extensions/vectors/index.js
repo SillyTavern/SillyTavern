@@ -58,28 +58,38 @@ function clearRetrieval() {
     $('#vectors_last_retrieval').prop('hidden', !showRetrieval).text(showRetrieval ? t`No chat retrieval yet` : '');
 }
 
-function startRetrieval() {
+function startRetrieval(chat) {
     const revision = ++retrievalRevision;
     const chatId = getCurrentChatId();
     const hashes = new Map();
     const candidates = new Map();
     const indices = new Map();
     const source = getContext().chat;
+    const legacyIds = [];
     source.forEach((message, index) => {
         indices.set(message, index);
         if (message.extra) {
             indices.set(message.extra, indices.has(message.extra) ? undefined : index);
+        } else if (!message.is_system) {
+            legacyIds.push(index);
         }
     });
+    let legacyIndex = 0;
+    for (const message of chat) {
+        if (message.extra || message.is_system || message.original_mes === undefined) {
+            continue;
+        }
+        const id = legacyIds[legacyIndex++];
+        if (source[id]?.mes === message.original_mes) {
+            indices.set(message, id);
+        }
+    }
 
     function record(message, hash, reason) {
         if (!candidates.has(hash)) {
             candidates.set(hash, []);
         }
-        let id = indices.get(message) ?? indices.get(message.extra);
-        if (id === undefined && message.original_mes !== undefined && source[message.index]?.mes === message.original_mes) {
-            id = message.index;
-        }
+        const id = indices.get(message) ?? indices.get(message.extra);
         candidates.get(hash).push({ message, id, reason });
     }
 
@@ -896,7 +906,7 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
             return;
         }
 
-        const trace = showRetrieval && settings.enabled_chats ? startRetrieval() : null;
+        const trace = showRetrieval && settings.enabled_chats ? startRetrieval(chat) : null;
 
         // Clear the extension prompt
         setExtensionPrompt(EXTENSION_PROMPT_TAG, '', settings.position, settings.depth, settings.include_wi);
@@ -943,9 +953,9 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
 
         for (const message of chat) {
             if (retainMessages.includes(message)) {
-                if (trace && message.mes) {
-                    const hash = trace.hashes.get(message);
-                    trace.record(message, queryHashes.includes(hash) ? hash : calculateHash(message.mes), t`In recent context`);
+                if (trace && (message.original_mes || message.mes)) {
+                    const hash = calculateHash(message.original_mes ?? message.mes);
+                    trace.record(message, queryHashes.includes(hash) ? hash : trace.hashes.get(message), t`In recent context`);
                 }
                 continue;
             }
