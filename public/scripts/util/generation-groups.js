@@ -57,3 +57,28 @@ export function acquireGenerationGroup(group, signal = undefined) {
         }
     });
 }
+
+export async function runInGenerationGroup(group, signal, generate) {
+    const release = await acquireGenerationGroup(group, signal);
+
+    async function run() {
+        try {
+            signal.throwIfAborted();
+            return await generate();
+        } finally {
+            release();
+        }
+    }
+
+    let cancel;
+    const stopped = new Promise((_, reject) => {
+        cancel = () => reject(signal.reason);
+        signal.addEventListener('abort', cancel, { once: true });
+    });
+
+    try {
+        return await Promise.race([run(), stopped]);
+    } finally {
+        signal.removeEventListener('abort', cancel);
+    }
+}

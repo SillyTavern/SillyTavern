@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { acquireGenerationGroup, getGenerationGroup } from '../public/scripts/util/generation-groups.js';
+import { acquireGenerationGroup, getGenerationGroup, runInGenerationGroup } from '../public/scripts/util/generation-groups.js';
 
 describe('Generation groups', () => {
     test('only explicit provider assignments participate', () => {
@@ -65,5 +65,25 @@ describe('Generation groups', () => {
         expect(results.filter(Boolean)).toHaveLength(51);
         expect(actual).toEqual(expected);
         expect(active.size).toBe(0);
+    });
+
+    test('a late backend rejection releases the group after the caller stops', async () => {
+        const controller = new AbortController();
+        const backend = new AbortController();
+        const image = runInGenerationGroup('A', controller.signal, () => new Promise((_, reject) => {
+            backend.signal.addEventListener('abort', () => reject(backend.signal.reason));
+            controller.abort('stopped');
+        }));
+        await expect(image).rejects.toBe('stopped');
+        let acquired = false;
+        const next = acquireGenerationGroup('A').then(release => {
+            acquired = true;
+            return release();
+        });
+        await Promise.resolve();
+        expect(acquired).toBe(false);
+        backend.abort();
+        await next;
+        expect(acquired).toBe(true);
     });
 });
