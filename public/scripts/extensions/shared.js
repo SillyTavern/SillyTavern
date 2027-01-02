@@ -532,7 +532,7 @@ export class ConnectionManagerRequestService {
                 }
             }
         } catch (error) {
-            throw new Error(Object.hasOwn(profile, 'custom-connection') ? `API request failed: ${error.message}` : 'API request failed', { cause: error });
+            throw new Error(Object.hasOwn(profile, 'custom-connection') ? t`API request failed: ${error.message}` : 'API request failed', { cause: error });
         }
     }
 

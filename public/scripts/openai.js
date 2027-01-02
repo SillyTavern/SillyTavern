@@ -1636,7 +1636,7 @@ export async function prepareOpenAIMessages({
  * @param {Response} response Fetch response
  * @returns {string} Error message to display and throw
  */
-function getChatCompletionErrorMessage(data, response) {
+export function getChatCompletionErrorMessage(data, response) {
     const error = data?.error ?? data?.detail?.error;
     if (error?.code === 'CUSTOM_REDIRECT') {
         return typeof error.message === 'string' && error.message

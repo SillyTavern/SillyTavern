@@ -1,5 +1,7 @@
 {
     "Favorite": "Favorit",
+    "API Error": "API-Fehler",
+    "API request failed: ${0}": "API-Anfrage fehlgeschlagen: ${0}",
     "The Custom endpoint redirected the request. SillyTavern blocked the redirect to protect your key. Use the final API base URL from your provider, select the key again and update your connection profile.": "SillyTavern hat die Weiterleitung des benutzerdefinierten Endpunkts zum Schutz des API-Schlüssels blockiert. Geben Sie die endgültige API-Basis-URL des Anbieters ein, wählen Sie den Schlüssel erneut aus und aktualisieren Sie das Verbindungsprofil.",
     "Tag": "Etikett",
     "Duplicate": "Duplikat",
