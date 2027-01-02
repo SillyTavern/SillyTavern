@@ -1,6 +1,6 @@
 import { DOMPurify } from '../lib.js';
 
-import { addOneMessage, chat, event_types, eventSource, getGeneratingApi, getGeneratingModel, main_api, saveChatConditional, system_avatar, systemUserName } from '../script.js';
+import { addOneMessage, chat, event_types, eventSource, getGeneratingApi, getGeneratingModel, main_api, saveChatConditional, system_avatar, systemUserName, updateViewMessageIds } from '../script.js';
 import { chat_completion_sources, custom_prompt_post_processing_types, getChatCompletionModel, model_list, oai_settings } from './openai.js';
 import { Popup } from './popup.js';
 import { SlashCommand } from './slash-commands/SlashCommand.js';
@@ -907,8 +907,10 @@ export class ToolManager {
      * Saves function tool invocations to the chat or to the active swipe.
      * @param {ToolInvocation[]} invocations Successful tool invocations
      * @param {ChatMessage?} swipeMessage Assistant message whose active swipe owns these invocations
+     * @param {object} [options] Insertion options
+     * @param {number?} [options.insertAt=null] Chat index captured before tools ran, so invocations precede messages added by tools
      */
-    static async saveFunctionToolInvocations(invocations, swipeMessage = null) {
+    static async saveFunctionToolInvocations(invocations, swipeMessage = null, { insertAt = null } = {}) {
         if (!Array.isArray(invocations) || invocations.length === 0) {
             return;
         }
@@ -938,9 +940,24 @@ export class ToolManager {
                 model: getGeneratingModel(),
             },
         };
-        chat.push(message);
-        await eventSource.emit(event_types.TOOL_CALLS_PERFORMED, invocations);
-        addOneMessage(message);
+        const targetIndex = (typeof insertAt === 'number' && insertAt >= 0 && insertAt < chat.length)
+            ? insertAt
+            : null;
+        if (targetIndex !== null) {
+            chat.splice(targetIndex, 0, message);
+            await eventSource.emit(event_types.TOOL_CALLS_PERFORMED, invocations);
+            const hasTargetElement = Boolean(document.querySelector(`#chat .mes[mesid="${targetIndex}"]`));
+            if (hasTargetElement) {
+                addOneMessage(message, { insertBefore: targetIndex, forceId: targetIndex });
+                updateViewMessageIds();
+            } else {
+                addOneMessage(message);
+            }
+        } else {
+            chat.push(message);
+            await eventSource.emit(event_types.TOOL_CALLS_PERFORMED, invocations);
+            addOneMessage(message);
+        }
         await eventSource.emit(event_types.TOOL_CALLS_RENDERED, invocations);
         await saveChatConditional();
     }

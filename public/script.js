@@ -5682,7 +5682,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
      * Runs the tools that the model called, until they are done or the user stops the reply.
      * @param {any} data Response data or streamed tool calls
      * @param {string?} reasoningText Reasoning that came with the calls
-     * @returns {Promise<import('./scripts/tool-calling.js').ToolInvocationResult & { isStopped: boolean }>} Results
+     * @returns {Promise<import('./scripts/tool-calling.js').ToolInvocationResult & { isStopped: boolean, insertAt: number, swipeMessage: ChatMessage? }>} Results
      */
     async function runTools(data, reasoningText) {
         // A tool can generate text itself, which replaces the global abort controller
@@ -5691,21 +5691,25 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         const stopTools = () => toolAbortController.abort();
         eventSource.on(event_types.GENERATION_STOPPED, stopTools);
         isRunningTools = true;
+        const insertAt = chat.length;
+        const swipeMessage = type === 'swipe' ? chat.at(-1) : null;
         try {
             const result = await ToolManager.invokeFunctionTools(data, { reasoningText, signal });
-            return { ...result, isStopped: signal.aborted };
+            return { ...result, isStopped: signal.aborted, insertAt, swipeMessage };
         } finally {
             isRunningTools = false;
             eventSource.removeListener(event_types.GENERATION_STOPPED, stopTools);
         }
     }
 
-    async function followUpToolCalls({ invocations, isStopped }) {
-        const swipeMessage = type === 'swipe' ? chat.at(-1) : null;
-        await ToolManager.saveFunctionToolInvocations(invocations, swipeMessage);
-        if (swipeMessage && invocations.length) {
-            syncMesToSwipe();
-            renderSwipeToolCalls(swipeMessage, chatElement.children('.mes').last());
+    async function followUpToolCalls({ invocations, isStopped, insertAt = null, swipeMessage = null }) {
+        const targetSwipeMessage = swipeMessage ?? (type === 'swipe' ? chat.at(-1) : null);
+        await ToolManager.saveFunctionToolInvocations(invocations, targetSwipeMessage, { insertAt });
+        if (targetSwipeMessage && invocations.length) {
+            const swipeMesId = chat.indexOf(targetSwipeMessage);
+            syncMesToSwipe(swipeMesId !== -1 ? swipeMesId : null);
+            const swipeElement = swipeMesId !== -1 ? chatElement.children(`.mes[mesid="${swipeMesId}"]`) : chatElement.children('.mes').last();
+            renderSwipeToolCalls(targetSwipeMessage, swipeElement);
             await eventSource.emit(event_types.TOOL_CALLS_RENDERED, invocations);
         }
         if (isStopped) {
@@ -5713,7 +5717,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             unblockGeneration(type);
             return;
         }
-        return Generate(swipeMessage ? 'swipe' : 'normal', { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, depth: depth + 1 }, dryRun);
+        return Generate(targetSwipeMessage ? 'swipe' : 'normal', { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, depth: depth + 1 }, dryRun);
     }
 
     /**
