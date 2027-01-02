@@ -102,7 +102,8 @@
     },
     "overrides": {
         "vectra": {
-            "openai": "^4.17.0"
+            "openai": "^4.17.0",
+            "uuid": "11.1.1"
         },
         "node-fetch": {
             "whatwg-url": "^14.0.0"
