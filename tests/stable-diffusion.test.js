@@ -49,8 +49,8 @@ describe('ComfyUI generation', () => {
         const prefix = '%filename%';
         const prompt = { 9: { class_type: 'SaveImage', inputs: { filename_prefix: prefix } } };
         const workflow = JSON.stringify({ prompt, extra: { text: prefix, seed: 'seed', noise: 'noise' } })
-            .replace(':"seed"', ':' + String(9007199254740993n))
-            .replace(':"noise"', ':' + String(18446744073709551615n));
+            .replace(':"seed"', `:${9007199254740993n}`)
+            .replace(':"noise"', `:${18446744073709551615n}`);
         const character = mode === 'separate' ? 'Alice + Bob & Co' : 'Alice';
         let filename;
         let raw;
