@@ -800,20 +800,14 @@ export class ToolManager {
                         });
                     }
                     continue;
-                } catch { /* not JSON — fall through to the tag forms below */ }
+                } catch { }
             }
-            // Some fine-tunes narrate the tool name as a tag of its own,
-            // with the call nested inside. Reserved structure tags are not
-            // tool names — a body starting with one means the name was
-            // lost (truncated emission).
             let name;
             let argsBody;
             const tagMatch = body.match(/^<([A-Za-z0-9_.-]+)\s*(\/?)>/);
             if (tagMatch && !['arg_key', 'arg_value'].includes(tagMatch[1])) {
                 name = tagMatch[1];
                 argsBody = body.slice(tagMatch[0].length);
-                // Keep the argument scan inside the tag content, so
-                // narration after the closer is not read as arguments.
                 const closerIdx = argsBody.search(new RegExp(`<\\/${name}\\s*>`));
                 if (closerIdx !== -1) {
                     argsBody = argsBody.slice(0, closerIdx);
