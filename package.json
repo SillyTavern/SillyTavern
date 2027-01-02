@@ -104,6 +104,9 @@
         "vectra": {
             "openai": "^4.17.0"
         },
+        "onnx-proto": {
+            "protobufjs": "8.8.1"
+        },
         "node-fetch": {
             "whatwg-url": "^14.0.0"
         }
@@ -154,6 +157,7 @@
         "@types/jquery.transit": "^0.9.33",
         "@types/jqueryui": "^1.12.24",
         "@types/lodash": "^4.17.24",
+        "@types/long": "4.0.2",
         "@types/mime-types": "^3.0.1",
         "@types/multer": "^2.1.0",
         "@types/node": "^18.19.84",
