@@ -792,11 +792,14 @@ export class ToolManager {
             if (body.startsWith('{')) {
                 try {
                     const parsed = JSON.parse(body);
-                    if (parsed && typeof parsed.name === 'string') {
+                    const parsedName = typeof parsed?.name === 'string'
+                        ? parsed.name
+                        : (typeof parsed?.['function-name'] === 'string' ? parsed['function-name'] : undefined);
+                    if (parsedName !== undefined) {
                         calls.push({
                             id: `text_${calls.length}_${Date.now()}`,
                             type: 'function',
-                            function: { name: parsed.name, arguments: JSON.stringify(parsed.arguments ?? {}) },
+                            function: { name: parsedName, arguments: JSON.stringify(parsed.arguments ?? {}) },
                         });
                     }
                     continue;
@@ -804,8 +807,22 @@ export class ToolManager {
             }
             let name;
             let argsBody;
+            let isInvoke = false;
+            const invokeMatch = body.match(/^<invoke\s+name\s*=\s*(?:"([^"]*)"|'([^']*)')\s*(\/?)>/);
             const tagMatch = body.match(/^<([A-Za-z0-9_.-]+)\s*(\/?)>/);
-            if (tagMatch && !['arg_key', 'arg_value'].includes(tagMatch[1])) {
+            if (invokeMatch) {
+                name = invokeMatch[1] ?? invokeMatch[2];
+                argsBody = body.slice(invokeMatch[0].length);
+                isInvoke = true;
+                if (invokeMatch[3]) {
+                    argsBody = '';
+                } else {
+                    const invokeCloser = argsBody.search(/<\/invoke\s*>/);
+                    if (invokeCloser !== -1) {
+                        argsBody = argsBody.slice(0, invokeCloser);
+                    }
+                }
+            } else if (tagMatch && !['arg_key', 'arg_value'].includes(tagMatch[1])) {
                 name = tagMatch[1];
                 argsBody = body.slice(tagMatch[0].length);
                 const closerIdx = argsBody.search(new RegExp(`<\\/${name}\\s*>`));
@@ -825,6 +842,13 @@ export class ToolManager {
             let arg;
             while ((arg = argRe.exec(argsBody)) !== null) {
                 args[arg[1].trim()] = arg[2];
+            }
+            if (isInvoke) {
+                const paramRe = /<parameter\s+name\s*=\s*(?:"([^"]*)"|'([^']*)')\s*>([\s\S]*?)<\/parameter>/g;
+                let param;
+                while ((param = paramRe.exec(argsBody)) !== null) {
+                    args[param[1] ?? param[2]] = param[3];
+                }
             }
             calls.push({
                 id: `text_${calls.length}_${Date.now()}`,
