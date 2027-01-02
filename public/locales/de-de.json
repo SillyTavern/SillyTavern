@@ -1,4 +1,5 @@
 {
+    "Sends the character folder to ComfyUI. Share the image folder to avoid a second copy.": "Sendet den Charakterordner an ComfyUI. Ein gemeinsamer Bilderordner vermeidet eine zweite Kopie.",
     "Favorite": "Favorit",
     "Tag": "Etikett",
     "Duplicate": "Duplikat",
