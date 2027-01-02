@@ -1,7 +1,8 @@
+import { fileURLToPath } from 'node:url';
 import { describe, test, expect } from '@jest/globals';
 import { setConfigFilePath } from '../src/util.js';
 
-setConfigFilePath(new URL('../default/config.yaml', import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1'));
+setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 const { validateAssetFileName } = await import('../src/endpoints/assets.js');
 
 describe('validateAssetFileName', () => {

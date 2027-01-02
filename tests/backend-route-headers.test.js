@@ -1,10 +1,11 @@
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setConfigFilePath } from '../src/util.js';
 
-setConfigFilePath(new URL('../default/config.yaml', import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1'));
+setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 const upstream = jest.fn();
 jest.unstable_mockModule('node-fetch', () => ({ default: upstream }));
 jest.unstable_mockModule('../src/users.js', () => ({ getCookieSecret: () => 'synthetic-cookie' }));
