@@ -447,14 +447,14 @@ function processTriggers(chat, _, abort, type) {
 
 globalThis.SD_ProcessTriggers = processTriggers;
 
-function getSdRequestBody() {
-    switch (extension_settings.sd.source) {
+function getSdRequestBody(sd = extension_settings.sd) {
+    switch (sd.source) {
         case sources.vlad:
-            return { url: extension_settings.sd.vlad_url, auth: extension_settings.sd.vlad_auth };
+            return { url: sd.vlad_url, auth: sd.vlad_auth };
         case sources.auto:
-            return { url: extension_settings.sd.auto_url, auth: extension_settings.sd.auto_auth };
+            return { url: sd.auto_url, auth: sd.auto_auth };
         case sources.drawthings:
-            return { url: extension_settings.sd.drawthings_url, auth: extension_settings.sd.drawthings_auth };
+            return { url: sd.drawthings_url, auth: sd.drawthings_auth };
         default:
             throw new Error('Invalid SD source.');
     }
@@ -607,12 +607,12 @@ async function loadSettings() {
 /**
  * Find a closest resolution option match for the current width and height.
  */
-function getClosestKnownResolution() {
+function getClosestKnownResolution(sd = extension_settings.sd) {
     let resolutionId = null;
     let minTotalDiff = Infinity;
 
-    const targetAspect = extension_settings.sd.width / extension_settings.sd.height;
-    const targetResolution = extension_settings.sd.width * extension_settings.sd.height;
+    const targetAspect = sd.width / sd.height;
+    const targetResolution = sd.width * sd.height;
 
     const diffs = Object.entries(resolutionOptions).map(([id, resolution]) => {
         const aspectDiff = Math.abs((resolution.width / resolution.height) - targetAspect) / targetAspect;
@@ -836,8 +836,8 @@ async function onRenameStyleClick() {
  * @param {string} [args.resolution] Saved resolution to offer as a checkbox option
  * @returns {Promise<string>} Refined prompt
  */
-async function refinePrompt(prompt, args = null) {
-    if (extension_settings.sd.refine_mode) {
+async function refinePrompt(sd, prompt, args = null) {
+    if (sd.refine_mode) {
         /** @type {import('../../popup.js').CustomPopupInput[]} */
         const customInputs = [];
 
@@ -2939,7 +2939,7 @@ async function loadComfyWorkflows() {
     }
 }
 
-function getGenerationType(prompt) {
+function getGenerationType(sd, prompt) {
     let mode = generationMode.FREE;
 
     for (const [key, values] of Object.entries(triggerWords)) {
@@ -2951,23 +2951,23 @@ function getGenerationType(prompt) {
         }
     }
 
-    if (extension_settings.sd.multimodal_captioning && multimodalMap[mode] !== undefined) {
+    if (sd.multimodal_captioning && multimodalMap[mode] !== undefined) {
         mode = multimodalMap[mode];
     }
 
-    if (mode === generationMode.FREE && extension_settings.sd.free_extend) {
+    if (mode === generationMode.FREE && sd.free_extend) {
         mode = generationMode.FREE_EXTENDED;
     }
 
     return mode;
 }
 
-function getQuietPrompt(mode, trigger) {
+function getQuietPrompt(sd, mode, trigger) {
     if (mode === generationMode.FREE) {
         return trigger;
     }
 
-    return stringFormat(extension_settings.sd.prompts[mode], trigger);
+    return stringFormat(sd.prompts[mode], trigger);
 }
 
 /**
@@ -2975,12 +2975,12 @@ function getQuietPrompt(mode, trigger) {
  * @param {string} str String to process
  * @returns {string} Processed reply
  */
-function processReply(str) {
+function processReply(sd, str) {
     if (!str) {
         return '';
     }
 
-    if (extension_settings.sd.minimal_prompt_processing) {
+    if (sd.minimal_prompt_processing) {
         // Minimal prompt processing
         // JSON and similar should be preserved
         str = str.normalize('NFD');
@@ -3009,7 +3009,7 @@ function processReply(str) {
     return str;
 }
 
-function getRawLastMessage() {
+function getRawLastMessage(sd) {
     const getLastUsableMessage = () => {
         for (const message of context.chat.slice().reverse()) {
             if (message.is_system) {
@@ -3034,10 +3034,10 @@ function getRawLastMessage() {
 
     if (!character) {
         console.debug('Character not found, using raw message.');
-        return processReply(lastMessage.mes);
+        return processReply(sd, lastMessage.mes);
     }
 
-    return `((${processReply(lastMessage.mes)})), (${processReply(character.scenario)}:0.7), (${processReply(character.description)}:0.5)`;
+    return `((${processReply(sd, lastMessage.mes)})), (${processReply(sd, character.scenario)}:0.7), (${processReply(sd, character.description)}:0.5)`;
 }
 
 /**
@@ -3046,16 +3046,16 @@ function getRawLastMessage() {
  * @param {string} selector Dropdown selector
  * @returns {void}
  */
-function ensureSelectionExists(setting, selector) {
+function ensureSelectionExists(sd, setting, selector) {
     /** @type {HTMLSelectElement} */
     const selectElement = document.querySelector(selector);
     if (!selectElement) {
         return;
     }
     const options = Array.from(selectElement.options);
-    const value = extension_settings.sd[setting];
+    const value = sd[setting];
     if (selectElement.selectedOptions.length && !options.some(option => option.value === value)) {
-        extension_settings.sd[setting] = selectElement.selectedOptions[0].value;
+        sd[setting] = selectElement.selectedOptions[0].value;
     }
 }
 
@@ -3069,7 +3069,7 @@ function ensureSelectionExists(setting, selector) {
  * @returns {Promise<string|undefined>} Image path
  * @throws {Error} If the prompt or image generation fails
  */
-async function generatePicture(initiator, args, trigger, message, callback) {
+async function generatePicture(initiator, args, trigger, message, callback, overrides = {}) {
     if (!trigger || trigger.trim().length === 0) {
         console.log('Trigger word empty, aborting');
         return;
@@ -3080,15 +3080,16 @@ async function generatePicture(initiator, args, trigger, message, callback) {
         return;
     }
 
-    ensureSelectionExists('sampler', '#sd_sampler');
-    ensureSelectionExists('model', '#sd_model');
+    const sd = { ...extension_settings.sd, ...overrides };
+    ensureSelectionExists(sd, 'sampler', '#sd_sampler');
+    ensureSelectionExists(sd, 'model', '#sd_model');
 
     trigger = trigger.trim();
-    const generationType = getGenerationType(trigger);
+    const generationType = getGenerationType(sd, trigger);
     const generationTypeKey = Object.keys(generationMode).find(key => generationMode[key] === generationType);
     console.log(`Image generation mode ${generationTypeKey} triggered with "${trigger}"`);
 
-    const quietPrompt = getQuietPrompt(generationType, trigger);
+    const quietPrompt = getQuietPrompt(sd, generationType, trigger);
     const context = getContext();
 
     let characterName = context.groupId
@@ -3117,7 +3118,7 @@ async function generatePicture(initiator, args, trigger, message, callback) {
         characterName = '';
     }
 
-    const dimensions = setTypeSpecificDimensions(generationType);
+    setTypeSpecificDimensions(sd, generationType);
     const abortController = new AbortController();
     let negativePromptPrefix = args?.negative || '';
     let imagePath = '';
@@ -3130,7 +3131,7 @@ async function generatePicture(initiator, args, trigger, message, callback) {
         const combineNegatives = (prefix) => { negativePromptPrefix = combinePrefixes(negativePromptPrefix, prefix); };
 
         // generate the text prompt for the image
-        let prompt = await getPrompt(generationType, message, trigger, quietPrompt, combineNegatives);
+        let prompt = await getPrompt(sd, generationType, message, trigger, quietPrompt, combineNegatives);
         console.log('Processed image prompt:', prompt);
 
         // Extension hook for prompt processing
@@ -3152,7 +3153,7 @@ async function generatePicture(initiator, args, trigger, message, callback) {
         });
 
         // generate the image
-        imagePath = await sendGenerationRequest(generationType, prompt, negativePromptPrefix, characterName, callback, initiator, abortController.signal);
+        imagePath = await sendGenerationRequest(sd, generationType, prompt, negativePromptPrefix, characterName, callback, initiator, abortController.signal);
     } catch (err) {
         // Check if this was an intentional abort by user
         if (abortController.signal.aborted) {
@@ -3169,7 +3170,6 @@ async function generatePicture(initiator, args, trigger, message, callback) {
         toastr.error(errorText, 'Image Generation');
         throw new Error(errorText);
     } finally {
-        restoreOriginalDimensions(dimensions);
         await loaderHandle.hide();
     }
 
@@ -3180,59 +3180,47 @@ async function generatePicture(initiator, args, trigger, message, callback) {
  * Adjusts image generation dimensions based on the generation type and/or previous media attachment.
  * @param {number} generationType The type of image generation to perform, used to determine dimension adjustments
  * @param {MediaAttachment} [mediaAttachment] Media attachment to base dimension adjustments on
- * @returns {{height: number, width: number}} Previous dimensions before modification
  */
-function setTypeSpecificDimensions(generationType, mediaAttachment = null) {
-    const prevSDHeight = extension_settings.sd.height;
-    const prevSDWidth = extension_settings.sd.width;
-    const aspectRatio = extension_settings.sd.width / extension_settings.sd.height;
+function setTypeSpecificDimensions(sd, generationType, mediaAttachment = null) {
+    const prevSDHeight = sd.height;
+    const prevSDWidth = sd.width;
+    const aspectRatio = sd.width / sd.height;
 
     // 1. If there's a media attachment, match its previous dimensions
     // 2. Face images are always portrait (pun intended) - increase height if needed
     // 3. Background images are always landscape - increase width if needed
     if (Number.isInteger(mediaAttachment?.width) && Number.isInteger(mediaAttachment?.height)) {
-        extension_settings.sd.width = mediaAttachment.width;
-        extension_settings.sd.height = mediaAttachment.height;
+        sd.width = mediaAttachment.width;
+        sd.height = mediaAttachment.height;
     } else if ((generationType === generationMode.FACE || generationType === generationMode.FACE_MULTIMODAL) && aspectRatio >= 1) {
         // Round to nearest multiple of 64
-        extension_settings.sd.height = Math.round(extension_settings.sd.width * 1.5 / 64) * 64;
+        sd.height = Math.round(sd.width * 1.5 / 64) * 64;
     } else if (generationType === generationMode.BACKGROUND && aspectRatio <= 1) {
         // Round to nearest multiple of 64
-        extension_settings.sd.width = Math.round(extension_settings.sd.height * 1.8 / 64) * 64;
+        sd.width = Math.round(sd.height * 1.8 / 64) * 64;
     }
 
-    if (extension_settings.sd.snap) {
+    if (sd.snap) {
         // Force to use roughly the same pixel count as before rescaling
         const prevPixelCount = prevSDHeight * prevSDWidth;
-        const newPixelCount = extension_settings.sd.height * extension_settings.sd.width;
+        const newPixelCount = sd.height * sd.width;
 
         if (prevPixelCount !== newPixelCount) {
             const ratio = Math.sqrt(prevPixelCount / newPixelCount);
-            extension_settings.sd.height = Math.round(extension_settings.sd.height * ratio / 64) * 64;
-            extension_settings.sd.width = Math.round(extension_settings.sd.width * ratio / 64) * 64;
+            sd.height = Math.round(sd.height * ratio / 64) * 64;
+            sd.width = Math.round(sd.width * ratio / 64) * 64;
             console.log(`Pixel counts after rescaling: ${prevPixelCount} -> ${newPixelCount} (ratio: ${ratio})`);
 
-            const resolution = resolutionOptions[getClosestKnownResolution()];
+            const resolution = resolutionOptions[getClosestKnownResolution(sd)];
             if (resolution) {
-                extension_settings.sd.height = resolution.height;
-                extension_settings.sd.width = resolution.width;
+                sd.height = resolution.height;
+                sd.width = resolution.width;
                 console.log('Snap to resolution', JSON.stringify(resolution));
             } else {
                 console.warn('Snap to resolution failed, using custom dimensions');
             }
         }
     }
-
-    return { height: prevSDHeight, width: prevSDWidth };
-}
-
-/**
- * Restores the original image generation dimensions after generation is complete.
- * @param {{height: number, width: number}} savedParams The original dimensions to restore
- */
-function restoreOriginalDimensions(savedParams) {
-    extension_settings.sd.height = savedParams.height;
-    extension_settings.sd.width = savedParams.width;
 }
 
 /**
@@ -3244,12 +3232,12 @@ function restoreOriginalDimensions(savedParams) {
  * @param {function} combineNegatives A function that combines the negative prompt with other prompts.
  * @returns {Promise<string>} - A promise that resolves when the prompt generation completes.
  */
-async function getPrompt(generationType, message, trigger, quietPrompt, combineNegatives) {
+async function getPrompt(sd, generationType, message, trigger, quietPrompt, combineNegatives) {
     let prompt;
     console.log('getPrompt: Generation mode', generationType, 'triggered with', trigger);
     switch (generationType) {
         case generationMode.RAW_LAST:
-            prompt = message || getRawLastMessage();
+            prompt = message || getRawLastMessage(sd);
             break;
         case generationMode.FREE:
             prompt = generateFreeModePrompt(trigger.trim(), combineNegatives);
@@ -3260,7 +3248,7 @@ async function getPrompt(generationType, message, trigger, quietPrompt, combineN
             prompt = await generateMultimodalPrompt(generationType, quietPrompt);
             break;
         default:
-            prompt = await generatePrompt(quietPrompt);
+            prompt = await generatePrompt(sd, quietPrompt);
             break;
     }
 
@@ -3269,7 +3257,7 @@ async function getPrompt(generationType, message, trigger, quietPrompt, combineN
     }
 
     if (generationType !== generationMode.FREE) {
-        prompt = await refinePrompt(prompt);
+        prompt = await refinePrompt(sd, prompt);
     }
 
     return prompt;
@@ -3371,10 +3359,10 @@ function getUserAvatarUrl() {
  * @param {string} quietPrompt - The prompt to use for the image generation.
  * @returns {Promise<string>} - A promise that resolves when the prompt generation completes.
  */
-async function generatePrompt(quietPrompt) {
+async function generatePrompt(sd, quietPrompt) {
     const toast = toastr.info(t`Generating image prompt with an LLM...`, 'Image Generation');
     const reply = await generateQuietPrompt({ quietPrompt });
-    const processedReply = processReply(reply);
+    const processedReply = processReply(sd, reply);
     toastr.clear(toast);
 
     if (!processedReply) {
@@ -3396,7 +3384,7 @@ async function generatePrompt(quietPrompt) {
  * @param {AbortSignal} signal Abort signal to cancel the request
  * @returns
  */
-async function sendGenerationRequest(generationType, prompt, additionalNegativePrefix, characterName, callback, initiator, signal) {
+async function sendGenerationRequest(sd, generationType, prompt, additionalNegativePrefix, characterName, callback, initiator, signal) {
     const noCharPrefix = [generationMode.FREE, generationMode.BACKGROUND, generationMode.USER, generationMode.USER_MULTIMODAL, generationMode.FREE_EXTENDED];
     const isCharChat = this_chid !== undefined && !selected_group;
     const ignoreNoCharForSwipe = initiator === initiators.swipe && isCharChat;
@@ -3404,12 +3392,12 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
     const skipCharPrefix = !ignoreNoCharForSwipe && noCharPrefix.includes(generationType);
 
     const prefix = skipCharPrefix
-        ? extension_settings.sd.prompt_prefix
-        : combinePrefixes(extension_settings.sd.prompt_prefix, getCharacterPrefix());
+        ? sd.prompt_prefix
+        : combinePrefixes(sd.prompt_prefix, getCharacterPrefix());
 
     const negativePrefix = skipCharPrefix
-        ? extension_settings.sd.negative_prompt
-        : combinePrefixes(extension_settings.sd.negative_prompt, getCharacterNegativePrefix());
+        ? sd.negative_prompt
+        : combinePrefixes(sd.negative_prompt, getCharacterNegativePrefix());
 
     const prefixedPrompt = substituteParams(combinePrefixes(prefix, prompt, '{prompt}'));
     const negativePrompt = substituteParams(combinePrefixes(additionalNegativePrefix, negativePrefix));
@@ -3418,93 +3406,93 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
     const currentChatId = getCurrentChatId();
 
     try {
-        switch (extension_settings.sd.source) {
+        switch (sd.source) {
             case sources.extras:
-                result = await generateExtrasImage(prefixedPrompt, negativePrompt, signal);
+                result = await generateExtrasImage(sd, prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.horde:
-                result = await generateHordeImage(prefixedPrompt, negativePrompt, signal);
+                result = await generateHordeImage(sd, prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.vlad:
-                result = await generateAutoImage(prefixedPrompt, negativePrompt, signal);
+                result = await generateAutoImage(sd, prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.drawthings:
-                result = await generateDrawthingsImage(prefixedPrompt, negativePrompt, signal);
+                result = await generateDrawthingsImage(sd, prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.auto:
-                result = await generateAutoImage(prefixedPrompt, negativePrompt, signal);
+                result = await generateAutoImage(sd, prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.sdcpp:
-                result = await generateSdcppImage(prefixedPrompt, negativePrompt, signal);
+                result = await generateSdcppImage(sd, prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.novel:
-                result = await generateNovelImage(prefixedPrompt, negativePrompt, signal);
+                result = await generateNovelImage(sd, prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.openai:
-                result = await generateOpenAiImage(prefixedPrompt, signal);
+                result = await generateOpenAiImage(sd, prefixedPrompt, signal);
                 break;
             case sources.aimlapi:
-                result = await generateAimlapiImage(prefixedPrompt, signal);
+                result = await generateAimlapiImage(sd, prefixedPrompt, signal);
                 break;
             case sources.comfy:
-                switch (extension_settings.sd.comfy_type) {
+                switch (sd.comfy_type) {
                     case comfyTypes.runpod_serverless:
-                        result = await generateComfyRunPodImage(prefixedPrompt, negativePrompt, signal);
+                        result = await generateComfyRunPodImage(sd, prefixedPrompt, negativePrompt, signal);
                         break;
                     case comfyTypes.standard:
-                        result = await generateComfyImage(prefixedPrompt, negativePrompt, signal);
+                        result = await generateComfyImage(sd, prefixedPrompt, negativePrompt, signal);
                         break;
                     default:
                         throw new Error('Unknown comfyUI server type.');
                 }
                 break;
             case sources.togetherai:
-                result = await generateTogetherAIImage(prefixedPrompt, negativePrompt, signal);
+                result = await generateTogetherAIImage(sd, prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.pollinations:
-                result = await generatePollinationsImage(prefixedPrompt, negativePrompt, signal);
+                result = await generatePollinationsImage(sd, prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.stability:
-                result = await generateStabilityImage(prefixedPrompt, negativePrompt, signal);
+                result = await generateStabilityImage(sd, prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.huggingface:
-                result = await generateHuggingFaceImage(prefixedPrompt, signal);
+                result = await generateHuggingFaceImage(sd, prefixedPrompt, signal);
                 break;
             case sources.chutes:
-                result = await generateChutesImage(prefixedPrompt, negativePrompt, signal);
+                result = await generateChutesImage(sd, prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.electronhub:
-                result = await generateElectronHubImage(prefixedPrompt, signal);
+                result = await generateElectronHubImage(sd, prefixedPrompt, signal);
                 break;
             case sources.nanogpt:
-                result = await generateNanoGPTImage(prefixedPrompt, negativePrompt, signal);
+                result = await generateNanoGPTImage(sd, prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.bfl:
-                result = await generateBflImage(prefixedPrompt, signal);
+                result = await generateBflImage(sd, prefixedPrompt, signal);
                 break;
             case sources.minimax:
-                result = await generateMinimaxImage(prefixedPrompt, signal);
+                result = await generateMinimaxImage(sd, prefixedPrompt, signal);
                 break;
             case sources.falai:
-                result = await generateFalaiImage(prefixedPrompt, negativePrompt, signal);
+                result = await generateFalaiImage(sd, prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.xai:
-                result = await generateXAIImage(prefixedPrompt, negativePrompt, signal);
+                result = await generateXAIImage(sd, prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.google:
-                result = await generateGoogleImage(prefixedPrompt, negativePrompt, signal);
+                result = await generateGoogleImage(sd, prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.zai:
-                result = await generateZaiImage(prefixedPrompt, signal);
+                result = await generateZaiImage(sd, prefixedPrompt, signal);
                 break;
             case sources.openrouter:
-                result = await generateOpenRouterImage(prefixedPrompt, signal);
+                result = await generateOpenRouterImage(sd, prefixedPrompt, signal);
                 break;
             case sources.workersai:
-                result = await generateWorkersAIImage(prefixedPrompt, negativePrompt, signal);
+                result = await generateWorkersAIImage(sd, prefixedPrompt, negativePrompt, signal);
                 break;
             case sources.custom:
-                result = await generateCustomImage(prefixedPrompt, signal);
+                result = await generateCustomImage(sd, prefixedPrompt, signal);
                 break;
         }
 
@@ -3545,7 +3533,7 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateTogetherAIImage(prompt, negativePrompt, signal) {
+async function generateTogetherAIImage(sd, prompt, negativePrompt, signal) {
     const result = await fetch('/api/sd/together/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -3553,11 +3541,11 @@ async function generateTogetherAIImage(prompt, negativePrompt, signal) {
         body: JSON.stringify({
             prompt: prompt,
             negative_prompt: negativePrompt,
-            model: extension_settings.sd.model,
-            steps: extension_settings.sd.steps,
-            width: extension_settings.sd.width,
-            height: extension_settings.sd.height,
-            seed: extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : undefined,
+            model: sd.model,
+            steps: sd.steps,
+            width: sd.width,
+            height: sd.height,
+            seed: sd.seed >= 0 ? sd.seed : undefined,
         }),
     });
 
@@ -3576,7 +3564,7 @@ async function generateTogetherAIImage(prompt, negativePrompt, signal) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generatePollinationsImage(prompt, negativePrompt, signal) {
+async function generatePollinationsImage(sd, prompt, negativePrompt, signal) {
     const result = await fetch('/api/sd/pollinations/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -3584,11 +3572,11 @@ async function generatePollinationsImage(prompt, negativePrompt, signal) {
         body: JSON.stringify({
             prompt: prompt,
             negative_prompt: negativePrompt,
-            model: extension_settings.sd.model,
-            width: extension_settings.sd.width,
-            height: extension_settings.sd.height,
-            enhance: extension_settings.sd.pollinations_enhance,
-            seed: extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : undefined,
+            model: sd.model,
+            width: sd.width,
+            height: sd.height,
+            enhance: sd.pollinations_enhance,
+            seed: sd.seed >= 0 ? sd.seed : undefined,
         }),
     });
 
@@ -3609,7 +3597,7 @@ async function generatePollinationsImage(prompt, negativePrompt, signal) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateExtrasImage(prompt, negativePrompt, signal) {
+async function generateExtrasImage(sd, prompt, negativePrompt, signal) {
     const url = new URL(getApiUrl());
     url.pathname = '/api/image';
     const result = await doExtrasFetch(url, {
@@ -3620,20 +3608,20 @@ async function generateExtrasImage(prompt, negativePrompt, signal) {
         signal: signal,
         body: JSON.stringify({
             prompt: prompt,
-            sampler: extension_settings.sd.sampler,
-            steps: extension_settings.sd.steps,
-            scale: extension_settings.sd.scale,
-            width: extension_settings.sd.width,
-            height: extension_settings.sd.height,
+            sampler: sd.sampler,
+            steps: sd.steps,
+            scale: sd.scale,
+            width: sd.width,
+            height: sd.height,
             negative_prompt: negativePrompt,
-            restore_faces: !!extension_settings.sd.restore_faces,
-            enable_hr: !!extension_settings.sd.enable_hr,
-            karras: !!extension_settings.sd.horde_karras,
-            hr_upscaler: extension_settings.sd.hr_upscaler,
-            hr_scale: extension_settings.sd.hr_scale,
-            denoising_strength: extension_settings.sd.denoising_strength,
-            hr_second_pass_steps: extension_settings.sd.hr_second_pass_steps,
-            seed: extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : undefined,
+            restore_faces: !!sd.restore_faces,
+            enable_hr: !!sd.enable_hr,
+            karras: !!sd.horde_karras,
+            hr_upscaler: sd.hr_upscaler,
+            hr_scale: sd.hr_scale,
+            denoising_strength: sd.denoising_strength,
+            hr_second_pass_steps: sd.hr_second_pass_steps,
+            seed: sd.seed >= 0 ? sd.seed : undefined,
         }),
     });
 
@@ -3740,17 +3728,17 @@ function getClosestAspectRatio(width, height, source) {
  * @param {string[]} sizes - Available sizes
  * @returns {Promise<string>} - The closest size
  */
-async function getClosestSize(width, height, sizes = []) {
+async function getClosestSize(sd, width, height, sizes = []) {
     const sizesData = [];
 
     if (Array.isArray(sizes) && sizes.length > 0) {
         sizesData.push(...sizes);
-    } else if (extension_settings.sd.source === sources.electronhub) {
+    } else if (sd.source === sources.electronhub) {
         const response = await fetch('/api/sd/electronhub/sizes', {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify({
-                model: extension_settings.sd.model,
+                model: sd.model,
             }),
         });
         if (!response.ok) {
@@ -3807,7 +3795,7 @@ async function getClosestSize(width, height, sizes = []) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateStabilityImage(prompt, negativePrompt, signal) {
+async function generateStabilityImage(sd, prompt, negativePrompt, signal) {
     const IMAGE_FORMAT = 'png';
     const PROMPT_LIMIT = 10000;
 
@@ -3817,13 +3805,13 @@ async function generateStabilityImage(prompt, negativePrompt, signal) {
             headers: getRequestHeaders(),
             signal: signal,
             body: JSON.stringify({
-                model: extension_settings.sd.model,
+                model: sd.model,
                 payload: {
                     prompt: prompt.slice(0, PROMPT_LIMIT),
                     negative_prompt: negativePrompt.slice(0, PROMPT_LIMIT),
-                    aspect_ratio: getClosestAspectRatio(extension_settings.sd.width, extension_settings.sd.height, 'stability'),
-                    seed: extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : undefined,
-                    style_preset: extension_settings.sd.stability_style_preset,
+                    aspect_ratio: getClosestAspectRatio(sd.width, sd.height, 'stability'),
+                    seed: sd.seed >= 0 ? sd.seed : undefined,
+                    style_preset: sd.stability_style_preset,
                     output_format: IMAGE_FORMAT,
                 },
             }),
@@ -3853,26 +3841,26 @@ async function generateStabilityImage(prompt, negativePrompt, signal) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateHordeImage(prompt, negativePrompt, signal) {
+async function generateHordeImage(sd, prompt, negativePrompt, signal) {
     const result = await fetch('/api/horde/generate-image', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
         body: JSON.stringify({
             prompt: prompt,
-            sampler: extension_settings.sd.sampler,
-            steps: extension_settings.sd.steps,
-            scale: extension_settings.sd.scale,
-            width: extension_settings.sd.width,
-            height: extension_settings.sd.height,
+            sampler: sd.sampler,
+            steps: sd.steps,
+            scale: sd.scale,
+            width: sd.width,
+            height: sd.height,
             negative_prompt: negativePrompt,
-            model: extension_settings.sd.model,
-            nsfw: extension_settings.sd.horde_nsfw,
-            restore_faces: !!extension_settings.sd.restore_faces,
-            enable_hr: !!extension_settings.sd.enable_hr,
-            sanitize: !!extension_settings.sd.horde_sanitize,
-            clip_skip: extension_settings.sd.clip_skip,
-            seed: extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : undefined,
+            model: sd.model,
+            nsfw: sd.horde_nsfw,
+            restore_faces: !!sd.restore_faces,
+            enable_hr: !!sd.enable_hr,
+            sanitize: !!sd.horde_sanitize,
+            clip_skip: sd.clip_skip,
+            seed: sd.seed >= 0 ? sd.seed : undefined,
         }),
     });
 
@@ -3893,33 +3881,33 @@ async function generateHordeImage(prompt, negativePrompt, signal) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateAutoImage(prompt, negativePrompt, signal) {
-    const isValidVae = extension_settings.sd.vae && !['N/A', placeholderVae].includes(extension_settings.sd.vae);
+async function generateAutoImage(sd, prompt, negativePrompt, signal) {
+    const isValidVae = sd.vae && !['N/A', placeholderVae].includes(sd.vae);
     let payload = {
-        ...getSdRequestBody(),
+        ...getSdRequestBody(sd),
         prompt: prompt,
         negative_prompt: negativePrompt,
-        sampler_name: extension_settings.sd.sampler,
-        scheduler: extension_settings.sd.scheduler,
-        steps: extension_settings.sd.steps,
-        cfg_scale: extension_settings.sd.scale,
-        width: extension_settings.sd.width,
-        height: extension_settings.sd.height,
-        restore_faces: !!extension_settings.sd.restore_faces,
-        enable_hr: !!extension_settings.sd.enable_hr,
-        hr_upscaler: extension_settings.sd.hr_upscaler,
-        hr_scale: extension_settings.sd.hr_scale,
+        sampler_name: sd.sampler,
+        scheduler: sd.scheduler,
+        steps: sd.steps,
+        cfg_scale: sd.scale,
+        width: sd.width,
+        height: sd.height,
+        restore_faces: !!sd.restore_faces,
+        enable_hr: !!sd.enable_hr,
+        hr_upscaler: sd.hr_upscaler,
+        hr_scale: sd.hr_scale,
         hr_additional_modules: [],
-        denoising_strength: extension_settings.sd.denoising_strength,
-        hr_second_pass_steps: extension_settings.sd.hr_second_pass_steps,
-        seed: extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : undefined,
+        denoising_strength: sd.denoising_strength,
+        hr_second_pass_steps: sd.hr_second_pass_steps,
+        seed: sd.seed >= 0 ? sd.seed : undefined,
         override_settings: {
-            CLIP_stop_at_last_layers: extension_settings.sd.clip_skip,
-            sd_vae: isValidVae ? extension_settings.sd.vae : undefined,
-            forge_additional_modules: isValidVae ? [extension_settings.sd.vae] : undefined, // For SD Forge
+            CLIP_stop_at_last_layers: sd.clip_skip,
+            sd_vae: isValidVae ? sd.vae : undefined,
+            forge_additional_modules: isValidVae ? [sd.vae] : undefined,
         },
         override_settings_restore_afterwards: true,
-        clip_skip: extension_settings.sd.clip_skip, // For SD.Next
+        clip_skip: sd.clip_skip,
         save_images: true,
         send_images: true,
         do_not_save_grid: false,
@@ -3927,7 +3915,7 @@ async function generateAutoImage(prompt, negativePrompt, signal) {
     };
 
     // Conditionally add the ADetailer if adetailer_face is enabled
-    if (extension_settings.sd.adetailer_face) {
+    if (sd.adetailer_face) {
         payload = deepMerge(payload, {
             alwayson_scripts: {
                 ADetailer: {
@@ -3968,30 +3956,30 @@ async function generateAutoImage(prompt, negativePrompt, signal) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateSdcppImage(prompt, negativePrompt, signal) {
+async function generateSdcppImage(sd, prompt, negativePrompt, signal) {
     const payload = {
-        url: extension_settings.sd.sdcpp_url,
-        model: extension_settings.sd.model || undefined,
+        url: sd.sdcpp_url,
+        model: sd.model || undefined,
         prompt: prompt,
         negative_prompt: negativePrompt,
-        steps: extension_settings.sd.steps,
-        cfg_scale: extension_settings.sd.scale,
-        width: extension_settings.sd.width,
-        height: extension_settings.sd.height,
+        steps: sd.steps,
+        cfg_scale: sd.scale,
+        width: sd.width,
+        height: sd.height,
         batch_size: 1,
-        seed: extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : undefined,
+        seed: sd.seed >= 0 ? sd.seed : undefined,
     };
 
-    if (extension_settings.sd.sampler && extension_settings.sd.sampler !== 'N/A') {
-        payload.sampler_name = extension_settings.sd.sampler;
+    if (sd.sampler && sd.sampler !== 'N/A') {
+        payload.sampler_name = sd.sampler;
     }
 
-    if (extension_settings.sd.scheduler && extension_settings.sd.scheduler !== 'N/A') {
-        payload.scheduler = extension_settings.sd.scheduler;
+    if (sd.scheduler && sd.scheduler !== 'N/A') {
+        payload.scheduler = sd.scheduler;
     }
 
-    if (Number.isFinite(extension_settings.sd.clip_skip)) {
-        payload.clip_skip = extension_settings.sd.clip_skip;
+    if (Number.isFinite(sd.clip_skip)) {
+        payload.clip_skip = sd.clip_skip;
     }
 
     const result = await fetch('/api/sd/sdcpp/generate', {
@@ -4018,26 +4006,26 @@ async function generateSdcppImage(prompt, negativePrompt, signal) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateDrawthingsImage(prompt, negativePrompt, signal) {
+async function generateDrawthingsImage(sd, prompt, negativePrompt, signal) {
     const result = await fetch('/api/sd/drawthings/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
         body: JSON.stringify({
-            ...getSdRequestBody(),
+            ...getSdRequestBody(sd),
             prompt: prompt,
             negative_prompt: negativePrompt,
-            sampler_name: extension_settings.sd.sampler,
-            steps: extension_settings.sd.steps,
-            cfg_scale: extension_settings.sd.scale,
-            width: extension_settings.sd.width,
-            height: extension_settings.sd.height,
-            restore_faces: !!extension_settings.sd.restore_faces,
-            enable_hr: !!extension_settings.sd.enable_hr,
-            denoising_strength: extension_settings.sd.denoising_strength,
-            clip_skip: extension_settings.sd.clip_skip,
-            upscaler_scale: extension_settings.sd.hr_scale,
-            seed: extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : undefined,
+            sampler_name: sd.sampler,
+            steps: sd.steps,
+            cfg_scale: sd.scale,
+            width: sd.width,
+            height: sd.height,
+            restore_faces: !!sd.restore_faces,
+            enable_hr: !!sd.enable_hr,
+            denoising_strength: sd.denoising_strength,
+            clip_skip: sd.clip_skip,
+            upscaler_scale: sd.hr_scale,
+            seed: sd.seed >= 0 ? sd.seed : undefined,
             // TODO: advanced API parameters: hr, upscaler
         }),
     });
@@ -4059,8 +4047,8 @@ async function generateDrawthingsImage(prompt, negativePrompt, signal) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateNovelImage(prompt, negativePrompt, signal) {
-    const { steps, width, height, sm, sm_dyn } = getNovelParams();
+async function generateNovelImage(sd, prompt, negativePrompt, signal) {
+    const { steps, width, height, sm, sm_dyn } = getNovelParams(sd);
 
     const result = await fetch('/api/novelai/generate-image', {
         method: 'POST',
@@ -4068,20 +4056,20 @@ async function generateNovelImage(prompt, negativePrompt, signal) {
         signal: signal,
         body: JSON.stringify({
             prompt: prompt,
-            model: extension_settings.sd.model,
-            sampler: extension_settings.sd.sampler,
-            scheduler: extension_settings.sd.scheduler,
+            model: sd.model,
+            sampler: sd.sampler,
+            scheduler: sd.scheduler,
             steps: steps,
-            scale: extension_settings.sd.scale,
+            scale: sd.scale,
             width: width,
             height: height,
             negative_prompt: negativePrompt,
-            upscale_ratio: extension_settings.sd.hr_scale,
-            decrisper: extension_settings.sd.novel_decrisper,
-            variety_boost: extension_settings.sd.novel_variety_boost,
+            upscale_ratio: sd.hr_scale,
+            decrisper: sd.novel_decrisper,
+            variety_boost: sd.novel_variety_boost,
             sm: sm,
             sm_dyn: sm_dyn,
-            seed: extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : undefined,
+            seed: sd.seed >= 0 ? sd.seed : undefined,
         }),
     });
 
@@ -4098,27 +4086,27 @@ async function generateNovelImage(prompt, negativePrompt, signal) {
  * Adjusts extension parameters for NovelAI. Applies Anlas guard if needed.
  * @returns {{steps: number, width: number, height: number, sm: boolean, sm_dyn: boolean}} - A tuple of parameters for NovelAI API.
  */
-function getNovelParams() {
-    let steps = Math.min(extension_settings.sd.steps, 50);
-    let width = extension_settings.sd.width;
-    let height = extension_settings.sd.height;
-    let sm = extension_settings.sd.novel_sm;
-    let sm_dyn = extension_settings.sd.novel_sm_dyn;
+function getNovelParams(sd) {
+    let steps = Math.min(sd.steps, 50);
+    let width = sd.width;
+    let height = sd.height;
+    let sm = sd.novel_sm;
+    let sm_dyn = sd.novel_sm_dyn;
 
     // If a source was never changed after the scheduler setting was added, we need to set it to 'karras' for compatibility.
     const schedulers = loadNovelSchedulers();
-    if (!schedulers.includes(extension_settings.sd.scheduler)) {
-        extension_settings.sd.scheduler = 'karras';
+    if (!schedulers.includes(sd.scheduler)) {
+        sd.scheduler = 'karras';
     }
 
-    if (extension_settings.sd.sampler === 'ddim' ||
-        ['nai-diffusion-4-curated-preview', 'nai-diffusion-4-full'].includes(extension_settings.sd.model)) {
+    if (sd.sampler === 'ddim' ||
+        ['nai-diffusion-4-curated-preview', 'nai-diffusion-4-full'].includes(sd.model)) {
         sm = false;
         sm_dyn = false;
     }
 
     // Don't apply Anlas guard if it's disabled.
-    if (!extension_settings.sd.novel_anlas_guard) {
+    if (!sd.novel_anlas_guard) {
         return { steps, width, height, sm, sm_dyn };
     }
 
@@ -4169,15 +4157,15 @@ function getNovelParams() {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateOpenAiImage(prompt, signal) {
+async function generateOpenAiImage(sd, prompt, signal) {
     const dalle2PromptLimit = 1000;
     const dalle3PromptLimit = 4000;
     const gptImgPromptLimit = 32000;
 
-    const isDalle2 = /dall-e-2/.test(extension_settings.sd.model);
-    const isDalle3 = /dall-e-3/.test(extension_settings.sd.model);
-    const isGptImg = /gpt-image-(1|2|latest)/.test(extension_settings.sd.model);
-    const isSora2 = /sora-2/.test(extension_settings.sd.model);
+    const isDalle2 = /dall-e-2/.test(sd.model);
+    const isDalle3 = /dall-e-3/.test(sd.model);
+    const isGptImg = /gpt-image-(1|2|latest)/.test(sd.model);
+    const isSora2 = /sora-2/.test(sd.model);
 
     if (isDalle2 && prompt.length > dalle2PromptLimit) {
         prompt = prompt.substring(0, dalle2PromptLimit);
@@ -4193,7 +4181,7 @@ async function generateOpenAiImage(prompt, signal) {
 
     let width = 1024;
     let height = 1024;
-    let aspectRatio = extension_settings.sd.width / extension_settings.sd.height;
+    let aspectRatio = sd.width / sd.height;
 
     if (isDalle3 && aspectRatio < 1) {
         height = 1792;
@@ -4211,7 +4199,7 @@ async function generateOpenAiImage(prompt, signal) {
         width = 1536;
     }
 
-    if (isDalle2 && (extension_settings.sd.width <= 512 && extension_settings.sd.height <= 512)) {
+    if (isDalle2 && (sd.width <= 512 && sd.height <= 512)) {
         width = 512;
         height = 512;
     }
@@ -4226,9 +4214,9 @@ async function generateOpenAiImage(prompt, signal) {
             signal: signal,
             body: JSON.stringify({
                 prompt: prompt,
-                model: extension_settings.sd.model,
+                model: sd.model,
                 size: `${width}x${height}`,
-                seconds: extension_settings.sd.openai_duration,
+                seconds: sd.openai_duration,
             }),
         });
 
@@ -4246,11 +4234,11 @@ async function generateOpenAiImage(prompt, signal) {
         signal: signal,
         body: JSON.stringify({
             prompt: prompt,
-            model: extension_settings.sd.model,
+            model: sd.model,
             size: `${width}x${height}`,
             n: 1,
-            quality: isDalle3 ? extension_settings.sd.openai_quality : (isGptImg ? extension_settings.sd.openai_quality_gpt : undefined),
-            style: isDalle3 ? extension_settings.sd.openai_style : undefined,
+            quality: isDalle3 ? sd.openai_quality : (isGptImg ? sd.openai_quality_gpt : undefined),
+            style: isDalle3 ? sd.openai_style : undefined,
             response_format: isDalle2 || isDalle3 ? 'b64_json' : undefined,
             moderation: isGptImg ? 'low' : undefined,
         }),
@@ -4272,8 +4260,8 @@ async function generateOpenAiImage(prompt, signal) {
  * - If it’s a URL, fetches the image and converts to base64.
  * - Returns { format: 'png', data: '<base64 string>' }, ready for saveBase64AsFile().
  */
-async function generateAimlapiImage(prompt, signal) {
-    const model = extension_settings.sd.model.toLowerCase();
+async function generateAimlapiImage(sd, prompt, signal) {
+    const model = sd.model.toLowerCase();
     const isSdLike =
         model.startsWith('flux/') ||
         model.startsWith('stable') ||
@@ -4282,16 +4270,16 @@ async function generateAimlapiImage(prompt, signal) {
 
     const body = { prompt, model };
     if (isSdLike) {
-        body.steps = clamp(extension_settings.sd.steps, 1, 50);
-        body.guidance = clamp(extension_settings.sd.scale, 1.5, 5);
-        body.width = clamp(extension_settings.sd.width, 256, 1440);
-        body.height = clamp(extension_settings.sd.height, 256, 1440);
-        if (extension_settings.sd.seed >= 0) body.seed = extension_settings.sd.seed;
+        body.steps = clamp(sd.steps, 1, 50);
+        body.guidance = clamp(sd.scale, 1.5, 5);
+        body.width = clamp(sd.width, 256, 1440);
+        body.height = clamp(sd.height, 256, 1440);
+        if (sd.seed >= 0) body.seed = sd.seed;
     } else {
         body.n = 1;
-        body.size = `${extension_settings.sd.width}x${extension_settings.sd.height}`;
-        body.quality = extension_settings.sd.openai_quality;
-        body.style = extension_settings.sd.openai_style;
+        body.size = `${sd.width}x${sd.height}`;
+        body.quality = sd.openai_quality;
+        body.style = sd.openai_style;
     }
 
     const res = await fetch('/api/sd/aimlapi/generate-image', {
@@ -4309,15 +4297,15 @@ async function generateAimlapiImage(prompt, signal) {
 /**
  * Generates an image via a user-configured OpenAI-compatible endpoint.
  */
-async function generateCustomImage(prompt, signal) {
+async function generateCustomImage(sd, prompt, signal) {
     const body = {
-        url: extension_settings.sd.custom_url,
+        url: sd.custom_url,
         prompt,
-        model: extension_settings.sd.model,
+        model: sd.model,
         n: 1,
-        size: `${extension_settings.sd.width}x${extension_settings.sd.height}`,
+        size: `${sd.width}x${sd.height}`,
         response_format: 'b64_json',
-        custom_params: extension_settings.sd.custom_params,
+        custom_params: sd.custom_params,
     };
 
     const res = await fetch('/api/sd/custom-openai/generate', {
@@ -4343,12 +4331,12 @@ async function generateCustomImage(prompt, signal) {
  * @param {string} url - The url of the service to call. Passed to ST server.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateComfyImageCommon(prompt, negativePrompt, signal, basePath, placeholders, url) {
+async function generateComfyImageCommon(sd, prompt, negativePrompt, signal, basePath, placeholders, url) {
     const workflowResponse = await fetch('/api/sd/comfy/workflow', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({
-            file_name: extension_settings.sd.comfy_workflow,
+            file_name: sd.comfy_workflow,
         }),
     });
     if (!workflowResponse.ok) {
@@ -4358,19 +4346,19 @@ async function generateComfyImageCommon(prompt, negativePrompt, signal, basePath
     let workflow = (await workflowResponse.json()).replaceAll('"%prompt%"', JSON.stringify(prompt));
     workflow = workflow.replaceAll('"%negative_prompt%"', JSON.stringify(negativePrompt));
 
-    const seed = extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : Math.round(Math.random() * Number.MAX_SAFE_INTEGER);
+    const seed = sd.seed >= 0 ? sd.seed : Math.round(Math.random() * Number.MAX_SAFE_INTEGER);
     workflow = workflow.replaceAll('"%seed%"', JSON.stringify(seed));
 
-    const denoising_strength = extension_settings.sd.denoising_strength === undefined ? 1.0 : extension_settings.sd.denoising_strength;
+    const denoising_strength = sd.denoising_strength === undefined ? 1.0 : sd.denoising_strength;
     workflow = workflow.replaceAll('"%denoise%"', JSON.stringify(denoising_strength));
 
-    const clip_skip = isNaN(extension_settings.sd.clip_skip) ? -1 : -extension_settings.sd.clip_skip;
+    const clip_skip = isNaN(sd.clip_skip) ? -1 : -sd.clip_skip;
     workflow = workflow.replaceAll('"%clip_skip%"', JSON.stringify(clip_skip));
 
     placeholders.forEach(ph => {
-        workflow = workflow.replaceAll(`"%${ph}%"`, JSON.stringify(extension_settings.sd[ph]));
+        workflow = workflow.replaceAll(`"%${ph}%"`, JSON.stringify(sd[ph]));
     });
-    (extension_settings.sd.comfy_placeholders ?? []).forEach(ph => {
+    (sd.comfy_placeholders ?? []).forEach(ph => {
         workflow = workflow.replaceAll(`"%${ph.find}%"`, JSON.stringify(substituteParams(ph.replace)));
     });
     if (/%user_avatar%/gi.test(workflow)) {
@@ -4425,7 +4413,7 @@ async function generateComfyImageCommon(prompt, negativePrompt, signal, basePath
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateComfyImage(prompt, negativePrompt, signal) {
+async function generateComfyImage(sd, prompt, negativePrompt, signal) {
     const placeholders = [
         'model',
         'vae',
@@ -4436,7 +4424,7 @@ async function generateComfyImage(prompt, negativePrompt, signal) {
         'width',
         'height',
     ];
-    return generateComfyImageCommon(prompt, negativePrompt, signal, '/api/sd/comfy', placeholders, extension_settings.sd.comfy_url);
+    return generateComfyImageCommon(sd, prompt, negativePrompt, signal, '/api/sd/comfy', placeholders, sd.comfy_url);
 }
 
 /**
@@ -4447,7 +4435,7 @@ async function generateComfyImage(prompt, negativePrompt, signal) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateComfyRunPodImage(prompt, negativePrompt, signal) {
+async function generateComfyRunPodImage(sd, prompt, negativePrompt, signal) {
     const placeholders = [
         'steps',
         'scale',
@@ -4455,7 +4443,7 @@ async function generateComfyRunPodImage(prompt, negativePrompt, signal) {
         'height',
     ];
 
-    return generateComfyImageCommon(prompt, negativePrompt, signal, '/api/sd/comfyrunpod', placeholders, extension_settings.sd.comfy_runpod_url);
+    return generateComfyImageCommon(sd, prompt, negativePrompt, signal, '/api/sd/comfyrunpod', placeholders, sd.comfy_runpod_url);
 }
 
 /**
@@ -4464,13 +4452,13 @@ async function generateComfyRunPodImage(prompt, negativePrompt, signal) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateHuggingFaceImage(prompt, signal) {
+async function generateHuggingFaceImage(sd, prompt, signal) {
     const result = await fetch('/api/sd/huggingface/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
         body: JSON.stringify({
-            model: extension_settings.sd.huggingface_model_id,
+            model: sd.huggingface_model_id,
             prompt: prompt,
         }),
     });
@@ -4491,19 +4479,19 @@ async function generateHuggingFaceImage(prompt, signal) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateChutesImage(prompt, negativePrompt, signal) {
+async function generateChutesImage(sd, prompt, negativePrompt, signal) {
     const result = await fetch('/api/sd/chutes/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
         body: JSON.stringify({
-            model: extension_settings.sd.model,
+            model: sd.model,
             prompt: prompt,
             negative_prompt: negativePrompt,
-            width: extension_settings.sd.width,
-            height: extension_settings.sd.height,
-            steps: extension_settings.sd.steps,
-            guidance_scale: extension_settings.sd.scale,
+            width: sd.width,
+            height: sd.height,
+            steps: sd.steps,
+            guidance_scale: sd.scale,
         }),
     });
 
@@ -4522,18 +4510,18 @@ async function generateChutesImage(prompt, negativePrompt, signal) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateElectronHubImage(prompt, signal) {
-    const size = await getClosestSize(extension_settings.sd.width, extension_settings.sd.height);
+async function generateElectronHubImage(sd, prompt, signal) {
+    const size = await getClosestSize(sd, sd.width, sd.height);
 
     const result = await fetch('/api/sd/electronhub/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
         body: JSON.stringify({
-            model: extension_settings.sd.model,
+            model: sd.model,
             prompt: prompt,
             size: size,
-            quality: String(extension_settings.sd.electronhub_quality || '').trim() || undefined,
+            quality: String(sd.electronhub_quality || '').trim() || undefined,
         }),
     });
 
@@ -4553,20 +4541,20 @@ async function generateElectronHubImage(prompt, signal) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateNanoGPTImage(prompt, negativePrompt, signal) {
+async function generateNanoGPTImage(sd, prompt, negativePrompt, signal) {
     const result = await fetch('/api/sd/nanogpt/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
         body: JSON.stringify({
-            model: extension_settings.sd.model,
+            model: sd.model,
             prompt: prompt,
             negative_prompt: negativePrompt,
-            num_steps: parseInt(extension_settings.sd.steps),
-            scale: parseFloat(extension_settings.sd.scale),
-            width: parseInt(extension_settings.sd.width),
-            height: parseInt(extension_settings.sd.height),
-            resolution: `${extension_settings.sd.width}x${extension_settings.sd.height}`,
+            num_steps: parseInt(sd.steps),
+            scale: parseFloat(sd.scale),
+            width: parseInt(sd.width),
+            height: parseInt(sd.height),
+            resolution: `${sd.width}x${sd.height}`,
             showExplicitContent: true,
             nImages: 1,
         }),
@@ -4587,20 +4575,20 @@ async function generateNanoGPTImage(prompt, negativePrompt, signal) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateBflImage(prompt, signal) {
+async function generateBflImage(sd, prompt, signal) {
     const result = await fetch('/api/sd/bfl/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
         body: JSON.stringify({
             prompt: prompt,
-            model: extension_settings.sd.model,
-            steps: clamp(extension_settings.sd.steps, 1, 50),
-            guidance: clamp(extension_settings.sd.scale, 1.5, 5),
-            width: clamp(extension_settings.sd.width, 256, 1440),
-            height: clamp(extension_settings.sd.height, 256, 1440),
-            prompt_upsampling: !!extension_settings.sd.bfl_upsampling,
-            seed: extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : undefined,
+            model: sd.model,
+            steps: clamp(sd.steps, 1, 50),
+            guidance: clamp(sd.scale, 1.5, 5),
+            width: clamp(sd.width, 256, 1440),
+            height: clamp(sd.height, 256, 1440),
+            prompt_upsampling: !!sd.bfl_upsampling,
+            seed: sd.seed >= 0 ? sd.seed : undefined,
         }),
     });
 
@@ -4619,21 +4607,21 @@ async function generateBflImage(prompt, signal) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves with the generated image.
  */
-async function generateMinimaxImage(prompt, signal) {
+async function generateMinimaxImage(sd, prompt, signal) {
     const body = {
         prompt: prompt,
-        model: extension_settings.sd.model,
-        aspect_ratio: getClosestAspectRatio(extension_settings.sd.width, extension_settings.sd.height, 'minimax'),
-        prompt_optimizer: !!extension_settings.sd.minimax_optimizer,
-        minimax_endpoint: extension_settings.sd.minimax_endpoint,
+        model: sd.model,
+        aspect_ratio: getClosestAspectRatio(sd.width, sd.height, 'minimax'),
+        prompt_optimizer: !!sd.minimax_optimizer,
+        minimax_endpoint: sd.minimax_endpoint,
     };
 
-    if (Number.isInteger(extension_settings.sd.seed) && extension_settings.sd.seed >= 0) {
-        body.seed = extension_settings.sd.seed;
+    if (Number.isInteger(sd.seed) && sd.seed >= 0) {
+        body.seed = sd.seed;
     }
 
-    if (extension_settings.sd.model === 'image-01-live') {
-        body.style_type = extension_settings.sd.minimax_style_type;
+    if (sd.model === 'image-01-live') {
+        body.style_type = sd.minimax_style_type;
     }
 
     const result = await fetch('/api/sd/minimax/generate', {
@@ -4659,14 +4647,14 @@ async function generateMinimaxImage(prompt, signal) {
  * @param {AbortSignal} signal An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} A promise that resolves when the image generation and processing are complete.
  */
-async function generateXAIImage(prompt, _negativePrompt, signal) {
+async function generateXAIImage(sd, prompt, _negativePrompt, signal) {
     let aspectRatio;
     let resolution;
 
-    if (/grok-imagine/.test(extension_settings.sd.model)) {
+    if (/grok-imagine/.test(sd.model)) {
         const resolutionThreshold = 1296 * 864;
-        const use2kResolution = (extension_settings.sd.width * extension_settings.sd.height) > resolutionThreshold;
-        aspectRatio = getClosestAspectRatio(extension_settings.sd.width, extension_settings.sd.height, 'xai');
+        const use2kResolution = (sd.width * sd.height) > resolutionThreshold;
+        aspectRatio = getClosestAspectRatio(sd.width, sd.height, 'xai');
         resolution = use2kResolution ? '2k' : '1k';
     }
 
@@ -4676,7 +4664,7 @@ async function generateXAIImage(prompt, _negativePrompt, signal) {
         signal: signal,
         body: JSON.stringify({
             prompt: prompt,
-            model: extension_settings.sd.model,
+            model: sd.model,
             aspect_ratio: aspectRatio,
             resolution: resolution,
         }),
@@ -4698,7 +4686,7 @@ async function generateXAIImage(prompt, _negativePrompt, signal) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateFalaiImage(prompt, negativePrompt, signal) {
+async function generateFalaiImage(sd, prompt, negativePrompt, signal) {
     const result = await fetch('/api/sd/falai/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -4706,12 +4694,12 @@ async function generateFalaiImage(prompt, negativePrompt, signal) {
         body: JSON.stringify({
             prompt: prompt,
             negative_prompt: negativePrompt,
-            model: extension_settings.sd.model,
-            steps: clamp(extension_settings.sd.steps, 1, 50),
-            guidance: clamp(extension_settings.sd.scale, 1.5, 5),
-            width: clamp(extension_settings.sd.width, 256, 1440),
-            height: clamp(extension_settings.sd.height, 256, 1440),
-            seed: extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : undefined,
+            model: sd.model,
+            steps: clamp(sd.steps, 1, 50),
+            guidance: clamp(sd.scale, 1.5, 5),
+            width: clamp(sd.width, 256, 1440),
+            height: clamp(sd.height, 256, 1440),
+            seed: sd.seed >= 0 ? sd.seed : undefined,
         }),
     });
 
@@ -4731,11 +4719,11 @@ async function generateFalaiImage(prompt, negativePrompt, signal) {
  * @param {AbortSignal} signal An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} A promise that resolves when the image generation and processing are complete.
  */
-async function generateGoogleImage(prompt, negativePrompt, signal) {
-    const isVeo = /^veo-/.test(extension_settings.sd.model);
+async function generateGoogleImage(sd, prompt, negativePrompt, signal) {
+    const isVeo = /^veo-/.test(sd.model);
 
     if (isVeo) {
-        const aspectRatio = extension_settings.sd.width / extension_settings.sd.height;
+        const aspectRatio = sd.width / sd.height;
         const maxPromptLength = 3000; // 1024 tokens approx.
         const videoResult = await fetch('/api/google/generate-video', {
             method: 'POST',
@@ -4744,11 +4732,11 @@ async function generateGoogleImage(prompt, negativePrompt, signal) {
             body: JSON.stringify({
                 prompt: prompt.slice(0, maxPromptLength),
                 aspect_ratio: aspectRatio >= 1 ? '16:9' : '9:16',
-                seconds: extension_settings.sd.google_duration,
+                seconds: sd.google_duration,
                 negative_prompt: negativePrompt,
-                model: extension_settings.sd.model,
-                api: extension_settings.sd.google_api || 'makersuite',
-                seed: extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : undefined,
+                model: sd.model,
+                api: sd.google_api || 'makersuite',
+                seed: sd.seed >= 0 ? sd.seed : undefined,
                 vertexai_auth_mode: oai_settings.vertexai_auth_mode,
                 vertexai_region: oai_settings.vertexai_region,
                 vertexai_express_project_id: oai_settings.vertexai_express_project_id,
@@ -4770,12 +4758,12 @@ async function generateGoogleImage(prompt, negativePrompt, signal) {
         signal: signal,
         body: JSON.stringify({
             prompt: prompt,
-            aspect_ratio: getClosestAspectRatio(extension_settings.sd.width, extension_settings.sd.height, 'google'),
+            aspect_ratio: getClosestAspectRatio(sd.width, sd.height, 'google'),
             negative_prompt: negativePrompt,
-            model: extension_settings.sd.model,
-            enhance: extension_settings.sd.google_enhance,
-            api: extension_settings.sd.google_api || 'makersuite',
-            seed: extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : undefined,
+            model: sd.model,
+            enhance: sd.google_enhance,
+            api: sd.google_api || 'makersuite',
+            seed: sd.seed >= 0 ? sd.seed : undefined,
             vertexai_auth_mode: oai_settings.vertexai_auth_mode,
             vertexai_region: oai_settings.vertexai_region,
             vertexai_express_project_id: oai_settings.vertexai_express_project_id,
@@ -4797,17 +4785,17 @@ async function generateGoogleImage(prompt, negativePrompt, signal) {
  * @param {AbortSignal} signal An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} A promise that resolves when the image generation and processing are complete.
  */
-async function generateZaiImage(prompt, signal) {
+async function generateZaiImage(sd, prompt, signal) {
     // Video generation models (CogVideoX, Viduq1)
-    if (/(cogvideox|vidu)/.test(extension_settings.sd.model)) {
+    if (/(cogvideox|vidu)/.test(sd.model)) {
         const videoParams = {};
-        if (/cogvideox/.test(extension_settings.sd.model)) {
+        if (/cogvideox/.test(sd.model)) {
             const cogVideoSizes = ['1280x720', '720x1280', '1024x1024', '1080x1920', '2048x1080', '3840x2160'];
-            videoParams.quality = extension_settings.sd.openai_quality === 'hd' ? 'quality' : 'speed';
-            videoParams.size = await getClosestSize(extension_settings.sd.width, extension_settings.sd.height, cogVideoSizes);
+            videoParams.quality = sd.openai_quality === 'hd' ? 'quality' : 'speed';
+            videoParams.size = await getClosestSize(sd, sd.width, sd.height, cogVideoSizes);
         }
-        if (/vidu/.test(extension_settings.sd.model)) {
-            videoParams.aspect_ratio = getClosestAspectRatio(extension_settings.sd.width, extension_settings.sd.height, 'zai');
+        if (/vidu/.test(sd.model)) {
+            videoParams.aspect_ratio = getClosestAspectRatio(sd.width, sd.height, 'zai');
         }
 
         const videoResult = await fetch('/api/sd/zai/generate-video', {
@@ -4816,7 +4804,7 @@ async function generateZaiImage(prompt, signal) {
             signal: signal,
             body: JSON.stringify({
                 prompt: prompt,
-                model: extension_settings.sd.model,
+                model: sd.model,
                 ...videoParams,
             }),
         });
@@ -4831,12 +4819,12 @@ async function generateZaiImage(prompt, signal) {
     } else {
         // Image generation models (GLM-Image, CogView)
         // GLM-Image requires multiples of 32, CogView requires multiples of 16
-        const isGlmImage = /glm-image/.test(extension_settings.sd.model);
+        const isGlmImage = /glm-image/.test(sd.model);
         const multiple = isGlmImage ? 32 : 16;
 
         // Round width and height to nearest multiple and clamp to 512-2048 range
-        let width = clamp(Math.round(extension_settings.sd.width / multiple) * multiple, 512, 2048);
-        let height = clamp(Math.round(extension_settings.sd.height / multiple) * multiple, 512, 2048);
+        let width = clamp(Math.round(sd.width / multiple) * multiple, 512, 2048);
+        let height = clamp(Math.round(sd.height / multiple) * multiple, 512, 2048);
 
         // CogView has a 2^21px pixel count limit, GLM-Image does not
         if (!isGlmImage) {
@@ -4855,8 +4843,8 @@ async function generateZaiImage(prompt, signal) {
             signal: signal,
             body: JSON.stringify({
                 prompt: prompt,
-                model: extension_settings.sd.model,
-                quality: extension_settings.sd.openai_quality,
+                model: sd.model,
+                quality: sd.openai_quality,
                 size: `${width}x${height}`,
             }),
         });
@@ -4877,15 +4865,15 @@ async function generateZaiImage(prompt, signal) {
  * @param {AbortSignal} signal An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>}
  */
-async function generateOpenRouterImage(prompt, signal) {
+async function generateOpenRouterImage(sd, prompt, signal) {
     const result = await fetch('/api/openrouter/image/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
         body: JSON.stringify({
-            model: extension_settings.sd.model,
+            model: sd.model,
             prompt: prompt,
-            aspect_ratio: getClosestAspectRatio(extension_settings.sd.width, extension_settings.sd.height, 'stability'),
+            aspect_ratio: getClosestAspectRatio(sd.width, sd.height, 'stability'),
         }),
     });
 
@@ -4898,7 +4886,7 @@ async function generateOpenRouterImage(prompt, signal) {
     throw new Error(text);
 }
 
-async function generateWorkersAIImage(prompt, negativePrompt, signal) {
+async function generateWorkersAIImage(sd, prompt, negativePrompt, signal) {
     const result = await fetch('/api/sd/workersai/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -4906,12 +4894,12 @@ async function generateWorkersAIImage(prompt, negativePrompt, signal) {
         body: JSON.stringify({
             prompt: prompt,
             negative_prompt: negativePrompt,
-            model: extension_settings.sd.model,
-            width: extension_settings.sd.width,
-            height: extension_settings.sd.height,
-            steps: extension_settings.sd.steps,
-            scale: extension_settings.sd.scale,
-            seed: extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : undefined,
+            model: sd.model,
+            width: sd.width,
+            height: sd.height,
+            steps: sd.steps,
+            scale: sd.scale,
+            seed: sd.seed >= 0 ? sd.seed : undefined,
             account_id: oai_settings.workers_ai_account_id,
         }),
     });
@@ -5439,9 +5427,10 @@ async function writePromptFields(characterId) {
 async function generateMediaSwipe(mediaAttachment, message, onStart, onComplete, abortController = new AbortController()) {
     const stopListener = () => abortController.abort('Aborted by user');
     const generationType = mediaAttachment.generation_type ?? message?.extra?.generationType ?? generationMode.FREE;
-    let dimensions = { width: extension_settings.sd.width, height: extension_settings.sd.height };
-    extension_settings.sd.original_seed = extension_settings.sd.seed;
-    extension_settings.sd.seed = extension_settings.sd.seed >= 0 ? Math.round(Math.random() * (Math.pow(2, 32) - 1)) : -1;
+    const sd = {
+        ...extension_settings.sd,
+        seed: extension_settings.sd.seed >= 0 ? Math.round(Math.random() * (Math.pow(2, 32) - 1)) : -1,
+    };
 
     /** @type {MediaAttachment} */
     const result = {
@@ -5460,8 +5449,8 @@ async function generateMediaSwipe(mediaAttachment, message, onStart, onComplete,
             negative: savedNegative,
             resolution: mediaAttachment.width && mediaAttachment.height ? `${mediaAttachment.width}x${mediaAttachment.height}` : null,
         };
-        const prompt = await refinePrompt(savedPrompt, refineArgs);
-        dimensions = setTypeSpecificDimensions(generationType, refineArgs.resolution ? mediaAttachment : null);
+        const prompt = await refinePrompt(sd, savedPrompt, refineArgs);
+        setTypeSpecificDimensions(sd, generationType, refineArgs.resolution ? mediaAttachment : null);
 
         const context = getContext();
         const characterName = context.groupId
@@ -5478,7 +5467,7 @@ async function generateMediaSwipe(mediaAttachment, message, onStart, onComplete,
         });
 
         onStart();
-        result.url = await sendGenerationRequest(generationType, prompt, refineArgs.negative, characterName, callback, initiators.swipe, abortController.signal);
+        result.url = await sendGenerationRequest(sd, generationType, prompt, refineArgs.negative, characterName, callback, initiators.swipe, abortController.signal);
         result.generation_type = generationType;
         result.title = prompt;
         result.negative = refineArgs.negative;
@@ -5488,9 +5477,6 @@ async function generateMediaSwipe(mediaAttachment, message, onStart, onComplete,
         }
     } finally {
         onComplete();
-        restoreOriginalDimensions(dimensions);
-        extension_settings.sd.seed = extension_settings.sd.original_seed;
-        delete extension_settings.sd.original_seed;
         await loaderHandle.hide();
     }
 
@@ -5542,16 +5528,8 @@ async function onImageSwiped({ message, element, direction }) {
     await sdMessageButton(element.find('.sd_message_gen'), { animate: true });
 }
 
-/**
- * Applies the command arguments to the extension settings.
- * @typedef {import('../../slash-commands/SlashCommand.js').NamedArguments} NamedArguments
- * @typedef {import('../../slash-commands/SlashCommand.js').NamedArgumentsCapture} NamedArgumentsCapture
- * @param {NamedArguments | NamedArgumentsCapture} args - Command arguments
- * @returns {Record<string, any>} - Current settings before applying the command arguments
- */
-function applyCommandArguments(args) {
+function getCommandOverrides(args) {
     const overrideSettings = {};
-    const currentSettings = {};
     const settingMap = {
         'edit': 'refine_mode',
         'extend': 'free_extend',
@@ -5589,7 +5567,6 @@ function applyCommandArguments(args) {
         if (args[param] === undefined || defaultSettings[setting] === undefined) {
             continue;
         }
-        currentSettings[setting] = extension_settings.sd[setting];
         const value = String(args[param]);
         const enumHandler = enumHandlers[param];
         if (typeof enumHandler === 'function') {
@@ -5613,8 +5590,7 @@ function applyCommandArguments(args) {
         }
     }
 
-    Object.assign(extension_settings.sd, overrideSettings);
-    return currentSettings;
+    return overrideSettings;
 }
 
 function registerFunctionTool() {
@@ -5663,20 +5639,18 @@ export async function init() {
         name: 'imagine',
         returns: 'URL of the generated image, or an empty string if the generation failed',
         callback: async (args, trigger) => {
-            const currentSettings = applyCommandArguments(args);
-
             try {
-                const url = await generatePicture(initiators.command, args, String(trigger));
+                const overrides = getCommandOverrides(args);
+                const url = await generatePicture(initiators.command, args, String(trigger), undefined, undefined, overrides);
 
-                // Save override width/height into a message result
                 if (!isTrueBoolean(args?.quiet?.toString()) && Object.hasOwn(args, 'width') && Object.hasOwn(args, 'height')) {
                     const context = getContext();
                     const message = context.chat.at(-1);
                     if (Array.isArray(message?.extra?.media) && message.extra.media.length > 0) {
                         const mediaAttachment = message.extra.media.findLast(m => m.url === url);
                         if (mediaAttachment) {
-                            mediaAttachment.width = extension_settings.sd.width;
-                            mediaAttachment.height = extension_settings.sd.height;
+                            mediaAttachment.width = overrides.width;
+                            mediaAttachment.height = overrides.height;
                             await context.saveChat();
                         }
                     }
@@ -5686,11 +5660,6 @@ export async function init() {
             } catch (error) {
                 console.error('Failed to generate image:', error);
                 return '';
-            } finally {
-                if (Object.keys(currentSettings).length) {
-                    Object.assign(extension_settings.sd, currentSettings);
-                    saveSettingsDebounced();
-                }
             }
         },
         aliases: ['sd', 'img', 'image'],
