@@ -265,6 +265,7 @@
         "dice": {},
         "regex": [],
         "tts": {
+            "generation_groups": {},
             "voiceMap": "",
             "ttsEnabled": false,
             "currentProvider": "System",
@@ -273,6 +274,7 @@
             "System": {}
         },
         "sd": {
+            "generation_groups": {},
             "scale_min": 1,
             "scale_max": 30,
             "scale_step": 0.5,

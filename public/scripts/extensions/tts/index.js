@@ -1,3 +1,4 @@
+import { acquireGenerationGroup, bindGenerationGroup, getGenerationGroup } from '../../util/generation-groups.js';
 import { cancelTtsPlay, eventSource, event_types, getCurrentChatId, isStreamingEnabled, name2, saveSettingsDebounced, substituteParams } from '../../../script.js';
 import { ModuleWorkerWrapper, extension_settings, getContext, renderExtensionTemplateAsync } from '../../extensions.js';
 import { delay, escapeRegex, getBase64Async, getStringHash, onlyUnique, regexFromString } from '../../utils.js';
@@ -533,7 +534,7 @@ function completeCurrentAudioJob() {
  * @param {string} char
  * @returns {Promise<{audioBlob: Blob|string, mimeType: string}>}
  */
-async function addAudioJob(response, char) {
+async function addAudioJob(response, char, isCurrent = () => true) {
     let audioBlob, mimeType;
     if (typeof response === 'string') {
         audioBlob = response;
@@ -544,6 +545,9 @@ async function addAudioJob(response, char) {
             throw `TTS received HTTP response with invalid data format. Expecting audio/*, got ${audioBlob.type}`;
         }
         mimeType = audioBlob.type;
+    }
+    if (!isCurrent()) {
+        return;
     }
     audioJobQueue.push({ audioBlob, char });
     console.debug('Pushed audio job to queue.');
@@ -581,7 +585,13 @@ function completeTtsJob() {
 }
 
 async function tts(text, voiceId, char, voiceMapKey = null) {
-    const messageId = currentTtsJob?.id ?? null;
+    const job = currentTtsJob;
+    const messageId = job?.id ?? null;
+    const provider = ttsProvider;
+    const group = getGenerationGroup(extension_settings.tts, ttsProviderName);
+    const chatId = getCurrentChatId();
+    const isCurrent = () => job === currentTtsJob && provider === ttsProvider && chatId === getCurrentChatId() && extension_settings.tts.enabled;
+    let notifications = Promise.resolve();
 
     await eventSource.emit(event_types.TTS_JOB_STARTED, { messageId, characterName: char, text, voiceId });
 
@@ -590,25 +600,47 @@ async function tts(text, voiceId, char, voiceMapKey = null) {
         if (typeof globalThis.rvcVoiceConversion === 'function' && extension_settings.rvc.enabled)
             response = await globalThis.rvcVoiceConversion(response, char, text);
 
-        const audioResult = await addAudioJob(response, char);
-        const eventData = { messageId, characterName: char, text, audio: audioResult.audioBlob, mimeType: audioResult.mimeType };
-        await eventSource.emit(event_types.TTS_AUDIO_READY, eventData);
-    }
-
-    // voiceMapKey can also include segment qualifiers, e.g. '{char} ("Quotes")'
-    let response = await ttsProvider.generateTts(text, voiceId, voiceMapKey);
-
-    // If async generator, process every chunk as it comes in
-    if (typeof response[Symbol.asyncIterator] === 'function') {
-        for await (const chunk of response) {
-            await processResponse(chunk);
+        const audioResult = await addAudioJob(response, char, group ? isCurrent : undefined);
+        if (!audioResult) {
+            return;
         }
-    } else {
-        await processResponse(response);
+        const eventData = { messageId, characterName: char, text, audio: audioResult.audioBlob, mimeType: audioResult.mimeType };
+        if (group) {
+            notifications = notifications.then(() => eventSource.emit(event_types.TTS_AUDIO_READY, eventData));
+        } else {
+            await eventSource.emit(event_types.TTS_AUDIO_READY, eventData);
+        }
     }
 
-    await eventSource.emit(event_types.TTS_JOB_COMPLETE, { messageId, characterName: char });
-    completeTtsJob();
+    const release = group ? await acquireGenerationGroup(group) : null;
+    try {
+        if (group && !isCurrent()) {
+            if (job === currentTtsJob) {
+                completeTtsJob();
+            }
+            return;
+        }
+        const response = await provider.generateTts(text, voiceId, voiceMapKey);
+        if (typeof response[Symbol.asyncIterator] === 'function') {
+            for await (const chunk of response) {
+                await processResponse(chunk);
+            }
+        } else {
+            await processResponse(response);
+        }
+    } finally {
+        release?.();
+    }
+
+    if (group) {
+        await notifications;
+    }
+    if (!group || isCurrent()) {
+        await eventSource.emit(event_types.TTS_JOB_COMPLETE, { messageId, characterName: char });
+    }
+    if (job === currentTtsJob) {
+        completeTtsJob();
+    }
 }
 
 function parseMessageSegments(text) {
@@ -685,6 +717,7 @@ async function processTtsQueue() {
 
     // Handle segmented jobs that already have processed text
     if (currentTtsJob.segmentType && currentTtsJob.segmentText) {
+        const job = currentTtsJob;
         const char = currentTtsJob.name;
         const segmentText = currentTtsJob.segmentText;
         const segmentType = currentTtsJob.segmentType;
@@ -745,7 +778,9 @@ async function processTtsQueue() {
         } catch (error) {
             toastr.error(error.toString());
             console.error(error);
-            currentTtsJob = null;
+            if (currentTtsJob === job) {
+                currentTtsJob = null;
+            }
         }
         return;
     }
@@ -928,6 +963,7 @@ function loadSettings() {
         }
     }
     $('#tts_provider').val(extension_settings.tts.currentProvider);
+    bindGenerationGroup($('#tts_generation_group'), extension_settings.tts, extension_settings.tts.currentProvider, saveSettingsDebounced);
     $('#tts_enabled').prop(
         'checked',
         extension_settings.tts.enabled,
@@ -958,6 +994,7 @@ const defaultSettings = {
     voiceMap: '',
     ttsEnabled: false,
     currentProvider: 'ElevenLabs',
+    generation_groups: {},
     auto_generation: true,
     narrate_user: false,
     playback_rate: 1,
@@ -1118,6 +1155,7 @@ async function loadTtsProvider(provider) {
     // Init provider references
     extension_settings.tts.currentProvider = provider;
     ttsProviderName = provider;
+    bindGenerationGroup($('#tts_generation_group'), extension_settings.tts, provider, saveSettingsDebounced);
     ttsProvider = new ttsProviders[provider];
     // Drop a message from an earlier load, e.g. while the provider's extension was not registered yet
     setTtsStatus('', true);
