@@ -41,11 +41,13 @@ function getWaveFile(audio) {
 }
 
 router.post('/recognize', async (req, res) => {
+    let transcribing = false;
     try {
         const TASK = 'automatic-speech-recognition';
         const { model, audio, lang } = req.body;
         const pipe = await getPipeline(TASK, model);
         const wav = getWaveFile(audio);
+        transcribing = true;
         const start = performance.now();
         const result = await pipe(wav, { language: lang || null, task: 'transcribe' });
         const end = performance.now();
@@ -55,7 +57,16 @@ router.post('/recognize', async (req, res) => {
         return res.json({ text: result.text });
     } catch (error) {
         console.error(error);
-        return res.sendStatus(500);
+        if (!transcribing && error?.message === 'Unsupported model type: whisper') {
+            res.statusMessage = 'Could not load the local Whisper model';
+        } else if (transcribing && error?.message === 'failed to call OrtRun(). error code = 6.') {
+            res.statusMessage = 'Local transcription failed. Try a smaller model.';
+        } else if (transcribing && error instanceof RangeError && error.message === 'offset is out of bounds') {
+            res.statusMessage = 'Local transcription failed. Restart SillyTavern and retry.';
+        } else {
+            return res.sendStatus(500);
+        }
+        return res.status(500).type('text').send(res.statusMessage);
     }
 });
 
