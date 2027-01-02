@@ -78,7 +78,7 @@ import { ARGUMENT_TYPE, SlashCommandArgument } from './slash-commands/SlashComma
 import { renderTemplateAsync } from './templates.js';
 import { SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
-import { t } from './i18n.js';
+import { t, translate } from './i18n.js';
 import { ToolManager } from './tool-calling.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { COMETAPI_IGNORE_PATTERNS, IGNORE_SYMBOL, MEDIA_DISPLAY, MEDIA_TYPE } from './constants.js';
@@ -1638,6 +1638,11 @@ export async function prepareOpenAIMessages({
  */
 function getChatCompletionErrorMessage(data, response) {
     const error = data?.error ?? data?.detail?.error;
+    if (error?.code === 'CUSTOM_REDIRECT') {
+        return typeof error.message === 'string' && error.message
+            ? translate(error.message)
+            : t`The Custom endpoint redirected the request. SillyTavern blocked the redirect to protect your key. Use the final API base URL from your provider, select the key again and update your connection profile.`;
+    }
     const message = typeof error === 'string' ? error : (error?.message || error?.code || error?.type);
     return String(message || (!response.ok && response.statusText) || t`Unknown error`);
 }
