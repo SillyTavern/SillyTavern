@@ -566,19 +566,32 @@ function prepareComfyOutput(body) {
     if (typeof body.character_name !== 'string') {
         return;
     }
-    const workflow = tryParse(body.prompt);
-    const folder = sanitize(body.character_name);
+    if (typeof body.prompt !== 'string' || !body.prompt.includes('"%filename%"')) {
+        return;
+    }
     const stem = randomUUID();
-    const prefix = folder ? `${folder}/${stem}` : stem;
-    let changed = false;
+    const placeholders = new Map();
+    const indexed = body.prompt.replace(/"(?:[^"\\]|\\.)*"/g, (token, offset) => {
+        if (token !== '"%filename%"') {
+            return token;
+        }
+        const key = stem + offset;
+        placeholders.set(key, offset);
+        return JSON.stringify(key);
+    });
+    const workflow = tryParse(indexed);
+    const offsets = new Set();
     for (const node of Object.values(workflow?.prompt ?? {})) {
-        if (node?.class_type === 'SaveImage' && node.inputs?.filename_prefix === '%filename%') {
-            node.inputs.filename_prefix = prefix;
-            changed = true;
+        const key = node?.inputs?.filename_prefix;
+        if (node?.class_type === 'SaveImage' && placeholders.has(key)) {
+            offsets.add(placeholders.get(key));
         }
     }
-    if (changed) {
-        return { prompt: JSON.stringify(workflow), folder, stem };
+    if (offsets.size) {
+        const folder = sanitize(body.character_name);
+        const prefix = JSON.stringify(folder ? `${folder}/${stem}` : stem);
+        const prompt = body.prompt.replace(/"%filename%"/g, (token, offset) => offsets.has(offset) ? prefix : token);
+        return { prompt, folder, stem };
     }
 }
 
@@ -665,7 +678,11 @@ comfy.post('/generate', async (request, response) => {
             throw new Error('ComfyUI did not return any recognizable outputs.');
         }
         const imgUrl = new URL(urlJoin(request.body.url, '/view'));
-        imgUrl.search = `?filename=${imgInfo.filename}&subfolder=${imgInfo.subfolder}&type=${imgInfo.type}`;
+        imgUrl.search = new URLSearchParams({
+            filename: imgInfo.filename,
+            subfolder: imgInfo.subfolder,
+            type: imgInfo.type,
+        }).toString();
         const imgResponse = await fetch(imgUrl);
         if (!imgResponse.ok) {
             throw new Error('ComfyUI returned an error.');

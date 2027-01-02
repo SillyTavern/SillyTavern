@@ -48,14 +48,19 @@ describe('ComfyUI generation', () => {
         const bytes = Buffer.from([1, 2, 3]);
         const prefix = '%filename%';
         const prompt = { 9: { class_type: 'SaveImage', inputs: { filename_prefix: prefix } } };
+        const workflow = JSON.stringify({ prompt, extra: { text: '%filename%', seed: 42 } }).replace('"seed":42', '"seed":9007199254740993,"noise":18446744073709551615');
+        const character = mode === 'separate' ? 'Alice + Bob & Co' : 'Alice';
         let filename;
+        let raw;
+        let folderName;
         let submitted = { prompt };
         fetchMock
             .mockImplementationOnce(async (_url, options) => {
                 if (!options || typeof options !== 'object' || !('body' in options)) {
                     throw new Error('Expected a ComfyUI prompt');
                 }
-                submitted = JSON.parse(String(options.body));
+                raw = String(options.body);
+                submitted = JSON.parse(raw);
                 return Response.json({ prompt_id: 'test' });
             })
             .mockImplementationOnce(async () => {
@@ -71,15 +76,22 @@ describe('ComfyUI generation', () => {
                 }
                 return { ok: true, json: async () => ({ test: { status: {}, outputs: { 9: { images } } } }) };
             })
-            .mockImplementationOnce(async () => new Response(bytes));
+            .mockImplementationOnce(async url => {
+                folderName = new URL(String(url)).searchParams.get('subfolder');
+                return new Response(bytes);
+            });
 
         const response = await fetch(`${baseUrl}/comfy/generate`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url: 'http://127.0.0.1:8188', prompt: JSON.stringify({ prompt }), character_name: 'Alice' }),
+            body: JSON.stringify({ url: 'http://127.0.0.1:8188', prompt: workflow, character_name: character }),
         });
 
-        expect(submitted.prompt[9].inputs.filename_prefix).toMatch(/^Alice\/[a-f0-9-]{36}$/);
+        const generated = submitted.prompt[9].inputs.filename_prefix;
+        expect(generated.split('/')[0]).toBe(character);
+        expect(generated.split('/')[1]).toMatch(/^[a-f0-9-]{36}$/);
+        expect(folderName).toBe(mode === 'other folder' ? 'Other' : character);
+        expect(raw).toBe(workflow.replace(prefix, generated));
         expect(response.status).toBe(200);
         const expected = mode === 'shared' ? { savedPath: `/images/Alice/${filename}` } : { data: 'AQID' };
         expect(await response.json()).toEqual({ format: 'png', ...expected });
