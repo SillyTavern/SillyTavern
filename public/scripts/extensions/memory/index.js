@@ -202,8 +202,8 @@ async function onPromptForceWordsAutoClick() {
     });
 
     const ROUNDING = 100;
-    extension_settings.memory.promptForceWords = Math.max(1, Math.floor(targetSummaryWords / ROUNDING) * ROUNDING);
-    $('#memory_prompt_words_force').val(extension_settings.memory.promptForceWords).trigger('input');
+    const forceWords = Math.max(1, Math.floor(targetSummaryWords / ROUNDING) * ROUNDING);
+    $('#memory_prompt_words_force').val(forceWords).trigger('input');
 }
 
 async function onPromptIntervalAutoClick() {
@@ -239,9 +239,8 @@ async function onPromptIntervalAutoClick() {
     });
 
     const ROUNDING = 5;
-    extension_settings.memory.promptInterval = Math.max(1, Math.floor(adjustedAverageMessagesPerPrompt / ROUNDING) * ROUNDING);
-
-    $('#memory_prompt_interval').val(extension_settings.memory.promptInterval).trigger('input');
+    const interval = Math.max(1, Math.floor(adjustedAverageMessagesPerPrompt / ROUNDING) * ROUNDING);
+    $('#memory_prompt_interval').val(interval).trigger('input');
 }
 
 function onSummarySourceChange(event) {
@@ -270,18 +269,36 @@ function onMemorySkipWIANInput() {
     saveSettingsDebounced();
 }
 
-function onMemoryPromptWordsInput() {
-    const value = $(this).val();
-    extension_settings.memory.promptWords = Number(value);
-    $('#memory_prompt_words_value').text(extension_settings.memory.promptWords);
-    saveSettingsDebounced();
-}
+function bindSummarySlider(id, key) {
+    const slider = $('#' + id);
+    const label = $('#' + id + '_value');
+    let touchId = null;
 
-function onMemoryPromptIntervalInput() {
-    const value = $(this).val();
-    extension_settings.memory.promptInterval = Number(value);
-    $('#memory_prompt_interval_value').text(extension_settings.memory.promptInterval);
-    saveSettingsDebounced();
+    function update() {
+        const value = Number(slider.val());
+        label.text(value);
+        if (touchId === null && extension_settings.memory[key] !== value) {
+            extension_settings.memory[key] = value;
+            saveSettingsDebounced();
+        }
+    }
+
+    slider.off('.summarySlider').on('input.summarySlider', update)
+        .on('pointerdown.summarySlider', event => {
+            if (event.pointerType === 'touch' && touchId === null) {
+                touchId = event.pointerId;
+            }
+        })
+        .on('pointerup.summarySlider pointercancel.summarySlider', event => {
+            if (event.pointerId !== touchId) {
+                return;
+            }
+            touchId = null;
+            if (event.type === 'pointercancel') {
+                slider.val(extension_settings.memory[key]);
+            }
+            update();
+        });
 }
 
 function onMemoryPromptRestoreClick() {
@@ -326,27 +343,6 @@ function onMemoryIncludeWIScanInput() {
     const value = !!$(this).prop('checked');
     extension_settings.memory.scan = value;
     reinsertMemory();
-    saveSettingsDebounced();
-}
-
-function onMemoryPromptWordsForceInput() {
-    const value = $(this).val();
-    extension_settings.memory.promptForceWords = Number(value);
-    $('#memory_prompt_words_force_value').text(extension_settings.memory.promptForceWords);
-    saveSettingsDebounced();
-}
-
-function onOverrideResponseLengthInput() {
-    const value = $(this).val();
-    extension_settings.memory.overrideResponseLength = Number(value);
-    $('#memory_override_response_length_value').text(extension_settings.memory.overrideResponseLength);
-    saveSettingsDebounced();
-}
-
-function onMaxMessagesPerRequestInput() {
-    const value = $(this).val();
-    extension_settings.memory.maxMessagesPerRequest = Number(value);
-    $('#memory_max_messages_per_request_value').text(extension_settings.memory.maxMessagesPerRequest);
     saveSettingsDebounced();
 }
 
@@ -1041,23 +1037,23 @@ function setupListeners() {
     $('#memory_frozen').off('input').on('input', onMemoryFrozenInput);
     $('#memory_skipWIAN').off('input').on('input', onMemorySkipWIANInput);
     $('#summary_source').off('change').on('change', onSummarySourceChange);
-    $('#memory_prompt_words').off('input').on('input', onMemoryPromptWordsInput);
-    $('#memory_prompt_interval').off('input').on('input', onMemoryPromptIntervalInput);
+    bindSummarySlider('memory_prompt_words', 'promptWords');
+    bindSummarySlider('memory_prompt_interval', 'promptInterval');
     $('#memory_prompt').off('input').on('input', onMemoryPromptInput);
     $('#memory_force_summarize').off('click').on('click', () => forceSummarizeChat(false));
     $('#memory_template').off('input').on('input', onMemoryTemplateInput);
     $('#memory_depth').off('input').on('input', onMemoryDepthInput);
     $('#memory_role').off('input').on('input', onMemoryRoleInput);
     $('input[name="memory_position"]').off('change').on('change', onMemoryPositionChange);
-    $('#memory_prompt_words_force').off('input').on('input', onMemoryPromptWordsForceInput);
+    bindSummarySlider('memory_prompt_words_force', 'promptForceWords');
     $('#memory_prompt_builder_default').off('input').on('input', onMemoryPromptBuilderInput);
     $('#memory_prompt_builder_raw_blocking').off('input').on('input', onMemoryPromptBuilderInput);
     $('#memory_prompt_builder_raw_non_blocking').off('input').on('input', onMemoryPromptBuilderInput);
     $('#memory_prompt_restore').off('click').on('click', onMemoryPromptRestoreClick);
     $('#memory_prompt_interval_auto').off('click').on('click', onPromptIntervalAutoClick);
     $('#memory_prompt_words_auto').off('click').on('click', onPromptForceWordsAutoClick);
-    $('#memory_override_response_length').off('input').on('input', onOverrideResponseLengthInput);
-    $('#memory_max_messages_per_request').off('input').on('input', onMaxMessagesPerRequestInput);
+    bindSummarySlider('memory_override_response_length', 'overrideResponseLength');
+    bindSummarySlider('memory_max_messages_per_request', 'maxMessagesPerRequest');
     $('#memory_include_wi_scan').off('input').on('input', onMemoryIncludeWIScanInput);
     $('#summarySettingsBlockToggle').off('click').on('click', function () {
         $('#summarySettingsBlock').slideToggle(200, 'swing');
