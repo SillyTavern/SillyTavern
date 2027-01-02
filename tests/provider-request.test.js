@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 /* eslint-disable playwright/no-standalone-expect -- Jest test.each is not recognized by the shared Playwright rule. */
 import { afterAll, beforeAll, describe, expect, jest, test } from '@jest/globals';
 import fs from 'node:fs';
@@ -7,7 +8,7 @@ import path from 'node:path';
 import express from 'express';
 import { setConfigFilePath } from '../src/util.js';
 
-setConfigFilePath(new URL('../default/config.yaml', import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1'));
+setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 jest.unstable_mockModule('../src/users.js', () => ({ getCookieSecret: () => 'synthetic-cookie' }));
 const { SecretManager, getHostSecretKey, HOST_SECRET_PREFIX } = await import('../src/endpoints/secrets.js');
 const { router, parseProviderRequest, ProviderRequestError } = await import('../src/endpoints/provider-request.js');

@@ -1,7 +1,8 @@
+import { fileURLToPath } from 'node:url';
 import { describe, test, expect } from '@jest/globals';
 import { sanitizeFileName, sanitizeSafeCharacterReplacements, setConfigFilePath } from '../src/util.js';
 
-setConfigFilePath(new URL('../default/config.yaml', import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1'));
+setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 const { getCharacterChatsFolder } = await import('../src/endpoints/characters.js');
 
 describe('sanitizeFileName', () => {
