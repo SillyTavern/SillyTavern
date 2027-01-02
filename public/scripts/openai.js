@@ -78,7 +78,7 @@ import { ARGUMENT_TYPE, SlashCommandArgument } from './slash-commands/SlashComma
 import { renderTemplateAsync } from './templates.js';
 import { SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
-import { t } from './i18n.js';
+import { t, translate } from './i18n.js';
 import { ToolManager } from './tool-calling.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { COMETAPI_IGNORE_PATTERNS, IGNORE_SYMBOL, MEDIA_DISPLAY, MEDIA_TYPE } from './constants.js';
@@ -1636,8 +1636,13 @@ export async function prepareOpenAIMessages({
  * @param {Response} response Fetch response
  * @returns {string} Error message to display and throw
  */
-function getChatCompletionErrorMessage(data, response) {
+export function getChatCompletionErrorMessage(data, response) {
     const error = data?.error ?? data?.detail?.error;
+    if (error?.code === 'CUSTOM_REDIRECT') {
+        return typeof error.message === 'string' && error.message
+            ? translate(error.message)
+            : t`The Custom endpoint redirected the request. SillyTavern blocked the redirect to protect your key. Use the final API base URL from your provider, select the key again and update your connection profile.`;
+    }
     const message = typeof error === 'string' ? error : (error?.message || error?.code || error?.type);
     return String(message || (!response.ok && response.statusText) || t`Unknown error`);
 }
@@ -1660,12 +1665,9 @@ export function tryParseStreamingError(response, decoded, { quiet = false } = {}
         checkQuotaError(data, { quiet });
         checkModerationError(data, { quiet });
 
-        // these do not throw correctly (equiv to Error("[object Object]"))
-        // if trying to fix "[object Object]" displayed to users, start here
-
         if (data.error) {
             !quiet && toastr.error(getChatCompletionErrorMessage(data, response), 'Chat Completion API');
-            throw new Error(data);
+            return data.error.code;
         }
 
         if (data.message) {
@@ -3261,8 +3263,10 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } =
     });
 
     if (!response.ok) {
-        tryParseStreamingError(response, await response.text());
-        throw new Error(`Got response status ${response.status}`);
+        const code = tryParseStreamingError(response, await response.text());
+        const error = new Error(`Got response status ${response.status}`);
+        if (code === 'CUSTOM_REDIRECT') throw Object.assign(error, { code });
+        throw error;
     }
     const limit = generate_data.max_completion_tokens ?? generate_data.max_tokens;
     if (stream) {
@@ -6414,7 +6418,9 @@ async function testApiConnection() {
         console.log(reply);
         toastr.success(t`API connection successful!`);
     } catch (err) {
-        toastr.error(t`Could not get a reply from API. Check your connection settings / API key and try again.`);
+        if (err?.code !== 'CUSTOM_REDIRECT') {
+            toastr.error(t`Could not get a reply from API. Check your connection settings / API key and try again.`);
+        }
     }
 }
 

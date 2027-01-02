@@ -134,15 +134,29 @@ describe('exact per-account Custom credentials', () => {
         expect(response.status).toBe(200);
         expect(upstream).toHaveBeenCalledTimes(1);
     });
-    test('credential-bearing requests refuse redirects', async () => {
-        upstream.mockImplementation(async (url, options) => {
-            if (options.redirect === 'error') throw new Error('Redirect refused');
-            return { ok: true, json: async () => ({}) };
+    test.each(['reference', 'legacy-custom'])('explains a refused redirect for a %s key', async mode => {
+        const custom_auth = mode === 'reference' ? envelope(reference()) : {
+            version: 1, auth: { mode: 'bearer', required: false }, credential: { mode, id: customId },
+        };
+        upstream.mockImplementationOnce(async () => {
+            throw Object.assign(new Error(`Redirect refused: ${endpoint}`), { type: 'no-redirect' });
         });
-        const response = await post('/chat/generate', { chat_completion_source: 'custom', custom_url: endpoint, custom_auth: envelope(reference()), messages: [] });
+        const response = await post('/chat/generate', { chat_completion_source: 'custom', custom_url: endpoint, custom_auth, messages: [] });
         expect(response.status).toBe(502);
         expect(upstream).toHaveBeenCalledTimes(1);
         expect(upstream.mock.calls[0][1].redirect).toBe('error');
+        const { error } = await response.json();
+        expect(error.code).toBe('CUSTOM_REDIRECT');
+        expect(error.message).toContain('Use the final API base URL');
+        expect(error.message).not.toContain(endpoint);
+    });
+    test('preserves unrelated network errors for a saved Custom key', async () => {
+        upstream.mockImplementationOnce(async () => {
+            throw Object.assign(new Error('Offline'), { code: 'ECONNREFUSED', type: 'system' });
+        });
+        const response = await post('/chat/generate', { chat_completion_source: 'custom', custom_url: endpoint, custom_auth: envelope(reference()), messages: [] });
+        expect(response.status).toBe(502);
+        expect(await response.json()).toEqual({ error: { code: 'ECONNREFUSED', message: 'Connection refused: Offline' } });
     });
 });
 
