@@ -101,6 +101,9 @@
         "node": ">= 20"
     },
     "overrides": {
+        "chevrotain": {
+            "lodash-es": "4.18.1"
+        },
         "vectra": {
             "openai": "^4.17.0"
         },
