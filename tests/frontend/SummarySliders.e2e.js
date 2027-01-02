@@ -3,7 +3,7 @@ import { testSetup } from './frontent-test-utils.js';
 
 test.use({ browserName: 'chromium', hasTouch: true, viewport: { width: 412, height: 850 } });
 
-test('scrolling over summary sliders preserves their settings', async ({ page }) => {
+test.beforeEach(async ({ page }) => {
     await page.route('**/api/settings/get', async route => {
         const response = await route.fetch();
         const data = await response.json();
@@ -20,6 +20,33 @@ test('scrolling over summary sliders preserves their settings', async ({ page })
     await page.evaluate(async () => {
         await window.jQuery('#summarySettingsBlock, #memory_settings .inline-drawer-content').promise();
     });
+});
+
+for (const [key, sliderId, buttonId] of [
+    ['promptInterval', 'memory_prompt_interval', 'memory_prompt_interval_auto'],
+    ['promptForceWords', 'memory_prompt_words_force', 'memory_prompt_words_auto'],
+]) {
+    test(`auto-adjust saves ${key}`, async ({ page }) => {
+        await page.evaluate(() => {
+            const { chat } = window.SillyTavern.getContext();
+            chat.splice(0, chat.length, ...Array.from({ length: 5 }, () => ({ mes: 'hello '.repeat(100), is_user: true })));
+        });
+        const slider = page.locator(`#${sliderId}`);
+        const saved = matches => page.waitForRequest(request =>
+            request.url().endsWith('/api/settings/save') && matches(request.postDataJSON().extension_settings.memory[key]), { timeout: 5000 });
+        const maximum = Number(await slider.getAttribute('max'));
+        await Promise.all([saved(value => value === maximum), slider.press('End')]);
+        const [request] = await Promise.all([
+            saved(value => value > 0 && value < maximum),
+            page.locator(`#${buttonId}`).click(),
+        ]);
+        const value = request.postDataJSON().extension_settings.memory[key];
+        await expect(slider).toHaveValue(String(value));
+        await expect(page.locator(`#${sliderId}_value`)).toHaveText(String(value));
+    });
+}
+
+test('scrolling over summary sliders preserves their settings', async ({ page }) => {
     const client = await page.context().newCDPSession(page);
     for (const [id, key, initial] of [
         ['memory_prompt_words', 'promptWords', 500],

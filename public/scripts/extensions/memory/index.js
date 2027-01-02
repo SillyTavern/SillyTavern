@@ -202,8 +202,8 @@ async function onPromptForceWordsAutoClick() {
     });
 
     const ROUNDING = 100;
-    extension_settings.memory.promptForceWords = Math.max(1, Math.floor(targetSummaryWords / ROUNDING) * ROUNDING);
-    $('#memory_prompt_words_force').val(extension_settings.memory.promptForceWords).trigger('input');
+    const forceWords = Math.max(1, Math.floor(targetSummaryWords / ROUNDING) * ROUNDING);
+    $('#memory_prompt_words_force').val(forceWords).trigger('input');
 }
 
 async function onPromptIntervalAutoClick() {
@@ -239,9 +239,8 @@ async function onPromptIntervalAutoClick() {
     });
 
     const ROUNDING = 5;
-    extension_settings.memory.promptInterval = Math.max(1, Math.floor(adjustedAverageMessagesPerPrompt / ROUNDING) * ROUNDING);
-
-    $('#memory_prompt_interval').val(extension_settings.memory.promptInterval).trigger('input');
+    const interval = Math.max(1, Math.floor(adjustedAverageMessagesPerPrompt / ROUNDING) * ROUNDING);
+    $('#memory_prompt_interval').val(interval).trigger('input');
 }
 
 function onSummarySourceChange(event) {
