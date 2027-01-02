@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 const fetchMock = jest.fn();
@@ -13,12 +16,18 @@ describe('ComfyUI generation', () => {
     /** @type {import('node:http').Server} */
     let server;
     let baseUrl;
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-comfy-output-'));
 
     beforeAll(async () => {
         const { default: express } = await import('express');
         const { router } = await import('../src/endpoints/stable-diffusion.js');
         const app = express();
         app.use(express.json());
+        app.use((req, _res, next) => {
+            const directories = { root, userImages: path.join(root, 'images') };
+            Object.assign(req, { user: { directories } });
+            next();
+        });
         app.use(router);
         server = app.listen(0, '127.0.0.1');
         await new Promise(resolve => server.once('listening', resolve));
@@ -27,12 +36,55 @@ describe('ComfyUI generation', () => {
     });
 
     afterAll(async () => {
+        fs.rmSync(root, { recursive: true, force: true });
         await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     });
 
     beforeEach(() => {
         fetchMock.mockReset();
     });
+
+    test.each(['shared', 'separate', 'mismatch', 'temporary', 'other folder', 'wrong name'])('handles %s ComfyUI output', async mode => {
+        const bytes = Buffer.from([1, 2, 3]);
+        const prefix = '%filename%';
+        const prompt = { 9: { class_type: 'SaveImage', inputs: { filename_prefix: prefix } } };
+        let filename;
+        let submitted = { prompt };
+        fetchMock
+            .mockImplementationOnce(async (_url, options) => {
+                if (!options || typeof options !== 'object' || !('body' in options)) {
+                    throw new Error('Expected a ComfyUI prompt');
+                }
+                submitted = JSON.parse(String(options.body));
+                return Response.json({ prompt_id: 'test' });
+            })
+            .mockImplementationOnce(async () => {
+                const [folder, stem] = submitted.prompt[9].inputs.filename_prefix.split('/');
+                filename = `${mode === 'wrong name' ? 'other' : stem}_00001_.png`;
+                const subfolder = mode === 'other folder' ? 'Other' : folder;
+                const type = mode === 'temporary' ? 'temp' : 'output';
+                const images = [{ filename, subfolder, type }];
+                if (mode !== 'separate') {
+                    const dir = path.join(root, 'images', subfolder);
+                    fs.mkdirSync(dir, { recursive: true });
+                    fs.writeFileSync(path.join(dir, filename), mode === 'mismatch' ? Buffer.from([1, 2, 4]) : bytes);
+                }
+                return { ok: true, json: async () => ({ test: { status: {}, outputs: { 9: { images } } } }) };
+            })
+            .mockImplementationOnce(async () => new Response(bytes));
+
+        const response = await fetch(`${baseUrl}/comfy/generate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: 'http://127.0.0.1:8188', prompt: JSON.stringify({ prompt }), character_name: 'Alice' }),
+        });
+
+        expect(submitted.prompt[9].inputs.filename_prefix).toMatch(/^Alice\/[a-f0-9-]{36}$/);
+        expect(response.status).toBe(200);
+        const expected = mode === 'shared' ? { savedPath: `/images/Alice/${filename}` } : { data: 'AQID' };
+        expect(await response.json()).toEqual({ format: 'png', ...expected });
+    });
+
 
     test('skips output nodes without images', async () => {
         fetchMock

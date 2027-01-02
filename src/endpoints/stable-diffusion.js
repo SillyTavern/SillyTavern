@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -9,7 +10,7 @@ import urlJoin from 'url-join';
 import _ from 'lodash';
 import mime from 'mime-types';
 
-import { delay, getBasicAuthHeader, isValidUrl, mergeObjectWithYaml, tryParse } from '../util.js';
+import { clientRelativeUrl, delay, getBasicAuthHeader, isValidUrl, mergeObjectWithYaml, resolveFileInDirectory, tryParse } from '../util.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
 import { NANOGPT_HOST } from '../nanogpt-host.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
@@ -561,6 +562,50 @@ comfy.post('/rename-workflow', getFileNameValidationFunction('old_name'), getFil
     }
 });
 
+function prepareComfyOutput(body) {
+    if (typeof body.character_name !== 'string') {
+        return;
+    }
+    const workflow = tryParse(body.prompt);
+    const folder = sanitize(body.character_name);
+    const stem = randomUUID();
+    const prefix = folder ? `${folder}/${stem}` : stem;
+    let changed = false;
+    for (const node of Object.values(workflow?.prompt ?? {})) {
+        if (node?.class_type === 'SaveImage' && node.inputs?.filename_prefix === '%filename%') {
+            node.inputs.filename_prefix = prefix;
+            changed = true;
+        }
+    }
+    if (changed) {
+        return { prompt: JSON.stringify(workflow), folder, stem };
+    }
+}
+
+async function getSharedComfyImage(request, output, info, bytes) {
+    if (info.type !== 'output' || info.subfolder !== output.folder || !info.filename.startsWith(output.stem)) {
+        return;
+    }
+    if (!/^_\d{5,}_\.png$/.test(info.filename.slice(output.stem.length))) {
+        return;
+    }
+    const directories = request.user.directories;
+    const relative = path.join(output.folder, info.filename);
+    const resolved = resolveFileInDirectory(directories.userImages, relative);
+    if (resolved?.file !== relative) {
+        return;
+    }
+    const file = path.join(resolved.root, resolved.file);
+    try {
+        const stat = await fs.promises.lstat(file);
+        if (stat.isFile() && stat.nlink === 1 && stat.size === bytes.length && bytes.equals(await fs.promises.readFile(file))) {
+            return clientRelativeUrl(directories.root, path.join(directories.userImages, relative));
+        }
+    } catch (error) {
+        console.debug('Could not reuse ComfyUI output', error);
+    }
+}
+
 comfy.post('/generate', async (request, response) => {
     try {
         let item;
@@ -576,9 +621,10 @@ comfy.post('/generate', async (request, response) => {
             controller.abort();
         });
 
+        const output = prepareComfyOutput(request.body);
         const promptResult = await fetch(url, {
             method: 'POST',
-            body: request.body.prompt,
+            body: output?.prompt ?? request.body.prompt,
         });
         if (!promptResult.ok) {
             const text = await promptResult.text();
@@ -625,8 +671,9 @@ comfy.post('/generate', async (request, response) => {
             throw new Error('ComfyUI returned an error.');
         }
         const format = path.extname(imgInfo.filename).slice(1).toLowerCase() || 'png';
-        const imgBuffer = await imgResponse.arrayBuffer();
-        return response.send({ format: format, data: Buffer.from(imgBuffer).toString('base64') });
+        const bytes = Buffer.from(await imgResponse.arrayBuffer());
+        const savedPath = output && await getSharedComfyImage(request, output, imgInfo, bytes);
+        return response.send(savedPath ? { format, savedPath } : { format, data: bytes.toString('base64') });
     } catch (error) {
         console.error('ComfyUI error:', error);
         response.status(500).send(error.message);

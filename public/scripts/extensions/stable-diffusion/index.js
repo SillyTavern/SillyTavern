@@ -3415,6 +3415,7 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
     const negativePrompt = substituteParams(combinePrefixes(additionalNegativePrefix, negativePrefix));
 
     let result = { format: '', data: '' };
+    let savedPath;
     const currentChatId = getCurrentChatId();
 
     try {
@@ -3451,9 +3452,12 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
                     case comfyTypes.runpod_serverless:
                         result = await generateComfyRunPodImage(prefixedPrompt, negativePrompt, signal);
                         break;
-                    case comfyTypes.standard:
-                        result = await generateComfyImage(prefixedPrompt, negativePrompt, signal);
+                    case comfyTypes.standard: {
+                        const image = await generateComfyImage(prefixedPrompt, negativePrompt, signal, characterName);
+                        savedPath = image.savedPath;
+                        result = image;
                         break;
+                    }
                     default:
                         throw new Error('Unknown comfyUI server type.');
                 }
@@ -3508,7 +3512,7 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
                 break;
         }
 
-        if (!result.data) {
+        if (!result.data && !savedPath) {
             throw new Error('Endpoint did not return image data.');
         }
     } catch (err) {
@@ -3531,7 +3535,7 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
     }
 
     const filename = characterName ? `${characterName}_${humanizedDateTime()}` : humanizedDateTime();
-    const base64Image = await saveBase64AsFile(result.data, characterName, filename, result.format);
+    const base64Image = savedPath || await saveBase64AsFile(result.data, characterName, filename, result.format);
     callback
         ? await callback(prompt, base64Image, generationType, additionalNegativePrefix, initiator, prefixedPrompt, result.format)
         : await sendMessage(prompt, base64Image, generationType, additionalNegativePrefix, initiator, prefixedPrompt, result.format);
@@ -4341,9 +4345,8 @@ async function generateCustomImage(prompt, signal) {
  * @param {string} basePath - ST server endpoint for the service. '/api/sd/comfy' for local, '/api/sd/comfyrunpod' for serverless.
  * @param {string[]} placeholders - Array of substitutions to apply to the workflow.
  * @param {string} url - The url of the service to call. Passed to ST server.
- * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateComfyImageCommon(prompt, negativePrompt, signal, basePath, placeholders, url) {
+async function generateComfyImageCommon(prompt, negativePrompt, signal, basePath, placeholders, url, characterName = undefined) {
     const workflowResponse = await fetch('/api/sd/comfy/workflow', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -4404,6 +4407,7 @@ async function generateComfyImageCommon(prompt, negativePrompt, signal, basePath
         signal: signal,
         body: JSON.stringify({
             url,
+            character_name: workflow.includes('"%filename%"') ? characterName : undefined,
             prompt: `{
                 "prompt": ${workflow}
             }`,
@@ -4413,8 +4417,8 @@ async function generateComfyImageCommon(prompt, negativePrompt, signal, basePath
         const text = await promptResult.text();
         throw new Error(text);
     }
-    const { format, data } = await promptResult.json();
-    return { format, data };
+    const { format, data, savedPath } = await promptResult.json();
+    return { format, data, savedPath };
 }
 
 /**
@@ -4423,9 +4427,8 @@ async function generateComfyImageCommon(prompt, negativePrompt, signal, basePath
  * @param {string} prompt - The main instruction used to guide the image generation.
  * @param {string} negativePrompt - The instruction used to restrict the image generation.
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
- * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateComfyImage(prompt, negativePrompt, signal) {
+async function generateComfyImage(prompt, negativePrompt, signal, characterName = '') {
     const placeholders = [
         'model',
         'vae',
@@ -4436,7 +4439,7 @@ async function generateComfyImage(prompt, negativePrompt, signal) {
         'width',
         'height',
     ];
-    return generateComfyImageCommon(prompt, negativePrompt, signal, '/api/sd/comfy', placeholders, extension_settings.sd.comfy_url);
+    return generateComfyImageCommon(prompt, negativePrompt, signal, '/api/sd/comfy', placeholders, extension_settings.sd.comfy_url, characterName);
 }
 
 /**
@@ -4934,6 +4937,7 @@ async function onComfyOpenWorkflowEditorClick() {
         }),
     })).json();
     const editorHtml = $(await $.get('scripts/extensions/stable-diffusion/comfyWorkflowEditor.html'));
+    editorHtml.find('#sd_comfy_filename').toggle(extension_settings.sd.comfy_type === comfyTypes.standard).attr('title', t`Sends the character folder to ComfyUI. Share the image folder to avoid a second copy.`);
     const saveValue = (/** @type {Popup} */ _popup) => {
         workflow = $('#sd_comfy_workflow_editor_workflow').val().toString();
         return true;
